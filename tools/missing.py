@@ -1,7 +1,7 @@
 """missing.py [app...]: Apple symbols each test app imports that the engine does not export.
 HARD = app will not launch (or dies on first use); WEAK = resolves to NULL, crashes when guarded only by an OS-version check."""
 import subprocess as sp,os,re,sys,glob,collections,concurrent.futures as cf,hashlib
-A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',sorted(glob.glob(A+'/engines/*'))[-1]); R=ENG+'/libexec/darling'
+A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',A+'/engines/dev'); R=ENG+'/libexec/darling'
 MAG=(b'\xcf\xfa\xed\xfe',b'\xca\xfe\xba\xbe')
 def machos(root):
     for d,_,fs in os.walk(root):
@@ -15,7 +15,7 @@ def machos(root):
 def nm(*a): return sp.run(['llvm-nm','--arch=x86_64',*a],capture_output=True,text=True,errors='replace').stdout
 def exports():
     c=A+'/cache/exports-'+os.path.basename(ENG)+'.txt'
-    if not os.path.exists(c):
+    if not os.path.exists(c) or os.path.getmtime(c)<os.path.getmtime(ENG+'/bin'):
         P=list(machos(R+'/usr/lib'))+list(machos(R+'/System/Library'))
         with cf.ThreadPoolExecutor(12) as e: S=set(l.strip() for o in e.map(lambda i:nm('-g','--defined-only','-j',*P[i:i+20]),range(0,len(P),20)) for l in o.splitlines() if l and not l.endswith(':'))
         open(c,'w').write('\n'.join(sorted(S)))

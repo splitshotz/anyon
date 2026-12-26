@@ -1,0 +1,19 @@
+# Goal
+A Proton for macOS software: modern graphical Mac apps and games run on a normal desktop Linux PC, through an extremely
+simple, low-friction interface, with near-universal compatibility, full graphics acceleration and the speed of a real Mac.
+
+Priorities, in order:
+1. Real-time Metal translation and performance.
+2. MODERN apps and games work; aim for nearly everything, as Proton does for Steam.
+3. Third-party apps first (Logic and Safari are not headline features).
+4. Our own open-source fork.
+
+Rules for everyone working here
+- "Works" means seen working: a screenshot, a passing test or a measurement. Say what was not checked.
+- Fix the engine, not one app. Every engine fix gets a test that fails without it.
+- Clean room: public documentation, open source and black-box behaviour only. No Apple binaries disassembled, no leaked source,
+  no bypassing copy protection.
+- No sudo or system changes. Test apps run on hidden displays, silent, with a minimal environment.
+- Build only with tools/build.sh, run apps only with tools/shot.sh, tools/checkall.sh or tools/run.sh: they hold the engine lock.
+- Editing a widely included header rebuilds ~13,700 files: avoid it, or batch it.
+- Commit only your own files, by name, on branch `anyon` of the submodule you changed.

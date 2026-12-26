@@ -1,7 +1,7 @@
 """segv.py <app> [args]: run a test app off-screen as our own descendant, trace its threads, and print a symbolised
 guest backtrace for every fatal-looking signal. Needs no debugger privileges (we are the subreaper, so Yama allows it)."""
 import ctypes as C,os,sys,time,glob,signal,struct,subprocess as sp,plistlib,re,bisect,functools
-A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',sorted(glob.glob(A+'/engines/*'))[-1]); D=ENG+'/bin/darling'; LIM=int(os.environ.get('ANYON_WAIT',25)); MAXH=int(os.environ.get('ANYON_HITS',6))
+A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',A+'/engines/dev'); D=ENG+'/bin/darling'; LIM=int(os.environ.get('ANYON_WAIT',25)); MAXH=int(os.environ.get('ANYON_HITS',6))
 lc=C.CDLL(None,use_errno=True); lc.ptrace.argtypes=[C.c_long,C.c_long,C.c_void_p,C.c_void_p]; lc.ptrace.restype=C.c_long
 CONT,GETREGS,SEIZE,GETSIG,LISTEN=7,12,0x4206,0x4202,0x4208; WALL=0x40000000
 R='r15 r14 r13 r12 rbp rbx r11 r10 r9 r8 rax rcx rdx rsi rdi orig_rax rip cs eflags rsp ss fs_base gs_base ds es fs gs'.split()
