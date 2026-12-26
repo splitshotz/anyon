@@ -1,0 +1,51 @@
+diff --git a/libsyscall/wrappers/libproc/libproc.c b/libsyscall/wrappers/libproc/libproc.c
+index c3ef51b838e2e916afcf60ddb10ad545f6cd6000..f2112faa0e6ede1d0b1628e85e997dab29cc2b5e 100644
+--- a/libsyscall/wrappers/libproc/libproc.c
++++ b/libsyscall/wrappers/libproc/libproc.c
+@@ -24,6 +24,10 @@
+ #include <sys/cdefs.h>
+ #include <unistd.h>
+ #include <errno.h>
++#ifdef DARLING
++#include <signal.h>
++#include <mach/message.h>
++#endif
+ #include <string.h>
+ #include <strings.h>
+ #include <stdlib.h>
+@@ -411,6 +415,35 @@ proc_terminate(pid_t pid, int *sig)
+ 	return 0;
+ }
+ 
++#ifdef DARLING
++/*
++ * Darling: like proc_terminate(), returns 0 or an error number. The kernel call behind it is not implemented; looking up
++ * the code signing status by audit token does the same check that the token's process still exists and has not run
++ * another program since. A process that ends right after the check is the only one the signal could miss.
++ */
++extern int csops_audittoken(pid_t pid, unsigned int ops, void *useraddr, size_t usersize, audit_token_t *token);
++
++int
++proc_signal_with_audittoken(audit_token_t *audittoken, int sig)
++{
++	uint32_t status;
++	pid_t pid;
++
++	if (!audittoken) {
++		return EINVAL;
++	}
++	pid = (pid_t)audittoken->val[5];
++	/* kill() would take these for process groups */
++	if (pid <= 0) {
++		return ESRCH;
++	}
++	if (csops_audittoken(pid, 0 /* CS_OPS_STATUS */, &status, sizeof(status), audittoken) == -1 && errno == ESRCH) {
++		return ESRCH;
++	}
++	return kill(pid, sig) == -1 ? errno : 0;
++}
++#endif
++
+ /*
+  * XXX the _fatal() variant both checks for an existing monitor
+  * (with important policy effects on first party background apps)

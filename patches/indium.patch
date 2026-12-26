@@ -1,0 +1,92 @@
+diff --git a/private-include/indium/render-command-encoder.private.hpp b/private-include/indium/render-command-encoder.private.hpp
+index 3b74151511ed37cfe369c2c64a66a083807886dc..a1b6a602e58f5c59e3a81313b899a1ba2f159c3b 100644
+--- a/private-include/indium/render-command-encoder.private.hpp
++++ b/private-include/indium/render-command-encoder.private.hpp
+@@ -106,6 +106,9 @@ namespace Indium {
+ 		// the viewport and scissor rectangle an encoder starts with
+ 		size_t _defaultWidth = 0;
+ 		size_t _defaultHeight = 0;
++		// the part of the attachments that is drawn to: what fits all of them
++		size_t _areaWidth = 0;
++		size_t _areaHeight = 0;
+ 
+ 		// what beginRenderPass() builds the pass from
+ 		std::shared_ptr<Texture> _depthStencilTexture;
+diff --git a/src/indium/render-command-encoder.cpp b/src/indium/render-command-encoder.cpp
+index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271813a1885 100644
+--- a/src/indium/render-command-encoder.cpp
++++ b/src/indium/render-command-encoder.cpp
+@@ -432,6 +432,26 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 	size_t rtLayers = firstTexture ? std::dynamic_pointer_cast<PrivateTexture>(firstTexture)->vulkanArrayLength()
+ 		: std::max<size_t>(descriptor.renderTargetArrayLength, 1);
+ 
++	// Metal draws into attachments of different sizes and leaves out what does not fit all of them. An application may do
++	// so for the frames around a window's resize, with a depth buffer of the old size. Vulkan wants a framebuffer no larger
++	// than any attachment, and nothing drawn outside it: past the end of a depth buffer NVIDIA's GPUs fault and the device
++	// is lost. The viewport stays that of the first attachment. Test: test/guest/mismatched_attachment_sizes.m
++	size_t areaWidth = rtWidth, areaHeight = rtHeight;
++	auto fitAttachment = [&](const std::shared_ptr<Texture>& texture) {
++		if (texture) {
++			areaWidth = std::min<size_t>(areaWidth, texture->width());
++			areaHeight = std::min<size_t>(areaHeight, texture->height());
++			rtLayers = std::min<size_t>(rtLayers, std::dynamic_pointer_cast<PrivateTexture>(texture)->vulkanArrayLength());
++		}
++	};
++	for (const auto& color : descriptor.colorAttachments) {
++		fitAttachment(color.texture);
++		if (resolvesColor(color)) {
++			fitAttachment(color.resolveTexture);
++		}
++	}
++	fitAttachment(depthStencilTexture);
++
+ 	if (_framebuffer) {
+ 		// the pass this one replaces may still be recorded against it
+ 		_retiredFramebuffers.push_back(_framebuffer);
+@@ -443,8 +463,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 	framebufferInfo.renderPass = _renderPass;
+ 	framebufferInfo.attachmentCount = framebufferAttachments.size();
+ 	framebufferInfo.pAttachments = framebufferAttachments.data();
+-	framebufferInfo.width = std::max<size_t>(rtWidth, 1);
+-	framebufferInfo.height = std::max<size_t>(rtHeight, 1);
++	framebufferInfo.width = std::max<size_t>(areaWidth, 1);
++	framebufferInfo.height = std::max<size_t>(areaHeight, 1);
+ 	framebufferInfo.layers = rtLayers;
+ 	if (DynamicVK::vkCreateFramebuffer(vkDevice, &framebufferInfo, nullptr, &_framebuffer) != VK_SUCCESS) {
+ 		// TODO
+@@ -455,8 +475,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 	renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+ 	renderPassBeginInfo.renderPass = _renderPass;
+ 	renderPassBeginInfo.framebuffer = _framebuffer;
+-	renderPassBeginInfo.renderArea.extent.width = rtWidth;
+-	renderPassBeginInfo.renderArea.extent.height = rtHeight;
++	renderPassBeginInfo.renderArea.extent.width = areaWidth;
++	renderPassBeginInfo.renderArea.extent.height = areaHeight;
+ 	renderPassBeginInfo.clearValueCount = clearValues.size();
+ 	renderPassBeginInfo.pClearValues = clearValues.data();
+ 	// Vulkan cannot tell the vertex and fragment stages apart at the edges of a pass, so both start samples are taken
+@@ -470,6 +490,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 	DynamicVK::vkCmdBeginRenderPass(vkCmdBuf, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+ 	_defaultWidth = rtWidth;
+ 	_defaultHeight = rtHeight;
++	_areaWidth = areaWidth;
++	_areaHeight = areaHeight;
+ 	_inputAttachmentPass = withInputAttachments;
+ 
+ };
+@@ -697,10 +719,11 @@ void Indium::PrivateRenderCommandEncoder::setScissorRects(const ScissorRect* sci
+ 	for (size_t i = 0; i < count; ++i) {
+ 		const auto& scissorRect = scissorRects[i];
+ 		VkRect2D vkRect {};
+-		vkRect.offset.x = scissorRect.x;
+-		vkRect.offset.y = scissorRect.y;
+-		vkRect.extent.width = scissorRect.width;
+-		vkRect.extent.height = scissorRect.height;
++		// kept within the render area, which can be smaller than the attachment the application has in mind
++		vkRect.offset.x = std::min(scissorRect.x, _areaWidth);
++		vkRect.offset.y = std::min(scissorRect.y, _areaHeight);
++		vkRect.extent.width = std::min(scissorRect.width, _areaWidth - vkRect.offset.x);
++		vkRect.extent.height = std::min(scissorRect.height, _areaHeight - vkRect.offset.y);
+ 		tmp.push_back(vkRect);
+ 	}
+ 	DynamicVK::vkCmdSetScissorWithCount(buf->commandBuffer(), tmp.size(), tmp.data());

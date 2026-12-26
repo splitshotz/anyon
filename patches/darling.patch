@@ -1,0 +1,2245 @@
+diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Headers b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Headers
+new file mode 120000
+index 0000000000000000000000000000000000000000..d5ab97c5c7ec95ac64dee5a8cafbe3f1e2737f8d
+--- /dev/null
++++ b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Headers
+@@ -0,0 +1 @@
++Versions/A/Headers
+\ No newline at end of file
+diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Versions/A/Headers b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Versions/A/Headers
+new file mode 120000
+index 0000000000000000000000000000000000000000..b183c99ae7dd78b912797c43db6d999e4077378c
+--- /dev/null
++++ b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Versions/A/Headers
+@@ -0,0 +1 @@
++../../../../../../../../../../../../src/private-frameworks/PIP/include/PIP
+\ No newline at end of file
+diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Versions/Current b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Versions/Current
+new file mode 120000
+index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de34413a1b220
+--- /dev/null
++++ b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Versions/Current
+@@ -0,0 +1 @@
++A
+\ No newline at end of file
+diff --git a/src/frameworks/AVFAudio/CMakeLists.txt b/src/frameworks/AVFAudio/CMakeLists.txt
+index e1d49dd25d0ab573613342d75bc3d3721db586e8..bfb78cb2296c21d35029e1d5b5363f8ab4702f3d 100644
+--- a/src/frameworks/AVFAudio/CMakeLists.txt
++++ b/src/frameworks/AVFAudio/CMakeLists.txt
+@@ -73,6 +73,7 @@ add_framework(AVFAudio
+         src/AVAudioUnit.m
+         src/AVAudioEngine.m
+         src/AVAudioSourceNode.m
++        src/AVAudioSinkNode.m
+         src/AVAudioChannelLayout.m
+         src/AVSpeechSynthesis.m
+         src/AVAudioRoutingArbiter.m
+diff --git a/src/frameworks/AVFAudio/include/AVFAudio/AVAudioSinkNode.h b/src/frameworks/AVFAudio/include/AVFAudio/AVAudioSinkNode.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..403d68a49400ecc2f9f4a1f796e7e6486d8d989e
+--- /dev/null
++++ b/src/frameworks/AVFAudio/include/AVFAudio/AVAudioSinkNode.h
+@@ -0,0 +1,41 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Darling Developers
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#ifndef AVFAUDIO_AVAUDIOSINKNODE_H
++#define AVFAUDIO_AVAUDIOSINKNODE_H
++
++#import <Foundation/Foundation.h>
++#import <CoreAudio/CoreAudioTypes.h>
++#import <AVFAudio/AVAudioTypes.h>
++#import <AVFAudio/AVAudioNode.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++typedef OSStatus (^AVAudioSinkNodeReceiverBlock)(const AudioTimeStamp *timestamp, AVAudioFrameCount frameCount,
++	const AudioBufferList *inputData);
++
++@interface AVAudioSinkNode : AVAudioNode
++
++- (instancetype)initWithReceiverBlock:(AVAudioSinkNodeReceiverBlock)block;
++
++@end
++
++NS_ASSUME_NONNULL_END
++
++#endif
+diff --git a/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h b/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h
+index c9a4c04c76c003e0c02fa373f4043288f275044f..4de7f2fb5c6eda4deeda294c06e378b5d04bc490 100644
+--- a/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h
++++ b/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h
+@@ -84,6 +84,7 @@
+ #import <AVFAudio/AVAudioUnit.h>
+ #import <AVFAudio/AVAudioEngine.h>
+ #import <AVFAudio/AVAudioSourceNode.h>
++#import <AVFAudio/AVAudioSinkNode.h>
+ #import <AVFAudio/AVAudioChannelLayout.h>
+ #import <AVFAudio/AVAudioRoutingArbiter.h>
+ 
+diff --git a/src/frameworks/AVFAudio/src/AVAudioSinkNode.m b/src/frameworks/AVFAudio/src/AVAudioSinkNode.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..5167e37737c0572327155977ea802b5d9deedec2
+--- /dev/null
++++ b/src/frameworks/AVFAudio/src/AVAudioSinkNode.m
+@@ -0,0 +1,48 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Darling Developers
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <AVFAudio/AVAudioSinkNode.h>
++#import "AVAudioNodeInternal.h"
++#include <Block.h>
++#include <os/log.h>
++
++// A node that hands an engine's input to a block. INCOMPLETE: AVAudioEngine has no input chain yet, so the block is kept
++// but never called; an application that records through it gets no sound, which is logged.
++@implementation AVAudioSinkNode
++{
++	AVAudioSinkNodeReceiverBlock _receiverBlock;
++}
++
++- (instancetype)initWithReceiverBlock:(AVAudioSinkNodeReceiverBlock)block
++{
++	if (!(self = [super init]))
++		return nil;
++	_receiverBlock = Block_copy(block);
++	os_log(OS_LOG_DEFAULT, "AVAudioSinkNode: audio input through AVAudioEngine is not implemented; the receiver block will not be called");
++	return self;
++}
++
++- (void)dealloc
++{
++	if (_receiverBlock)
++		Block_release(_receiverBlock);
++	[super dealloc];
++}
++
++@end
+diff --git a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h b/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
+index 9eba0797fb53d389d7645f51b25293a5bd74349f..8534cc7244b27caee8c984e60acd6dba1070dcdc 100644
+--- a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
++++ b/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
+@@ -20,6 +20,13 @@
+ #import <Foundation/Foundation.h>
+ #import <AuthenticationServices/ASAuthorization.h>
+ 
++typedef NSString *ASAuthorizationOpenIDOperation NS_TYPED_EXTENSIBLE_ENUM;
++
++extern ASAuthorizationOpenIDOperation const ASAuthorizationOperationImplicit;
++extern ASAuthorizationOpenIDOperation const ASAuthorizationOperationLogin;
++extern ASAuthorizationOpenIDOperation const ASAuthorizationOperationRefresh;
++extern ASAuthorizationOpenIDOperation const ASAuthorizationOperationLogout;
++
+ @interface ASAuthorizationOpenIDRequest : NSObject
+ 
+ @end
+diff --git a/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m b/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m
+index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb930e4be90 100644
+--- a/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m
++++ b/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m
+@@ -20,6 +20,12 @@
+ #import <AuthenticationServices/ASAuthorizationOpenIDRequest.h>
+ #import <darling-stub-forwarding.h>
+ 
++// GUESS: the documentation gives no values; clients pass the constants on and do not look at them.
++ASAuthorizationOpenIDOperation const ASAuthorizationOperationImplicit = @"implicit";
++ASAuthorizationOpenIDOperation const ASAuthorizationOperationLogin = @"login";
++ASAuthorizationOpenIDOperation const ASAuthorizationOperationRefresh = @"refresh";
++ASAuthorizationOpenIDOperation const ASAuthorizationOperationLogout = @"logout";
++
+ @implementation ASAuthorizationOpenIDRequest
+ 
+ - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+diff --git a/src/frameworks/CoreDisplay/CMakeLists.txt b/src/frameworks/CoreDisplay/CMakeLists.txt
+index b36a94d0fc1d708e5ba4974228c9b2f28cce2c00..b819a5cdd7056a13e509476d93b78e01e9fd5569 100644
+--- a/src/frameworks/CoreDisplay/CMakeLists.txt
++++ b/src/frameworks/CoreDisplay/CMakeLists.txt
+@@ -16,4 +16,5 @@ add_framework(CoreDisplay
+ 	DEPENDENCIES
+ 		system
+ 		CoreFoundation
++		CoreGraphics
+ )
+diff --git a/src/frameworks/CoreDisplay/src/CoreDisplay.c b/src/frameworks/CoreDisplay/src/CoreDisplay.c
+index 84cde16501fcca884c36f857607632333357690e..4b15640420ff467b6ed4ab989bb5a5f76ff1650e 100644
+--- a/src/frameworks/CoreDisplay/src/CoreDisplay.c
++++ b/src/frameworks/CoreDisplay/src/CoreDisplay.c
+@@ -17,6 +17,37 @@
+  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
+-// This framework only needs to exist so that images that link it load. It
+-// exports no symbols; a bind to a symbol that is missing still fails at load
+-// time.
++// Undocumented framework: only what open source programs publicly show the use of. A bind to a symbol that is missing
++// still fails at load time.
++
++#include <CoreFoundation/CoreFoundation.h>
++#include <CoreGraphics/CGDirectDisplay.h>
++
++static void setNumber(CFMutableDictionaryRef info, CFStringRef key, uint32_t value)
++{
++	int64_t wide = value;
++	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &wide);
++
++	CFDictionarySetValue(info, key, number);
++	CFRelease(number);
++}
++
++// What IOKit's IODisplayCreateInfoDictionary says about a display, by its ID. The keys are those of
++// IOKit/graphics/IOGraphicsTypes.h. DisplayProductName is left out, as it is for a display without a name.
++CFDictionaryRef CoreDisplay_DisplayCreateInfoDictionary(CGDirectDisplayID display)
++{
++	CFMutableDictionaryRef info;
++	CGSize size;
++
++	if (CGDisplayBounds(display).size.width <= 0)
++		return NULL;
++
++	info = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++	setNumber(info, CFSTR("DisplayVendorID"), CGDisplayVendorNumber(display));
++	setNumber(info, CFSTR("DisplayProductID"), CGDisplayModelNumber(display));
++	setNumber(info, CFSTR("DisplaySerialNumber"), CGDisplaySerialNumber(display));
++	size = CGDisplayScreenSize(display);
++	setNumber(info, CFSTR("DisplayHorizontalImageSize"), (uint32_t)(size.width + 0.5));
++	setNumber(info, CFSTR("DisplayVerticalImageSize"), (uint32_t)(size.height + 0.5));
++	return info;
++}
+diff --git a/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c b/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c
+index 53b3fc36570f3746c8f3c4018048b3696d8a8302..e9484215eb41bb2e5da09a4f9a7106cb1afd0bb7 100644
+--- a/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c
++++ b/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c
+@@ -31,3 +31,9 @@ Boolean _CSBackupServerIsActive(void) {
+ void _CSBackupServerProxyCancelBackup(void* proxy) {
+ 	// no backup can be running
+ };
++
++// The space that deleting purgeable files (local snapshots, caches macOS manages) would free. Nothing here is purgeable.
++int64_t CSDiskSpaceGetRecoveryEstimate(CFURLRef volume);
++int64_t CSDiskSpaceGetRecoveryEstimate(CFURLRef volume) {
++	return 0;
++};
+diff --git a/src/frameworks/CoreServices/src/FSEvents/FSEvents.m b/src/frameworks/CoreServices/src/FSEvents/FSEvents.m
+index 4440f94e77aa06372e880eb2d0ce36e00a7bd850..cbce7a8fe6556e7d200a24b28d67d4de73f4cdf1 100644
+--- a/src/frameworks/CoreServices/src/FSEvents/FSEvents.m
++++ b/src/frameworks/CoreServices/src/FSEvents/FSEvents.m
+@@ -148,6 +148,14 @@ void FSEventStreamSetDispatchQueue(FSEventStreamRef streamRef, dispatch_queue_t
+ 	[((FSEventsImpl*) streamRef) setDispatchQueue: q];
+ }
+ 
++// Not declared in FSEvents.h, which nearly every file includes: the next change to it should add this.
++extern Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude);
++
++Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude)
++{
++	return [((FSEventsImpl*) streamRef) setExclusionPaths: (NSArray*) pathsToExclude];
++}
++
+ Boolean FSEventStreamStart(FSEventStreamRef streamRef)
+ {
+ 	[((FSEventsImpl*) streamRef) start];
+diff --git a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h
+index 16f0c66609902b85c78392ef20d56a48f45704a5..1499d5e299437b32e3a258f7c9aa17f7a9125238 100644
+--- a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h
++++ b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h
+@@ -66,6 +66,7 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
+ 	NSMutableArray* _pathArray;
+ 	FSEventStreamEventFlags* _flagArray;
+ 	FSEventStreamEventId* _idArray;
++	NSArray* _exclusionPaths;
+ }
+ 
+ // With a device, pathsToWatch are relative to the root of the volume mounted at mountPath, and so are
+@@ -80,6 +81,8 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
+ 					callback:(FSEventStreamCallback)callback;
+ -(NSArray*)copyPathsToWatch;
+ -(dev_t)deviceBeingWatched;
++// Replaces the directories no event is reported for. false for more than kernel FSEvents takes (8).
++-(bool)setExclusionPaths:(NSArray*)paths;
+ 
+ -(void)setDispatchQueue:(dispatch_queue_t)queue;
+ -(void)scheduleWithRunLoop:(CFRunLoopRef)rl
+diff --git a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m
+index 94d4cc88877cc16ebad30efdf2fdb61410533e49..35b087aefd1aaab307c57230bbfc292089b821b8 100644
+--- a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m
++++ b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m
+@@ -220,6 +220,7 @@ static void closeFdHandler(void* context)
+ 	[_chainWds release];
+ 	[_roots release];
+ 	[_mountPath release];
++	[_exclusionPaths release];
+ 	free(_flagArray);
+ 	free(_idArray);
+ 
+@@ -540,9 +541,45 @@ static void closeFdHandler(void* context)
+ 					eventID: doneID];
+ }
+ 
++-(bool)setExclusionPaths:(NSArray*)paths
++{
++	if ([paths count] > 8)
++		return false;
++
++	// Events have resolved paths, as the kernel's do, so a link in an excluded path is resolved as well.
++	NSMutableArray* resolved = [[NSMutableArray alloc] initWithCapacity: [paths count]];
++	for (NSString* path in paths)
++	{
++		char* real = realpath([path fileSystemRepresentation], NULL);
++		[resolved addObject: real != NULL ? [NSString stringWithUTF8String: real] : path];
++		free(real);
++	}
++	@synchronized (self)
++	{
++		[_exclusionPaths release];
++		_exclusionPaths = resolved;
++	}
++	return true;
++}
++
++-(bool)_isExcludedPath:(NSString*)path
++{
++	@synchronized (self)
++	{
++		for (NSString* excluded in _exclusionPaths)
++		{
++			if ([path isEqualToString: excluded] || [path hasPrefix: [excluded stringByAppendingString: @"/"]])
++				return true;
++		}
++	}
++	return false;
++}
++
+ -(void)_queueEventForPath:(NSString*)path
+ 					flags:(FSEventStreamEventFlags)flags
+ {
++	if ([self _isExcludedPath: path])
++		return;
+ 	[self _queueEventForPath: [self _pathRelativeToMount: path]
+ 					flags: flags
+ 					eventID: _FSEventsAllocateEventID()];
+diff --git a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
+index 559b82c37dca4f537ba1ce3e885b0c2c1d0858ac..f7635343278fd8f050f9d1868f5cda64accc3a79 100644
+--- a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
++++ b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
+@@ -265,6 +265,16 @@ void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks *callbacks);
+ bool _IOSurfaceGetDMABuf(IOSurfaceRef surface, size_t planeIndex, _IOSurfaceDMABuf *buffer);
+ void _IOSurfaceGPUDidWrite(IOSurfaceRef surface);
+ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef surface);
++// A GPU API that knows when its work finishes takes a ticket for each surface
++// the work writes as it submits it, and gives the ticket back once the work has
++// finished and been reported with the calls above. In between, a lock in any
++// process waits, for at most a second. Work that is refused gives its ticket
++// back as well.
++uint64_t _IOSurfaceGPUWriteSubmitted(IOSurfaceRef surface);
++void _IOSurfaceGPUWriteFinished(IOSurfaceRef surface, uint64_t ticket);
++// Runs the writeback callbacks if another process may read the surface's memory.
++// For the thread that is about to give a ticket back; it does not wait for it.
++void _IOSurfaceWriteBackShared(IOSurfaceRef surface);
+ // A number that changes when a write to the surface's memory ends: at the
+ // unlock of a CPU write, and when GPU rendering has reached the memory, in
+ // any process. (The seed changes when the lock for writing is taken.) A GPU
+diff --git a/src/frameworks/IOSurface/src/IOSurfaceObjC.m b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
+index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb2130b110b9 100644
+--- a/src/frameworks/IOSurface/src/IOSurfaceObjC.m
++++ b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
+@@ -105,6 +105,11 @@ struct SharedHeader
+ 	_Atomic uint64_t attachmentsOffset;
+ 	// Bulk metadata occupies previously zeroed space in the header page.
+ 	uint8_t bulkAttachments[kBulkAttachmentSize];
++	// Tickets of the GPU work that writes the surface, in every process: the
++	// last one given out when work was submitted, and the last one whose work
++	// has finished (see _IOSurfaceGPUWriteSubmitted).
++	_Atomic uint64_t gpuWritesSubmitted;
++	_Atomic uint64_t gpuWritesFinished;
+ };
+ 
+ _Static_assert(offsetof(struct SharedHeader, planes) == 40, "shared header layout");
+@@ -112,6 +117,7 @@ _Static_assert(offsetof(struct SharedHeader, cpuVersion) == 432, "shared header
+ _Static_assert(offsetof(struct SharedHeader, memoryProcesses) == 456, "shared header layout");
+ _Static_assert(offsetof(struct SharedHeader, attachmentsOffset) == 464, "shared header layout");
+ _Static_assert(offsetof(struct SharedHeader, bulkAttachments) == 472, "shared header layout");
++_Static_assert(offsetof(struct SharedHeader, gpuWritesSubmitted) == 608, "shared header layout");
+ 
+ typedef struct
+ {
+@@ -546,6 +552,33 @@ static void raiseVersion(_Atomic uint64_t* version, uint64_t value)
+ 		;
+ }
+ 
++// Set while this thread copies finished GPU work into the memory, before that
++// work's ticket is marked as finished.
++static __thread bool t_inSharedWriteback;
++
++// Waits for the GPU work that writes the surface and was submitted before this
++// call, in any process: a lock sees that work, and the process that shows a
++// surface is often not the one that draws it (Chromium's GPU process). The
++// callbacks only know the work of their own process.
++static void waitForGPUWrites(struct SharedHeader* shared)
++{
++	uint64_t ticket = atomic_load(&shared->gpuWritesSubmitted);
++	if (atomic_load(&shared->gpuWritesFinished) >= ticket || t_inSharedWriteback)
++		return;
++	uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + NSEC_PER_SEC;
++	while (atomic_load(&shared->gpuWritesFinished) < ticket)
++	{
++		if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= deadline)
++		{
++			// The process that submitted it is gone or stuck. Later locks do
++			// not wait for the same work again.
++			raiseVersion(&shared->gpuWritesFinished, ticket);
++			return;
++		}
++		usleep(50);
++	}
++}
++
+ // Makes *version the newest of the two versions, and returns it.
+ static uint64_t bumpVersion(struct SharedHeader* shared, _Atomic uint64_t* version)
+ {
+@@ -2156,6 +2189,8 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
+ 		return kIOReturnCannotLock;
+ 	// CPU access sees the GPU work submitted before the lock.
+ 	writeBackGPUContents(self, data->shared, avoidSync);
++	if (!t_inGPUWriteback)
++		waitForGPUWrites(data->shared);
+ 
+ 	struct _IOSurfaceLockUnlock args = {
+ 		.surfaceID = data->surface->surfaceID,
+@@ -2313,6 +2348,7 @@ static void finishGPUContents(IOSurface* surface)
+ 			callbacks->finish((IOSurfaceRef) surface);
+ 	}
+ 	t_inGPUWriteback = false;
++	waitForGPUWrites(((ImplData*) surface->_impl)->shared);
+ }
+ 
+ // Says in words whether and why the surface has no DMA-BUF, and, in kind, what it
+@@ -2471,6 +2507,32 @@ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef buffer)
+ 	atomic_fetch_add(&data->shared->seed, 1);
+ }
+ 
++uint64_t _IOSurfaceGPUWriteSubmitted(IOSurfaceRef buffer)
++{
++	if (!buffer)
++		return 0;
++	ImplData* data = (ImplData*) ((IOSurface*) buffer)->_impl;
++	return atomic_fetch_add(&data->shared->gpuWritesSubmitted, 1) + 1;
++}
++
++void _IOSurfaceGPUWriteFinished(IOSurfaceRef buffer, uint64_t ticket)
++{
++	if (!buffer)
++		return;
++	ImplData* data = (ImplData*) ((IOSurface*) buffer)->_impl;
++	raiseVersion(&data->shared->gpuWritesFinished, ticket);
++}
++
++void _IOSurfaceWriteBackShared(IOSurfaceRef buffer)
++{
++	if (!_IOSurfaceIsShared(buffer))
++		return;
++	t_inSharedWriteback = true;
++	if (IOSurfaceLock(buffer, kIOSurfaceLockReadOnly, NULL) == kIOReturnSuccess)
++		IOSurfaceUnlock(buffer, kIOSurfaceLockReadOnly, NULL);
++	t_inSharedWriteback = false;
++}
++
+ uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
+ {
+ 	if (!buffer)
+diff --git a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
+index 5b101412355d7ea69d3af27b482999f42d90696e..7c5d1290cfe161ab8769614b1c5369ef3793ca9f 100644
+--- a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
++++ b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
+@@ -186,6 +186,12 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
+ @property(readonly) NSTimeInterval positionTime;
+ @end
+ 
++@interface MPChangePlaybackRateCommandEvent : MPRemoteCommandEvent {
++    float _playbackRate;
++}
++@property(readonly) float playbackRate;
++@end
++
+ @interface MPSkipIntervalCommandEvent : MPRemoteCommandEvent {
+     NSTimeInterval _interval;
+ }
+diff --git a/src/frameworks/MediaPlayer/src/MediaPlayer.m b/src/frameworks/MediaPlayer/src/MediaPlayer.m
+index 0238c5a9f67944a112fad82fee6013e77d9ca8a5..9bebef8bcae789428e3b88f19e2f57b3b373599c 100644
+--- a/src/frameworks/MediaPlayer/src/MediaPlayer.m
++++ b/src/frameworks/MediaPlayer/src/MediaPlayer.m
+@@ -702,6 +702,13 @@ static void MPMediaRemoteAtExit(void) {
+ 
+ @end
+ 
++// The desktop's side of the now-playing service sends no rate command, so none of these is delivered.
++@implementation MPChangePlaybackRateCommandEvent
++
++@synthesize playbackRate = _playbackRate;
++
++@end
++
+ @implementation MPSkipIntervalCommandEvent
+ 
+ @synthesize interval = _interval;
+diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
+index f1255f0579d1346437254dfb0df65d18c31f65c4..712ca09dcac6bf5b99a882ee8b0af629742a60d9 100644
+--- a/src/frameworks/OpenGL/OpenGL.c
++++ b/src/frameworks/OpenGL/OpenGL.c
+@@ -2477,14 +2477,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+     int attr_idx = 0;
+     GLint profile = 0;
+     if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
+-        if (profile == kCGLOGLPVersion_3_2_Core) {
+-            context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
+-            context_attribs[attr_idx++] = 3;
+-            context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
+-            context_attribs[attr_idx++] = 2;
+-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
+-            context_attribs[attr_idx++] = EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT;
+-        } else if (profile == kCGLOGLPVersion_GL4_Core) {
++        if (profile == kCGLOGLPVersion_3_2_Core || profile == kCGLOGLPVersion_GL4_Core) {
+             context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
+             context_attribs[attr_idx++] = 4;
+             context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
+@@ -2501,6 +2494,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+     // and a share context the new one cannot share with is an error.
+     EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
+                                                 egl_share, attr_idx > 0 ? context_attribs : NULL);
++    // A 3.2 core request gets the newest core version (see currentProfileStrings). Mesa answers one that way by itself,
++    // but NVIDIA's driver returns exactly the version asked for, and applications then call 3.3 and 4.1 functions that
++    // they take for granted on a Mac. So 4.1 is asked for first, and 3.2 only when the host has no 4.1.
++    if (egl_context == EGL_NO_CONTEXT && profile == kCGLOGLPVersion_3_2_Core) {
++        context_attribs[1] = 3;
++        context_attribs[3] = 2;
++        egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
++                                         egl_share, context_attribs);
++    }
+     if (egl_context == EGL_NO_CONTEXT) {
+         return egl_share != EGL_NO_CONTEXT ? kCGLBadMatch : kCGLBadContext;
+     }
+@@ -3712,6 +3714,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
+     return strings;
+ }
+ 
++int _CGLHostHasExtension(const char *name) {
++    if (!CGLGetCurrentContext())
++        return -1;
++    // A core context has only the indexed list and a legacy one before OpenGL 3.0 only the string. The query a context
++    // does not have raises an error there, so the one that fits the profile is asked, not both.
++    struct cgl_profile_strings *strings = currentProfileStrings();
++    if (!strings)
++        return -1;
++    if (!strings->core) {
++        const char *list = (const char *) host_glGetString(GL_EXTENSIONS);
++        return list ? has_extension(list, name) : -1;
++    }
++    GLint count = 0;
++    host_glGetIntegerv(GL_NUM_EXTENSIONS, &count);
++    for (GLint i = 0; i < count; i++) {
++        const char *have = (const char *) host_glGetStringi(GL_EXTENSIONS, i);
++        if (have && strcmp(have, name) == 0)
++            return 1;
++    }
++    return count > 0 ? 0 : -1;
++}
++
+ const GLubyte *override_glGetString(GLenum name) {
+     if (name == GL_VERSION || name == GL_SHADING_LANGUAGE_VERSION || name == GL_EXTENSIONS) {
+         struct cgl_profile_strings *strings = currentProfileStrings();
+diff --git a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
+index 1b04d6ace782f9939240129a6ed535f21d835962..1bd46e504636c22cb1b8b7a9911746db41ea479c 100644
+--- a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
++++ b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
+@@ -60,6 +60,10 @@ CGL_EXPORT CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface);
+ CGL_EXPORT CGLError _CGLSetViewport(CGLContextObj context, GLsizei width, GLsizei height);
+ // CGLSetFullScreenOnDisplay, also in the ppc slice, where that function is not API (it is Mac OS X 10.6's): AGL
+ // attaches a context to the display it captured.
++// Whether the host driver's current context has an extension. glGetString and glGetStringi answer with the extensions a Mac
++// lists, which leave out the ones Darling's own frameworks use to share memory with Vulkan. Returns -1 when no context
++// is current.
++CGL_EXPORT int _CGLHostHasExtension(const char *name);
+ CGL_EXPORT CGLError _CGLSetFullScreenOnDisplay(CGLContextObj context, GLuint displayMask);
+ CGL_EXPORT CGLError _CGLTexImageDrawable(CGLContextObj context, GLenum target, GLenum internalFormat, CGLContextObj source);
+ CGLContextObj CGWindowContextCreate(CGSConnectionID cid, CGSWindowID wid, CFDictionaryRef options);
+diff --git a/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt b/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt
+index 2df245c00fd18238ceb3d2b5a5123652112f5c95..f77e4d6d33ef5f55e04dd0ad9650edf81e3fe443 100644
+--- a/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt
++++ b/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt
+@@ -29,6 +29,7 @@ add_framework(QuickLookUI
+ 		src/QLPreviewItem.m
+ 		src/QLPreviewMenuItem.m
+ 		src/QLPreviewPanel.m
++		src/QLPreviewReply.m
+ 		src/QLPreviewView.m
+ 		src/QLSeamlessDocumentOpener.m
+ 
+diff --git a/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b29c7aa11f6b57bcc34cfbe1ea1000d12b60d59
+--- /dev/null
++++ b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h
+@@ -0,0 +1,77 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#ifndef _QLPREVIEWREPLY_H_
++#define _QLPREVIEWREPLY_H_
++
++#import <CoreGraphics/CoreGraphics.h>
++#import <Foundation/Foundation.h>
++
++@class PDFDocument, QLPreviewReply, UTType;
++
++NS_ASSUME_NONNULL_BEGIN
++
++// A file that an HTML preview refers to as cid:identifier
++@interface QLPreviewReplyAttachment : NSObject {
++    NSData *_data;
++    UTType *_contentType;
++}
++@property(readonly) NSData *data;
++@property(readonly) UTType *contentType;
++- (instancetype) initWithData: (NSData *) data contentType: (UTType *) contentType;
++@end
++
++// What a preview extension answers a request with
++@interface QLPreviewReply : NSObject {
++    NSStringEncoding _stringEncoding;
++    NSDictionary *_attachments;
++    NSString *_title;
++    CGSize _size;
++    BOOL _isBitmap;
++    NSURL *_fileURL;
++    UTType *_contentType;
++    id _block;
++}
++@property(nonatomic) NSStringEncoding stringEncoding;
++@property(nonatomic, copy) NSDictionary<NSString *, QLPreviewReplyAttachment *> *attachments;
++@property(nonatomic, copy) NSString *title;
++- (instancetype) initWithContextSize: (CGSize) contextSize
++                            isBitmap: (BOOL) isBitmap
++                        drawingBlock: (BOOL (^)(CGContextRef context, QLPreviewReply *reply, NSError **error)) drawingBlock;
++- (instancetype) initWithFileURL: (NSURL *) fileURL;
++- (instancetype) initWithDataOfContentType: (UTType *) contentType
++                               contentSize: (CGSize) contentSize
++                         dataCreationBlock: (NSData *_Nullable (^)(QLPreviewReply *reply, NSError **error)) dataCreationBlock;
++- (instancetype) initForPDFWithPageSize: (CGSize) defaultPageSize
++                  documentCreationBlock: (PDFDocument *_Nullable (^)(QLPreviewReply *reply, NSError **error)) documentCreationBlock;
++@end
++
++@interface QLFilePreviewRequest : NSObject {
++    NSURL *_fileURL;
++}
++@property(nonatomic, readonly) NSURL *fileURL;
++@end
++
++// The principal class of a data-based preview extension
++@interface QLPreviewProvider : NSObject
++@end
++
++NS_ASSUME_NONNULL_END
++
++#endif
+diff --git a/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QuickLookUI.h b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QuickLookUI.h
+index 741a2e2466e2231d3d6574e60df4d8df1d30b1d8..049af36d82649a1cf6894dc3c692f0eb87f328a7 100644
+--- a/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QuickLookUI.h
++++ b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QuickLookUI.h
+@@ -22,6 +22,7 @@
+ 
+ #import <QuickLookUI/QLPreviewItem.h>
+ #import <QuickLookUI/QLPreviewPanel.h>
++#import <QuickLookUI/QLPreviewReply.h>
+ #import <QuickLookUI/QLPreviewView.h>
+ 
+ #endif
+diff --git a/src/frameworks/Quartz/QuickLookUI/src/QLPreviewReply.m b/src/frameworks/Quartz/QuickLookUI/src/QLPreviewReply.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..6badab2be41918141ea0c089ee4e5d3a19cd98e7
+--- /dev/null
++++ b/src/frameworks/Quartz/QuickLookUI/src/QLPreviewReply.m
+@@ -0,0 +1,126 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <QuickLookUI/QLPreviewReply.h>
++
++// The objects a preview extension makes. Nothing starts such extensions, so replies are stored but never drawn.
++
++@implementation QLPreviewReplyAttachment
++
++@synthesize data = _data;
++@synthesize contentType = _contentType;
++
++- (instancetype) initWithData: (NSData *) data contentType: (UTType *) contentType {
++    self = [super init];
++    if (self) {
++        _data = [data copy];
++        _contentType = [(id) contentType retain];
++    }
++    return self;
++}
++
++- (void) dealloc {
++    [_data release];
++    [(id) _contentType release];
++    [super dealloc];
++}
++
++@end
++
++@implementation QLPreviewReply
++
++@synthesize stringEncoding = _stringEncoding;
++@synthesize attachments = _attachments;
++@synthesize title = _title;
++
++- (instancetype) init {
++    self = [super init];
++    if (self) {
++        _stringEncoding = NSUTF8StringEncoding;
++        _attachments = [NSDictionary new];
++        _title = @"";
++    }
++    return self;
++}
++
++- (instancetype) initWithContextSize: (CGSize) contextSize
++                            isBitmap: (BOOL) isBitmap
++                        drawingBlock: (BOOL (^)(CGContextRef, QLPreviewReply *, NSError **)) drawingBlock {
++    self = [self init];
++    if (self) {
++        _size = contextSize;
++        _isBitmap = isBitmap;
++        _block = [drawingBlock copy];
++    }
++    return self;
++}
++
++- (instancetype) initWithFileURL: (NSURL *) fileURL {
++    self = [self init];
++    if (self)
++        _fileURL = [fileURL copy];
++    return self;
++}
++
++- (instancetype) initWithDataOfContentType: (UTType *) contentType
++                               contentSize: (CGSize) contentSize
++                         dataCreationBlock: (NSData * (^)(QLPreviewReply *, NSError **) ) dataCreationBlock {
++    self = [self init];
++    if (self) {
++        _contentType = [(id) contentType retain];
++        _size = contentSize;
++        _block = [dataCreationBlock copy];
++    }
++    return self;
++}
++
++- (instancetype) initForPDFWithPageSize: (CGSize) defaultPageSize
++                  documentCreationBlock: (PDFDocument * (^)(QLPreviewReply *, NSError **) ) documentCreationBlock {
++    self = [self init];
++    if (self) {
++        _size = defaultPageSize;
++        _block = [documentCreationBlock copy];
++    }
++    return self;
++}
++
++- (void) dealloc {
++    [_attachments release];
++    [_title release];
++    [_fileURL release];
++    [(id) _contentType release];
++    [_block release];
++    [super dealloc];
++}
++
++@end
++
++@implementation QLFilePreviewRequest
++
++@synthesize fileURL = _fileURL;
++
++- (void) dealloc {
++    [_fileURL release];
++    [super dealloc];
++}
++
++@end
++
++@implementation QLPreviewProvider
++@end
+diff --git a/src/frameworks/SafariServices/CMakeLists.txt b/src/frameworks/SafariServices/CMakeLists.txt
+index df0dfda0396a2d36c4482231fd8c766ce442288d..dcea74dfa9d65e33452edef820e6f8c094587bc7 100644
+--- a/src/frameworks/SafariServices/CMakeLists.txt
++++ b/src/frameworks/SafariServices/CMakeLists.txt
+@@ -19,6 +19,7 @@ add_framework(SafariServices
+     VERSION ${FRAMEWORK_VERSION}
+ 
+     SOURCES
++        src/SFSafariApplication.m
+         src/SFUniversalLink.m
+ 
+     DEPENDENCIES
+diff --git a/src/frameworks/SafariServices/include/SafariServices/SFSafariApplication.h b/src/frameworks/SafariServices/include/SafariServices/SFSafariApplication.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..b241147a2581f2a42a2a5209f767cdfc54ffaf55
+--- /dev/null
++++ b/src/frameworks/SafariServices/include/SafariServices/SFSafariApplication.h
+@@ -0,0 +1,87 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#ifndef _SFSafariApplication_H_
++#define _SFSafariApplication_H_
++
++#import <Foundation/Foundation.h>
++
++@class NSRunningApplication, NSViewController;
++
++NS_ASSUME_NONNULL_BEGIN
++
++FOUNDATION_EXPORT NSString *const SFErrorDomain;
++
++typedef NS_ENUM(NSInteger, SFErrorCode) {
++	SFErrorNoExtensionFound = 1,
++	SFErrorNoAttachmentFound = 2,
++	SFErrorLoadingInterrupted = 3,
++};
++
++// Handles to parts of the browser. There is no Safari, so nothing makes one.
++@interface SFSafariWindow : NSObject
++- (instancetype)init NS_UNAVAILABLE;
++@end
++
++@interface SFSafariTab : NSObject
++- (instancetype)init NS_UNAVAILABLE;
++@end
++
++@interface SFSafariPage : NSObject
++- (instancetype)init NS_UNAVAILABLE;
++@end
++
++@interface SFSafariToolbarItem : NSObject
++- (instancetype)init NS_UNAVAILABLE;
++@end
++
++@interface SFSafariApplication : NSObject
+++ (void)getActiveWindowWithCompletionHandler:(void (^)(SFSafariWindow *_Nullable activeWindow))completionHandler;
+++ (void)getAllWindowsWithCompletionHandler:(void (^)(NSArray<SFSafariWindow *> *windows))completionHandler;
+++ (void)openWindowWithURL:(NSURL *)url completionHandler:(void (^_Nullable)(SFSafariWindow *_Nullable window))completionHandler;
+++ (void)setToolbarItemsNeedUpdate;
+++ (void)showPreferencesForExtensionWithIdentifier:(NSString *)identifier
++                                completionHandler:(void (^_Nullable)(NSError *_Nullable error))completionHandler;
+++ (void)dispatchMessageWithName:(NSString *)messageName
++        toExtensionWithIdentifier:(NSString *)identifier
++                         userInfo:(nullable NSDictionary<NSString *, id> *)userInfo
++                completionHandler:(void (^_Nullable)(NSError *_Nullable error))completionHandler;
+++ (void)getHostApplicationWithCompletionHandler:(void (^)(NSRunningApplication *_Nullable hostApplication))completionHandler;
++@end
++
++// The principal class of a Safari app extension; every method is an override point that Safari would call.
++@interface SFSafariExtensionHandler : NSObject
++- (void)messageReceivedWithName:(NSString *)messageName
++                       fromPage:(SFSafariPage *)page
++                       userInfo:(nullable NSDictionary<NSString *, id> *)userInfo;
++- (void)messageReceivedFromContainingAppWithName:(NSString *)messageName
++                                        userInfo:(nullable NSDictionary<NSString *, id> *)userInfo;
++- (void)toolbarItemClickedInWindow:(SFSafariWindow *)window;
++- (void)validateToolbarItemInWindow:(SFSafariWindow *)window
++                  validationHandler:(void (^)(BOOL enabled, NSString *_Nullable badgeText))validationHandler;
++- (void)contextMenuItemSelectedWithCommand:(NSString *)command
++                                    inPage:(SFSafariPage *)page
++                                  userInfo:(nullable NSDictionary<NSString *, id> *)userInfo;
++- (void)popoverWillShowInWindow:(SFSafariWindow *)window;
++- (void)popoverDidCloseInWindow:(SFSafariWindow *)window;
++@end
++
++NS_ASSUME_NONNULL_END
++
++#endif
+diff --git a/src/frameworks/SafariServices/include/SafariServices/SafariServices.h b/src/frameworks/SafariServices/include/SafariServices/SafariServices.h
+index ff053291a75303ee895abb1c7722d7036882393c..6cc2101532ca6d496f08f00b27e91596debaefca 100644
+--- a/src/frameworks/SafariServices/include/SafariServices/SafariServices.h
++++ b/src/frameworks/SafariServices/include/SafariServices/SafariServices.h
+@@ -20,6 +20,7 @@
+ #ifndef _SafariServices_H_
+ #define _SafariServices_H_
+ 
++#import <SafariServices/SFSafariApplication.h>
+ #import <SafariServices/SFUniversalLink.h>
+ 
+ #endif
+diff --git a/src/frameworks/SafariServices/src/SFSafariApplication.m b/src/frameworks/SafariServices/src/SFSafariApplication.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..feea08f461371deae7239392896798000ad90953
+--- /dev/null
++++ b/src/frameworks/SafariServices/src/SFSafariApplication.m
+@@ -0,0 +1,138 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <SafariServices/SFSafariApplication.h>
++
++/* There is no Safari on Darling: requests for its windows answer that there are none and requests that name an
++ * extension fail with the documented "no extension found". The handlers are called asynchronously on another
++ * thread, as documented for calls that go to another process. */
++
++// GUESS: the value is not documented.
++NSString *const SFErrorDomain = @"SFErrorDomain";
++
++@implementation SFSafariWindow
++@end
++
++@implementation SFSafariTab
++@end
++
++@implementation SFSafariPage
++@end
++
++@implementation SFSafariToolbarItem
++@end
++
++static void noExtension(void (^handler)(NSError *))
++{
++	if (handler != nil)
++		dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
++			handler([NSError errorWithDomain:SFErrorDomain code:SFErrorNoExtensionFound userInfo:nil]);
++		});
++}
++
++static void nothing(void (^handler)(id))
++{
++	if (handler != nil)
++		dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
++			handler(nil);
++		});
++}
++
++@implementation SFSafariApplication
++
+++ (void)getActiveWindowWithCompletionHandler:(void (^)(SFSafariWindow *))completionHandler
++{
++	nothing(completionHandler);
++}
++
+++ (void)getAllWindowsWithCompletionHandler:(void (^)(NSArray<SFSafariWindow *> *))completionHandler
++{
++	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
++		completionHandler([NSArray array]);
++	});
++}
++
+++ (void)openWindowWithURL:(NSURL *)url completionHandler:(void (^)(SFSafariWindow *))completionHandler
++{
++	nothing(completionHandler);
++}
++
+++ (void)setToolbarItemsNeedUpdate
++{
++}
++
+++ (void)showPreferencesForExtensionWithIdentifier:(NSString *)identifier
++                                completionHandler:(void (^)(NSError *))completionHandler
++{
++	noExtension(completionHandler);
++}
++
+++ (void)dispatchMessageWithName:(NSString *)messageName
++        toExtensionWithIdentifier:(NSString *)identifier
++                         userInfo:(NSDictionary<NSString *, id> *)userInfo
++                completionHandler:(void (^)(NSError *))completionHandler
++{
++	noExtension(completionHandler);
++}
++
+++ (void)getHostApplicationWithCompletionHandler:(void (^)(NSRunningApplication *))completionHandler
++{
++	nothing(completionHandler);
++}
++
++@end
++
++@implementation SFSafariExtensionHandler
++
++- (void)messageReceivedWithName:(NSString *)messageName
++                       fromPage:(SFSafariPage *)page
++                       userInfo:(NSDictionary<NSString *, id> *)userInfo
++{
++}
++
++- (void)messageReceivedFromContainingAppWithName:(NSString *)messageName
++                                        userInfo:(NSDictionary<NSString *, id> *)userInfo
++{
++}
++
++- (void)toolbarItemClickedInWindow:(SFSafariWindow *)window
++{
++}
++
++- (void)validateToolbarItemInWindow:(SFSafariWindow *)window
++                  validationHandler:(void (^)(BOOL enabled, NSString *badgeText))validationHandler
++{
++	validationHandler(YES, nil);
++}
++
++- (void)contextMenuItemSelectedWithCommand:(NSString *)command
++                                    inPage:(SFSafariPage *)page
++                                  userInfo:(NSDictionary<NSString *, id> *)userInfo
++{
++}
++
++- (void)popoverWillShowInWindow:(SFSafariWindow *)window
++{
++}
++
++- (void)popoverDidCloseInWindow:(SFSafariWindow *)window
++{
++}
++
++@end
+diff --git a/src/frameworks/WidgetKit/CMakeLists.txt b/src/frameworks/WidgetKit/CMakeLists.txt
+index 15519d389b8d36db7642e0477151c6f2f1cf7d83..2c36cd588b19802f86a6ac40de0f89593fee3499 100644
+--- a/src/frameworks/WidgetKit/CMakeLists.txt
++++ b/src/frameworks/WidgetKit/CMakeLists.txt
+@@ -7,16 +7,28 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+ 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
+ 	set(DARLING_SWIFT_RUNTIME_DIR "${DARLING_TOP_DIRECTORY}/src/external/swift")
+ 
++	# The widget definition side is written in terms of SwiftUI, which a build can lack (DARLING_BUILD_OPENSWIFTUI);
++	# WidgetCenter alone is built then. -package-name is SwiftUI's, for ContainerBackgroundPlacement.widget. The flags for importing SwiftUI are in the file external/swift writes for its tests.
++	set(widgetkit_definition)
++	set(widgetkit_swiftui)
++	set(widgetkit_flags -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap)
++	if (TARGET swiftSwiftUI)
++		set(widgetkit_definition src/WidgetDefinition.swift)
++		set(widgetkit_swiftui SwiftUI Combine)
++		set(widgetkit_flags -package-name darling_private_swiftui "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp")
++	endif()
+ 	add_darling_swift_library(WidgetKit
+ 		FRAMEWORK
+ 		SOURCES
+ 			src/WidgetKit.swift
++			${widgetkit_definition}
+ 		MODULES
+ 			Foundation
+ 			ObjectiveC
+ 			Darwin
++			${widgetkit_swiftui}
+ 		FLAGS
+-			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
++			${widgetkit_flags}
+ 		LINK_FLAGS
+ 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
+ 	)
+diff --git a/src/frameworks/WidgetKit/src/WidgetDefinition.swift b/src/frameworks/WidgetKit/src/WidgetDefinition.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2feb8221de498a69586a41deccdd837f677d06a
+--- /dev/null
++++ b/src/frameworks/WidgetKit/src/WidgetDefinition.swift
+@@ -0,0 +1,233 @@
++// The widget definition side of WidgetKit: timelines, their providers, and the configurations a widget's body returns,
++// from the public documentation. Nothing asks a provider for a timeline, because Darling has no widget host: a
++// configuration keeps what the program gave it, and a widget extension that is started ends as it does without a host.
++
++import Foundation
++@_exported import SwiftUI
++
++// MARK: - Timelines
++
++public struct TimelineEntryRelevance: Hashable, Codable, Sendable {
++    public var score: Float
++    public var duration: TimeInterval
++
++    public init(score: Float, duration: TimeInterval = 0) {
++        self.score = score
++        self.duration = duration
++    }
++}
++
++public protocol TimelineEntry {
++    var date: Date { get }
++    var relevance: TimelineEntryRelevance? { get }
++}
++
++extension TimelineEntry {
++    public var relevance: TimelineEntryRelevance? { nil }
++}
++
++public struct TimelineReloadPolicy: Equatable, Sendable {
++    private enum Storage: Equatable, Sendable {
++        case atEnd
++        case never
++        case after(Date)
++    }
++
++    private let storage: Storage
++
++    public static let atEnd = TimelineReloadPolicy(storage: .atEnd)
++    public static let never = TimelineReloadPolicy(storage: .never)
++    public static func after(_ date: Date) -> TimelineReloadPolicy { TimelineReloadPolicy(storage: .after(date)) }
++}
++
++public struct Timeline<EntryType: TimelineEntry> {
++    public let entries: [EntryType]
++    public let policy: TimelineReloadPolicy
++
++    public init(entries: [EntryType], policy: TimelineReloadPolicy) {
++        self.entries = entries
++        self.policy = policy
++    }
++}
++
++extension Timeline: Sendable where EntryType: Sendable {}
++
++// There is no public initializer: only a widget host makes contexts.
++public struct TimelineProviderContext {
++    @dynamicMemberLookup
++    public struct EnvironmentVariants {
++        let values: [EnvironmentValues]
++
++        public subscript<T>(dynamicMember keyPath: WritableKeyPath<EnvironmentValues, T>) -> [T]? {
++            values.isEmpty ? nil : values.map { $0[keyPath: keyPath] }
++        }
++    }
++
++    public let environmentVariants: EnvironmentVariants
++    public let family: WidgetFamily
++    public let isPreview: Bool
++    public let displaySize: CGSize
++}
++
++public struct WidgetRelevanceAttribute<Configuration> {
++    let configuration: Configuration?
++    let group: WidgetRelevanceGroup?
++
++    public init(configuration: Configuration, group: WidgetRelevanceGroup) {
++        self.configuration = configuration
++        self.group = group
++    }
++}
++
++public struct WidgetRelevanceGroup: Hashable, Sendable {
++    private let name: String?
++
++    public static let automatic = WidgetRelevanceGroup(name: nil)
++    public static let ungrouped = WidgetRelevanceGroup(name: "")
++    public static func named(_ name: String) -> WidgetRelevanceGroup { WidgetRelevanceGroup(name: name) }
++}
++
++public struct WidgetRelevance<Configuration> {
++    let attributes: [WidgetRelevanceAttribute<Configuration>]
++
++    public init(_ attributes: [WidgetRelevanceAttribute<Configuration>]) {
++        self.attributes = attributes
++    }
++}
++
++public protocol TimelineProvider {
++    associatedtype Entry: TimelineEntry
++    typealias Context = TimelineProviderContext
++
++    func placeholder(in context: Context) -> Entry
++    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void)
++    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void)
++    func relevance() async -> WidgetRelevance<Void>
++}
++
++extension TimelineProvider {
++    public func relevance() async -> WidgetRelevance<Void> { WidgetRelevance([]) }
++}
++
++// MARK: - Configurations
++
++/// What the modifiers below set, for whoever reads a configuration; the counterpart of a view's environment.
++struct WidgetConfigurationSettings {
++    var displayName: Text?
++    var description: Text?
++    var families: [WidgetFamily]?
++    var contentMarginsDisabled = false
++    var backgroundRemovable = true
++    var backgroundSessionEvents: (matching: ((String) -> Bool)?, action: (String, @escaping () -> Void) -> Void)?
++}
++
++struct ModifiedWidgetConfiguration<Content: WidgetConfiguration>: WidgetConfiguration {
++    let content: Content
++    var settings = WidgetConfigurationSettings()
++
++    var body: Content { content }
++}
++
++extension WidgetConfiguration {
++    fileprivate func setting<T>(_ keyPath: WritableKeyPath<WidgetConfigurationSettings, T>, _ value: T) -> ModifiedWidgetConfiguration<Self> {
++        var modified = ModifiedWidgetConfiguration(content: self)
++        modified.settings[keyPath: keyPath] = value
++        return modified
++    }
++
++    public func configurationDisplayName(_ displayName: Text) -> some WidgetConfiguration { setting(\.displayName, displayName) }
++    public func configurationDisplayName(_ displayNameKey: LocalizedStringKey) -> some WidgetConfiguration { setting(\.displayName, Text(displayNameKey)) }
++    @_disfavoredOverload
++    public func configurationDisplayName<S: StringProtocol>(_ displayName: S) -> some WidgetConfiguration { setting(\.displayName, Text(displayName)) }
++
++    public func description(_ description: Text) -> some WidgetConfiguration { setting(\.description, description) }
++    public func description(_ descriptionKey: LocalizedStringKey) -> some WidgetConfiguration { setting(\.description, Text(descriptionKey)) }
++    @_disfavoredOverload
++    public func description<S: StringProtocol>(_ description: S) -> some WidgetConfiguration { setting(\.description, Text(description)) }
++
++    public func supportedFamilies(_ families: [WidgetFamily]) -> some WidgetConfiguration { setting(\.families, families) }
++
++    public func onBackgroundURLSessionEvents(
++        matching: ((String) -> Bool)? = nil,
++        _ urlSessionEvent: @escaping (_ identifier: String, _ completion: @escaping () -> Void) -> Void
++    ) -> some WidgetConfiguration { setting(\.backgroundSessionEvents, (matching, urlSessionEvent)) }
++
++    public func contentMarginsDisabled() -> some WidgetConfiguration { setting(\.contentMarginsDisabled, true) }
++    public func containerBackgroundRemovable(_ isRemovable: Bool = true) -> some WidgetConfiguration { setting(\.backgroundRemovable, isRemovable) }
++}
++
++public struct StaticConfiguration<Content: View>: WidgetConfiguration {
++    let kind: String
++    let provider: Any
++    let content: (Any) -> Content
++
++    public init<Provider: TimelineProvider>(
++        kind: String,
++        provider: Provider,
++        @ViewBuilder content: @escaping (Provider.Entry) -> Content
++    ) {
++        self.kind = kind
++        self.provider = provider
++        self.content = { content($0 as! Provider.Entry) }
++    }
++
++    public var body: some WidgetConfiguration { EmptyWidgetConfiguration() }
++}
++
++// MARK: - Entry points
++
++// What @main calls in a widget extension. An extension cannot do anything without the host that started it, and one
++// started by hand on a Mac ends too. GUESS: the exit status.
++private func runWithoutHost(_ type: Any.Type) -> Never {
++    NSLog("%@: no widget host is available to run this extension", String(reflecting: type))
++    exit(EXIT_FAILURE)
++}
++
++extension Widget {
++    public static func main() { runWithoutHost(Self.self) }
++}
++
++extension WidgetBundle {
++    public static func main() { runWithoutHost(Self.self) }
++}
++
++// MARK: - Views
++
++public struct WidgetRenderingMode: Equatable, CustomStringConvertible, Sendable {
++    public let description: String
++
++    public static let fullColor = WidgetRenderingMode(description: "fullColor")
++    public static let accented = WidgetRenderingMode(description: "accented")
++    public static let vibrant = WidgetRenderingMode(description: "vibrant")
++}
++
++private struct WidgetFamilyKey: EnvironmentKey { static let defaultValue = WidgetFamily.systemMedium }
++private struct WidgetRenderingModeKey: EnvironmentKey { static let defaultValue = WidgetRenderingMode.fullColor }
++private struct ShowsWidgetContainerBackgroundKey: EnvironmentKey { static let defaultValue = true }
++private struct WidgetContentMarginsKey: EnvironmentKey { static let defaultValue = EdgeInsets() }
++
++extension EnvironmentValues {
++    public var widgetFamily: WidgetFamily {
++        get { self[WidgetFamilyKey.self] }
++        set { self[WidgetFamilyKey.self] = newValue }
++    }
++
++    public var widgetRenderingMode: WidgetRenderingMode {
++        get { self[WidgetRenderingModeKey.self] }
++        set { self[WidgetRenderingModeKey.self] = newValue }
++    }
++
++    public var showsWidgetContainerBackground: Bool { self[ShowsWidgetContainerBackgroundKey.self] }
++
++    public var widgetContentMargins: EdgeInsets { self[WidgetContentMarginsKey.self] }
++}
++
++extension ContainerBackgroundPlacement {
++    public static var widget: ContainerBackgroundPlacement { ContainerBackgroundPlacement(.widget) }
++}
++
++extension View {
++    // Both act on the widget the view is in; a view elsewhere stays as it is.
++    public func widgetURL(_ url: URL?) -> some View { self }
++    public func widgetAccentable(_ accentable: Bool = true) -> some View { self }
++}
+diff --git a/src/frameworks/WidgetKit/src/WidgetKit.swift b/src/frameworks/WidgetKit/src/WidgetKit.swift
+index b23b1a6cf89834df6c1242e47c88fb1e887d02f0..1e88f9be08c2142ad00bd6e4ca80d515f57bf01e 100644
+--- a/src/frameworks/WidgetKit/src/WidgetKit.swift
++++ b/src/frameworks/WidgetKit/src/WidgetKit.swift
+@@ -3,7 +3,7 @@ import Foundation
+ // Darling has no widget host: no widget extension is ever installed, so the center knows no widgets. The reload
+ // requests and the invalidations have nothing to act on and return. The surface here is the part of the public
+ // WidgetKit API that an application drives through WidgetCenter (and the value types it returns); the widget
+-// definition side (Widget, TimelineProvider, the SwiftUI configuration types) is not provided.
++// definition side (TimelineProvider and the configuration types) is in WidgetDefinition.swift.
+ 
+ // The cases are the ones that exist on macOS; the raw values are the ones the real framework answers to
+ // init(rawValue:) (0 through 4, nil for any other).
+diff --git a/src/private-frameworks/CMakeLists.txt b/src/private-frameworks/CMakeLists.txt
+index 530bb79b5c07120605687191245bda6c5a1a0c51..248ee65dc2e82ad85fe3927ca89b53dda2ce406a 100644
+--- a/src/private-frameworks/CMakeLists.txt
++++ b/src/private-frameworks/CMakeLists.txt
+@@ -271,4 +271,5 @@ if (COMPONENT_gui)
+ 		darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
+ 	endif()
+ 	darling_add_unit(pfw-ConsoleKit ConsoleKit)
++	darling_add_unit(pfw-PIP PIP)
+ endif()
+diff --git a/src/private-frameworks/PIP/CMakeLists.txt b/src/private-frameworks/PIP/CMakeLists.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9734df680b64da93c14c5af6356cb42b81bfc52
+--- /dev/null
++++ b/src/private-frameworks/PIP/CMakeLists.txt
+@@ -0,0 +1,33 @@
++project(PIP)
++
++remove_sdk_framework(PIP PRIVATE)
++
++set(DYLIB_COMPAT_VERSION "1.0.0")
++set(DYLIB_CURRENT_VERSION "1.0.0")
++
++set(FRAMEWORK_VERSION "A")
++
++generate_sdk_framework(PIP
++	VERSION ${FRAMEWORK_VERSION}
++	HEADER "include/PIP"
++	PRIVATE
++)
++
++include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
++
++add_framework(PIP
++	FAT
++	CURRENT_VERSION
++	PRIVATE
++	VERSION ${FRAMEWORK_VERSION}
++
++	SOURCES
++		src/PIPViewController.m
++
++	DEPENDENCIES
++		system
++		objc
++		Foundation
++		AppKit
++		CoreGraphics
++)
+diff --git a/src/private-frameworks/PIP/include/PIP/PIP.h b/src/private-frameworks/PIP/include/PIP/PIP.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1e3ef910e5e71daf2cb90579b8ea5584aad54b9
+--- /dev/null
++++ b/src/private-frameworks/PIP/include/PIP/PIP.h
+@@ -0,0 +1,20 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <PIP/PIPViewController.h>
+diff --git a/src/private-frameworks/PIP/include/PIP/PIPViewController.h b/src/private-frameworks/PIP/include/PIP/PIPViewController.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..afd89d1b06c7d2e9ea96327fe095d3a1646e4f34
+--- /dev/null
++++ b/src/private-frameworks/PIP/include/PIP/PIPViewController.h
+@@ -0,0 +1,66 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#ifndef _PIPViewController_H_
++#define _PIPViewController_H_
++
++#import <AppKit/AppKit.h>
++
++// A private framework. This is the interface that open source clients declare for themselves: WebKit's
++// Source/WebCore/PAL/pal/spi/mac/PIPSPI.h and the video player IINA. Behaviour is what those clients rely on.
++
++@protocol PIPViewControllerDelegate;
++
++@interface PIPViewController : NSViewController {
++	id<PIPViewControllerDelegate> _delegate;
++	NSWindow *_replacementWindow;
++	NSRect _replacementRect;
++	bool _playing;
++	bool _userCanResize;
++	NSSize _aspectRatio;
++	NSPanel *_panel;
++	NSViewController *_content;
++	NSButton *_closeButton;
++	NSButton *_playButton;
++	BOOL _closing;
++}
++
++@property (nonatomic, assign) id<PIPViewControllerDelegate> delegate;
++@property (nonatomic, assign) NSWindow *replacementWindow;
++@property (nonatomic) NSRect replacementRect;
++@property (nonatomic) bool playing;
++@property (nonatomic) bool userCanResize;
++@property (nonatomic) NSSize aspectRatio;
++
++- (void)presentViewControllerAsPictureInPicture:(NSViewController *)viewController;
++- (void)dismissViewController:(NSViewController *)viewController;
++
++@end
++
++@protocol PIPViewControllerDelegate <NSObject>
++@optional
++- (BOOL)pipShouldClose:(PIPViewController *)pip;
++- (void)pipWillClose:(PIPViewController *)pip;
++- (void)pipDidClose:(PIPViewController *)pip;
++- (void)pipActionPlay:(PIPViewController *)pip;
++- (void)pipActionPause:(PIPViewController *)pip;
++- (void)pipActionStop:(PIPViewController *)pip;
++@end
++
++#endif
+diff --git a/src/private-frameworks/PIP/src/PIPViewController.m b/src/private-frameworks/PIP/src/PIPViewController.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..4589100f09d6636fb1e0bb707d23cf6544f113e3
+--- /dev/null
++++ b/src/private-frameworks/PIP/src/PIPViewController.m
+@@ -0,0 +1,257 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <PIP/PIPViewController.h>
++
++// GUESS: the sizes and margins; no client depends on them.
++static const CGFloat kWidth = 400;
++static const CGFloat kMargin = 20;
++static const CGFloat kButtonSize = 24;
++
++// Shows the controls only while the pointer is over the video.
++@interface _PIPView : NSView {
++	NSTrackingArea *_area;
++}
++@property (nonatomic, assign) NSButton *closeButton;
++@property (nonatomic, assign) NSButton *playButton;
++@end
++
++@implementation _PIPView
++
++@synthesize closeButton = _closeButton;
++@synthesize playButton = _playButton;
++
++- (void)updateTrackingAreas
++{
++	[super updateTrackingAreas];
++	if (_area != nil) {
++		[self removeTrackingArea:_area];
++		[_area release];
++	}
++	_area = [[NSTrackingArea alloc] initWithRect:[self bounds]
++	                                     options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways
++	                                       owner:self
++	                                    userInfo:nil];
++	[self addTrackingArea:_area];
++}
++
++- (void)mouseEntered:(NSEvent *)event
++{
++	[_closeButton setHidden:NO];
++	[_playButton setHidden:NO];
++}
++
++- (void)mouseExited:(NSEvent *)event
++{
++	[_closeButton setHidden:YES];
++	[_playButton setHidden:YES];
++}
++
++- (void)drawRect:(NSRect)rect
++{
++	[[NSColor blackColor] set];
++	NSRectFill(rect);
++}
++
++- (void)dealloc
++{
++	[_area release];
++	[super dealloc];
++}
++
++@end
++
++@implementation PIPViewController
++
++@synthesize delegate = _delegate;
++@synthesize replacementWindow = _replacementWindow;
++@synthesize replacementRect = _replacementRect;
++@synthesize playing = _playing;
++@synthesize userCanResize = _userCanResize;
++@synthesize aspectRatio = _aspectRatio;
++
++- (instancetype)initWithNibName:(NSString *)name bundle:(NSBundle *)bundle
++{
++	self = [super initWithNibName:name bundle:bundle];
++	if (self != nil)
++		_aspectRatio = NSMakeSize(16, 9);
++	return self;
++}
++
++- (void)dealloc
++{
++	[_panel orderOut:nil];
++	[_panel release];
++	[_content release];
++	[_closeButton release];
++	[_playButton release];
++	[super dealloc];
++}
++
++- (NSButton *)_buttonWithFrame:(NSRect)frame action:(SEL)action
++{
++	NSButton *button = [[NSButton alloc] initWithFrame:frame];
++	[button setBezelStyle:NSBezelStyleCircular];
++	[button setTarget:self];
++	[button setAction:action];
++	[button setHidden:YES];
++	return button;
++}
++
++- (void)loadView
++{
++	_PIPView *view = [[_PIPView alloc] initWithFrame:NSMakeRect(0, 0, kWidth, [self _heightForWidth:kWidth])];
++	NSSize size = [view bounds].size;
++
++	_closeButton = [self _buttonWithFrame:NSMakeRect(8, size.height - kButtonSize - 8, kButtonSize, kButtonSize)
++	                               action:@selector(_closeClicked:)];
++	[_closeButton setAutoresizingMask:NSViewMaxXMargin | NSViewMinYMargin];
++	[_closeButton setTitle:@"\u2715"];
++	_playButton = [self _buttonWithFrame:NSMakeRect((size.width - kButtonSize) / 2, 8, kButtonSize, kButtonSize)
++	                              action:@selector(_playClicked:)];
++	[_playButton setAutoresizingMask:NSViewMinXMargin | NSViewMaxXMargin | NSViewMaxYMargin];
++	[view addSubview:_closeButton];
++	[view addSubview:_playButton];
++	[view setCloseButton:_closeButton];
++	[view setPlayButton:_playButton];
++	[self setView:view];
++	[view release];
++	[self setPlaying:_playing];
++}
++
++- (CGFloat)_heightForWidth:(CGFloat)width
++{
++	if (!(_aspectRatio.width > 0) || !(_aspectRatio.height > 0))
++		return width * 9 / 16;
++	return round(width * _aspectRatio.height / _aspectRatio.width);
++}
++
++- (void)setPlaying:(bool)playing
++{
++	_playing = playing;
++	[_playButton setTitle:playing ? @"\u2016" : @"\u25B6"];
++}
++
++- (void)setUserCanResize:(bool)userCanResize
++{
++	_userCanResize = userCanResize;
++	if (userCanResize)
++		[_panel setStyleMask:[_panel styleMask] | NSWindowStyleMaskResizable];
++	else
++		[_panel setStyleMask:[_panel styleMask] & ~NSWindowStyleMaskResizable];
++}
++
++// A shown panel keeps its width and its top right corner.
++- (void)setAspectRatio:(NSSize)aspectRatio
++{
++	_aspectRatio = aspectRatio;
++	if (_panel == nil)
++		return;
++
++	NSRect frame = [_panel frame];
++	CGFloat height = [self _heightForWidth:frame.size.width];
++	frame.origin.y += frame.size.height - height;
++	frame.size.height = height;
++	[_panel setFrame:frame display:YES];
++	if (aspectRatio.width > 0 && aspectRatio.height > 0)
++		[_panel setContentAspectRatio:aspectRatio];
++}
++
++- (void)presentViewControllerAsPictureInPicture:(NSViewController *)viewController
++{
++	if (_content != nil || viewController == nil)
++		return;
++
++	NSView *view = [self view];
++	NSScreen *screen = [_replacementWindow screen] ?: [NSScreen mainScreen];
++	NSRect visible = [screen visibleFrame];
++	NSSize size = NSMakeSize(kWidth, [self _heightForWidth:kWidth]);
++	NSRect frame = NSMakeRect(NSMaxX(visible) - size.width - kMargin, NSMaxY(visible) - size.height - kMargin,
++	                          size.width, size.height);
++
++	_panel = [[NSPanel alloc] initWithContentRect:frame
++	                                    styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
++	                                              (_userCanResize ? NSWindowStyleMaskResizable : 0)
++	                                      backing:NSBackingStoreBuffered
++	                                        defer:NO];
++	[_panel setReleasedWhenClosed:NO];
++	[_panel setFloatingPanel:YES];
++	[_panel setLevel:NSFloatingWindowLevel];
++	[_panel setHidesOnDeactivate:NO];
++	[_panel setMovableByWindowBackground:YES];
++	[_panel setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary];
++	if (_aspectRatio.width > 0 && _aspectRatio.height > 0)
++		[_panel setContentAspectRatio:_aspectRatio];
++
++	_content = [viewController retain];
++	[self addChildViewController:viewController];
++	[view setFrame:NSMakeRect(0, 0, size.width, size.height)];
++	[[viewController view] setFrame:[view bounds]];
++	[[viewController view] setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
++	[view addSubview:[viewController view] positioned:NSWindowBelow relativeTo:_closeButton];
++	[_panel setContentView:view];
++	[_panel orderFrontRegardless];
++}
++
++// Takes the view out of the panel and gives it up: what the client does with it next is its business.
++- (void)dismissViewController:(NSViewController *)viewController
++{
++	if (viewController == nil || viewController != _content || _closing)
++		return;
++
++	_closing = YES;
++	[self retain];
++	if ([_delegate respondsToSelector:@selector(pipWillClose:)])
++		[_delegate pipWillClose:self];
++	[_panel orderOut:nil];
++	if ([[_content view] superview] == [self view])
++		[[_content view] removeFromSuperview];
++	[_content removeFromParentViewController];
++	[_content autorelease];
++	_content = nil;
++	[_panel setContentView:nil];
++	[_panel autorelease];
++	_panel = nil;
++	_closing = NO;
++	if ([_delegate respondsToSelector:@selector(pipDidClose:)])
++		[_delegate pipDidClose:self];
++	[self release];
++}
++
++- (void)_closeClicked:(id)sender
++{
++	if ([_delegate respondsToSelector:@selector(pipShouldClose:)] && ![_delegate pipShouldClose:self])
++		return;
++	if ([_delegate respondsToSelector:@selector(pipActionStop:)])
++		[_delegate pipActionStop:self];
++	[self dismissViewController:_content];
++}
++
++- (void)_playClicked:(id)sender
++{
++	if (_playing) {
++		if ([_delegate respondsToSelector:@selector(pipActionPause:)])
++			[_delegate pipActionPause:self];
++	} else {
++		if ([_delegate respondsToSelector:@selector(pipActionPlay:)])
++			[_delegate pipActionPlay:self];
++	}
++}
++
++@end
+diff --git a/tests/src/app_linked_constants.m b/tests/src/app_linked_constants.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4de0b8902922561d64d10d9ba5b4ec418f031a9
+--- /dev/null
++++ b/tests/src/app_linked_constants.m
+@@ -0,0 +1,50 @@
++// CFLAGS: -framework Foundation -framework AuthenticationServices -framework MediaPlayer -framework QuickLookUI -framework CoreDisplay -framework CoreGraphics
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Public classes and constants that popular apps bind when they load (Visual Studio Code, IINA, Transmission), with
++// the little behaviour they have on their own.
++#import <AuthenticationServices/AuthenticationServices.h>
++#import <AuthenticationServices/ASAuthorizationOpenIDRequest.h>
++#import <CoreGraphics/CoreGraphics.h>
++#import <MediaPlayer/MediaPlayer.h>
++#import <QuickLookUI/QuickLookUI.h>
++#include <stdio.h>
++
++extern uint32_t CGDisplayVendorNumber(CGDirectDisplayID display);
++extern uint32_t CGDisplayModelNumber(CGDirectDisplayID display);
++// private; as IINA and others declare it
++extern CFDictionaryRef CoreDisplay_DisplayCreateInfoDictionary(CGDirectDisplayID display);
++
++static int g_failures = 0;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++int main(void)
++{
++	@autoreleasepool {
++		NSSet *operations = [NSSet setWithObjects:ASAuthorizationOperationImplicit, ASAuthorizationOperationLogin,
++			ASAuthorizationOperationRefresh, ASAuthorizationOperationLogout, nil];
++		CHECK([operations count] == 4);
++
++		CHECK([MPChangePlaybackRateCommandEvent isSubclassOfClass:[MPRemoteCommandEvent class]]);
++
++		QLPreviewReply *reply = [[QLPreviewReply alloc] initWithFileURL:[NSURL fileURLWithPath:@"/tmp/a.txt"]];
++		CHECK([reply stringEncoding] == NSUTF8StringEncoding && [[reply attachments] count] == 0);
++		QLPreviewReplyAttachment *attachment = [[QLPreviewReplyAttachment alloc] initWithData:[NSData dataWithBytes:"x" length:1] contentType:nil];
++		[reply setAttachments:[NSDictionary dictionaryWithObject:attachment forKey:@"a"]];
++		[reply setTitle:@"title"];
++		CHECK([[reply attachments] objectForKey:@"a"] == attachment && [[attachment data] length] == 1);
++		CHECK([[reply title] isEqualToString:@"title"]);
++		CHECK([QLPreviewProvider new] != nil);
++
++		CGDirectDisplayID display = CGMainDisplayID();
++		if (CGDisplayBounds(display).size.width > 0) {
++			NSDictionary *info = (NSDictionary *)CoreDisplay_DisplayCreateInfoDictionary(display);
++			CHECK([[info objectForKey:@"DisplayVendorID"] unsignedIntValue] == CGDisplayVendorNumber(display));
++			CHECK([[info objectForKey:@"DisplayProductID"] unsignedIntValue] == CGDisplayModelNumber(display));
++		}
++		CHECK(CoreDisplay_DisplayCreateInfoDictionary(0x7ffffff1) == NULL);
++	}
++	if (g_failures == 0)
++		printf("PASS: app_linked_constants\n");
++	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/fsevents_exclusion_paths.c b/tests/src/fsevents_exclusion_paths.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..11de6966e878026bebd643c332c9586767fa1a14
+--- /dev/null
++++ b/tests/src/fsevents_exclusion_paths.c
+@@ -0,0 +1,84 @@
++// CFLAGS: -framework CoreServices
++// Copyright (C) 2026 Lubos Dolezel
++//
++// FSEventStreamSetExclusionPaths: no event is reported for the excluded directory and what is in it, while its
++// siblings (one of them with the excluded name as a prefix) still are; at most 8 paths are accepted.
++#include <CoreServices/CoreServices.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++extern Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude);
++
++static int g_failures = 0;
++static bool g_excluded, g_sibling, g_last;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++static void callback(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
++	const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[])
++{
++	for (size_t i = 0; i < count; i++) {
++		const char *path = ((char **)paths)[i];
++
++		if (strstr(path, "/skip/") != NULL)
++			g_excluded = true;
++		if (strstr(path, "/skipped/file") != NULL)
++			g_sibling = true;
++		if (strstr(path, "/last") != NULL)
++			g_last = true;
++	}
++}
++
++static void touch(const char *dir, const char *name)
++{
++	char path[PATH_MAX];
++	snprintf(path, sizeof(path), "%s/%s", dir, name);
++	close(open(path, O_CREAT | O_WRONLY, 0600));
++}
++
++int main(void)
++{
++	char pattern[] = "/tmp/fsevents-exclusion.XXXXXX", dir[PATH_MAX], path[PATH_MAX];
++
++	realpath(mkdtemp(pattern), dir);
++	snprintf(path, sizeof(path), "%s/skipped", dir);
++	mkdir(path, 0700);
++	snprintf(path, sizeof(path), "%s/skip", dir);
++	mkdir(path, 0700);
++
++	CFStringRef watched = CFStringCreateWithCString(NULL, dir, kCFStringEncodingUTF8);
++	CFStringRef excluded = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
++	FSEventStreamRef stream = FSEventStreamCreate(NULL, callback, NULL,
++		CFArrayCreate(NULL, (const void **)&watched, 1, &kCFTypeArrayCallBacks), kFSEventStreamEventIdSinceNow, 0.05,
++		kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer);
++	const void *nine[9];
++	for (int i = 0; i < 9; i++)
++		nine[i] = excluded;
++	CHECK(!FSEventStreamSetExclusionPaths(stream, CFArrayCreate(NULL, nine, 9, &kCFTypeArrayCallBacks)));
++	CHECK(FSEventStreamSetExclusionPaths(stream, CFArrayCreate(NULL, nine, 1, &kCFTypeArrayCallBacks)));
++	FSEventStreamScheduleWithRunLoop(stream, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
++	CHECK(FSEventStreamStart(stream));
++
++	touch(dir, "skip/file");
++	touch(dir, "skipped/file");
++	touch(dir, "last");
++	for (int i = 0; i < 100 && !(g_last && g_sibling); i++)
++		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
++	CHECK(g_last);
++	CHECK(g_sibling);
++	CHECK(!g_excluded);
++
++	FSEventStreamStop(stream);
++	FSEventStreamInvalidate(stream);
++	FSEventStreamRelease(stream);
++	char command[PATH_MAX + 16];
++	snprintf(command, sizeof(command), "/bin/rm -rf '%s'", dir);
++	system(command);
++	if (g_failures == 0)
++		printf("PASS: fsevents_exclusion_paths\n");
++	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/pip_view_controller.m b/tests/src/pip_view_controller.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..12d84ccfb4dd7d7cff02de229e8cedd35252b54c
+--- /dev/null
++++ b/tests/src/pip_view_controller.m
+@@ -0,0 +1,73 @@
++// CFLAGS: -framework AppKit -F/System/Library/PrivateFrameworks -framework PIP
++// Copyright (C) 2026 Lubos Dolezel
++//
++// PIPViewController as its open source clients use it (WebKit's VideoPresentationInterfaceMac.mm, IINA): a presented
++// view controller's view is shown in a floating window with the video's aspect ratio; dismissing takes it out again
++// and tells the delegate, first that it will and then that it did. The interface is private; no Mac run.
++#import <PIP/PIP.h>
++#include <math.h>
++#include <stdio.h>
++
++static int g_failures = 0;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++@interface Delegate : NSObject <PIPViewControllerDelegate> {
++@public
++	NSMutableString *_log;
++	NSView *_content;
++}
++@end
++@implementation Delegate
++- (void)pipWillClose:(PIPViewController *)pip
++{
++	[_log appendString:[_content window] != nil ? @"will " : @"early "];
++}
++- (void)pipDidClose:(PIPViewController *)pip
++{
++	[_log appendString:[_content window] == nil ? @"did" : @"late"];
++}
++@end
++
++int main(void)
++{
++	@autoreleasepool {
++		[NSApplication sharedApplication];
++		NSViewController *video = [NSViewController new];
++		[video setView:[[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease]];
++		Delegate *delegate = [Delegate new];
++		delegate->_log = [NSMutableString new];
++		delegate->_content = [video view];
++
++		PIPViewController *pip = [PIPViewController new];
++		[pip setDelegate:delegate];
++		[pip setAspectRatio:NSMakeSize(4, 3)];
++		[pip setUserCanResize:YES];
++		[pip setPlaying:YES];
++		CHECK([pip playing]);
++		[pip presentViewControllerAsPictureInPicture:video];
++
++		NSWindow *window = [[video view] window];
++		CHECK(window != nil && [window isVisible] && [window level] > NSNormalWindowLevel);
++		CHECK([[video view] isDescendantOf:[pip view]]);
++		CHECK([video parentViewController] == pip);
++		NSSize size = [window frame].size;
++		CHECK(fabs(size.width / size.height - 4.0 / 3) < 0.02);
++		CHECK(NSEqualSizes([[video view] frame].size, size));
++		[pip setAspectRatio:NSMakeSize(2, 1)];
++		size = [window frame].size;
++		CHECK(fabs(size.width / size.height - 2) < 0.02);
++		CHECK(NSEqualSizes([[video view] frame].size, size));
++
++		[pip dismissViewController:video];
++		CHECK([delegate->_log isEqualToString:@"will did"]);
++		CHECK([[video view] superview] == nil && [video parentViewController] == nil);
++		CHECK(![window isVisible]);
++
++		[pip presentViewControllerAsPictureInPicture:video];
++		CHECK([[[video view] window] isVisible]);
++		[pip dismissViewController:video];
++	}
++	if (g_failures == 0)
++		printf("PASS: pip_view_controller\n");
++	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/proc_signal_with_audittoken.c b/tests/src/proc_signal_with_audittoken.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..150e3c42de2ffc21e478ec3b10f0d482945642e5
+--- /dev/null
++++ b/tests/src/proc_signal_with_audittoken.c
+@@ -0,0 +1,48 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// proc_signal_with_audittoken signals the process an audit token was made for and returns 0, or an error number:
++// EINVAL without a token, ESRCH when the process is gone or the token has another pid version.
++#include <errno.h>
++#include <mach/mach.h>
++#include <signal.h>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
++
++extern int proc_signal_with_audittoken(audit_token_t *audittoken, int sig);
++
++static int g_failures = 0;
++static volatile sig_atomic_t g_signals;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++static void handler(int sig)
++{
++	g_signals++;
++}
++
++int main(void)
++{
++	audit_token_t token;
++	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
++
++	CHECK(task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t)&token, &count) == KERN_SUCCESS);
++	CHECK((pid_t)token.val[5] == getpid());
++	signal(SIGUSR1, handler);
++	CHECK(proc_signal_with_audittoken(&token, SIGUSR1) == 0);
++	CHECK(g_signals == 1);
++	CHECK(proc_signal_with_audittoken(NULL, SIGUSR1) == EINVAL);
++
++	audit_token_t other = token;
++	other.val[7] += 1000;
++	CHECK(proc_signal_with_audittoken(&other, SIGUSR1) == ESRCH);
++	other = token;
++	other.val[5] = 0x7ffffff0;
++	CHECK(proc_signal_with_audittoken(&other, SIGUSR1) == ESRCH);
++	other.val[5] = 0;
++	CHECK(proc_signal_with_audittoken(&other, SIGUSR1) == ESRCH);
++	CHECK(g_signals == 1);
++
++	if (g_failures == 0)
++		printf("PASS: proc_signal_with_audittoken\n");
++	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/safariservices_application.m b/tests/src/safariservices_application.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..507697985deea736d6230f67c437c2292b861add
+--- /dev/null
++++ b/tests/src/safariservices_application.m
+@@ -0,0 +1,52 @@
++// CFLAGS: -framework Foundation -framework SafariServices
++// Copyright (C) 2026 Lubos Dolezel
++//
++// SFSafariApplication without the extension that is asked for: the completion handlers get the documented
++// SFErrorNoExtensionFound. SFSafariExtensionHandler can be subclassed. There is no Safari on Darling, so its windows
++// are nil there; that part is not checked on a Mac.
++#import <Foundation/Foundation.h>
++#import <SafariServices/SafariServices.h>
++#include <stdio.h>
++
++static int g_failures = 0;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++@interface Handler : SFSafariExtensionHandler
++@end
++@implementation Handler
++@end
++
++int main(void)
++{
++	@autoreleasepool {
++		dispatch_semaphore_t done = dispatch_semaphore_create(0);
++		__block NSInteger code = 0;
++		__block BOOL domain = NO;
++		void (^handler)(NSError *) = ^(NSError *error) {
++			code = [error code];
++			domain = [[error domain] isEqualToString:SFErrorDomain];
++			dispatch_semaphore_signal(done);
++		};
++
++		[SFSafariApplication dispatchMessageWithName:@"m" toExtensionWithIdentifier:@"org.example.none" userInfo:nil completionHandler:handler];
++		CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0);
++		CHECK(domain && code == SFErrorNoExtensionFound);
++		code = 0;
++		[SFSafariApplication showPreferencesForExtensionWithIdentifier:@"org.example.none" completionHandler:handler];
++		CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0);
++		CHECK(domain && code == SFErrorNoExtensionFound);
++
++		[SFSafariApplication openWindowWithURL:[NSURL URLWithString:@"https://example.org"] completionHandler:^(SFSafariWindow *window) {
++			CHECK(window == nil);
++			dispatch_semaphore_signal(done);
++		}];
++		CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0);
++
++		__block BOOL enabled = NO;
++		[[[Handler new] autorelease] validateToolbarItemInWindow:nil validationHandler:^(BOOL on, NSString *badge) { enabled = on; }];
++		CHECK(enabled);
++	}
++	if (g_failures == 0)
++		printf("PASS: safariservices_application\n");
++	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/systemconfiguration_store_queries.c b/tests/src/systemconfiguration_store_queries.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..987c8cfdaa3fc5fca5f6a063de84c5bc87766dc7
+--- /dev/null
++++ b/tests/src/systemconfiguration_store_queries.c
+@@ -0,0 +1,47 @@
++// CFLAGS: -framework CoreFoundation -framework SystemConfiguration
++// Copyright (C) 2026 Lubos Dolezel
++//
++// SCDynamicStoreCopyKeyList returns the keys that match a regular expression as a whole, an empty array when none
++// does; SCDynamicStoreCopyMultiple returns the values of the given keys and of those that match the given patterns,
++// the same values as SCDynamicStoreCopyValue.
++#include <SystemConfiguration/SystemConfiguration.h>
++#include <stdio.h>
++
++static int g_failures = 0;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++int main(void)
++{
++	SCDynamicStoreRef store = SCDynamicStoreCreate(NULL, CFSTR("queries"), NULL, NULL);
++	CFStringRef interfaces = CFSTR("State:/Network/Interface");
++
++	CFArrayRef keys = SCDynamicStoreCopyKeyList(store, CFSTR("State:/Network/Interface"));
++	CHECK(keys != NULL && CFArrayGetCount(keys) == 1);
++	if (keys != NULL && CFArrayGetCount(keys) == 1)
++		CHECK(CFEqual(CFArrayGetValueAtIndex(keys, 0), interfaces));
++
++	keys = SCDynamicStoreCopyKeyList(store, CFSTR("State:/Network/.*"));
++	CHECK(keys != NULL && CFArrayContainsValue(keys, CFRangeMake(0, CFArrayGetCount(keys)), interfaces));
++
++	keys = SCDynamicStoreCopyKeyList(store, CFSTR("Nowhere:/.*"));
++	CHECK(keys != NULL && CFArrayGetCount(keys) == 0);
++
++	CFTypeRef value = SCDynamicStoreCopyValue(store, interfaces);
++	CHECK(value != NULL);
++
++	CFStringRef names[] = { interfaces, CFSTR("Nowhere:/key") };
++	CFArrayRef list = CFArrayCreate(NULL, (const void **)names, 2, &kCFTypeArrayCallBacks);
++	CFDictionaryRef values = SCDynamicStoreCopyMultiple(store, list, NULL);
++	CHECK(values != NULL && CFDictionaryGetCount(values) == 1);
++	if (values != NULL && value != NULL)
++		CHECK(CFDictionaryGetValue(values, interfaces) != NULL && CFEqual(CFDictionaryGetValue(values, interfaces), value));
++
++	CFStringRef pattern = CFSTR("State:/Network/Inter.*");
++	list = CFArrayCreate(NULL, (const void **)&pattern, 1, &kCFTypeArrayCallBacks);
++	values = SCDynamicStoreCopyMultiple(store, NULL, list);
++	CHECK(values != NULL && CFDictionaryContainsKey(values, interfaces));
++
++	if (g_failures == 0)
++		printf("PASS: systemconfiguration_store_queries\n");
++	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/widgetkit_definition.swift b/tests/src/widgetkit_definition.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ff897193562f0c6a3c3c11d155796471a77528e
+--- /dev/null
++++ b/tests/src/widgetkit_definition.swift
+@@ -0,0 +1,58 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// The definition side of WidgetKit: a widget with a timeline provider compiles, and its provider works when it is called.
++// Nothing shows widgets on Darling, so a bundle is only described, never started. Build with SwiftUI and WidgetKit.
++import Foundation
++import SwiftUI
++import WidgetKit
++
++var failures = 0
++func check(_ ok: Bool, _ what: String) {
++    if !ok { print("FAIL: \(what)"); failures += 1 }
++}
++
++struct Entry: TimelineEntry {
++    var date: Date
++    var value: Int
++}
++
++struct Provider: TimelineProvider {
++    func placeholder(in context: Context) -> Entry { Entry(date: .distantPast, value: 0) }
++    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(Entry(date: Date(), value: 1)) }
++    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
++        completion(Timeline(entries: [Entry(date: Date(), value: 2)], policy: .atEnd))
++    }
++}
++
++struct Example: Widget {
++    var body: some WidgetConfiguration {
++        StaticConfiguration(kind: "example", provider: Provider()) { entry in
++            Text("\(entry.value)").containerBackground(for: .widget) { Color.clear }
++        }
++        .configurationDisplayName("Example")
++        .description("An example.")
++        .supportedFamilies([.systemSmall])
++    }
++}
++
++struct Second: Widget {
++    var body: some WidgetConfiguration {
++        StaticConfiguration(kind: "second", provider: Provider()) { Text("\($0.value)") }
++    }
++}
++
++struct Examples: WidgetBundle {
++    var body: some Widget {
++        Example()
++        Second()
++    }
++}
++
++let timeline = Timeline(entries: [Entry(date: Date(timeIntervalSince1970: 1), value: 3)], policy: .after(Date(timeIntervalSince1970: 60)))
++check(timeline.entries.count == 1 && timeline.entries[0].value == 3, "a timeline keeps its entries")
++check(timeline.policy == .after(Date(timeIntervalSince1970: 60)) && timeline.policy != .never && TimelineReloadPolicy.atEnd != .never, "reload policies compare")
++check(Entry(date: Date(), value: 0).relevance == nil, "an entry has no relevance by default")
++check(type(of: Example().body) != type(of: Second().body), "a modified configuration has its own type")
++_ = Examples().body
++if failures == 0 { print("PASS: widgetkit_definition") }
++exit(failures == 0 ? 0 : 1)

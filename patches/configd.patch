@@ -1,0 +1,94 @@
+diff --git a/darling/src/SystemConfiguration.fproj/network-interface.c b/darling/src/SystemConfiguration.fproj/network-interface.c
+index 5c796e7b80d38f6bd18d5ade9f235518f0f56a27..ccec38e575820f97e704577aad697c74dd86f350 100644
+--- a/darling/src/SystemConfiguration.fproj/network-interface.c
++++ b/darling/src/SystemConfiguration.fproj/network-interface.c
+@@ -152,3 +152,17 @@ CFStringRef SCNetworkInterfaceGetHardwareAddressString(SCNetworkInterfaceRef int
+ {
+ 	return isInterface(interface) ? interface->hardwareAddress : NULL;
+ }
++
++// The host's link speeds are not known here. Failing is the documented answer for that; the results are cleared too,
++// because applications look at them without checking.
++Boolean SCNetworkInterfaceCopyMediaOptions(SCNetworkInterfaceRef interface, CFDictionaryRef *current, CFDictionaryRef *active,
++	CFArrayRef *available, Boolean filter)
++{
++	if (current != NULL)
++		*current = NULL;
++	if (active != NULL)
++		*active = NULL;
++	if (available != NULL)
++		*available = NULL;
++	return FALSE;
++}
+diff --git a/darling/src/SystemConfiguration.fproj/stubs.c b/darling/src/SystemConfiguration.fproj/stubs.c
+index 8feb6985d1b1dcba746e103cd25c1462d2be6523..192c323c96d617d4393dc0deacb1112bc4861fa3 100644
+--- a/darling/src/SystemConfiguration.fproj/stubs.c
++++ b/darling/src/SystemConfiguration.fproj/stubs.c
+@@ -714,6 +714,48 @@ CFPropertyListRef SCDynamicStoreCopyValue(SCDynamicStoreRef store, CFStringRef k
+ 	return copyHostNetworkValue(key);
+ }
+ 
++CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef store, CFStringRef pattern)
++{
++	CFDictionaryRef state;
++	CFArrayRef keys;
++
++	if ((store != NULL && !isStore(store)) || pattern == NULL || CFGetTypeID(pattern) != CFStringGetTypeID()) {
++		setSCError(kSCStatusInvalidArgument);
++		return NULL;
++	}
++
++	state = copyHostNetworkState();
++	if (state == NULL) {
++		setSCError(kSCStatusFailed);
++		return NULL;
++	}
++	keys = copyStoreKeys(state, pattern, TRUE);
++	CFRelease(state);
++	setSCError(keys != NULL ? kSCStatusOK : kSCStatusInvalidArgument);
++	return keys;
++}
++
++CFDictionaryRef SCDynamicStoreCopyMultiple(SCDynamicStoreRef store, CFArrayRef keys, CFArrayRef patterns)
++{
++	CFDictionaryRef state;
++	CFDictionaryRef values;
++
++	if (store != NULL && !isStore(store)) {
++		setSCError(kSCStatusInvalidArgument);
++		return NULL;
++	}
++
++	state = copyHostNetworkState();
++	if (state == NULL) {
++		setSCError(kSCStatusFailed);
++		return NULL;
++	}
++	values = copyStoreMatches(state, keys, patterns);
++	CFRelease(state);
++	setSCError(values != NULL ? kSCStatusOK : kSCStatusInvalidArgument);
++	return values;
++}
++
+ CFArrayRef SCDynamicStoreCopyConsoleInformation(SCDynamicStoreRef store)
+ {
+ 	CFPropertyListRef console = SCDynamicStoreCopyValue(store, CFSTR("State:/Users/ConsoleUser"));
+diff --git a/darling/src/configd/read-store.c b/darling/src/configd/read-store.c
+index f5ba08424ea2c77bdb22cc9e59046b46d1b0fcf0..f727c0088071b3c13d985dff56374208e70097a5 100644
+--- a/darling/src/configd/read-store.c
++++ b/darling/src/configd/read-store.c
+@@ -544,7 +544,13 @@ CFArrayRef copyStoreKeys(CFDictionaryRef snapshot, CFStringRef pattern, Boolean
+ {
+     regex_t expression;
+     if (regex) {
+-        char *utf8 = copyUTF8(pattern);
++        /* as in configd's own pattern.c: a pattern matches whole keys */
++        CFStringRef whole = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s%@%s"),
++            CFStringHasPrefix(pattern, CFSTR("^")) ? "" : "^", pattern,
++            CFStringHasSuffix(pattern, CFSTR("$")) && !CFStringHasSuffix(pattern, CFSTR("\\$")) ? "" : "$");
++        char *utf8 = whole ? copyUTF8(whole) : NULL;
++        if (whole)
++            CFRelease(whole);
+         if (!utf8)
+             return NULL;
+         int status = regcomp(&expression, utf8, REG_EXTENDED | REG_NOSUB);

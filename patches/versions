@@ -1,0 +1,10 @@
+. a6ac528555acf61646b3126088f796ed8206a636
+src/external/OpenSwiftUI afd5a2e6fba299d1fe2a5f49fafb19f14a61cace
+src/external/cocotron c2fca3abddd8f451f9c845f26cf2616a04e26240
+src/external/configd 31cdc12b6931278dc73bd19ea5bcd53f573f3c73
+src/external/libnetwork c15dfb46b9d55b49bc78b78622534dbee369e0b5
+src/external/swift 4396e9f9d71e14effd19e70bdb69c87f2a98ecf5
+src/external/xnu 28c5d0c8951bd13081d2100d7369071a8da175d2
+src/external/metal cc71d7273a103dd7fe0985c6d3136b6555b7e7ce
+src/external/metal/deps/indium 2515d229ef0c8191c98b196295ca4352fe947ed5
+src/external/metal/deps/mslc f618f935e01abbd7bd291c2515644f7044a5dbd2

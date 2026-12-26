@@ -1,0 +1,801 @@
+diff --git a/Sources/OpenSwiftUI/Layout/SplitView.swift b/Sources/OpenSwiftUI/Layout/SplitView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..146b1776e5dc89f5c06dc74c79f2f883a464b79e
+--- /dev/null
++++ b/Sources/OpenSwiftUI/Layout/SplitView.swift
+@@ -0,0 +1,209 @@
++// Darling: HSplitView and VSplitView, from SwiftUI's public interface: panes with dividers that the user drags.
++
++#if os(macOS)
++import AppKit
++import OpenCoreGraphicsShims
++@_spi(ForOpenSwiftUIOnly)
++public import OpenSwiftUICore
++
++/// A layout container that arranges its children in a horizontal line and allows the user to resize them using
++/// dividers placed between them.
++@available(OpenSwiftUI_v1_0, *)
++public struct HSplitView<Content>: View where Content: View {
++    private let content: Content
++
++    nonisolated public init(@ViewBuilder content: () -> Content) {
++        self.content = content()
++    }
++
++    public var body: some View {
++        _VariadicView.Tree(SplitViewRoot(axis: .horizontal)) { content }
++    }
++}
++
++@available(*, unavailable)
++extension HSplitView: Sendable {}
++
++/// A layout container that arranges its children in a vertical line and allows the user to resize them using
++/// dividers placed between them.
++@available(OpenSwiftUI_v1_0, *)
++public struct VSplitView<Content>: View where Content: View {
++    private let content: Content
++
++    nonisolated public init(@ViewBuilder content: () -> Content) {
++        self.content = content()
++    }
++
++    public var body: some View {
++        _VariadicView.Tree(SplitViewRoot(axis: .vertical)) { content }
++    }
++}
++
++@available(*, unavailable)
++extension VSplitView: Sendable {}
++
++private struct SplitViewRoot: _VariadicView.UnaryViewRoot {
++    let axis: Axis
++
++    func body(children: _VariadicView.Children) -> some View {
++        SplitViewPanes(axis: axis, children: children)
++    }
++}
++
++/// What the layout found out, for the drag that starts from it.
++private final class SplitViewMeasurements {
++    var lengths: [CGFloat] = []
++    var limits: [ClosedRange<CGFloat>] = []
++    /// The lengths when the drag in progress began.
++    var dragged: [CGFloat]?
++}
++
++private struct SplitViewPanes: View {
++    let axis: Axis
++    let children: _VariadicView.Children
++    @State private var measurements = SplitViewMeasurements()
++    /// The lengths the user chose; they keep their proportions when the split view is resized.
++    @State private var chosen: [CGFloat]?
++
++    private struct Part: Identifiable {
++        enum ID: Hashable {
++            case pane(AnyHashable)
++            case divider(Int)
++        }
++
++        let id: ID
++        var pane: _VariadicView.Children.Element?
++        var divider = 0
++    }
++
++    var body: some View {
++        var parts: [Part] = []
++        for (index, child) in children.enumerated() {
++            if index > 0 { parts.append(Part(id: .divider(index - 1), divider: index - 1)) }
++            parts.append(Part(id: .pane(child.id), pane: child))
++        }
++        let layout = SplitViewLayout(axis: axis, chosen: chosen, measurements: measurements)
++        return _VariadicView.Tree(_LayoutRoot(layout)) {
++            ForEach(parts) { part in
++                if let pane = part.pane {
++                    pane
++                } else {
++                    divider(part.divider)
++                }
++            }
++        }
++    }
++
++    private func divider(_ index: Int) -> some View {
++        Color(NSColor.separatorColor)
++            .contentShape(Rectangle().inset(by: -3))
++            .gesture(
++                DragGesture(minimumDistance: 0, coordinateSpace: .global)
++                    .onChanged { drag(index, by: axis == .horizontal ? $0.translation.width : $0.translation.height) }
++                    .onEnded { _ in measurements.dragged = nil }
++            )
++    }
++
++    private func drag(_ index: Int, by distance: CGFloat) {
++        let start = measurements.dragged ?? measurements.lengths
++        measurements.dragged = start
++        guard index + 1 < start.count, start.count == measurements.limits.count else { return }
++        let before = measurements.limits[index], after = measurements.limits[index + 1]
++        // The two panes at the divider trade space, each within its limits.
++        let low = max(before.lowerBound - start[index], start[index + 1] - after.upperBound)
++        let high = min(before.upperBound - start[index], start[index + 1] - after.lowerBound)
++        guard low <= high else { return }
++        let moved = min(max(distance, low), high)
++        var lengths = start
++        lengths[index] += moved
++        lengths[index + 1] -= moved
++        chosen = lengths
++    }
++}
++
++/// Panes at the even subviews, dividers at the odd ones.
++private struct SplitViewLayout: Layout {
++    static let dividerThickness: CGFloat = 1
++
++    let axis: Axis
++    let chosen: [CGFloat]?
++    let measurements: SplitViewMeasurements
++
++    private func main(_ size: CGSize) -> CGFloat { axis == .horizontal ? size.width : size.height }
++    private func cross(_ size: CGSize) -> CGFloat { axis == .horizontal ? size.height : size.width }
++
++    private func proposal(main: CGFloat?, cross: CGFloat?) -> ProposedViewSize {
++        axis == .horizontal ? ProposedViewSize(width: main, height: cross) : ProposedViewSize(width: cross, height: main)
++    }
++
++    private func panes(_ subviews: Subviews) -> [LayoutSubview] {
++        subviews.indices.filter { $0 % 2 == 0 }.map { subviews[$0] }
++    }
++
++    /// Shares the space out: in the proportions the user chose, or evenly, within the limits of every pane.
++    static func lengths(available: CGFloat, limits: [ClosedRange<CGFloat>], weights: [CGFloat]?) -> [CGFloat] {
++        guard !limits.isEmpty else { return [] }
++        var weights = weights?.count == limits.count ? weights! : Array(repeating: 1, count: limits.count)
++        if weights.reduce(0, +) <= 0 { weights = Array(repeating: 1, count: limits.count) }
++        var result = [CGFloat](repeating: 0, count: limits.count)
++        var open = Array(limits.indices)
++        var remaining = max(0, available)
++        while !open.isEmpty {
++            let total = open.reduce(0) { $0 + weights[$1] }
++            let shares = open.map { total > 0 ? remaining * weights[$0] / total : remaining / CGFloat(open.count) }
++            let clamped = zip(open, shares).map { min(max($1, limits[$0].lowerBound), limits[$0].upperBound) }
++            // Fix the panes at the limit that takes the larger part, and share the rest again.
++            let excess = zip(clamped, shares).reduce(0) { $0 + $1.0 - $1.1 }
++            var stillOpen: [Int] = []
++            for (position, pane) in open.enumerated() {
++                result[pane] = clamped[position]
++                let difference = clamped[position] - shares[position]
++                if (excess > 0 && difference > 0) || (excess < 0 && difference < 0) {
++                    remaining -= clamped[position]
++                } else {
++                    stillOpen.append(pane)
++                }
++            }
++            if excess == 0 || stillOpen.count == open.count { break }
++            open = stillOpen
++            remaining = max(0, remaining)
++        }
++        return result
++    }
++
++    func sizeThatFits(proposal size: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
++        let panes = panes(subviews)
++        let crossProposal = axis == .horizontal ? size.height : size.width
++        let ideals = panes.map { $0.sizeThatFits(proposal(main: nil, cross: crossProposal)) }
++        let dividers = Self.dividerThickness * CGFloat(max(0, panes.count - 1))
++        // It fills the space it is offered, but its panes do not get smaller than their minimum.
++        let minimum = panes.map { main($0.sizeThatFits(proposal(main: 0, cross: crossProposal))) }.reduce(dividers, +)
++        let mainLength = (axis == .horizontal ? size.width : size.height).map { max($0, minimum) }
++            ?? ideals.map(main).reduce(dividers, +)
++        let crossLength = crossProposal ?? ideals.map(cross).max() ?? 0
++        return axis == .horizontal ? CGSize(width: mainLength, height: crossLength) : CGSize(width: crossLength, height: mainLength)
++    }
++
++    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout ()) {
++        let panes = panes(subviews)
++        let crossLength = cross(bounds.size)
++        let limits = panes.map { pane -> ClosedRange<CGFloat> in
++            let low = max(0, main(pane.sizeThatFits(proposal(main: 0, cross: crossLength))))
++            return low ... max(low, main(pane.sizeThatFits(proposal(main: .infinity, cross: crossLength))))
++        }
++        let available = main(bounds.size) - Self.dividerThickness * CGFloat(max(0, panes.count - 1))
++        let lengths = Self.lengths(available: available, limits: limits, weights: chosen)
++        measurements.lengths = lengths
++        measurements.limits = limits
++        var offset: CGFloat = 0
++        for (index, subview) in subviews.enumerated() {
++            let length = index % 2 == 0 ? lengths[index / 2] : Self.dividerThickness
++            let origin = axis == .horizontal
++                ? CGPoint(x: bounds.minX + offset, y: bounds.minY)
++                : CGPoint(x: bounds.minX, y: bounds.minY + offset)
++            subview.place(at: origin, anchor: .topLeading, proposal: proposal(main: length, cross: crossLength))
++            offset += length
++        }
++    }
++}
++#endif
+diff --git a/Sources/OpenSwiftUI/View/List/AppKitList.swift b/Sources/OpenSwiftUI/View/List/AppKitList.swift
+index 9033bad577e961af516dc91dc82aafa2c7959cbc..bdb0bc0452655577e08e2f31cccad4615430e2f5 100644
+--- a/Sources/OpenSwiftUI/View/List/AppKitList.swift
++++ b/Sources/OpenSwiftUI/View/List/AppKitList.swift
+@@ -99,9 +99,14 @@ private struct ListRows<Value: Hashable> {
+     }
+ 
+     private struct Row: Identifiable {
+-        struct ID: Hashable {
++        struct ID: Hashable, ScrollIDAlias {
+             let childID: AnyHashable
+             let occurrence: Int
++
++            // The identity a program gave the row, for ScrollViewProxy.
++            func matchesScrollID(_ id: AnyHashable) -> Bool {
++                (childID.base as? _ViewList_ID.Canonical)?.explicitID?.anyHashable == id
++            }
+         }
+ 
+         let id: ID
+diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
+index 0486ed24e972cde65bb2650297c156a3528d2102..a925f14923f97a76a2dbfae2bb0cc4d7f5ba207a 100644
+--- a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
++++ b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
+@@ -99,7 +99,9 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
+         // Scroll views inside this one inherit the behavior only for the axes this one does not scroll.
+         if axes.contains(.horizontal) { contentEnvironment.scrollBounceBehavior.horizontal = .init() }
+         if axes.contains(.vertical) { contentEnvironment.scrollBounceBehavior.vertical = .init() }
++        contentEnvironment.scrollIDRegistry = viewport.idRegistry
+         viewport.host.environmentOverride = contentEnvironment
++        environment.scrollViewReader?.add(viewport)
+         viewport.flashesIndicatorsOnAppear = environment.flashScrollIndicatorsOnAppear
+         viewport.bounceBehavior = environment.scrollBounceBehavior
+         viewport.axes = axes
+@@ -143,7 +145,7 @@ private final class ScrollDocumentHost<Content: View>: NSHostingView<Content> {
+ }
+ 
+ @available(OpenSwiftUI_v1_0, *)
+-private final class ScrollViewport<Content: View>: NSScrollView {
++private final class ScrollViewport<Content: View>: NSScrollView, ScrollViewProxyTarget {
+     let host: ScrollDocumentHost<Content>
+     var axes: Axis.Set = .vertical
+     var bounceBehavior = ScrollBounceBehaviors()
+@@ -151,6 +153,7 @@ private final class ScrollViewport<Content: View>: NSScrollView {
+     private let document = ScrollDocumentView(frame: .zero)
+     private var didFlashIndicators = false
+     private var isLayingOutDocument = false
++    let idRegistry = ScrollIDRegistry()
+     var flashesIndicatorsOnAppear = false {
+         didSet {
+             #if OPENSWIFTUI_DARLING
+@@ -236,6 +239,36 @@ private final class ScrollViewport<Content: View>: NSScrollView {
+         needsLayout = true
+     }
+ 
++    func scroll(toID id: AnyHashable, anchor: UnitPoint?) -> Bool {
++        layoutSubtreeIfNeeded()
++        host.layoutSubtreeIfNeeded()
++        guard let target = idRegistry.frame(of: id) else { return false }
++        let visible = clip.bounds
++        // The scroll view moves only along its own axes, and not past the ends of its content.
++        func offset(_ axis: Axis.Set, _ current: CGFloat, _ length: CGFloat, _ start: CGFloat, _ targetLength: CGFloat,
++                    _ content: CGFloat, _ unit: CGFloat?) -> CGFloat {
++            guard axes.contains(axis) else { return current }
++            let wanted: CGFloat
++            if let unit {
++                wanted = start + targetLength * unit - length * unit
++            } else if start < current || targetLength > length {
++                wanted = start
++            } else {
++                wanted = max(current, start + targetLength - length)
++            }
++            return max(0, min(wanted, content - length))
++        }
++        let origin = CGPoint(
++            x: offset(.horizontal, visible.minX, visible.width, target.minX, target.width, document.frame.width, anchor?.x),
++            y: offset(.vertical, visible.minY, visible.height, target.minY, target.height, document.frame.height, anchor?.y)
++        )
++        if origin != visible.origin {
++            clip.scrollFromProxy(to: origin)
++            reflectScrolledClipView(clip)
++        }
++        return true
++    }
++
+     private func contentSize(in visible: CGSize) -> CGSize {
+         let measured = measure(width: visible.width, height: visible.height)
+         return CGSize(
+@@ -293,5 +326,10 @@ private final class ScrollClipView: NSClipView {
+         let target = allowsScrolling ? point : bounds.origin
+         super.scroll(to: target)
+     }
++
++    // scrollDisabled(_:) is about the user's scrolling.
++    func scrollFromProxy(to point: NSPoint) {
++        super.scroll(to: point)
++    }
+ }
+ #endif
+diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollViewReader.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollViewReader.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..da4d20cbfdbd0b398e7919a9736775a10950c616
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Scroll/ScrollViewReader.swift
+@@ -0,0 +1,98 @@
++// Darling: ScrollViewReader and ScrollViewProxy, from SwiftUI's public interface, over the platform scroll views.
++
++#if os(macOS)
++import AppKit
++@_spi(ForOpenSwiftUIOnly)
++public import OpenSwiftUICore
++
++protocol ScrollViewProxyTarget: AnyObject {
++    func scroll(toID id: AnyHashable, anchor: UnitPoint?) -> Bool
++}
++
++/// The scroll views inside one reader.
++final class ScrollViewReaderStorage {
++    private final class WeakTarget {
++        weak var target: (any ScrollViewProxyTarget)?
++        init(_ target: any ScrollViewProxyTarget) { self.target = target }
++    }
++
++    private var targets: [WeakTarget] = []
++    /// The reader around this one, whose proxy reaches the same scroll views.
++    weak var parent: ScrollViewReaderStorage?
++
++    @MainActor
++    func add(_ target: any ScrollViewProxyTarget) {
++        targets.removeAll { $0.target == nil }
++        if !targets.contains(where: { $0.target === target }) { targets.append(WeakTarget(target)) }
++        parent?.add(target)
++    }
++
++    @MainActor
++    func scroll(toID id: AnyHashable, anchor: UnitPoint?) {
++        for target in targets where target.target?.scroll(toID: id, anchor: anchor) == true { return }
++    }
++}
++
++private struct ScrollViewReaderKey: EnvironmentKey {
++    static var defaultValue: ScrollViewReaderStorage? { nil }
++}
++
++extension EnvironmentValues {
++    var scrollViewReader: ScrollViewReaderStorage? {
++        get { self[ScrollViewReaderKey.self] }
++        set { self[ScrollViewReaderKey.self] = newValue }
++    }
++}
++
++/// A proxy value that supports programmatic scrolling of the scrollable views within a view hierarchy.
++@available(OpenSwiftUI_v2_0, *)
++public struct ScrollViewProxy {
++    let storage: ScrollViewReaderStorage
++
++    /// Scans all scroll views contained by the proxy for the first with a child view with identifier `id`, and then
++    /// scrolls to that view.
++    ///
++    /// If `anchor` is `nil`, this method finds the container of the identified view, and scrolls the minimum amount
++    /// to make the identified view wholly visible. Otherwise it aligns the anchor points of the view and the viewport.
++    public func scrollTo<ID>(_ id: ID, anchor: UnitPoint? = nil) where ID: Hashable {
++        // An action usually changes the content and then scrolls to what it added: let that update come first.
++        // The jump is not animated, also inside withAnimation(_:_:).
++        let storage = storage
++        DispatchQueue.main.async {
++            MainActor.assumeIsolated { storage.scroll(toID: AnyHashable(id), anchor: anchor) }
++        }
++    }
++}
++
++@available(*, unavailable)
++extension ScrollViewProxy: Sendable {}
++
++/// A view that provides programmatic scrolling, by working with a proxy to scroll to known child views.
++@available(OpenSwiftUI_v2_0, *)
++public struct ScrollViewReader<Content: View>: View {
++    public var content: (ScrollViewProxy) -> Content
++
++    /// Creates an instance that can perform programmatic scrolling of its child scroll views.
++    nonisolated public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) {
++        self.content = content
++    }
++
++    public var body: some View {
++        ScrollViewReaderBody(content: content)
++    }
++}
++
++@available(*, unavailable)
++extension ScrollViewReader: Sendable {}
++
++private struct ScrollViewReaderBody<Content: View>: View {
++    @State private var storage = ScrollViewReaderStorage()
++    @Environment(\.scrollViewReader) private var parent
++    var content: (ScrollViewProxy) -> Content
++
++    var body: some View {
++        storage.parent = parent
++        return content(ScrollViewProxy(storage: storage)).environment(\.scrollViewReader, storage)
++    }
++}
++#endif
+diff --git a/Sources/OpenSwiftUI/Widget/ContainerBackground.swift b/Sources/OpenSwiftUI/Widget/ContainerBackground.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2af4c23273208c1b3db4c5ca37f05946df7e49f
+--- /dev/null
++++ b/Sources/OpenSwiftUI/Widget/ContainerBackground.swift
+@@ -0,0 +1,52 @@
++// Darling: containerBackground(_:for:), from SwiftUI's public interface.
++
++public import OpenSwiftUICore
++
++/// The placement of a container background.
++///
++/// Each value is a kind of container that can show a background set by a view inside it.
++@available(OpenSwiftUI_v5_0, *)
++public struct ContainerBackgroundPlacement: Hashable, Sendable {
++    // WidgetKit, built as part of this package, adds the `widget` placement.
++    package enum Role: Hashable, Sendable {
++        case widget
++        case window
++        case tabView
++        case navigation
++        case navigationSplitView
++    }
++
++    package let role: Role
++
++    package init(_ role: Role) {
++        self.role = role
++    }
++
++    /// The background of the window that holds the view.
++    @available(OpenSwiftUI_v6_0, *)
++    public static let window = ContainerBackgroundPlacement(.window)
++}
++
++@available(OpenSwiftUI_v5_0, *)
++extension View {
++    /// Sets the container background of the enclosing container using a style.
++    nonisolated public func containerBackground<S>(
++        _ style: S,
++        for container: ContainerBackgroundPlacement
++    ) -> some View where S: ShapeStyle {
++        containerBackground(for: container) { Rectangle().fill(style) }
++    }
++
++    /// Sets the container background of the enclosing container using a view.
++    ///
++    /// Without such a container the modifier has no effect, which is what happens for every placement but `window`.
++    nonisolated public func containerBackground<V>(
++        for container: ContainerBackgroundPlacement,
++        alignment: Alignment = .center,
++        @ViewBuilder content: () -> V
++    ) -> some View where V: View {
++        // GUESS: a window's container background is drawn behind the view and extends under the title bar. It is not
++        // handed to the window, so a view that does not fill its window leaves the rest of it as it was.
++        background(alignment: alignment) { container.role == .window ? content().ignoresSafeArea() : nil }
++    }
++}
+diff --git a/Sources/OpenSwiftUI/Widget/Widget.swift b/Sources/OpenSwiftUI/Widget/Widget.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..13a405405e78c6508edd358cb37df69f392d9231
+--- /dev/null
++++ b/Sources/OpenSwiftUI/Widget/Widget.swift
+@@ -0,0 +1,140 @@
++// Darling: the widget definition protocols of SwiftUI's public interface. Their configurations and entry points are in
++// WidgetKit. No widget host exists here, so nothing evaluates a widget's body; the types let a program that defines
++// widgets (an application and its widget extension usually share the code) load, build and inspect them.
++
++public import OpenSwiftUICore
++
++/// The configuration and content of a widget to display on the Home screen or in Notification Center.
++@available(OpenSwiftUI_v2_0, *)
++@MainActor
++@preconcurrency
++public protocol Widget {
++    /// The type of configuration representing the content of the widget.
++    associatedtype Body: WidgetConfiguration
++
++    /// Creates a widget using a configuration that provides its content.
++    init()
++
++    /// The content and behavior of the widget.
++    var body: Body { get }
++}
++
++/// A type that describes a widget's content.
++@available(OpenSwiftUI_v2_0, *)
++@MainActor
++@preconcurrency
++public protocol WidgetConfiguration {
++    /// The type of widget configuration representing the body of this configuration.
++    associatedtype Body: WidgetConfiguration
++
++    /// The content and behavior of this widget.
++    var body: Body { get }
++}
++
++/// A container used to expose multiple widgets from a single widget extension.
++@available(OpenSwiftUI_v2_0, *)
++@MainActor
++@preconcurrency
++public protocol WidgetBundle {
++    /// The type of widget that represents the content of the bundle.
++    associatedtype Body: Widget
++
++    /// Creates a widget bundle using the bundle's body as its content.
++    init()
++
++    /// Declares the group of widgets that an app supports.
++    @WidgetBundleBuilder
++    var body: Body { get }
++}
++
++@available(OpenSwiftUI_v2_0, *)
++extension Never: WidgetConfiguration {}
++
++/// An empty widget configuration.
++@available(OpenSwiftUI_v2_0, *)
++public struct EmptyWidgetConfiguration: WidgetConfiguration {
++    nonisolated public init() {}
++
++    public var body: Never { widgetBodyError() }
++}
++
++extension WidgetConfiguration {
++    fileprivate func widgetBodyError() -> Never {
++        preconditionFailure("body() should not be called on \(Self.self).")
++    }
++}
++
++/// The widgets that a bundle builder joined.
++@available(OpenSwiftUI_v2_0, *)
++public struct TupleWidget<T>: Widget {
++    /// The joined widgets, as a tuple; nil in a value that `init()` made.
++    let content: T?
++
++    public init(_ content: T) {
++        self.content = content
++    }
++
++    // Required by the protocol. No widgets can be conjured up for an arbitrary T.
++    public init() {
++        content = nil
++    }
++
++    public var body: some WidgetConfiguration { EmptyWidgetConfiguration() }
++}
++
++/// A custom attribute that constructs a widget bundle's body.
++@available(OpenSwiftUI_v2_0, *)
++@resultBuilder
++public struct WidgetBundleBuilder {
++    /// Builds an empty Widget from a block containing no statements, `{ }`.
++    public static func buildBlock() -> some Widget {
++        TupleWidget(())
++    }
++
++    /// Builds a single Widget written as a child view.
++    public static func buildBlock<Content>(_ content: Content) -> some Widget where Content: Widget {
++        content
++    }
++
++    @_disfavoredOverload
++    @_alwaysEmitIntoClient
++    public static func buildBlock<each Content>(_ content: repeat each Content) -> some Widget where repeat each Content: Widget {
++        TupleWidget((repeat each content))
++    }
++
++    /// Provides support for "if" statements with `#available()` clauses in multi-statement closures.
++    @_alwaysEmitIntoClient
++    public static func buildOptional(_ widget: (any Widget & _LimitedAvailabilityWidgetMarker)?) -> some Widget {
++        TupleWidget(widget)
++    }
++
++    @_alwaysEmitIntoClient
++    public static func buildLimitedAvailability(_ widget: some Widget) -> any Widget & _LimitedAvailabilityWidgetMarker {
++        LimitedAvailabilityWidget(widget)
++    }
++}
++
++@available(*, unavailable)
++extension WidgetBundleBuilder: Sendable {}
++
++@available(OpenSwiftUI_v2_0, *)
++public protocol _LimitedAvailabilityWidgetMarker {}
++
++@available(OpenSwiftUI_v2_0, *)
++@usableFromInline
++struct LimitedAvailabilityWidget: Widget, _LimitedAvailabilityWidgetMarker {
++    let widget: (any Widget)?
++
++    @usableFromInline
++    init(_ widget: any Widget) {
++        self.widget = widget
++    }
++
++    @usableFromInline
++    init() {
++        widget = nil
++    }
++
++    @usableFromInline
++    var body: some WidgetConfiguration { EmptyWidgetConfiguration() }
++}
+diff --git a/Sources/OpenSwiftUICore/Layout/Dynamic/DynamicLayoutView.swift b/Sources/OpenSwiftUICore/Layout/Dynamic/DynamicLayoutView.swift
+index 00372802344305e2ffa6ad2afcec1dc84a60dc91..971ff55ab9d9c164be879c73b0dea576bc22396a 100644
+--- a/Sources/OpenSwiftUICore/Layout/Dynamic/DynamicLayoutView.swift
++++ b/Sources/OpenSwiftUICore/Layout/Dynamic/DynamicLayoutView.swift
+@@ -164,6 +164,8 @@ struct DynamicLayoutViewAdaptor: DynamicContainerAdaptor {
+ 
+     struct ItemLayout {
+         var release: ViewList.Elements.Release?
++        // Darling: the views this item added to the registry of the scroll view they are in.
++        var scrollIDs: (registry: ScrollIDRegistry, keys: [Int])?
+     }
+ 
+     @Attribute var items: ViewList
+@@ -223,6 +225,9 @@ struct DynamicLayoutViewAdaptor: DynamicContainerAdaptor {
+         } else {
+             transition = nil
+         }
++        let explicitIDs = item.id.allExplicitIDs
++        let scrollIDRegistry = explicitIDs.isEmpty ? nil : Graph.withoutUpdate { inputs.environment.value.scrollIDRegistry }
++        var scrollIDKeys: [Int] = []
+         var containerID = DynamicContainerID(uniqueId: uniqueId, viewIndex: 0)
+         let outputs = item.elements.makeAllElements(inputs: inputs) { elementInputs, body in
+             var elementInputs = elementInputs
+@@ -238,6 +243,11 @@ struct DynamicLayoutViewAdaptor: DynamicContainerAdaptor {
+                 elementInputs.size = childGeometry.size()
+                 elementInputs.position = childGeometry.origin()
+                 elementInputs.requestsLayoutComputer = true
++                if let scrollIDRegistry {
++                    scrollIDKeys.append(scrollIDRegistry.insert(
++                        ids: explicitIDs, position: elementInputs.position, size: elementInputs.size
++                    ))
++                }
+             }
+             let outputs: _ViewOutputs
+             if let transition {
+@@ -263,11 +273,15 @@ struct DynamicLayoutViewAdaptor: DynamicContainerAdaptor {
+             containerID.viewIndex &+= 1
+             return outputs
+         }
+-        return (outputs ?? .init(), .init(release: item.elements.retain()))
++        return (outputs ?? .init(), .init(
++            release: item.elements.retain(),
++            scrollIDs: scrollIDRegistry.map { ($0, scrollIDKeys) }
++        ))
+     }
+ 
+     func removeItemLayout(uniqueId: UInt32, itemLayout: ItemLayout) {
+         mutateLayoutMap({ $0.remove(uniqueId: uniqueId)})
++        if let (registry, keys) = itemLayout.scrollIDs { registry.remove(keys) }
+     }
+ }
+ 
+diff --git a/Sources/OpenSwiftUICore/Layout/Grid/Grid.swift b/Sources/OpenSwiftUICore/Layout/Grid/Grid.swift
+index 89bce5ec476a459d8c42e1544d504102d9e6feae..df127293a382dcfa8be8bb69038d20bf40c2b2b9 100644
+--- a/Sources/OpenSwiftUICore/Layout/Grid/Grid.swift
++++ b/Sources/OpenSwiftUICore/Layout/Grid/Grid.swift
+@@ -131,6 +131,29 @@ public struct _GridAlignmentModifier: ViewModifier {
+ @available(*, unavailable)
+ extension _GridAlignmentModifier: Sendable {}
+ 
++/// Aligns the modified cell to an anchor within its allotted rectangle.
++///
++/// Like `_GridAlignmentModifier`, apps create this value themselves from an inlined `gridCellAnchor(_:)`, so it
++/// holds the anchor and nothing else.
++@available(OpenSwiftUI_v4_0, *)
++@frozen
++public struct _GridAnchorModifier: ViewModifier {
++    @usableFromInline
++    internal var anchor: UnitPoint
++
++    @inlinable
++    internal init(anchor: UnitPoint) {
++        self.anchor = anchor
++    }
++
++    nonisolated public func body(content: Content) -> some View {
++        content.layoutValue(key: GridCellAnchor.self, value: anchor)
++    }
++}
++
++@available(*, unavailable)
++extension _GridAnchorModifier: Sendable {}
++
+ @available(OpenSwiftUI_v4_0, *)
+ extension View {
+     /// Makes a cell span multiple columns.
+@@ -139,8 +162,9 @@ extension View {
+     }
+ 
+     /// Aligns the cell to the same anchor within its allotted rectangle.
++    @inlinable
+     nonisolated public func gridCellAnchor(_ anchor: UnitPoint) -> some View {
+-        layoutValue(key: GridCellAnchor.self, value: anchor)
++        modifier(_GridAnchorModifier(anchor: anchor))
+     }
+ 
+     /// Keeps the cell from making its grid grow along the given axes.
+diff --git a/Sources/OpenSwiftUICore/View/Scroll/ScrollIDRegistry.swift b/Sources/OpenSwiftUICore/View/Scroll/ScrollIDRegistry.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba62b48ab9d399e9bad06e2204fa72a4f37b58d0
+--- /dev/null
++++ b/Sources/OpenSwiftUICore/View/Scroll/ScrollIDRegistry.swift
+@@ -0,0 +1,76 @@
++//
++//  ScrollIDRegistry.swift
++//  OpenSwiftUICore
++//
++//  Darling: where the views with explicit identities (`id(_:)`, the elements of a `ForEach`) of one scroll view are, for
++//  `ScrollViewProxy.scrollTo(_:anchor:)`. The scroll view of the platform puts its registry in the environment of its
++//  content; dynamic containers add the views they lay out.
++
++package import OpenCoreGraphicsShims
++import OpenAttributeGraphShims
++
++/// An identity that stands for others: a list wraps the identities of its rows in one of its own.
++package protocol ScrollIDAlias {
++    func matchesScrollID(_ id: AnyHashable) -> Bool
++}
++
++/// A ForEach pairs the identity of an element with its own, which tells two of them with the same data apart.
++extension Pair: ScrollIDAlias where First: Hashable {
++    package func matchesScrollID(_ id: AnyHashable) -> Bool {
++        AnyHashable(first) == id || (first as? any ScrollIDAlias)?.matchesScrollID(id) == true
++    }
++}
++
++package final class ScrollIDRegistry {
++    private struct Entry {
++        let ids: [AnyHashable2]
++        @WeakAttribute var position: ViewOrigin?
++        @WeakAttribute var size: ViewSize?
++
++        func matches(_ id: AnyHashable) -> Bool {
++            ids.contains { candidate in
++                candidate.anyHashable == id
++                    || (candidate.anyValue as? any ScrollIDAlias)?.matchesScrollID(id) == true
++            }
++        }
++    }
++
++    private var entries: [Int: Entry] = [:]
++    private var lastKey = 0
++
++    package init() {}
++
++    /// Adds a view; the key removes it again.
++    func insert(ids: [AnyHashable2], position: Attribute<ViewOrigin>, size: Attribute<ViewSize>) -> Int {
++        lastKey += 1
++        entries[lastKey] = Entry(ids: ids, position: WeakAttribute(position), size: WeakAttribute(size))
++        return lastKey
++    }
++
++    func remove(_ keys: [Int]) {
++        for key in keys { entries[key] = nil }
++    }
++
++    /// The frame of the views with an identity, in the coordinates of the view graph that lays them out. A group that
++    /// has the identity (a ForEach element of several views) covers the frames of all of its views.
++    package func frame(of id: AnyHashable) -> CGRect? {
++        var result: CGRect?
++        for entry in entries.values where entry.matches(id) {
++            guard let origin = entry.position, let size = entry.size?.value else { continue }
++            let frame = CGRect(origin: origin, size: size)
++            result = result?.union(frame) ?? frame
++        }
++        return result
++    }
++}
++
++private struct ScrollIDRegistryKey: EnvironmentKey {
++    static var defaultValue: ScrollIDRegistry? { nil }
++}
++
++extension EnvironmentValues {
++    package var scrollIDRegistry: ScrollIDRegistry? {
++        get { self[ScrollIDRegistryKey.self] }
++        set { self[ScrollIDRegistryKey.self] = newValue }
++    }
++}

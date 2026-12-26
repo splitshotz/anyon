@@ -1,0 +1,240 @@
+diff --git a/private-include/Metal/MTLDeviceInternal.h b/private-include/Metal/MTLDeviceInternal.h
+index 76c08ac1bd690ab0223eed1a08369fc9fafa55a3..404bfedd063b2f7058f67bc327178b3c34f88163 100644
+--- a/private-include/Metal/MTLDeviceInternal.h
++++ b/private-include/Metal/MTLDeviceInternal.h
+@@ -24,6 +24,7 @@ MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registry
+ 
+ // the platform identity settings that override what the device reports
+ - (void)setReportedName: (NSString*)name;
++- (void)setReportedVendorID: (uint32_t)vendorID deviceID: (uint32_t)deviceID; // 0 keeps the device's own id
+ - (void)setReportedWorkingSetSize: (uint64_t)size;
+ - (void)setReportedUnifiedMemory: (BOOL)unifiedMemory;
+ 
+diff --git a/private-include/Metal/MTLIOSurfaceCopy.h b/private-include/Metal/MTLIOSurfaceCopy.h
+index 561e2ed0542b4eccad951083467ece7c93fd47fc..4bd97a957537817a71f6cfe71ed0707e9d5f11ac 100644
+--- a/private-include/Metal/MTLIOSurfaceCopy.h
++++ b/private-include/Metal/MTLIOSurfaceCopy.h
+@@ -46,6 +46,8 @@ void MTLIOSurfaceCopyGPUMayHaveWritten();
+ struct MTLIOSurfaceWrite {
+ 	IOSurfaceRef surface;
+ 	bool viaCopy;
++	// from _IOSurfaceGPUWriteSubmitted, once the command buffer is committed
++	uint64_t ticket = 0;
+ };
+ 
+ // The surfaces a command buffer and its encoders may write, shared between them. The surfaces
+diff --git a/src/Metal/MTLDevice.mm b/src/Metal/MTLDevice.mm
+index 01437981e55b78109cce9b2aecaf078184748881..34ae04da9a31103095e26819db2b7a4a97d907b7 100644
+--- a/src/Metal/MTLDevice.mm
++++ b/src/Metal/MTLDevice.mm
+@@ -139,7 +139,25 @@ static BOOL copyBoolPreference(CFStringRef key, BOOL* result) {
+ 	return found;
+ }
+ 
++// GPUVendorID and GPUDeviceID: the PCI ids that the IORegistry holds for the default device. Applications that know only
++// the GPUs Macs shipped with turn Metal off, or pick a wrong code path, when they meet another vendor: ANGLE, and with it
++// every Chromium-based application, refuses to use Metal on NVIDIA. Returns 0 when the key is absent or not a 16-bit id.
++static uint32_t pciIDPreference(CFStringRef key) {
++	CFPropertyListRef value = copyPlatformPreference(key);
++	long long number = 0;
++	if (value) {
++		if (CFGetTypeID(value) != CFNumberGetTypeID() || !CFNumberGetValue((CFNumberRef)value, kCFNumberLongLongType, &number) ||
++		    number < 0 || number > 0xffff) {
++			number = 0;
++		}
++		CFRelease(value);
++	}
++	return static_cast<uint32_t>(number);
++}
++
+ static void applyPlatformIdentity(MTLDeviceInternal* defaultDevice) {
++	[defaultDevice setReportedVendorID: pciIDPreference(CFSTR("GPUVendorID")) deviceID: pciIDPreference(CFSTR("GPUDeviceID"))];
++
+ 	CFPropertyListRef name = copyPlatformPreference(CFSTR("GPUName"));
+ 	if (name) {
+ 		if (CFGetTypeID(name) == CFStringGetTypeID() && CFStringGetLength((CFStringRef)name) > 0) {
+@@ -337,6 +355,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+ 	NSString* _name;
+ 	BOOL _lowPower;
+ 	uint64_t _reportedWorkingSetSize;
++	uint32_t _reportedVendorID;
++	uint32_t _reportedDeviceID;
+ 	BOOL _unifiedMemory;
+ 	BOOL _shouldMaximizeConcurrentCompilation;
+ 	std::mutex _registryMutex;
+@@ -419,7 +439,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+ 	// time the application has the ID
+ 	std::lock_guard<std::mutex> lock(_registryMutex);
+ 	if (!_registryPublished) {
+-		_registryPublished = publishToIORegistry(registryID, _device->vendorID(), _device->deviceID(), _registryErrorLogged);
++		_registryPublished = publishToIORegistry(registryID,
++		    _reportedVendorID != 0 ? _reportedVendorID : _device->vendorID(),
++		    _reportedDeviceID != 0 ? _reportedDeviceID : _device->deviceID(), _registryErrorLogged);
+ 	}
+ 	return registryID;
+ }
+@@ -463,6 +485,12 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+ 	_name = copy;
+ }
+ 
++- (void)setReportedVendorID: (uint32_t)vendorID deviceID: (uint32_t)deviceID
++{
++	_reportedVendorID = vendorID;
++	_reportedDeviceID = deviceID;
++}
++
+ - (void)setReportedWorkingSetSize: (uint64_t)size
+ {
+ 	_reportedWorkingSetSize = size;
+diff --git a/src/Metal/MTLIOSurfaceCopy.mm b/src/Metal/MTLIOSurfaceCopy.mm
+index ba22311ff1d0962c5234adf8607e00faea2fd958..5c4a866883bcd423eb9d9a68f2f3bc977fa0155e 100644
+--- a/src/Metal/MTLIOSurfaceCopy.mm
++++ b/src/Metal/MTLIOSurfaceCopy.mm
+@@ -118,19 +118,6 @@ static void writeBack(IOSurfaceRef surface)
+ 	}
+ }
+ 
+-// Another process that holds the surface reads its memory without asking this one, and on macOS
+-// it sees GPU rendering once the command buffer has completed. A copy of such a surface is
+-// written back as soon as its rendering is known, by a lock, which runs the writeback callback.
+-static void writeBackIfShared(IOSurfaceRef surface)
+-{
+-	if (!_IOSurfaceIsShared(surface)) {
+-		return;
+-	}
+-	if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr) == kIOReturnSuccess) {
+-		IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr);
+-	}
+-}
+-
+ // Committed command buffers that may write surfaces and have not been reported yet.
+ struct PendingWrites {
+ 	std::shared_ptr<Indium::CommandBuffer> buffer;
+@@ -145,8 +132,9 @@ void MTLIOSurfaceCopyCommitted(const std::shared_ptr<Indium::CommandBuffer>& buf
+ 		return;
+ 	}
+ 	PendingWrites pending { buffer, writes };
+-	for (const auto& write: pending.writes) {
++	for (auto& write: pending.writes) {
+ 		CFRetain(write.surface);
++		write.ticket = _IOSurfaceGPUWriteSubmitted(write.surface);
+ 	}
+ 	std::lock_guard lock(g_pendingMutex);
+ 	g_pending.push_back(std::move(pending));
+@@ -179,11 +167,14 @@ void MTLIOSurfaceCopyCompleted(const std::shared_ptr<Indium::CommandBuffer>& buf
+ 		if (submitted) {
+ 			if (write.viaCopy) {
+ 				_IOSurfaceGPUDidWrite(write.surface);
+-				writeBackIfShared(write.surface);
++				// Another process that holds the surface reads its memory without asking this one, and on macOS it
++				// sees GPU rendering once the command buffer has completed, so the copy is written back right away.
++				_IOSurfaceWriteBackShared(write.surface);
+ 			} else {
+ 				_IOSurfaceGPUDidWriteMemory(write.surface);
+ 			}
+ 		}
++		_IOSurfaceGPUWriteFinished(write.surface, write.ticket);
+ 		CFRelease(write.surface);
+ 	}
+ }
+diff --git a/test/guest/build.sh b/test/guest/build.sh
+index 78d37875cdcc225de87d9da91fe03356ba2d02bd..5ac30e53c04dbd33817c4dbfd7ccbe01261e644e 100755
+--- a/test/guest/build.sh
++++ b/test/guest/build.sh
+@@ -6,7 +6,7 @@
+ # usage: build.sh <metal worktree> <outdir>
+ set -eu
+ W=$1; O=$2; mkdir -p "$O"
+-for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants vector_function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor stage_input_output_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps buffer_zero events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write iosurface_shared_gpu_write sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits msl_embedded_sampler_compare texture_flags depth_texture_get_bytes mtl_sim_implementation texture_level_write encoder_hint_methods device_optional_queries argument_encoder indirect_command_buffer dynamic_vertex_stride resolve_counters visible_function_tables readwrite_texture texture_buffer_source mtl4_argument_table_descriptor mtl4_render_pass_descriptor function_stitching texture_creation_busy_queue validation_enabled shader_cache_path data_type_info pixel_format_info descriptor_api blit_texture_copies msl_pixel_sampler; do
++for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants vector_function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor stage_input_output_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps buffer_zero events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write iosurface_shared_gpu_write sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits msl_embedded_sampler_compare texture_flags depth_texture_get_bytes mtl_sim_implementation texture_level_write encoder_hint_methods device_optional_queries argument_encoder indirect_command_buffer dynamic_vertex_stride resolve_counters visible_function_tables readwrite_texture texture_buffer_source mtl4_argument_table_descriptor mtl4_render_pass_descriptor function_stitching texture_creation_busy_queue validation_enabled shader_cache_path data_type_info pixel_format_info descriptor_api blit_texture_copies msl_pixel_sampler mismatched_attachment_sizes; do
+ 	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
+ 		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
+ done
+diff --git a/test/guest/mismatched_attachment_sizes.m b/test/guest/mismatched_attachment_sizes.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..129e50081e0d5bb662b4401ab2dd2994229c26fa
+--- /dev/null
++++ b/test/guest/mismatched_attachment_sizes.m
+@@ -0,0 +1,82 @@
++// SPDX-FileCopyrightText: 2026 Anyon contributors
++// SPDX-License-Identifier: MPL-2.0
++//
++// A render pass whose depth attachment is smaller than its colour attachment draws where both exist, with the viewport of the
++// colour attachment, whatever the scissor rectangle says, and does not lose the device. Applications do this for the frames
++// around a window's resize (Qt Quick keeps the depth buffer of the old size). Exits 77 when there is no Metal device.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++enum { W = 1280, H = 778, DW = 584, DH = 380 };
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static NSString* const source = @"#include <metal_stdlib>\n"
++	"using namespace metal;\n"
++	"struct V { float4 position [[position]]; float2 uv; };\n"
++	"vertex V vs(uint i [[vertex_id]]) { V o; float2 p = float2((i << 1) & 2, i & 2); o.uv = p; o.position = float4(p * 2 - 1, 0.5, 1); return o; }\n"
++	"fragment float4 fs(V in [[stage_in]]) { return float4(in.uv, 0, 1); }\n";
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (!device) return 77;
++		NSError* error = nil;
++		id<MTLLibrary> library = [device newLibraryWithSource: source options: nil error: &error];
++		if (!library) { printf("FAIL %s\n", error.description.UTF8String); return 1; }
++		MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
++		pd.vertexFunction = [library newFunctionWithName: @"vs"];
++		pd.fragmentFunction = [library newFunctionWithName: @"fs"];
++		pd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
++		pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
++		id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor: pd error: &error];
++		if (!pipeline) { printf("FAIL %s\n", error.description.UTF8String); return 1; }
++		MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
++		dd.depthCompareFunction = MTLCompareFunctionLess;
++		dd.depthWriteEnabled = YES;
++		id<MTLDepthStencilState> depthState = [device newDepthStencilStateWithDescriptor: dd];
++
++		MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatRGBA8Unorm width: W height: H mipmapped: NO];
++		td.usage = MTLTextureUsageRenderTarget;
++		id<MTLTexture> color = [device newTextureWithDescriptor: td];
++		td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatDepth32Float width: DW height: DH mipmapped: NO];
++		td.usage = MTLTextureUsageRenderTarget;
++		td.storageMode = MTLStorageModePrivate;
++		id<MTLTexture> depth = [device newTextureWithDescriptor: td];
++		id<MTLBuffer> read = [device newBufferWithLength: W * H * 4 options: MTLResourceStorageModeShared];
++		id<MTLCommandQueue> queue = [device newCommandQueue];
++
++		for (int frame = 0; frame < 20 && !failures; ++frame) {
++			id<MTLCommandBuffer> buffer = [queue commandBuffer];
++			MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
++			pass.colorAttachments[0].texture = color;
++			pass.colorAttachments[0].loadAction = MTLLoadActionClear;
++			pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++			pass.depthAttachment.texture = depth;
++			pass.depthAttachment.loadAction = MTLLoadActionClear;
++			pass.depthAttachment.clearDepth = 1;
++			id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor: pass];
++			[encoder setRenderPipelineState: pipeline];
++			[encoder setDepthStencilState: depthState];
++			if (frame % 2) [encoder setScissorRect: (MTLScissorRect) { 0, 0, W, H }];
++			[encoder drawPrimitives: MTLPrimitiveTypeTriangle vertexStart: 0 vertexCount: 3];
++			[encoder endEncoding];
++			id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
++			[blit copyFromTexture: color sourceSlice: 0 sourceLevel: 0 sourceOrigin: MTLOriginMake(0, 0, 0) sourceSize: MTLSizeMake(W, H, 1)
++				toBuffer: read destinationOffset: 0 destinationBytesPerRow: W * 4 destinationBytesPerImage: W * H * 4];
++			[blit endEncoding];
++			[buffer commit];
++			[buffer waitUntilCompleted];
++			CHECK(buffer.status == MTLCommandBufferStatusCompleted);
++			// the middle of the depth attachment has the colour the full-size viewport gives it
++			const unsigned char* p = (const unsigned char*) read.contents + ((DH / 2) * W + DW / 2) * 4;
++			CHECK(abs(p[0] - 255 * (DW / 2) / W) <= 2);
++			CHECK(abs(p[1] - (255 - 255 * (DH / 2) / H)) <= 2);
++			CHECK(p[3] == 255);
++		}
++		if (!failures) printf("PASS\n");
++	}
++	return failures != 0;
++}

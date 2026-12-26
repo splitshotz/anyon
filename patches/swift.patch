@@ -1,0 +1,495 @@
+diff --git a/overlays/Network/NWConnection.swift b/overlays/Network/NWConnection.swift
+index 666bda0ec94758d63df3fdd8c66f7a8f6f1ee267..97d7f1be043a84bdf792c272812c05d035ee46a0 100644
+--- a/overlays/Network/NWConnection.swift
++++ b/overlays/Network/NWConnection.swift
+@@ -348,6 +348,8 @@ public final class NWConnection : CustomDebugStringConvertible {
+                         metadataArray.append(NWProtocolIP.Metadata(metadata))
+ 					} else if nw_protocol_metadata_is_tls(metadata) {
+ 						metadataArray.append(NWProtocolTLS.Metadata(metadata))
++					} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_ws(metadata) {
++						metadataArray.append(NWProtocolWebSocket.Metadata(metadata))
+ 					}
+                 }
+                 return metadataArray
+@@ -365,6 +367,8 @@ public final class NWConnection : CustomDebugStringConvertible {
+ 					return NWProtocolIP.Metadata(metadata)
+ 				} else if nw_protocol_metadata_is_tls(metadata) {
+ 					return NWProtocolTLS.Metadata(metadata)
++				} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_ws(metadata) {
++					return NWProtocolWebSocket.Metadata(metadata)
+ 				}
+ 			}
+ 			return nil
+@@ -564,6 +568,8 @@ public final class NWConnection : CustomDebugStringConvertible {
+ 				return NWProtocolIP.Metadata(metadata)
+ 			} else if nw_protocol_metadata_is_tls(metadata) {
+ 				return NWProtocolTLS.Metadata(metadata)
++			} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_ws(metadata) {
++				return NWProtocolWebSocket.Metadata(metadata)
+ 			}
+ 			return NWProtocolMetadata(metadata)
+ 		} else {
+diff --git a/overlays/Network/NWListener.swift b/overlays/Network/NWListener.swift
+index 054fdee0a89db7c395046087d00b97c86080024c..31d8fe643a4e687775d59a51cc0445a38bb05ca0 100644
+--- a/overlays/Network/NWListener.swift
++++ b/overlays/Network/NWListener.swift
+@@ -153,6 +153,12 @@ public final class NWListener: CustomDebugStringConvertible {
+ 	}
+ 
+ 	private var _state : State = .setup
++
++	/// The current state of the listener
++	public var state: NWListener.State {
++		return _state
++	}
++
+ 	private let nw: nw_listener_t
+ 
+ 	private var _stateUpdateHandler: ((_ state: NWListener.State) -> Void)?
+diff --git a/overlays/Network/NWParameters.swift b/overlays/Network/NWParameters.swift
+index face2df7c8989b10949d8b6735d70c42022f2b23..808a8fc1af3423385ea7afcdf451a7fc92de7746 100644
+--- a/overlays/Network/NWParameters.swift
++++ b/overlays/Network/NWParameters.swift
+@@ -444,6 +444,9 @@ public final class NWParameters : CustomDebugStringConvertible {
+ 					let applicationDefinition = nw_protocol_options_copy_definition(protocolOptions)
+ 					if (nw_protocol_definition_is_equal(applicationDefinition, NWProtocolTLS.definition.nw)) {
+ 						applicationProtocols.append(NWProtocolTLS.Options(protocolOptions))
++					} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *),
++						nw_protocol_definition_is_equal(applicationDefinition, NWProtocolWebSocket.definition.nw) {
++						applicationProtocols.append(NWProtocolWebSocket.Options(protocolOptions))
+ 					}
+ 				}
+ 				return applicationProtocols
+diff --git a/overlays/Network/NWProtocolWebSocket.swift b/overlays/Network/NWProtocolWebSocket.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfe058839dc2e6db1d82ed98e25375f782b08b7b
+--- /dev/null
++++ b/overlays/Network/NWProtocolWebSocket.swift
+@@ -0,0 +1,213 @@
++// NWProtocolWebSocket, written for Darling from Apple's public documentation over the nw_ws_* functions of libnetwork.
++// libnetwork's connections do not do WebSocket: one whose stack has these options fails with EPROTONOSUPPORT, and what a
++// handshake would deliver (the server's headers and subprotocol, client requests, pongs) never comes.
++
++import Dispatch
++import Foundation
++
++@_objcRuntimeName(_TtC7Network20_NWProtocolWebSocket)
++@available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
++public class NWProtocolWebSocket : NWProtocol {
++	public static let definition: NWProtocolDefinition = {
++		NWProtocolDefinition(nw_protocol_copy_ws_definition(), "websocket")
++	}()
++
++	/// The kind of a WebSocket frame.
++	public enum Opcode: Equatable, Sendable {
++		case cont
++		case text
++		case binary
++		case close
++		case ping
++		case pong
++
++		internal var nw: nw_ws_opcode_t {
++			switch self {
++			case .cont: return Network.nw_ws_opcode_cont
++			case .text: return Network.nw_ws_opcode_text
++			case .binary: return Network.nw_ws_opcode_binary
++			case .close: return Network.nw_ws_opcode_close
++			case .ping: return Network.nw_ws_opcode_ping
++			case .pong: return Network.nw_ws_opcode_pong
++			}
++		}
++
++		internal init(_ nw: nw_ws_opcode_t) {
++			switch nw {
++			case Network.nw_ws_opcode_text: self = .text
++			case Network.nw_ws_opcode_binary: self = .binary
++			case Network.nw_ws_opcode_close: self = .close
++			case Network.nw_ws_opcode_ping: self = .ping
++			case Network.nw_ws_opcode_pong: self = .pong
++			default: self = .cont
++			}
++		}
++	}
++
++	/// The reason for closing a WebSocket connection.
++	public enum CloseCode: Equatable, Sendable {
++		/// The codes that RFC 6455 defines.
++		public enum Defined: UInt16, Sendable {
++			case normalClosure = 1000
++			case goingAway = 1001
++			case protocolError = 1002
++			case unsupportedData = 1003
++			case noStatusReceived = 1005
++			case abnormalClosure = 1006
++			case invalidFramePayloadData = 1007
++			case policyViolation = 1008
++			case messageTooBig = 1009
++			case mandatoryExtension = 1010
++			case internalServerError = 1011
++			case tlsHandshake = 1015
++		}
++
++		case protocolCode(Defined)
++		case applicationCode(UInt16)
++		case privateCode(UInt16)
++
++		internal var rawCode: UInt16 {
++			switch self {
++			case .protocolCode(let code): return code.rawValue
++			case .applicationCode(let code), .privateCode(let code): return code
++			}
++		}
++
++		internal init(rawCode: UInt16) {
++			if let defined = Defined(rawValue: rawCode) {
++				self = .protocolCode(defined)
++			} else if (4000...4999).contains(rawCode) {
++				self = .privateCode(rawCode)
++			} else {
++				self = .applicationCode(rawCode)
++			}
++		}
++	}
++
++	public enum Version: Equatable, Sendable {
++		/// The version of RFC 6455
++		case version13
++	}
++
++	/// A server's answer to a client's request to open a WebSocket connection.
++	public struct Response {
++		public enum Status: Equatable, Sendable {
++			case accept
++			case reject
++		}
++
++		public let status: Status
++		public let subprotocol: String?
++		public let additionalHeaders: [(name: String, value: String)]?
++
++		public init(status: Status, subprotocol: String?, additionalHeaders: [(name: String, value: String)]? = nil) {
++			self.status = status
++			self.subprotocol = subprotocol
++			self.additionalHeaders = additionalHeaders
++		}
++	}
++
++	@_objcRuntimeName(_TtCC7Network20_NWProtocolWebSocket7Options)
++	public class Options : NWProtocolOptions {
++		private var _autoReplyPing: Bool = false
++
++		/// Whether to answer pings with pongs without telling the application
++		public var autoReplyPing: Bool {
++			set {
++				self._autoReplyPing = newValue
++				nw_ws_options_set_auto_reply_ping(self.nw, newValue)
++			}
++			get {
++				return self._autoReplyPing
++			}
++		}
++
++		private var _skipHandshake: Bool = false
++
++		/// Whether to start with WebSocket frames, without the HTTP upgrade
++		public var skipHandshake: Bool {
++			set {
++				self._skipHandshake = newValue
++				nw_ws_options_set_skip_handshake(self.nw, newValue)
++			}
++			get {
++				return self._skipHandshake
++			}
++		}
++
++		private var _maximumMessageSize: Int = 0
++
++		/// The largest message to accept, in bytes; 0 is no limit
++		public var maximumMessageSize: Int {
++			set {
++				self._maximumMessageSize = newValue
++				nw_ws_options_set_maximum_message_size(self.nw, newValue)
++			}
++			get {
++				return self._maximumMessageSize
++			}
++		}
++
++		public init(_ version: NWProtocolWebSocket.Version = .version13) {
++			super.init(nw_ws_create_options(Network.nw_ws_version_13))
++		}
++
++		override internal init(_ nw: nw_protocol_options_t) {
++			super.init(nw)
++		}
++
++		/// Headers to send with the client's request
++		public func setAdditionalHeaders(_ headers: [(name: String, value: String)]) {
++			for header in headers {
++				nw_ws_options_add_additional_header(self.nw, header.name, header.value)
++			}
++		}
++
++		/// Subprotocols to offer to the server, the preferred one first
++		public func setSubprotocols(_ subprotocols: [String]) {
++			for subprotocol in subprotocols {
++				nw_ws_options_add_subprotocol(self.nw, subprotocol)
++			}
++		}
++
++		/// What a listener calls for each client. No listener does WebSocket, so it is not called.
++		public func setClientRequestHandler(_ queue: DispatchQueue,
++			handler: @escaping (_ subprotocols: [String], _ additionalHeaders: [(name: String, value: String)]) -> NWProtocolWebSocket.Response) {
++		}
++	}
++
++	@_objcRuntimeName(_TtCC7Network20_NWProtocolWebSocket8Metadata)
++	public class Metadata : NWProtocolMetadata {
++		/// The kind of the message this metadata is for
++		public let opcode: NWProtocolWebSocket.Opcode
++
++		/// The reason in a close message
++		public var closeCode: NWProtocolWebSocket.CloseCode {
++			set {
++				nw_ws_metadata_set_close_code(self.nw, nw_ws_close_code_t(rawValue: Int32(newValue.rawCode)))
++			}
++			get {
++				return NWProtocolWebSocket.CloseCode(rawCode: UInt16(truncatingIfNeeded: nw_ws_metadata_get_close_code(self.nw).rawValue))
++			}
++		}
++
++		/// What the server answered the handshake with
++		public var additionalServerHeaders: [(name: String, value: String)] { return [] }
++		public var selectedSubprotocol: String? { return nil }
++
++		public init(opcode: NWProtocolWebSocket.Opcode) {
++			self.opcode = opcode
++			super.init(nw_ws_create_metadata(opcode.nw))
++		}
++
++		override internal init(_ nw: nw_protocol_metadata_t) {
++			self.opcode = NWProtocolWebSocket.Opcode(nw_ws_metadata_get_opcode(nw))
++			super.init(nw)
++		}
++
++		/// What to call when the pong for a sent ping arrives
++		public func setPongHandler(_ queue: DispatchQueue, handler: @escaping (_ error: NWError?) -> Void) {
++			nw_ws_metadata_set_pong_handler(self.nw, queue) { handler(NWError($0)) }
++		}
++	}
++}
+diff --git a/overlays/tests/network_websocket.swift b/overlays/tests/network_websocket.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..507a96d0278de55cd2e386df0c7f7e4b0e6d0794
+--- /dev/null
++++ b/overlays/tests/network_websocket.swift
+@@ -0,0 +1,50 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// NWProtocolWebSocket and the protocol stack of NWParameters: what is put in the stack comes back with its class and
++// options, and message metadata in a content context likewise. A connection with WebSocket fails (libnetwork does not
++// implement the protocol) rather than sending unframed data; that part is Darling's, not macOS's.
++import Dispatch
++import Foundation
++import Network
++
++var failures = 0
++func check(_ ok: Bool, _ what: String, line: Int = #line) {
++    if !ok { print("FAIL line \(line): \(what)"); failures += 1 }
++}
++
++let options = NWProtocolWebSocket.Options(.version13)
++check(!options.autoReplyPing, "autoReplyPing is off")
++options.autoReplyPing = true
++options.maximumMessageSize = 1024
++options.setSubprotocols(["chat"])
++options.setAdditionalHeaders([(name: "X-Test", value: "1")])
++check(options.autoReplyPing && options.maximumMessageSize == 1024 && !options.skipHandshake, "options keep their values")
++
++let secure = NWParameters(tls: NWProtocolTLS.Options())
++check(secure.defaultProtocolStack.applicationProtocols.first is NWProtocolTLS.Options, "TLS is in the stack")
++check(secure.defaultProtocolStack.transportProtocol is NWProtocolTCP.Options, "TCP is the transport")
++secure.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
++check(secure.defaultProtocolStack.applicationProtocols.count == 2, "two application protocols")
++check(secure.defaultProtocolStack.applicationProtocols.first is NWProtocolWebSocket.Options, "WebSocket is on top")
++
++let metadata = NWProtocolWebSocket.Metadata(opcode: .close)
++metadata.closeCode = .protocolCode(.goingAway)
++check(metadata.opcode == .close && metadata.opcode != .ping, "opcode")
++check(metadata.closeCode == .protocolCode(.goingAway), "close code")
++let context = NWConnection.ContentContext(identifier: "message", metadata: [metadata])
++let found = context.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
++check(found?.opcode == .close, "metadata from the context")
++check(context.protocolMetadata(definition: NWProtocolTLS.definition) == nil, "no TLS metadata")
++
++let connection = NWConnection(host: "127.0.0.1", port: 9, using: secure)
++let done = DispatchSemaphore(value: 0)
++var failed: NWError?
++connection.stateUpdateHandler = { state in
++    if case .failed(let error) = state { failed = error; done.signal() }
++}
++connection.start(queue: DispatchQueue(label: "test"))
++check(done.wait(timeout: .now() + 5) == .success, "the connection fails")
++if case .posix(let code)? = failed { check(code == .EPROTONOSUPPORT, "with EPROTONOSUPPORT, not \(code)") } else { check(false, "with a POSIX error") }
++
++if failures == 0 { print("PASS: network_websocket") }
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_scroll_view_reader.swift b/overlays/tests/swiftui_gui_scroll_view_reader.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ea212612a92b457e42f939ea1931929a3cece92
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_scroll_view_reader.swift
+@@ -0,0 +1,74 @@
++// ScrollViewReader: scrollTo moves the scroll view inside the reader so that the view with the identifier is at the anchor,
++// moves as little as it takes without one, does not scroll past the content, and ignores unknown identifiers. The identifiers
++// are those of id(_:) and of ForEach. Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui).
++// Not run on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++func near(_ a: CGFloat?, _ b: CGFloat) -> Bool { a.map { abs($0 - b) <= 0.6 } ?? false }
++
++var frames: [Int: CGRect] = [:]
++extension View {
++    func record(_ index: Int, in space: CoordinateSpace) -> some View {
++        background(GeometryReader { proxy -> Color in
++            frames[index] = proxy.frame(in: space)
++            return Color.clear
++        })
++    }
++}
++let app = NSApplication.shared
++let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 300, height: 201), styleMask: [.titled], backing: .buffered, defer: false)
++func host<V: View>(_ view: V) {
++    window.contentView = NSHostingView(rootView: view)
++    window.makeKeyAndOrderFront(nil)
++    spin(1.0)
++}
++
++var proxy: ScrollViewProxy?
++struct Rows: View {
++    var body: some View {
++        ScrollViewReader { reader -> AnyView in
++            proxy = reader
++            return AnyView(ScrollView(.vertical) {
++                VStack(spacing: 0) {
++                    Color.green.frame(height: 30).id("head").record(1000, in: .global)
++                    ForEach(0 ..< 50) { index in
++                        Color.red.frame(height: 20).record(index, in: .global)
++                    }
++                }
++            })
++        }
++    }
++}
++
++host(Rows())
++check(near(frames[0]?.minY, 30), "the content starts at the top (\(frames[0]?.minY ?? -1))")
++guard let proxy else { print("FAIL: no proxy"); exit(1) }
++
++func scroll(_ id: some Hashable, _ anchor: UnitPoint?) {
++    proxy.scrollTo(id, anchor: anchor)
++    spin(0.5)
++}
++scroll(20, .top)
++check(near(frames[20]?.minY, 0), "row 20 is at the top (\(frames[20]?.minY ?? -1))")
++scroll(25, .center)
++check(near(frames[25]?.midY, 100.5), "row 25 is in the middle (\(frames[25]?.midY ?? -1))")
++scroll(26, nil)
++check(near(frames[25]?.midY, 100.5), "a visible row needs no scrolling (\(frames[25]?.midY ?? -1))")
++scroll(40, nil)
++check((frames[40]?.minY ?? -1) >= -0.6 && (frames[40]?.maxY ?? 999) <= 201.6, "row 40 is visible (\(frames[40]?.minY ?? -1))")
++scroll(49, .top)
++check(near(frames[49]?.maxY, 201), "the content's end stays at the bottom (\(frames[49]?.maxY ?? -1))")
++scroll("nothing", .top)
++check(near(frames[49]?.maxY, 201), "an unknown identifier changes nothing")
++scroll("head", .top)
++check(near(frames[1000]?.minY, 0), "id(_:) names a view (\(frames[1000]?.minY ?? -1))")
++
++if failures == 0 { print("PASS: swiftui_gui_scroll_view_reader") }
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_split_view.swift b/overlays/tests/swiftui_gui_split_view.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ddda014d4ee760ffae8249d16de0f8ebe6996b7
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_split_view.swift
+@@ -0,0 +1,72 @@
++// HSplitView and VSplitView: the panes fill the split view beside or above each other, a pane does not get larger than its
++// maximum, and dragging the divider moves the edge between two panes within their limits. Needs a window server (X11 or
++// Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui). Not run on a Mac: the way the space is first shared is not
++// documented, so only what every split view has to do is checked.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++func near(_ a: CGFloat?, _ b: CGFloat) -> Bool { a.map { abs($0 - b) <= 0.6 } ?? false }
++
++var frames: [Int: CGRect] = [:]
++extension View {
++    func record(_ index: Int, in space: CoordinateSpace) -> some View {
++        background(GeometryReader { proxy -> Color in
++            frames[index] = proxy.frame(in: space)
++            return Color.clear
++        })
++    }
++}
++let app = NSApplication.shared
++let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 300, height: 201), styleMask: [.titled], backing: .buffered, defer: false)
++func host<V: View>(_ view: V) {
++    window.contentView = NSHostingView(rootView: view)
++    window.makeKeyAndOrderFront(nil)
++    spin(1.0)
++}
++
++func drag(from start: NSPoint, to end: NSPoint) {
++    let steps = [(NSEvent.EventType.leftMouseDown, start), (.leftMouseDragged, NSPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)),
++                 (.leftMouseDragged, end), (.leftMouseUp, end)]
++    for (index, step) in steps.enumerated() {
++        let event = NSEvent.mouseEvent(with: step.0, location: step.1, modifierFlags: [], timestamp: Double(DispatchTime.now().uptimeNanoseconds) / 1e9,
++                                       windowNumber: window.windowNumber, context: nil, eventNumber: index, clickCount: 1, pressure: 1)!
++        window.sendEvent(event)
++        spin(0.1)
++    }
++    spin(0.4)
++}
++
++host(VSplitView {
++    Color.red.frame(minHeight: 40, maxHeight: .infinity).record(0, in: .global)
++    Color.blue.frame(minHeight: 60, maxHeight: .infinity).record(1, in: .global)
++})
++let top = frames[0] ?? .zero, bottom = frames[1] ?? .zero
++check(near(top.width, 300) && near(bottom.width, 300), "the panes are as wide as the split view (\(top.width), \(bottom.width))")
++check(near(top.minY, 0) && near(bottom.maxY, 201), "they fill its height (\(top), \(bottom))")
++let gap = bottom.minY - top.maxY
++check(gap >= 0.9 && gap <= 12, "a divider separates them (\(gap))")
++check(top.height >= 40 && bottom.height >= 60, "each has its minimum")
++
++// window coordinates start at the bottom
++let y = 201 - (top.maxY + gap / 2)
++drag(from: NSPoint(x: 150, y: y), to: NSPoint(x: 150, y: y - 20))
++check(near(frames[0]?.height, top.height + 20) && near(frames[1]?.height, bottom.height - 20), "the divider follows the pointer (\(frames))")
++drag(from: NSPoint(x: 150, y: y - 20), to: NSPoint(x: 150, y: 3))
++check(near(frames[1]?.height, 60), "the lower pane stops at its minimum (\(frames[1]?.height ?? 0))")
++
++frames = [:]
++host(HSplitView {
++    Color.red.frame(maxWidth: 50, maxHeight: .infinity).record(0, in: .global)
++    Color.blue.frame(maxWidth: .infinity, maxHeight: .infinity).record(1, in: .global)
++})
++check(near(frames[0]?.width, 50) && near(frames[0]?.minX, 0), "a pane is not wider than its maximum (\(frames[0] ?? .zero))")
++check(near(frames[1]?.maxX, 300) && (frames[1]?.minX ?? 0) > 50, "the other pane takes the rest (\(frames[1] ?? .zero))")
++
++if failures == 0 { print("PASS: swiftui_gui_split_view") }
++exit(failures == 0 ? 0 : 1)

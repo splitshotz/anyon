@@ -1,6 +1,6 @@
 # Metal: what runs, how fast, what is missing
 Measured 25 December 2026 on this PC: RTX 4060, driver 620.85.02, i7-14700F, engine `engines/dev` as of that evening (metal submodule c00f531 to 65a96a2).
-"Drew" means a screenshot was looked at. The engine was being changed by another worker during the runs.
+"Drew" means a screenshot was looked at. The engine was being changed during the runs.
 
 ## 1. Real programs
 Downloaded from official sites, 4.3 GB, kept in `~/.local/share/anyon/metalapps`; installed in the test home. All have an x86_64 slice and Metal code (checked in the binaries).
