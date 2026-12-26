@@ -1,0 +1,19 @@
+name: An app or game does not work
+description: What you saw when you ran a Mac program with Anyon
+labels: [app-report]
+body:
+  - type: input
+    id: app
+    attributes: {label: App and version, description: "With where to get it. No links to pirated copies.", placeholder: "Zed 0.200, zed.dev"}
+    validations: {required: true}
+  - type: textarea
+    id: seen
+    attributes: {label: What happens, description: "And what should happen. Pictures help."}
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes: {label: Log, description: "The output of: anyon run <app>. Look through it first: it can hold your user name and file names.", render: text}
+  - type: input
+    id: system
+    attributes: {label: Your system, placeholder: "Fedora 43, KDE on Wayland, Radeon RX 7800 XT, Mesa 26.1"}
+    validations: {required: true}

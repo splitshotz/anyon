@@ -125,7 +125,7 @@ Measured 2026-12-26. What the numbers mean:
 | iTerm2 | Draws | runs commands |
 <!-- /progress -->
 
-More: [METAL.md](METAL.md), [KNOWN-ISSUES.md](KNOWN-ISSUES.md), [PLAN.md](PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
+More: [app compatibility](docs/COMPAT.md), [Metal](docs/METAL.md), [known issues](docs/KNOWN-ISSUES.md), [plan](docs/PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
 Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 
 ## Layout
@@ -133,16 +133,21 @@ Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 |---|---|
 | `src/` | The manager: installs apps, gives each its own environment, starts and stops them |
 | `ui/` | The window (Qt 6) |
-| `patches/` | Our changes to Darling and its parts, with the exact versions they apply to |
+| `patches/` | Our changes to Darling and its parts, with the exact versions they apply to; new ones wait in `queue/` |
 | `tools/` | Build, test and screenshot scripts |
 | `tests/` | Mac test programs and shaders |
 | `progress/` | The numbers and pictures above |
+| `docs/` | Goal, plan, architecture, compatibility, known issues |
 
 ## Building
 There is no release or one-step build yet. `tools/engine.sh get` downloads Darling (several GB) and applies the patches;
 `tools/build.sh` builds the engine from a configured `build/`; `ui/install.sh` builds the manager and window and installs them
 in `~/.local` (`--uninstall` undoes it). The full path from an empty machine has not been tested.
 
+## Contributing
+People and AI tools are welcome, under rules that keep the project maintainable: [CONTRIBUTING.md](CONTRIBUTING.md). Code made with AI must come from
+Claude Opus 5.6, GPT-Astra 6.3, Gemini Neon, or better.
+
 ## Licence
-GPL-3.0-or-later. Each file in `patches/` keeps the licence of the project it changes.
+GPL-3.0-or-later. Each file in `patches/` keeps the licence of the project it changes; `patches/vendor/` holds unchanged copies of other projects.
 Not connected with Apple. macOS, Metal and Logic Pro are Apple's trademarks.

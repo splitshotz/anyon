@@ -1,0 +1,37 @@
+name: checks
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+concurrency: {group: "checks-${{ github.ref }}", cancel-in-progress: true}
+jobs:
+  manager:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: cargo test --locked
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: python3 tests/tools/contrib_test.py
+      - run: bash tests/tools/engine_sh.sh
+      - run: shellcheck -S error tools/*.sh ui/install.sh tests/*/*.sh
+  patches: # do they still apply, one after the other, to the versions they name?
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: tools/engine.sh get $(cut -d' ' -f1 patches/versions | sed 's/^\.$/darling/; s|.*/||') && tools/engine.sh check
+  shaders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: sudo apt-get update -q && sudo apt-get install -qy spirv-tools
+      - run: tools/engine.sh get mslc
+      - run: cmake -S engine/src/external/metal/deps/mslc -B b -DCMAKE_BUILD_TYPE=Release && cmake --build b --parallel
+      - run: ctest --test-dir b --output-on-failure --parallel 4
+      - run: tests/msl/run.sh b/mslc

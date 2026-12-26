@@ -1,15 +1,15 @@
-. a6ac528555acf61646b3126088f796ed8206a636
-src/external/cocotron c2fca3abddd8f451f9c845f26cf2616a04e26240
-src/external/configd 31cdc12b6931278dc73bd19ea5bcd53f573f3c73
-src/external/corefoundation 87998d2346fc106e6bbd6ee82c4bd6c5b0d69a4d
-src/external/darlingserver 2f892b57f77b7256b5bd3dbaabae926a21652514
-src/external/dyld adf5e2f5f89f446aa0b2c6db03c7ec9a23e1879e
-src/external/libiconv a1cf89163e2dba340bc9f075251f984446f89dd5
-src/external/libnetwork c15dfb46b9d55b49bc78b78622534dbee369e0b5
-src/external/OpenCombine 1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b
-src/external/OpenSwiftUI afd5a2e6fba299d1fe2a5f49fafb19f14a61cace
-src/external/swift 4396e9f9d71e14effd19e70bdb69c87f2a98ecf5
-src/external/xnu 28c5d0c8951bd13081d2100d7369071a8da175d2
-src/external/metal cc71d7273a103dd7fe0985c6d3136b6555b7e7ce
-src/external/metal/deps/indium 2515d229ef0c8191c98b196295ca4352fe947ed5
-src/external/metal/deps/mslc f618f935e01abbd7bd291c2515644f7044a5dbd2
+. a6ac528555acf61646b3126088f796ed8206a636 https://github.com/darlinghq/darling.git
+src/external/cocotron c2fca3abddd8f451f9c845f26cf2616a04e26240 https://github.com/darlinghq/darling-cocotron.git
+src/external/configd 31cdc12b6931278dc73bd19ea5bcd53f573f3c73 https://github.com/darlinghq/darling-configd.git
+src/external/corefoundation 87998d2346fc106e6bbd6ee82c4bd6c5b0d69a4d https://github.com/darlinghq/darling-corefoundation.git
+src/external/darlingserver 2f892b57f77b7256b5bd3dbaabae926a21652514 https://github.com/darlinghq/darlingserver.git
+src/external/dyld adf5e2f5f89f446aa0b2c6db03c7ec9a23e1879e https://github.com/darlinghq/darling-dyld.git
+src/external/libiconv a1cf89163e2dba340bc9f075251f984446f89dd5 https://github.com/darlinghq/darling-libiconv.git
+src/external/libnetwork c15dfb46b9d55b49bc78b78622534dbee369e0b5 https://github.com/darlinghq/darling-libnetwork.git
+src/external/OpenCombine 1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b https://github.com/darlinghq/OpenCombine.git
+src/external/OpenSwiftUI afd5a2e6fba299d1fe2a5f49fafb19f14a61cace https://github.com/darlinghq/OpenSwiftUI.git
+src/external/swift 4396e9f9d71e14effd19e70bdb69c87f2a98ecf5 https://github.com/darlinghq/darling-swift.git
+src/external/xnu 28c5d0c8951bd13081d2100d7369071a8da175d2 https://github.com/darlinghq/darling-xnu.git
+src/external/metal cc71d7273a103dd7fe0985c6d3136b6555b7e7ce https://github.com/darlinghq/darling-metal.git
+src/external/metal/deps/indium 2515d229ef0c8191c98b196295ca4352fe947ed5 https://github.com/darlinghq/indium.git
+src/external/metal/deps/mslc f618f935e01abbd7bd291c2515644f7044a5dbd2 https://github.com/darlinghq/mslc.git

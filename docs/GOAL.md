@@ -21,6 +21,7 @@ Rules for everyone working here
 - Clean room: public documentation, open source and black-box behaviour only. No Apple binaries disassembled, no leaked source,
   no bypassing copy protection.
 - No sudo or system changes. Test apps run on hidden displays, silent, with a minimal environment.
+- How changes are made: ../CONTRIBUTING.md. Where they belong: ARCHITECTURE.md.
 - Build only with tools/build.sh, run apps only with tools/shot.sh, tools/checkall.sh or tools/run.sh: they hold the engine lock.
 - Editing a widely included header rebuilds ~13,700 files: avoid it, or batch it.
 - Commit only your own files, by name, on branch `anyon` of the submodule you changed.

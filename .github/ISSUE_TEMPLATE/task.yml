@@ -1,0 +1,23 @@
+name: A task
+description: A piece of work that someone could take
+labels: [needs-design]
+body:
+  - type: input
+    id: step
+    attributes: {label: Roadmap step, description: "The step in README.md this moves forward. If there is none, say why it should come before those.", placeholder: "Daily use: Clipboard, drag and drop"}
+    validations: {required: true}
+  - type: textarea
+    id: problem
+    attributes: {label: Problem, description: "What goes wrong for someone using an app, and in which apps you saw it"}
+    validations: {required: true}
+  - type: textarea
+    id: cause
+    attributes: {label: Cause, description: "What is known, and how. Mark guesses as guesses."}
+  - type: textarea
+    id: plan
+    attributes: {label: Plan, description: "Which layer and files (docs/ARCHITECTURE.md), and what will not be touched"}
+    validations: {required: true}
+  - type: textarea
+    id: done
+    attributes: {label: Done when, description: "A test or a picture that settles it"}
+    validations: {required: true}

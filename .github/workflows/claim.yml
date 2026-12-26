@@ -1,0 +1,26 @@
+name: claim
+# "/claim" on a task that is ready gives it to who wrote it; "/release" gives it back.
+on:
+  issue_comment:
+    types: [created]
+permissions: {issues: write}
+jobs:
+  claim:
+    if: ${{ !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/release')) }}
+    runs-on: ubuntu-latest
+    concurrency: {group: "claim-${{ github.event.issue.number }}"}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      N: ${{ github.event.issue.number }}
+      WHO: ${{ github.event.comment.user.login }}
+      RELEASE: ${{ startsWith(github.event.comment.body, '/release') }}
+    steps:
+      - run: |
+          say() { gh issue comment "$N" --body "@$WHO $1"; exit; }
+          if [ "$RELEASE" = true ]; then gh issue edit "$N" --remove-assignee "$WHO"; exit; fi
+          i=$(gh issue view "$N" --json state,labels,assignees)
+          jq -e '.state=="OPEN" and any(.labels[]; .name=="ready")' <<<"$i" >/dev/null || say "This task is not marked \`ready\` yet. Help to settle its plan first."
+          a=$(jq -r '[.assignees[].login]|join(", ")' <<<"$i"); [ -z "$a" ] || say "This task is taken by $a."
+          c=$(gh issue list --assignee "$WHO" --state open --json number --jq length); [ "$c" -lt 2 ] || say "You have two tasks already. Finish one, or \`/release\` it."
+          gh issue edit "$N" --add-assignee "$WHO"; say "It is yours. Say here within 14 days how it goes, or it is free again."
