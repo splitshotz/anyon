@@ -14,7 +14,7 @@ const HELP: &str = "Anyon runs Mac apps on Linux.
   anyon set <app> [--args \"...\"] [--hide-nvidia on|off]
                                                   change an app's settings
   anyon remove <app> [--data]                     remove an app (--data: and everything it saved)
-  anyon menu                                      put every app in the desktop's app menu again
+  anyon menu [--remove]                           put every app in the desktop's app menu again, or take them out
 
 With --json first, every command except run answers in JSON, one object per line. `anyon --json watch` prints the
 library now and after each change, until its input is closed.";
@@ -105,6 +105,10 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
         ["menu"] => {
             Anyon::open()?.refresh_menu()?;
             say(json!({"menu": true}), String::new());
+        }
+        ["menu", "--remove"] => {
+            Anyon::open()?.clear_menu()?;
+            say(json!({"menu": false}), String::new());
         }
         [] | ["help"] | ["--help"] | ["-h"] => println!("{HELP}"),
         _ => bail!("I don't understand that.\n\n{HELP}"),

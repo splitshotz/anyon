@@ -199,6 +199,12 @@ impl Anyon {
         Ok(())
     }
 
+    /// Takes every app out of the app menu, for when Anyon is uninstalled. The apps stay.
+    pub fn clear_menu(&self) -> Result<()> {
+        if let Some(m) = &self.menu { for a in self.list()? { desktop::remove(m, &a.id) } }
+        Ok(())
+    }
+
     fn add_to_menu(&self, app: &App) -> Result<()> {
         let Some(menu) = &self.menu else { return Ok(()) };
         if app.problem().is_some() { desktop::remove(menu, &app.id); return Ok(()) }

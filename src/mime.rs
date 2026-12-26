@@ -23,7 +23,8 @@ pub fn line(bundle: &Path) -> String {
     data.extend(var("XDG_DATA_DIRS").unwrap_or("/usr/local/share:/usr/share".into()).split(':').map(PathBuf::from));
     let config = var("XDG_CONFIG_HOME").map_or(home.join(".config"), PathBuf::from);
     let globs: String = data.iter().rev().filter_map(|d| fs::read_to_string(d.join("mime/globs2")).ok()).collect();
-    let taken = Taken::read(&data, &config);
+    let mut taken = Taken::read(&data, &config);
+    for d in &data { taken.kinds(&fs::read_to_string(d.join("mime/subclasses")).unwrap_or_default()) }
     let types: Vec<String> = declared(&info, &extensions(&globs)).into_iter().filter(|t| taken.allows(t)).collect();
     if types.is_empty() { String::new() } else { format!("MimeType={};\n", types.join(";")) }
 }
@@ -78,6 +79,8 @@ struct Taken {
     set: BTreeSet<String>,
     /// Types that some program is listed for.
     listed: BTreeSet<String>,
+    /// The more general types of a type: what opens those opens it too, as a text editor does a Perl script.
+    general: BTreeMap<String, Vec<String>>,
 }
 
 impl Taken {
@@ -101,7 +104,14 @@ impl Taken {
     fn cache(&mut self, text: &str) {
         self.listed.extend(text.lines().filter_map(|l| l.split_once('=')).filter(|(_, p)| others(p)).map(|(t, _)| t.trim().to_owned()));
     }
-    fn allows(&self, t: &str) -> bool { self.set.contains(t) || !self.listed.contains(t) }
+    fn kinds(&mut self, text: &str) {
+        for (t, g) in text.lines().filter_map(|l| l.split_once(' ')) { self.general.entry(t.into()).or_default().push(g.trim().into()) }
+    }
+    fn allows(&self, t: &str) -> bool { self.set.contains(t) || !self.opened(t, 8) }
+    fn opened(&self, t: &str, depth: u32) -> bool {
+        self.listed.contains(t) || self.set.contains(t) || (t.starts_with("text/") && t != "text/plain" && self.opened("text/plain", 0))
+            || depth > 0 && self.general.get(t).into_iter().flatten().any(|g| g != "application/octet-stream" && self.opened(g, depth - 1))
+    }
 }
 
 fn others(programs: &str) -> bool { programs.split(';').any(|p| !p.trim().is_empty() && !p.trim().starts_with("anyon-")) }
@@ -133,5 +143,9 @@ mod tests {
         assert!(!t.allows("video/mp4")); // no default set: the first one listed is it
         assert!(t.allows("x-scheme-handler/http")); // the user's choice stays
         assert!(t.allows("x-scheme-handler/demo") && t.allows("application/x-new")); // nobody else
+        t.cache("text/plain=kate.desktop;\n");
+        t.kinds("application/x-perl application/x-executable\napplication/x-perl text/plain\napplication/x-new application/octet-stream\n");
+        assert!(!t.allows("application/x-perl") && !t.allows("text/x-go")); // the text editor opens them
+        assert!(t.allows("application/x-new"));
     }
 }

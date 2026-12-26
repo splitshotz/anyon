@@ -10,6 +10,7 @@ refresh() {
   if command -v update-mime-database >/dev/null; then update-mime-database "$S/mime" || true; fi
 }
 if [ "${1:-}" = --uninstall ]; then
+  if [ -x "$P/bin/anyon" ]; then "$P/bin/anyon" menu --remove || true; fi
   for f in "${files[@]}"; do rm -f "$P/$f"; done; refresh; echo "Removed Anyon. Your apps are still in ~/.local/share/anyon."; exit
 fi
 cargo build --release
@@ -24,4 +25,5 @@ mkdir -p "$S/applications"
 sed "s|^Exec=anyon-app|Exec=\"$P/bin/anyon-app\"|" ui/share/anyon.desktop >"$S/applications/anyon.desktop"
 refresh
 "$P/bin/anyon" menu # the apps you already have
+refresh
 echo "Installed. Open \"Anyon\" from your app menu, or run $P/bin/anyon-app"
