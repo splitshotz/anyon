@@ -3383,10 +3383,10 @@ index 559b82c37dca4f537ba1ce3e885b0c2c1d0858ac..f7635343278fd8f050f9d1868f5cda64
  // unlock of a CPU write, and when GPU rendering has reached the memory, in
  // any process. (The seed changes when the lock for writing is taken.) A GPU
 diff --git a/src/frameworks/IOSurface/src/IOSurfaceObjC.m b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
-index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb2130b110b9 100644
+index 5a991df69cb6e028e661c75e81b844e728ef1bba..48b398d623d97acf336c40f3c67b5eebb66a4f1d 100644
 --- a/src/frameworks/IOSurface/src/IOSurfaceObjC.m
 +++ b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
-@@ -105,6 +105,11 @@ struct SharedHeader
+@@ -105,6 +105,14 @@ struct SharedHeader
  	_Atomic uint64_t attachmentsOffset;
  	// Bulk metadata occupies previously zeroed space in the header page.
  	uint8_t bulkAttachments[kBulkAttachmentSize];
@@ -3395,10 +3395,13 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
 +	// has finished (see _IOSurfaceGPUWriteSubmitted).
 +	_Atomic uint64_t gpuWritesSubmitted;
 +	_Atomic uint64_t gpuWritesFinished;
++	// Not 0 once a process exported the memory for devices, which may go
++	// past the CPU's caches (see _IOSurfaceFlushCPUCache).
++	_Atomic uint32_t usedByDevices;
  };
  
  _Static_assert(offsetof(struct SharedHeader, planes) == 40, "shared header layout");
-@@ -112,6 +117,7 @@ _Static_assert(offsetof(struct SharedHeader, cpuVersion) == 432, "shared header
+@@ -112,6 +120,7 @@ _Static_assert(offsetof(struct SharedHeader, cpuVersion) == 432, "shared header
  _Static_assert(offsetof(struct SharedHeader, memoryProcesses) == 456, "shared header layout");
  _Static_assert(offsetof(struct SharedHeader, attachmentsOffset) == 464, "shared header layout");
  _Static_assert(offsetof(struct SharedHeader, bulkAttachments) == 472, "shared header layout");
@@ -3406,7 +3409,7 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
  
  typedef struct
  {
-@@ -546,6 +552,33 @@ static void raiseVersion(_Atomic uint64_t* version, uint64_t value)
+@@ -546,6 +555,33 @@ static void raiseVersion(_Atomic uint64_t* version, uint64_t value)
  		;
  }
  
@@ -3440,7 +3443,22 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
  // Makes *version the newest of the two versions, and returns it.
  static uint64_t bumpVersion(struct SharedHeader* shared, _Atomic uint64_t* version)
  {
-@@ -2156,6 +2189,8 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
+@@ -1103,6 +1139,14 @@ static void writeBackGPUContents(IOSurface* surface, struct SharedHeader* shared
+ - (void)_setAttachment:(id)object forKey:(NSString *)key;
+ @end
+ 
++// Before the CPU reads what a device may have written, and before a device reads what the CPU wrote. Every process that maps the
++// surface does it, whether or not it exported the memory itself.
++static void flushIfUsedByDevices(ImplData* data)
++{
++	if (data->fd >= 0 && atomic_load(&data->shared->usedByDevices) != 0)
++		_IOSurfaceFlushCPUCache((const char*) data->shared + data->dataOffset, data->allocSize);
++}
++
+ @implementation IOSurface
+ 
+ + (void)initialize
+@@ -2156,6 +2200,8 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
  		return kIOReturnCannotLock;
  	// CPU access sees the GPU work submitted before the lock.
  	writeBackGPUContents(self, data->shared, avoidSync);
@@ -3449,7 +3467,37 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
  
  	struct _IOSurfaceLockUnlock args = {
  		.surfaceID = data->surface->surfaceID,
-@@ -2313,6 +2348,7 @@ static void finishGPUContents(IOSurface* surface)
+@@ -2169,6 +2215,7 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
+ 		return ret;
+ 	// Devices that share the memory finish with it before the CPU reads it.
+ 	_IOSurfaceDMABufBeginCPUAccess(data->dmabuf, !(options & kIOSurfaceLockReadOnly));
++	flushIfUsedByDevices(data);
+ 	// QUIRK: a lock for writing changes the seed when it is taken, and the
+ 	// lock reports the new value; the unlock leaves it alone. The header
+ 	// comment in IOSurfaceRef.h says the unlock increments it.
+@@ -2196,6 +2243,8 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
+ 		ret = IOConnectCallMethod(g_surfaceService, kIOSurfaceMethodUnlock, NULL, 0, &args, sizeof(args), NULL, 0, NULL, 0);
+ 	if (ret != kIOSurfaceSuccess)
+ 		return ret;
++	if (!(options & kIOSurfaceLockReadOnly))
++		flushIfUsedByDevices(data);
+ 	_IOSurfaceDMABufEndCPUAccess(data->dmabuf, !(options & kIOSurfaceLockReadOnly));
+ 	// The CPU's writes are the newest contents; copies that GPU APIs hold
+ 	// are older, and the GPU buffer gets them. The seed changed when the
+@@ -2246,6 +2295,12 @@ static int surfaceDMABuf(ImplData* data)
+ 		size_t size = data->mappingSize - data->dataOffset;
+ 		if (data->dataOffset % pageSize == 0 && size % pageSize == 0)
+ 			data->dmabuf = _IOSurfaceDMABufExport(data->fd, data->dataOffset, size, &data->dmabufFailure);
++		if (data->dmabuf >= 0)
++		{
++			// what the CPU wrote until now, in any process
++			atomic_store(&data->shared->usedByDevices, 1);
++			flushIfUsedByDevices(data);
++		}
+ 	}
+ 	dmabuf = data->dmabuf;
+ 	pthread_mutex_unlock(&g_dmabufLock);
+@@ -2313,6 +2368,7 @@ static void finishGPUContents(IOSurface* surface)
  			callbacks->finish((IOSurfaceRef) surface);
  	}
  	t_inGPUWriteback = false;
@@ -3457,7 +3505,7 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
  }
  
  // Says in words whether and why the surface has no DMA-BUF, and, in kind, what it
-@@ -2471,6 +2507,32 @@ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef buffer)
+@@ -2471,6 +2527,32 @@ void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef buffer)
  	atomic_fetch_add(&data->shared->seed, 1);
  }
  
@@ -3490,6 +3538,87 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
  uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
  {
  	if (!buffer)
+diff --git a/src/frameworks/IOSurface/src/dmabuf.c b/src/frameworks/IOSurface/src/dmabuf.c
+index 0b6ea0ed0b946e0c290036e98ca9a6bf83baabec..a868a3768fe2ce98c5b8f615c20f86b0ac88d851 100644
+--- a/src/frameworks/IOSurface/src/dmabuf.c
++++ b/src/frameworks/IOSurface/src/dmabuf.c
+@@ -24,6 +24,10 @@
+ #include <pthread.h>
+ #include <stdlib.h>
+ #include <unistd.h>
++#if defined(__x86_64__) || defined(__i386__)
++#include <cpuid.h>
++#include <immintrin.h>
++#endif
+ 
+ extern struct elf_calls* _elfcalls;
+ 
+@@ -212,3 +216,47 @@ void _IOSurfaceDMABufEndCPUAccess(int dmabuf, bool write)
+ 	if (dmabuf >= 0)
+ 		syncCPUAccess(dmabuf, LINUX_DMA_BUF_SYNC_END | (write ? LINUX_DMA_BUF_SYNC_RW : LINUX_DMA_BUF_SYNC_READ));
+ }
++
++#if defined(__x86_64__) || defined(__i386__)
++enum { kCacheLine = 64 };
++
++__attribute__((target("clflushopt")))
++static void flushLinesUnordered(const char* line, const char* end)
++{
++	for (; line < end; line += kCacheLine)
++		_mm_clflushopt((void*) line);
++}
++
++__attribute__((target("sse2")))
++static void flushLines(const char* line, const char* end)
++{
++	for (; line < end; line += kCacheLine)
++		_mm_clflush(line);
++}
++
++static bool g_flushUnordered;
++
++static void probeFlush(void)
++{
++	unsigned a, b = 0, c, d;
++	g_flushUnordered = __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & bit_CLFLUSHOPT) != 0;
++}
++
++__attribute__((target("sse2")))
++void _IOSurfaceFlushCPUCache(const void* memory, size_t size)
++{
++	static pthread_once_t once = PTHREAD_ONCE_INIT;
++	pthread_once(&once, probeFlush);
++	const char* line = (const char*) ((uintptr_t) memory & ~(uintptr_t) (kCacheLine - 1));
++	const char* end = (const char*) memory + size;
++
++	_mm_mfence();
++	(g_flushUnordered ? flushLinesUnordered : flushLines)(line, end);
++	_mm_mfence();
++}
++#else
++// Not needed as far as is known: no device was seen to go past the caches here.
++void _IOSurfaceFlushCPUCache(const void* memory, size_t size)
++{
++}
++#endif
+diff --git a/src/frameworks/IOSurface/src/dmabuf.h b/src/frameworks/IOSurface/src/dmabuf.h
+index c6137c37dd162d878805de371bc071006e9564cf..917c0100a4440d63462d42fcbd36ec4a9a4da1a8 100644
+--- a/src/frameworks/IOSurface/src/dmabuf.h
++++ b/src/frameworks/IOSurface/src/dmabuf.h
+@@ -76,6 +76,13 @@ void _IOSurfaceDMABufBeginCPUAccess(int dmabuf, bool write);
+ __attribute__((visibility("hidden")))
+ void _IOSurfaceDMABufEndCPUAccess(int dmabuf, bool write);
+ 
++// Writes the CPU's cached copy of the memory back and drops it. A device can access the pages of a DMA-BUF without looking into
++// the CPU's caches, and on x86 the kernel's CPU access brackets do nothing about it: seen with an RTX 4060 and driver
++// 620.85.02, where the CPU read old cache lines after the GPU had written, and lines written back late covered the GPU's
++// writes. Test: iosurface_gpu_write.
++__attribute__((visibility("hidden")))
++void _IOSurfaceFlushCPUCache(const void* memory, size_t size);
++
+ __END_DECLS
+ 
+ #endif
 diff --git a/src/frameworks/ImageIO/src/CGImageSource.m b/src/frameworks/ImageIO/src/CGImageSource.m
 index 5ab24db3283f58277136d14e7be02877f78478e2..026c6b7718dc51e57eaf42759b585a7de29930c6 100644
 --- a/src/frameworks/ImageIO/src/CGImageSource.m

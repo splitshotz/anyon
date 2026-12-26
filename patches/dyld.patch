@@ -1,5 +1,5 @@
 diff --git a/src/ImageLoader.cpp b/src/ImageLoader.cpp
-index 76670b7a498ecdf71387bb8f7dfa0cb789bf7871..27e410236aeb67c0c8f1c779d44baac2e68a0f30 100644
+index 76670b7a498ecdf71387bb8f7dfa0cb789bf7871..12c90be4a92a3b917e18a841f79aa652d61301ea 100644
 --- a/src/ImageLoader.cpp
 +++ b/src/ImageLoader.cpp
 @@ -38,6 +38,7 @@
@@ -10,12 +10,13 @@ index 76670b7a498ecdf71387bb8f7dfa0cb789bf7871..27e410236aeb67c0c8f1c779d44baac2
  #include <atomic>
  
  #include "Tracing.h"
-@@ -1021,6 +1022,80 @@ bool ImageLoader::EqualCString::equal(const char* s1, const char* s2) {
+@@ -1021,6 +1022,81 @@ bool ImageLoader::EqualCString::equal(const char* s1, const char* s2) {
      return strcmp(s1, s2) == 0;
  }
  
-+// Darling: for a weak symbol that no other image has. Newer linkers leave 0 in the pointers to a weak definition of the image
-+// itself, as dyld4 always binds them. Only the images of the cache are known to hold the right address already.
++// Darling: For a weak symbol that no other image has. Some linkers leave 0 in the pointers to a weak definition of the image itself
++// and count on dyld to bind them (seen in libraries made with ld 1015.7). Only the images of the cache are known to hold the
++// right address already.
 +static void bindOwnWeakDefinition(ImageLoader::CoalIterator& it, const ImageLoader::LinkContext& context)
 +{
 +	if ( it.image->inSharedCache() )
@@ -25,8 +26,8 @@ index 76670b7a498ecdf71387bb8f7dfa0cb789bf7871..27e410236aeb67c0c8f1c779d44baac2
 +		it.image->updateUsesCoalIterator(it, address, it.image, (unsigned)it.imageIndex, context);
 +}
 +
-+// Darling: the symbols of a weak binding table in the order of their names, which the traditional algorithm needs. Only older
-+// linkers from Apple sort the table: ld_prime puts the strong definitions first, and lld goes by the address.
++// Darling: The symbols of a weak binding table in the order of their names, which the traditional algorithm needs. Apple's linkers
++// mostly sort the table; lld does not, and neither did ld 1015.7.
 +struct SortedCoalSymbols
 +{
 +	ImageLoader::CoalIterator*	symbols;	// NULL when the table is in order
@@ -91,13 +92,12 @@ index 76670b7a498ecdf71387bb8f7dfa0cb789bf7871..27e410236aeb67c0c8f1c779d44baac2
  void ImageLoader::weakBind(const LinkContext& context)
  {
  
-@@ -1158,7 +1233,9 @@ void ImageLoader::weakBind(const LinkContext& context)
+@@ -1158,7 +1234,8 @@ void ImageLoader::weakBind(const LinkContext& context)
  						}
  					}
  				}
 -				if ( (targetAddr != 0) && (coalIterator.image != targetImage) ) {
-+				// Darling: newer linkers leave 0 in the pointers to a weak definition of the image itself, as dyld4 always
-+				// binds them. Only an image of the cache is known to hold the right address already.
++				// an image's own definition: see bindOwnWeakDefinition()
 +				if ( (targetAddr != 0) && ((coalIterator.image != targetImage) || !imageBeingFixedUpInCache) ) {
  					if ( coalIterator.image->inSharedCache() )
  						patcher.makeWriteable();

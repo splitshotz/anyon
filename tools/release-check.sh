@@ -2,7 +2,7 @@
 # release-check.sh [folder]: everything the development engine must pass before promote.sh, about 5 minutes. Writes the apps' pictures to apps.png in
 #                            the folder: look at it, "draws" here only means that there is a picture with content and the app still runs.
 cd "$(dirname "$0")/.."; . tools/testenv.sh; A=~/.local/share/anyon; O=$(realpath -m "${1:-$A/shots/release}"); mkdir -p "$O"; rm -f "$O"/*.{png,txt,log} "$O/again"
-export ANYON_ENGINE=$A/engines/dev ANYON_HOME=$A/testhome; X=$A/testhome/prefixes; C=engine/src/external/cocotron/tests
+export ANYON_ENGINE=$A/engines/dev ANYON_HOME=$A/testhome; X=$A/testhome/prefixes; C=engine/src/external/cocotron/tests; G=engine/src/external/metal/test/guest
 
 TRAY=" com.knollsoft.Rectangle " # no window, by design
 app() { # <seconds> <id> [args]
@@ -21,7 +21,7 @@ apps() {
   [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
 }
 guest() { # one line for each test program
-  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
 quits() { # closing the last window ends an app as on the desktop, see the .sh
@@ -39,7 +39,8 @@ clipboard() {
 }
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
-    $C/quartzcore-renderer-{glass,backdrop-blur}.m engine/tests/src/hiservices_ax_elements.c; } >"$O/2-tests.txt" &
+    $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m \
+    $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
 quits >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &

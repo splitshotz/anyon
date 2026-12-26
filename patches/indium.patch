@@ -1,5 +1,46 @@
+diff --git a/include/indium/argument-encoder.hpp b/include/indium/argument-encoder.hpp
+index 8cbfb3972d3e0f5da5f1759d26931b6221faa485..6f6f6fef9470aa02c35a2ff1866064524b973aad 100644
+--- a/include/indium/argument-encoder.hpp
++++ b/include/indium/argument-encoder.hpp
+@@ -84,5 +84,11 @@ namespace Indium {
+ 		/** Sets the sampler member at the `[[id]]` `index`. */
+ 		virtual void setSamplerState(std::shared_ptr<SamplerState> state, size_t index) = 0;
+ 		virtual void setSamplerStates(const std::vector<std::shared_ptr<SamplerState>>& states, Range<size_t> range) = 0;
++
++		/**
++		 * The address of the value member at the `[[id]]` `index` in the buffer's memory, for the app to write it.
++		 * nullptr when the buffer is not mapped.
++		 */
++		virtual void* constantData(size_t index) = 0;
+ 	};
+ };
+diff --git a/include/indium/device.hpp b/include/indium/device.hpp
+index b85dd523d11f689402affaf262fa1f1fe1cdcf59..3afb50afbe714e949cf8aebdde707a9b569dff5d 100644
+--- a/include/indium/device.hpp
++++ b/include/indium/device.hpp
+@@ -176,6 +176,20 @@ namespace Indium {
+ 		 */
+ 		virtual size_t minimumLinearTextureAlignment(PixelFormat format) const = 0;
+ 
++		/**
++		 * Whether the device has the resource heap, for every kind of texture: a module may then read textures and
++		 * samplers through the resource IDs in a buffer (FunctionReflection::usesResourceHeap), which is what Metal's
++		 * argument buffers of tier 2 need. It takes descriptor indexing with the update-after-bind and non-uniform
++		 * indexing features of sampled images, storage images and texel buffers, and room for the heap in its limits.
++		 */
++		virtual bool supportsResourceHeap() = 0;
++
++		/**
++		 * Whether a fragment function may read the barycentric coordinates of the fragment, SPIR-V's
++		 * FragmentBarycentricKHR (VK_KHR_fragment_shader_barycentric). A module that does is refused otherwise.
++		 */
++		virtual bool supportsShaderBarycentricCoordinates() const = 0;
++
+ 		/**
+ 		 * Whether color and depth render targets with `sampleCount` samples per pixel can be created.
+ 		 */
 diff --git a/include/indium/library.hpp b/include/indium/library.hpp
-index 87523feef6d1622bef89544a8220a32495af9df1..3f8f5c0f4fea4ab7b18ff6a3b82541ad0ed4fb5e 100644
+index 87523feef6d1622bef89544a8220a32495af9df1..a75bcd616934382c31f79ecc7d245ec4b3862c54 100644
 --- a/include/indium/library.hpp
 +++ b/include/indium/library.hpp
 @@ -117,6 +117,12 @@ namespace Indium {
@@ -15,7 +56,44 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3f8f5c0f4fea4ab7b18ff6a3b82541ad
  		/**
  		 * Only meaningful for BindingType::Texture: the function declares a texture_buffer, which is bound as a
  		 * texel buffer (uniform for Sample and Read, storage for Write and ReadWrite) and has to be a
-@@ -202,6 +208,8 @@ namespace Indium {
+@@ -152,6 +158,8 @@ namespace Indium {
+ 		Sampler = 1,
+ 		/** A `device T*` or `constant T*` member: the address of a buffer. */
+ 		Pointer = 2,
++		/** A value (a scalar, a vector, a matrix or an array of them), which the function reads from the memory. */
++		Data = 3,
+ 	};
+ 
+ 	/**
+@@ -172,6 +180,18 @@ namespace Indium {
+ 		 */
+ 		size_t internalIndex = 0;
+ 
++		/**
++		 * Texture and Sampler members: the function reads the member's resource ID from the argument buffer's memory
++		 * and the resource from the device's resource heap (FunctionReflection::usesResourceHeap), so the member has
++		 * no descriptor binding, and internalIndex and the texture's access say nothing.
++		 */
++		bool byResourceID = false;
++
++		/** Whether the member occupies a descriptor binding, internalIndex. */
++		bool hasDescriptor() const {
++			return (kind == ArgumentBufferMemberKind::Texture || kind == ArgumentBufferMemberKind::Sampler) && !byResourceID;
++		}
++
+ 		/** Texture members only: how the function uses the texture (see BindingDescriptor). */
+ 		TextureAccessType textureAccessType = TextureAccessType::Sample;
+ 		/** Texture members only: a texture_buffer, bound as a texel buffer (see BindingDescriptor::texelBuffer). */
+@@ -183,6 +203,8 @@ namespace Indium {
+ 		 * `offset + 8 * j`.
+ 		 */
+ 		size_t offset = 0;
++		/** Data members only: the bytes of the whole member. Any other member takes 8 for each element. */
++		size_t size = 0;
+ 
+ 		/**
+ 		 * Pointer members only: the index of the member of the address block that holds the buffer's address. None
+@@ -202,6 +224,8 @@ namespace Indium {
  	struct ArgumentBufferInfo {
  		/** The Metal buffer index the app binds the argument buffer at. */
  		size_t index = 0;
@@ -24,7 +102,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3f8f5c0f4fea4ab7b18ff6a3b82541ad
  		std::string name;
  		/** The bytes the argument buffer takes (MTLArgumentEncoder's encodedLength): every member lies inside it. */
  		size_t encodedLength = 0;
-@@ -333,6 +341,22 @@ namespace Indium {
+@@ -333,6 +357,22 @@ namespace Indium {
  		size_t componentCount() const { return 1 + componentSpecializationIDs.size(); }
  	};
  
@@ -47,7 +125,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3f8f5c0f4fea4ab7b18ff6a3b82541ad
  	/**
  	 * Values for the function constants of a function, by index or by name.
  	 */
-@@ -453,6 +477,9 @@ namespace Indium {
+@@ -453,6 +493,9 @@ namespace Indium {
  		 */
  		std::vector<FunctionConstantInfo> functionConstants;
  
@@ -57,8 +135,134 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3f8f5c0f4fea4ab7b18ff6a3b82541ad
  		/**
  		 * For a kernel only: the specialization constants, one per dimension, that hold the grid size the kernel
  		 * keeps its threads inside. A kernel that has them skips every thread whose position in the grid is
+@@ -520,6 +563,13 @@ namespace Indium {
+ 		 * distinct from those of the other bindings. A member has an arrayLength of at least 1.
+ 		 */
+ 		std::vector<ArgumentBufferInfo> argumentBuffers;
++
++		/**
++		 * The function reads textures or samplers through their resource IDs (textureResourceID()), from the
++		 * device's resource heap: descriptor set Iridium::resourceHeapSet, with the bindings of
++		 * Iridium::ResourceHeapBinding. Only for a device that has it (Device::supportsResourceHeap()).
++		 */
++		bool usesResourceHeap = false;
+ 	};
+ 
+ 	/**
+diff --git a/include/iridium/iridium.hpp b/include/iridium/iridium.hpp
+index dfd7fdfe35eb651faeae601679307e3537248a35..602f0bdb9568b2f00a93d75b2dcbaddafb6525b0 100644
+--- a/include/iridium/iridium.hpp
++++ b/include/iridium/iridium.hpp
+@@ -235,6 +235,10 @@ namespace Iridium {
+ 		FetchImages = 3,
+ 		/** VK_DESCRIPTOR_TYPE_SAMPLER: the samplers with their compare function, for depth comparisons. */
+ 		ComparisonSamplers = 4,
++		/** VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: a texture_buffer that is read. Not on every device that has the rest. */
++		UniformTexelBuffers = 5,
++		/** VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: a texture_buffer that is written. Not on every device that has the rest. */
++		StorageTexelBuffers = 6,
+ 	};
+ 	/** The number of textures the heap holds; a power of two. */
+ 	constexpr uint32_t resourceHeapTextureCount = 1u << 16;
+diff --git a/private-include/indium/argument-encoder.private.hpp b/private-include/indium/argument-encoder.private.hpp
+index aa2e4136934297c2278afdf6c23f52d69b9fcfe6..17114ced87b08fd85a0a36dcd05da5cf922256b4 100644
+--- a/private-include/indium/argument-encoder.private.hpp
++++ b/private-include/indium/argument-encoder.private.hpp
+@@ -85,6 +85,8 @@ namespace Indium {
+ 	class ArgumentRetention {
+ 	public:
+ 		void retain(const std::shared_ptr<ArgumentTable>& table);
++		/** Keeps a resource (or a heap) the app declared alive too: useResource: is how Metal is told of one that is only named in memory. */
++		void retain(const std::shared_ptr<void>& declared);
+ 
+ 		/** Every texture retained, for the encoder to tell its command buffer which it used. */
+ 		const std::vector<std::shared_ptr<Texture>>& textures() const { return _textures; }
+@@ -111,6 +113,7 @@ namespace Indium {
+ 		virtual void setTextures(const std::vector<std::shared_ptr<Texture>>& textures, Range<size_t> range) override;
+ 		virtual void setSamplerState(std::shared_ptr<SamplerState> state, size_t index) override;
+ 		virtual void setSamplerStates(const std::vector<std::shared_ptr<SamplerState>>& states, Range<size_t> range) override;
++		virtual void* constantData(size_t index) override;
+ 
+ 	private:
+ 		// the member that owns `id`, which has to be of `kind`; throws std::invalid_argument
+diff --git a/private-include/indium/command-encoder.private.hpp b/private-include/indium/command-encoder.private.hpp
+index 6050bd613f2f4aad4ca90fec968f9325101a826a..e74790a4fbf4e8dfba49aa2a219ac688b605e400 100644
+--- a/private-include/indium/command-encoder.private.hpp
++++ b/private-include/indium/command-encoder.private.hpp
+@@ -259,7 +259,7 @@ namespace Indium {
+ 				continue;
+ 			}
+ 			for (const auto& member: argumentBuffer.members) {
+-				if (member.kind == ArgumentBufferMemberKind::Sampler) {
++				if (member.kind == ArgumentBufferMemberKind::Sampler || member.kind == ArgumentBufferMemberKind::Data) {
+ 					continue;
+ 				}
+ 				for (size_t element = 0; element < member.arrayLength; ++element) {
+@@ -273,7 +273,8 @@ namespace Indium {
+ 						access = member.writable ? access : VK_ACCESS_2_SHADER_READ_BIT;
+ 					} else {
+ 						resource = table->texture(member.id + element);
+-						access = textureAccessFlags(member.textureAccessType);
++						// what the function does with one it reaches by its ID is not in its reflection
++						access = member.byResourceID ? VK_ACCESS_2_SHADER_READ_BIT : textureAccessFlags(member.textureAccessType);
+ 					}
+ 					if (!resource) {
+ 						continue;
+@@ -453,7 +454,7 @@ namespace Indium {
+ 			}
+ 			for (const auto& argumentBuffer: info.argumentBuffers) {
+ 				for (const auto& member: argumentBuffer.members) {
+-					if (member.kind == ArgumentBufferMemberKind::Pointer) {
++					if (!member.hasDescriptor()) {
+ 						continue;
+ 					}
+ 					auto type = member.kind == ArgumentBufferMemberKind::Sampler ? VK_DESCRIPTOR_TYPE_SAMPLER : textureDescriptorType(bindingOfMember(member));
+@@ -756,7 +757,7 @@ namespace Indium {
+ 				}
+ 
+ 				for (const auto& member: argumentBuffer.members) {
+-					if (member.kind == ArgumentBufferMemberKind::Pointer) {
++					if (!member.hasDescriptor()) {
+ 						continue;
+ 					}
+ 					const auto binding = bindingOfMember(member);
+diff --git a/private-include/indium/device.private.hpp b/private-include/indium/device.private.hpp
+index ad59359152c8675e010c3a25b23eabada641742f..eda25a54e119132cff57e8380166d6b3feea149a 100644
+--- a/private-include/indium/device.private.hpp
++++ b/private-include/indium/device.private.hpp
+@@ -152,6 +152,7 @@ namespace Indium {
+ 			NonUniformStorageTexelBufferArrays    = 1 << 19, // shaderStorageTexelBufferArrayNonUniformIndexing
+ 			DynamicUniformTexelBufferArrays       = 1 << 20, // shaderUniformTexelBufferArrayDynamicIndexing
+ 			DynamicStorageTexelBufferArrays       = 1 << 21, // shaderStorageTexelBufferArrayDynamicIndexing
++			FragmentBarycentric = 1 << 22,
+ 		};
+ 
+ 		friend inline Feature operator|(Feature lhs, Feature rhs) {
+@@ -325,6 +326,8 @@ namespace Indium {
+ 
+ 		/** The device's resource heap, in which textures and samplers are named by their resource IDs. */
+ 		ResourceHeap& resourceHeap();
++		virtual bool supportsResourceHeap() override;
++		virtual bool supportsShaderBarycentricCoordinates() const override;
+ 
+ 		/**
+ 		 * Whether VK_EXT_robustness2's nullDescriptor is enabled, which makes VK_NULL_HANDLE a valid
+@@ -471,11 +474,11 @@ namespace Indium {
+ 
+ 	public:
+ 		/**
+-		 * A render pass for `info`. Render passes with the same description (see RenderPassKey)
++		 * A single-subpass render pass. Passes with the same description (see RenderPassKey)
+ 		 * share one VkRenderPass, which the device owns and destroys; then `deviceOwned` is set.
+ 		 * Otherwise the caller owns the new render pass and must destroy it.
+ 		 */
+-		VkRenderPass acquireRenderPass(const VkRenderPassCreateInfo& info, bool& deviceOwned);
++		VkRenderPass acquireRenderPass(const std::vector<VkAttachmentDescription>& attachments, const VkSubpassDescription& subpass, bool& deviceOwned);
+ 
+ 		/**
+ 		 * Where buffers and textures get their device memory from.
 diff --git a/private-include/indium/library.private.hpp b/private-include/indium/library.private.hpp
-index 63d2859034484259a29f17d311dd5d483d45592e..421e380cded55da79277a37d215bf9028c35c230 100644
+index 63d2859034484259a29f17d311dd5d483d45592e..b16485cd6024fe8b1f49927e03d28e9d913e7b89 100644
 --- a/private-include/indium/library.private.hpp
 +++ b/private-include/indium/library.private.hpp
 @@ -83,6 +83,7 @@ namespace Indium {
@@ -69,6 +273,33 @@ index 63d2859034484259a29f17d311dd5d483d45592e..421e380cded55da79277a37d215bf902
  		// see FunctionReflection::stageInterface
  		std::vector<StageInterfaceField> stageInterface;
  		// see FunctionReflection::gridSizeSpecializationIDs
+@@ -112,7 +113,7 @@ namespace Indium {
+ 		// see Iridium::FunctionInfo::externalFunctions and callsThroughAddresses: what a pipeline of the function has to link
+ 		std::vector<std::string> externalFunctions;
+ 		bool callsThroughAddresses = false;
+-		// see Iridium::FunctionInfo::usesResourceHeap: the function reads textures or samplers through their resource IDs
++		// see FunctionReflection::usesResourceHeap: the function reads textures or samplers through their resource IDs
+ 		bool usesResourceHeap = false;
+ 	};
+ 
+@@ -148,7 +149,7 @@ namespace Indium {
+ 		}
+ 		for (const auto& argumentBuffer: info.argumentBuffers) {
+ 			for (const auto& member: argumentBuffer.members) {
+-				if (member.kind != ArgumentBufferMemberKind::Pointer) {
++				if (member.hasDescriptor()) {
+ 					add(bindingOfMember(member), member.arrayLength);
+ 				}
+ 			}
+@@ -160,7 +161,7 @@ namespace Indium {
+ 	inline bool hasResourceArrays(const FunctionInfo& info) {
+ 		for (const auto& argumentBuffer: info.argumentBuffers) {
+ 			for (const auto& member: argumentBuffer.members) {
+-				if (member.kind != ArgumentBufferMemberKind::Pointer && member.arrayLength > 1) {
++				if (member.hasDescriptor() && member.arrayLength > 1) {
+ 					return true;
+ 				}
+ 			}
 @@ -280,6 +281,9 @@ namespace Indium {
  		 */
  		bool specialize(const FunctionConstantValues& values, std::string& errorMessage);
@@ -96,6 +327,19 @@ index 63d2859034484259a29f17d311dd5d483d45592e..421e380cded55da79277a37d215bf902
  
  		std::vector<VkSpecializationMapEntry> _specializationEntries;
  		std::vector<uint32_t> _specializationData;
+diff --git a/private-include/indium/pipeline.private.hpp b/private-include/indium/pipeline.private.hpp
+index 3d1db0ba8643922b8aa25c2e51e7c8f989a49f55..d903c9e88063043baa0e201cb0f931810676bd5f 100644
+--- a/private-include/indium/pipeline.private.hpp
++++ b/private-include/indium/pipeline.private.hpp
+@@ -96,6 +96,8 @@ namespace Indium {
+ 					for (const auto& member: argumentBuffer.members) {
+ 						if (member.kind == ArgumentBufferMemberKind::Pointer) {
+ 							needUBO = true;
++						}
++						if (!member.hasDescriptor()) {
+ 							continue;
+ 						}
+ 						auto& binding = bindings.emplace_back();
 diff --git a/private-include/indium/render-command-encoder.private.hpp b/private-include/indium/render-command-encoder.private.hpp
 index 3b74151511ed37cfe369c2c64a66a083807886dc..a1b6a602e58f5c59e3a81313b899a1ba2f159c3b 100644
 --- a/private-include/indium/render-command-encoder.private.hpp
@@ -110,6 +354,132 @@ index 3b74151511ed37cfe369c2c64a66a083807886dc..a1b6a602e58f5c59e3a81313b899a1ba
  
  		// what beginRenderPass() builds the pass from
  		std::shared_ptr<Texture> _depthStencilTexture;
+diff --git a/private-include/indium/render-pipeline.private.hpp b/private-include/indium/render-pipeline.private.hpp
+index f886343c16c88c9b74686bfedfa157da1dc801fd..36989f11cdb5aeac0bdd69e3b932fba31c26b91e 100644
+--- a/private-include/indium/render-pipeline.private.hpp
++++ b/private-include/indium/render-pipeline.private.hpp
+@@ -56,7 +56,7 @@ namespace Indium {
+ 			// render pass compatibility includes the input attachment references (Vulkan, "Render Pass
+ 			// Compatibility"). A pass either has them (it is one a fragment function that reads color attachments
+ 			// runs in, see PrivateRenderCommandEncoder::enableInputAttachments()) or has none, so there are two
+-			// classes of passes, and the pipelines of each are made for a pass of that class, when it is first used.
++			// classes of passes, and the pipelines of each are made for a pass of that class.
+ 			struct PassClass {
+ 				std::shared_ptr<PipelineRecipe> recipe;
+ 				PipelineArray pipelines {};
+@@ -76,19 +76,15 @@ namespace Indium {
+ 			virtual std::shared_ptr<FunctionHandle> functionHandle(std::shared_ptr<Function> function, RenderStages stage) override;
+ 			virtual std::shared_ptr<VisibleFunctionTable> newVisibleFunctionTable(const VisibleFunctionTableDescriptor& descriptor, RenderStages stage) override;
+ 
+-			// TODO: see if we can take advantage of Vulkan render pass compatibility
+-			//       and create a dummy render pass using the information we're given
+-			//       (which does not include e.g. load and store ops).
+-			//       if so, we would always be able to create the pipeline immediately
+-			//       in the constructor.
++			void preparePipeline(const RenderPipelineDescriptor& descriptor);
+ 			void recreatePipeline(VkRenderPass compatibleRenderPass, bool force, bool inputAttachments = false);
+ 
+ 			/**
+ 			 * The pipeline for a topology class (0 points, 1 lines, 2 triangles) with the given per-draw
+ 			 * rasterization state: `lines` rasterizes triangles as lines (it only means something for the
+-			 * triangle class) and `clamp` clamps depth to the viewport range instead of clipping. Each pipeline
+-			 * is created the first time it is asked for, for a pass compatible with `renderPass`, which has to be
+-			 * the pass the draw is made in. A device that lacks the Vulkan feature behind a mode ignores it.
++			 * triangle class) and `clamp` clamps depth to the viewport range instead of clipping. Missing variants
++			 * are compiled against the caller's live `renderPass`. A device that lacks the Vulkan feature
++			 * behind a mode ignores it.
+ 			 */
+ 			VkPipeline pipelineFor(size_t topologyClass, bool lines, bool clamp, bool inputAttachments, VkRenderPass renderPass);
+ 
+diff --git a/private-include/indium/resource-heap.private.hpp b/private-include/indium/resource-heap.private.hpp
+index e8f7fe2701c3de3bf1150ad273d47270f7a05dcf..7300ea73176db81c7556340f1e8fb088174bd30a 100644
+--- a/private-include/indium/resource-heap.private.hpp
++++ b/private-include/indium/resource-heap.private.hpp
+@@ -45,6 +45,9 @@ namespace Indium {
+ 		/** The heap's set; VK_NULL_HANDLE when the device cannot have the heap. */
+ 		VkDescriptorSet set();
+ 
++		/** Whether the device can have the heap with its texel buffers, so that every kind of texture has a place in it. */
++		bool complete();
++
+ 		/** Puts `texture` into the heap and returns its element, or 0 when it cannot be added. */
+ 		uint32_t addTexture(PrivateTexture& texture);
+ 		/** Puts `sampler` into the heap and returns its element, or 0 when it cannot be added. */
+@@ -72,6 +75,7 @@ namespace Indium {
+ 		PrivateDevice& _device;
+ 		std::mutex _mutex;
+ 		bool _created = false;
++		bool _texelBuffers = false;
+ 		std::string _unavailableReason;
+ 		VkDescriptorSetLayout _layout = VK_NULL_HANDLE;
+ 		VkDescriptorSetLayout _emptyLayout = VK_NULL_HANDLE;
+diff --git a/src/indium/argument-encoder.cpp b/src/indium/argument-encoder.cpp
+index 7dda5b72df31ff06bc7c61856f5118e953b2672c..a571e211a7fff26bc3d76f1bc4257471545f5b5a 100644
+--- a/src/indium/argument-encoder.cpp
++++ b/src/indium/argument-encoder.cpp
+@@ -188,6 +188,9 @@ std::shared_ptr<Indium::ArgumentTable> Indium::syncedArgumentTable(PrivateBuffer
+ 		return table;
+ 	}
+ 	for (const auto& member: info.members) {
++		if (member.kind == ArgumentBufferMemberKind::Data) {
++			continue;
++		}
+ 		for (size_t element = 0; element < member.arrayLength; ++element) {
+ 			uint64_t value = 0;
+ 			std::memcpy(&value, memory + offset + member.offset + element * idSize, idSize);
+@@ -246,6 +249,8 @@ void Indium::ArgumentTable::sync(size_t id, ArgumentBufferMemberKind kind, uint6
+ 			setBuffer(id, entry.buffer, entry.offset, value);
+ 			break;
+ 		}
++		case ArgumentBufferMemberKind::Data:
++			break;
+ 	}
+ };
+ 
+@@ -315,6 +320,12 @@ void Indium::ArgumentRetention::retain(const std::shared_ptr<ArgumentTable>& tab
+ 	}
+ };
+ 
++void Indium::ArgumentRetention::retain(const std::shared_ptr<void>& declared) {
++	if (declared && _held.insert(declared.get()).second) {
++		_others.push_back(declared);
++	}
++};
++
+ uint64_t Indium::ArgumentTable::revision() const {
+ 	std::lock_guard lock(_mutex);
+ 	return _revision;
+@@ -433,3 +444,10 @@ void Indium::PrivateArgumentEncoder::setSamplerStates(const std::vector<std::sha
+ 		setSamplerState(states[i], range.start + i);
+ 	}
+ };
++
++void* Indium::PrivateArgumentEncoder::constantData(size_t index) {
++	const auto& member = memberAt(index, ArgumentBufferMemberKind::Data);
++	table();
++	auto memory = static_cast<char*>(_buffer->contents());
++	return memory ? memory + _offset + member.offset + (index - member.id) * (member.size / member.arrayLength) : nullptr;
++};
+diff --git a/src/indium/compute-command-encoder.cpp b/src/indium/compute-command-encoder.cpp
+index 7d29ee0417305ec7ecf9a2b4753c0662fed71311..eea6ea2745e29341c015c7f4639deffed88bc5c5 100644
+--- a/src/indium/compute-command-encoder.cpp
++++ b/src/indium/compute-command-encoder.cpp
+@@ -307,6 +307,7 @@ void Indium::PrivateComputeCommandEncoder::useResource(std::shared_ptr<Resource>
+ 	if (auto commandBuffer = _privateCommandBuffer.lock()) {
+ 		commandBuffer->noteTextureReference(std::dynamic_pointer_cast<Texture>(resource));
+ 	}
++	_scratch.arguments.retain(std::static_pointer_cast<void>(resource));
+ 	if (_tracked && !addDeclaredResource(_declared, resource, usage, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT)) {
+ 		_usesUntracked = true;
+ 	}
+@@ -319,6 +320,7 @@ void Indium::PrivateComputeCommandEncoder::useResources(const std::vector<std::s
+ };
+ 
+ void Indium::PrivateComputeCommandEncoder::useHeap(const std::shared_ptr<Heap>& heap) {
++	_scratch.arguments.retain(std::static_pointer_cast<void>(heap));
+ 	if (_tracked && !addDeclaredHeap(_declared, heap, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT)) {
+ 		_usesUntracked = true;
+ 	}
 diff --git a/src/indium/compute-pipeline.cpp b/src/indium/compute-pipeline.cpp
 index bcdf87474c33379d7e222195ad356a9602143b71..0dfd0b97bfad9d96de5ce75480ac542433f1005d 100644
 --- a/src/indium/compute-pipeline.cpp
@@ -125,10 +495,212 @@ index bcdf87474c33379d7e222195ad356a9602143b71..0dfd0b97bfad9d96de5ce75480ac5424
  
  	if (_descriptor.stageInputDescriptor) {
 diff --git a/src/indium/device.cpp b/src/indium/device.cpp
-index ec8025b85a339e33406fa6027d31c2066297bf3d..d2e3056d45843e9c7b2de8cf2cddf0ffe6fce809 100644
+index ec8025b85a339e33406fa6027d31c2066297bf3d..aef5e68f5c0a5bb3d02e918347e258399c514512 100644
 --- a/src/indium/device.cpp
 +++ b/src/indium/device.cpp
-@@ -1953,6 +1953,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -99,7 +99,7 @@ namespace {
+ 		bool textureArrays = false;
+ 		for (const auto& argumentBuffer: function.argumentBuffers) {
+ 			for (const auto& member: argumentBuffer.members) {
+-				if (member.kind == Kind::Pointer || member.arrayLength == 1) {
++				if (!member.hasDescriptor() || member.arrayLength == 1) {
+ 					continue;
+ 				}
+ 				textureArrays = textureArrays || member.kind == Kind::Texture;
+@@ -624,6 +624,21 @@ Indium::PrivateDevice::PrivateDevice(VkPhysicalDevice physicalDevice):
+ 		}
+ 	}
+ 
++	if (std::any_of(extProps.begin(), extProps.end(), [](const VkExtensionProperties& prop) {
++		return strcmp(prop.extensionName, VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME) == 0;
++	})) {
++		VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR barycentric {};
++		barycentric.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR;
++		VkPhysicalDeviceFeatures2 query {};
++		query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
++		query.pNext = &barycentric;
++		DynamicVK::vkGetPhysicalDeviceFeatures2(_physicalDevice, &query);
++		if (barycentric.fragmentShaderBarycentric) {
++			_enabledExtensions.push_back(VK_KHR_FRAGMENT_SHADER_BARYCENTRIC_EXTENSION_NAME);
++			indiumFeatures = indiumFeatures | Feature::FragmentBarycentric;
++		}
++	}
++
+ 	// Lets the device's timestamps be correlated with the host clock (sampleTimestamps()).
+ 	if (std::any_of(extProps.begin(), extProps.end(), [](const VkExtensionProperties& prop) {
+ 		return strcmp(prop.extensionName, VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) == 0;
+@@ -753,6 +768,14 @@ void Indium::PrivateDevice::createLogicalDevice() {
+ 		features13.pNext = &maintenance5;
+ 	}
+ 
++	VkPhysicalDeviceFragmentShaderBarycentricFeaturesKHR barycentric {};
++	if (!!(_features & Feature::FragmentBarycentric)) {
++		barycentric.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_BARYCENTRIC_FEATURES_KHR;
++		barycentric.fragmentShaderBarycentric = VK_TRUE;
++		barycentric.pNext = features13.pNext;
++		features13.pNext = &barycentric;
++	}
++
+ 	// enable the float atomics the device has, and nothing else the extension offers
+ 	VkPhysicalDeviceShaderAtomicFloatFeaturesEXT atomicFloat {};
+ 	if (!!(_features & Feature::ShaderAtomicFloat)) {
+@@ -902,6 +925,15 @@ Indium::PrivateDevice::~PrivateDevice() {
+ 	DynamicVK::vkDestroyDevice(_device, nullptr);
+ };
+ 
++bool Indium::PrivateDevice::supportsShaderBarycentricCoordinates() const {
++	return !!(_features & Feature::FragmentBarycentric);
++};
++
++bool Indium::PrivateDevice::supportsResourceHeap() {
++	ensureLogicalDevice();
++	return resourceHeap().complete();
++};
++
+ Indium::ResourceHeap& Indium::PrivateDevice::resourceHeap() {
+ 	std::call_once(_resourceHeapOnce, [&]() {
+ 		_resourceHeap = std::make_unique<ResourceHeap>(*this);
+@@ -1332,7 +1364,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
+ 
+ std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newRenderPipelineState(const RenderPipelineDescriptor& descriptor) {
+ 	ensureLogicalDevice();
+-	return std::make_shared<PrivateRenderPipelineState>(shared_from_this(), descriptor);
++	auto state = std::make_shared<PrivateRenderPipelineState>(shared_from_this(), descriptor);
++	// Compile after construction so a failure also destroys the layout.
++	state->preparePipeline(descriptor);
++	return state;
+ };
+ 
+ std::shared_ptr<Indium::ComputePipelineState> Indium::PrivateDevice::newComputePipelineState(const ComputePipelineDescriptor& descriptor, PipelineOption options, std::shared_ptr<ComputePipelineReflection> reflection) {
+@@ -1490,7 +1525,67 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
+ 	return chooseMemoryType(memoryProperties(), memoryTypeBits, storageMode, cacheMode);
+ };
+ 
+-VkRenderPass Indium::PrivateDevice::acquireRenderPass(const VkRenderPassCreateInfo& info, bool& deviceOwned) {
++VkRenderPass Indium::PrivateDevice::acquireRenderPass(const std::vector<VkAttachmentDescription>& attachments, const VkSubpassDescription& subpass, bool& deviceOwned) {
++	// Pipeline creation and encoding must describe identical dependencies for compatible passes.
++	bool withInputAttachments = subpass.inputAttachmentCount != 0;
++	std::vector<VkSubpassDependency> dependencies;
++	// The layout transition of an attachment at the start of the pass (from UNDEFINED when the attachment is
++	// cleared) and its load happen in the pass, so they have to be ordered after what earlier passes wrote to
++	// the attachments; the implicit external dependency has no source access and orders nothing.
++	{
++		auto& external = dependencies.emplace_back();
++		external.srcSubpass = VK_SUBPASS_EXTERNAL;
++		external.dstSubpass = 0;
++		external.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
++		external.dstStageMask = external.srcStageMask;
++		external.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
++		external.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
++		if (withInputAttachments) {
++			// what an earlier pass wrote to the attachments is also read by the fragment shaders as input attachments
++			external.dstStageMask |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
++			external.dstAccessMask |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
++		}
++	}
++
++	// memoryBarrier() records pipeline barriers inside the pass, which Vulkan only allows when they
++	// match a self-dependency of the subpass: one between fragment work (framebuffer-local) and one
++	// from vertex work to anything after it. The render-target barrier scope covers the depth attachment too (see
++	// memoryBarrier), so the fragment dependency has the depth-test stages and depth access as well.
++	{
++		auto& fragment = dependencies.emplace_back();
++		fragment.srcSubpass = 0;
++		fragment.dstSubpass = 0;
++		fragment.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
++			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
++		fragment.dstStageMask = fragment.srcStageMask;
++		fragment.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
++			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
++		fragment.dstAccessMask = fragment.srcAccessMask;
++		if (withInputAttachments) {
++			// the barrier before a draw that reads an input attachment (updateBindings()): color writes to input reads
++			fragment.srcAccessMask |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
++			fragment.dstAccessMask |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
++		}
++		fragment.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
++
++		auto& vertex = dependencies.emplace_back();
++		vertex.srcSubpass = 0;
++		vertex.dstSubpass = 0;
++		vertex.srcStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
++		vertex.dstStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
++		vertex.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
++		vertex.dstAccessMask = vertex.srcAccessMask;
++	}
++
++	VkRenderPassCreateInfo info {};
++	info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
++	info.attachmentCount = attachments.size();
++	info.pAttachments = attachments.data();
++	info.subpassCount = 1;
++	info.pSubpasses = &subpass;
++	info.dependencyCount = dependencies.size();
++	info.pDependencies = dependencies.data();
++
+ 	auto key = renderPassKey(info);
+ 	std::unique_lock lock(_renderPassMutex, std::defer_lock);
+ 
+@@ -1634,6 +1729,10 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 	if (!spirvScan) {
+ 		return fail("SPIR-V module is malformed");
+ 	}
++	constexpr uint32_t capabilityFragmentBarycentric = 5284;
++	if (spirvScan->capabilities.count(capabilityFragmentBarycentric) && !supportsShaderBarycentricCoordinates()) {
++		return fail("a function reads barycentric coordinates, which this device does not have (VK_KHR_fragment_shader_barycentric)");
++	}
+ 
+ 	for (const auto& [name, functionReflection]: reflection.functions) {
+ 		if (name.empty()) {
+@@ -1767,7 +1866,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 				std::map<size_t, size_t> byteRanges;
+ 
+ 				for (const auto& member: argumentBuffer.members) {
+-					if (static_cast<size_t>(member.kind) > static_cast<size_t>(ArgumentBufferMemberKind::Pointer)) {
++					if (static_cast<size_t>(member.kind) > static_cast<size_t>(ArgumentBufferMemberKind::Data)) {
+ 						return fail(where + " has a member of an unknown kind");
+ 					}
+ 					if (member.arrayLength == 0) {
+@@ -1787,7 +1886,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 					}
+ 					idRanges.emplace(member.id, member.id + member.arrayLength);
+ 
+-					const size_t bytes = member.arrayLength * sizeof(uint64_t);
++					const size_t bytes = member.kind == ArgumentBufferMemberKind::Data ? member.size : member.arrayLength * sizeof(uint64_t);
+ 					if (member.offset > argumentBuffer.encodedLength || bytes > argumentBuffer.encodedLength - member.offset) {
+ 						return fail(where + " has the member '" + member.name + "' at bytes " + std::to_string(member.offset) + " to " + std::to_string(member.offset + bytes) + ", outside its encoded length of " + std::to_string(argumentBuffer.encodedLength));
+ 					}
+@@ -1798,7 +1897,11 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 					}
+ 					byteRanges.emplace(member.offset, member.offset + bytes);
+ 
+-					if (member.kind != ArgumentBufferMemberKind::Pointer) {
++					if (member.kind == ArgumentBufferMemberKind::Data || member.byResourceID) {
++						if (!argumentBuffer.readsMemory) {
++							return fail(where + " has the member '" + member.name + "', which is read from the memory of the argument buffer, and does not read it");
++						}
++					} else if (member.kind != ArgumentBufferMemberKind::Pointer) {
+ 						if (!usedInternalIndices.insert(member.internalIndex).second) {
+ 							return fail(where + " has the member '" + member.name + "' at descriptor binding " + std::to_string(member.internalIndex) + ", which another binding has");
+ 						}
+@@ -1819,7 +1922,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 				// a descriptor of another type than the module's image is a GPU fault, not an error Vulkan reports
+ 				const auto entryIt = spirvScan->entryPoints.find({ spirvExecutionModelForFunctionType(functionReflection.functionType), name });
+ 				for (const auto& member: argumentBuffer.members) {
+-					if (member.kind != ArgumentBufferMemberKind::Texture || member.internalIndex > std::numeric_limits<uint32_t>::max()) {
++					if (member.kind != ArgumentBufferMemberKind::Texture || member.byResourceID || member.internalIndex > std::numeric_limits<uint32_t>::max()) {
+ 						continue;
+ 					}
+ 					const auto key = static_cast<uint32_t>(member.internalIndex);
+@@ -1925,6 +2028,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 				}
+ 			}
+ 			functionInfo.stageInterface = functionReflection.stageInterface;
++			functionInfo.usesResourceHeap = functionReflection.usesResourceHeap;
+ 		}
+ 
+ 		{
+@@ -1953,6 +2057,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.functionConstants = functionReflection.functionConstants;
@@ -137,7 +709,7 @@ index ec8025b85a339e33406fa6027d31c2066297bf3d..d2e3056d45843e9c7b2de8cf2cddf0ff
  			if (functionReflection.gridSizeSpecializationIDs) {
  				if (functionReflection.functionType != FunctionType::Kernel) {
 diff --git a/src/indium/library.cpp b/src/indium/library.cpp
-index 7060dbf6bda8a39036c53b35dc9cb0a890d3b05b..f454841bdaf2b17b41afb582106a106e8c24d33f 100644
+index 7060dbf6bda8a39036c53b35dc9cb0a890d3b05b..c64f3bdfa00358aee429235443f7855a4f148299 100644
 --- a/src/indium/library.cpp
 +++ b/src/indium/library.cpp
 @@ -13,6 +13,7 @@
@@ -264,11 +836,141 @@ index 7060dbf6bda8a39036c53b35dc9cb0a890d3b05b..f454841bdaf2b17b41afb582106a106e
  };
  
  Indium::PrivateFunction::PrivateFunction(std::shared_ptr<PrivateLibrary> library, const std::string& name, const FunctionInfo& functionInfo):
+@@ -394,6 +482,7 @@ namespace {
+ 	constexpr uint32_t spirvOpCopyObject = 83;
+ 	constexpr uint32_t spirvOpSampledImage = 86;
+ 	constexpr uint32_t spirvDecorationBinding = 33;
++	constexpr uint32_t spirvDecorationDescriptorSet = 34;
+ 
+ 	// The opcodes that sample or gather with a depth comparison. Each has its sampled image as its third operand.
+ 	bool spirvIsDrefOp(uint32_t opcode) {
+@@ -441,6 +530,7 @@ namespace {
+ 		std::unordered_map<uint32_t, uint32_t> sampledSamplers; // OpSampledImage result -> its sampler
+ 		std::unordered_map<uint32_t, std::pair<uint32_t, size_t>> parameters; // parameter -> its function, position
+ 		std::unordered_set<uint32_t> variables;
++		std::unordered_set<uint32_t> heapVariables; // of the resource heap, whose comparison samplers are a binding of their own
+ 		std::unordered_map<uint32_t, FunctionUse> functions;
+ 		uint32_t currentID = 0;
+ 		size_t parameterCount = 0;
+@@ -457,6 +547,9 @@ namespace {
+ 				entryPoints[spirvLiteralString(words, at + 3, at + count, nameEnd)] = words[at + 2];
+ 			} else if (opcode == spirvOpDecorate && count == 4 && words[at + 2] == spirvDecorationBinding) {
+ 				bindings[words[at + 1]] = words[at + 3];
++			} else if (opcode == spirvOpDecorate && count == 4 && words[at + 2] == spirvDecorationDescriptorSet
++				&& words[at + 3] == Iridium::resourceHeapSet) {
++				heapVariables.insert(words[at + 1]);
+ 			} else if (opcode == spirvOpVariable && count >= 4) {
+ 				variables.insert(words[at + 2]);
+ 			} else if (opcode == spirvOpFunction && count >= 3) {
+@@ -507,6 +600,9 @@ namespace {
+ 					if (!seen.insert(at).second) {
+ 						continue;
+ 					}
++					if (heapVariables.count(at) != 0) {
++						continue;
++					}
+ 					if (variables.count(at) != 0) {
+ 						auto binding = bindings.find(at);
+ 						if (binding == bindings.end()) {
 diff --git a/src/indium/render-command-encoder.cpp b/src/indium/render-command-encoder.cpp
-index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271813a1885 100644
+index 0d51a487f963857916b7d8f1420d63dc6c73c280..d682ace56a83125a20214a9eeaa7af2d7785368e 100644
 --- a/src/indium/render-command-encoder.cpp
 +++ b/src/indium/render-command-encoder.cpp
-@@ -432,6 +432,26 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+@@ -227,8 +227,6 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 	};
+ 
+ 	std::vector<VkAttachmentDescription> renderPassAttachments;
+-	std::vector<VkSubpassDescription> subpasses;
+-	std::vector<VkSubpassDependency> dependencies;
+ 
+ 	// Only an explicit (or default) Clear may discard an attachment's contents. Metal leaves the
+ 	// contents undefined after DontCare, so preserving them is conforming, and it is what code that
+@@ -326,54 +324,6 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 		resolveAttachments.push_back(ref);
+ 	}
+ 
+-	// The layout transition of an attachment at the start of the pass (from UNDEFINED when the attachment is
+-	// cleared) and its load happen in the pass, so they have to be ordered after what earlier passes wrote to
+-	// the attachments; the implicit external dependency has no source access and orders nothing.
+-	{
+-		auto& external = dependencies.emplace_back();
+-		external.srcSubpass = VK_SUBPASS_EXTERNAL;
+-		external.dstSubpass = 0;
+-		external.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+-		external.dstStageMask = external.srcStageMask;
+-		external.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+-		external.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+-		if (withInputAttachments) {
+-			// what an earlier pass wrote to the attachments is also read by the fragment shaders as input attachments
+-			external.dstStageMask |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+-			external.dstAccessMask |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+-		}
+-	}
+-
+-	// memoryBarrier() records pipeline barriers inside the pass, which Vulkan only allows when they
+-	// match a self-dependency of the subpass: one between fragment work (framebuffer-local) and one
+-	// from vertex work to anything after it. The render-target barrier scope covers the depth attachment too (see
+-	// memoryBarrier), so the fragment dependency has the depth-test stages and depth access as well.
+-	{
+-		auto& fragment = dependencies.emplace_back();
+-		fragment.srcSubpass = 0;
+-		fragment.dstSubpass = 0;
+-		fragment.srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+-			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+-		fragment.dstStageMask = fragment.srcStageMask;
+-		fragment.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+-			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+-		fragment.dstAccessMask = fragment.srcAccessMask;
+-		if (withInputAttachments) {
+-			// the barrier before a draw that reads an input attachment (updateBindings()): color writes to input reads
+-			fragment.srcAccessMask |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+-			fragment.dstAccessMask |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+-		}
+-		fragment.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+-
+-		auto& vertex = dependencies.emplace_back();
+-		vertex.srcSubpass = 0;
+-		vertex.dstSubpass = 0;
+-		vertex.srcStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+-		vertex.dstStageMask = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+-		vertex.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+-		vertex.dstAccessMask = vertex.srcAccessMask;
+-	}
+-
+ 	// Slots after the last one with a texture are left out: Vulkan counts references past the end as unused
+ 	// when it compares render passes, and a pipeline's colour blend state has to have as many attachments as
+ 	// the subpass (PrivateRenderPipelineState leaves out the slots after its last one with a pixel format).
+@@ -384,7 +334,7 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 		inputAttachments.pop_back();
+ 	}
+ 
+-	auto& subpassDesc = subpasses.emplace_back();
++	VkSubpassDescription subpassDesc {};
+ 	subpassDesc.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+ 	subpassDesc.colorAttachmentCount = colorAttachments.size();
+ 	subpassDesc.pColorAttachments = colorAttachments.data();
+@@ -395,19 +345,10 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+ 	}
+ 	subpassDesc.pDepthStencilAttachment = depthStencilTexture ? &depthStencilAttachment : nullptr;
+ 
+-	VkRenderPassCreateInfo renderPassInfo {};
+-	renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+-	renderPassInfo.attachmentCount = renderPassAttachments.size();
+-	renderPassInfo.pAttachments = renderPassAttachments.data();
+-	renderPassInfo.subpassCount = subpasses.size();
+-	renderPassInfo.pSubpasses = subpasses.data();
+-	renderPassInfo.dependencyCount = dependencies.size();
+-	renderPassInfo.pDependencies = dependencies.data();
+-
+ 	if (_renderPass && !_renderPassDeviceOwned) {
+ 		_retiredRenderPasses.push_back(_renderPass);
+ 	}
+-	_renderPass = _privateDevice->acquireRenderPass(renderPassInfo, _renderPassDeviceOwned);
++	_renderPass = _privateDevice->acquireRenderPass(renderPassAttachments, subpassDesc, _renderPassDeviceOwned);
+ 
+ 	std::vector<VkImageView> framebufferAttachments;
+ 
+@@ -432,6 +373,26 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
  	size_t rtLayers = firstTexture ? std::dynamic_pointer_cast<PrivateTexture>(firstTexture)->vulkanArrayLength()
  		: std::max<size_t>(descriptor.renderTargetArrayLength, 1);
  
@@ -295,7 +997,7 @@ index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271
  	if (_framebuffer) {
  		// the pass this one replaces may still be recorded against it
  		_retiredFramebuffers.push_back(_framebuffer);
-@@ -443,8 +463,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+@@ -443,8 +404,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
  	framebufferInfo.renderPass = _renderPass;
  	framebufferInfo.attachmentCount = framebufferAttachments.size();
  	framebufferInfo.pAttachments = framebufferAttachments.data();
@@ -306,7 +1008,7 @@ index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271
  	framebufferInfo.layers = rtLayers;
  	if (DynamicVK::vkCreateFramebuffer(vkDevice, &framebufferInfo, nullptr, &_framebuffer) != VK_SUCCESS) {
  		// TODO
-@@ -455,8 +475,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+@@ -455,8 +416,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
  	renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
  	renderPassBeginInfo.renderPass = _renderPass;
  	renderPassBeginInfo.framebuffer = _framebuffer;
@@ -317,7 +1019,7 @@ index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271
  	renderPassBeginInfo.clearValueCount = clearValues.size();
  	renderPassBeginInfo.pClearValues = clearValues.data();
  	// Vulkan cannot tell the vertex and fragment stages apart at the edges of a pass, so both start samples are taken
-@@ -470,6 +490,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
+@@ -470,6 +431,8 @@ void Indium::PrivateRenderCommandEncoder::beginRenderPass(bool withInputAttachme
  	DynamicVK::vkCmdBeginRenderPass(vkCmdBuf, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
  	_defaultWidth = rtWidth;
  	_defaultHeight = rtHeight;
@@ -326,7 +1028,16 @@ index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271
  	_inputAttachmentPass = withInputAttachments;
  
  };
-@@ -697,10 +719,11 @@ void Indium::PrivateRenderCommandEncoder::setScissorRects(const ScissorRect* sci
+@@ -587,7 +550,7 @@ void Indium::PrivateRenderCommandEncoder::setRenderPipelineState(const std::shar
+ 	auto buf = _privateCommandBuffer.lock();
+ 	auto pipeline = std::dynamic_pointer_cast<PrivateRenderPipelineState>(renderPipelineState);
+ 	if (pipeline) {
+-		// before the pipeline is made: it is made for the render pass it is first used in
++		// A framebuffer fetch needs the recipe for a pass with input attachments.
+ 		bool reads = false;
+ 		for (const auto& binding: pipeline->fragmentFunctionInfo().bindings) {
+ 			reads = reads || binding.type == BindingType::InputAttachment;
+@@ -697,10 +660,11 @@ void Indium::PrivateRenderCommandEncoder::setScissorRects(const ScissorRect* sci
  	for (size_t i = 0; i < count; ++i) {
  		const auto& scissorRect = scissorRects[i];
  		VkRect2D vkRect {};
@@ -342,8 +1053,26 @@ index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271
  		tmp.push_back(vkRect);
  	}
  	DynamicVK::vkCmdSetScissorWithCount(buf->commandBuffer(), tmp.size(), tmp.data());
+@@ -1481,6 +1445,9 @@ void Indium::PrivateRenderCommandEncoder::useResources(const std::vector<std::sh
+ 			commandBuffer->noteTextureReference(std::dynamic_pointer_cast<Texture>(resource));
+ 		}
+ 	}
++	for (const auto& resource: resources) {
++		_scratch.arguments.retain(std::static_pointer_cast<void>(resource));
++	}
+ 	// The resources are reached through memory the draws' bindings do not show, and the pass cannot take a
+ 	// barrier once it has begun: they are ordered in front of the pass, as the draws' own resources are.
+ 	if (!_tracked) {
+@@ -1573,6 +1540,7 @@ void Indium::PrivateRenderCommandEncoder::useHeap(const std::shared_ptr<Heap>& h
+ };
+ 
+ void Indium::PrivateRenderCommandEncoder::useHeap(const std::shared_ptr<Heap>& heap, RenderStages stages) {
++	_scratch.arguments.retain(std::static_pointer_cast<void>(heap));
+ 	if (_tracked) {
+ 		addDeclaredHeap(_accesses, heap, renderStagesToVk(stages));
+ 	}
 diff --git a/src/indium/render-pipeline.cpp b/src/indium/render-pipeline.cpp
-index 1c355fcad41d8b93715255922d0ab4a4ff8126b2..846a81bb3139dfb78193e9d50b4ae33f0391b54a 100644
+index 1c355fcad41d8b93715255922d0ab4a4ff8126b2..185f36e90052ca067f6d62fb63f2fadb202dba7e 100644
 --- a/src/indium/render-pipeline.cpp
 +++ b/src/indium/render-pipeline.cpp
 @@ -51,6 +51,11 @@ Indium::PrivateRenderPipelineState::PrivateRenderPipelineState(std::shared_ptr<P
@@ -358,3 +1087,373 @@ index 1c355fcad41d8b93715255922d0ab4a4ff8126b2..846a81bb3139dfb78193e9d50b4ae33f
  	if (_fragmentFunction && _fragmentFunction->functionInfo().writesStencilUnsupported) {
  		throw std::runtime_error("The fragment function writes the stencil reference, which this device cannot do (it has no VK_EXT_shader_stencil_export)");
  	}
+@@ -195,6 +200,68 @@ Indium::PrivateRenderPipelineState::~PrivateRenderPipelineState() {
+ 	}
+ };
+ 
++void Indium::PrivateRenderPipelineState::preparePipeline(const RenderPipelineDescriptor& descriptor) {
++	// Only the encoder knows which textures can be input attachments for framebuffer fetch.
++	for (const auto& binding: fragmentFunctionInfo().bindings) {
++		if (binding.type == BindingType::InputAttachment) {
++			return;
++		}
++	}
++
++	// Vulkan, Render Pass Compatibility: the formats, sample count, slots and dependencies are
++	// known now. Load/store operations and layouts can differ, as can resolves in a single subpass.
++	std::vector<VkAttachmentDescription> attachments;
++	auto attach = [&](PixelFormat format) {
++		VkAttachmentReference ref { VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_GENERAL };
++		if (format != PixelFormat::Invalid) {
++			ref.attachment = attachments.size();
++			auto& attachment = attachments.emplace_back();
++			attachment.format = _privateDevice->textureVkFormat(format);
++			if (attachment.format == VK_FORMAT_UNDEFINED) {
++				throw std::runtime_error("Unsupported render pipeline attachment format");
++			}
++			attachment.samples = _rasterSampleCount;
++			attachment.loadOp = attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
++			attachment.storeOp = attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++			attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++			attachment.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
++		}
++		return ref;
++	};
++	std::vector<VkAttachmentReference> colors;
++	for (const auto& color: _colorAttachments) {
++		colors.push_back(attach(color.pixelFormat));
++	}
++	while (!colors.empty() && colors.back().attachment == VK_ATTACHMENT_UNUSED) {
++		colors.pop_back();
++	}
++	auto depthStencil = attach(descriptor.depthAttachmentPixelFormat != PixelFormat::Invalid ?
++		descriptor.depthAttachmentPixelFormat : descriptor.stencilAttachmentPixelFormat);
++	VkSubpassDescription subpass {};
++	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
++	subpass.colorAttachmentCount = colors.size();
++	subpass.pColorAttachments = colors.data();
++	subpass.pDepthStencilAttachment = depthStencil.attachment == VK_ATTACHMENT_UNUSED ? nullptr : &depthStencil;
++
++	bool deviceOwned;
++	auto pass = _privateDevice->acquireRenderPass(attachments, subpass, deviceOwned);
++	// Once the device's cache fills up, we own the pass even if compilation throws.
++	struct TemporaryPass {
++		VkDevice device;
++		VkRenderPass handle;
++		~TemporaryPass() {
++			if (handle) {
++				DynamicVK::vkDestroyRenderPass(device, handle, nullptr);
++			}
++		}
++	} temporary { _privateDevice->device(), deviceOwned ? VK_NULL_HANDLE : pass };
++
++	recreatePipeline(pass, false);
++	size_t topology = _primitiveTopology == PrimitiveTopologyClass::Point ? 0 :
++		_primitiveTopology == PrimitiveTopologyClass::Line ? 1 : 2;
++	pipelineFor(topology, false, false, false, pass);
++};
++
+ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibleRenderPass, bool force, bool inputAttachments) {
+ 	// without VK_FORMAT_A8_UNORM_KHR an A8Unorm attachment is the red channel of an R8 image (see PrivateDevice::textureVkFormat)
+ 	auto a8UnormIsStoredAsR8 = [this](PixelFormat format) {
+@@ -408,11 +475,8 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
+ 	pipelineCreateInfo.layout = _pipelineLayout;
+ 	pipelineCreateInfo.renderPass = compatibleRenderPass;
+ 
+-	// we can set the primitive topology dynamically, but unfortunately, we can only set it for a different topology
+-	// in the same topology class that the pipeline was created for. this means we need up to 3 pipelines
+-	// (one for each topology class) rather than 5 (one for each primitive topology). A driver compiles the shaders
+-	// for each of them, and most pipeline states only ever draw one class of primitives (triangles), so each is made
+-	// when the first draw of its class asks for it (pipelineFor()), together with the other fill and depth clip modes.
++	// Vulkan can switch topology dynamically within a class. preparePipeline() requests the
++	// likely class now. Other classes and fill/clip variants are built only when drawn.
+ 	passClass.recipe = std::move(recipe);
+ };
+ 
+diff --git a/src/indium/resource-heap.cpp b/src/indium/resource-heap.cpp
+index 64352b270f8597b5fe818f7343a13e9b82f65c2b..8f2e808726af7c16c5e8decfc5d3733c17900502 100644
+--- a/src/indium/resource-heap.cpp
++++ b/src/indium/resource-heap.cpp
+@@ -111,16 +111,29 @@ bool Indium::ResourceHeap::create() {
+ 		}
+ 	}
+ 
++	// a texel buffer counts with the images of its access
++	_texelBuffers = features12.descriptorBindingUniformTexelBufferUpdateAfterBind && features12.descriptorBindingStorageTexelBufferUpdateAfterBind
++		&& features12.shaderUniformTexelBufferArrayNonUniformIndexing && features12.shaderStorageTexelBufferArrayNonUniformIndexing
++		&& indexing.maxDescriptorSetUpdateAfterBindSampledImages >= 3ull * textures
++		&& indexing.maxDescriptorSetUpdateAfterBindStorageImages >= 2ull * textures
++		&& indexing.maxPerStageDescriptorUpdateAfterBindSampledImages >= 3ull * textures
++		&& indexing.maxPerStageDescriptorUpdateAfterBindStorageImages >= 2ull * textures
++		&& indexing.maxPerStageUpdateAfterBindResources >= 5ull * textures + 2ull * samplers;
++
+ 	using Binding = Iridium::ResourceHeapBinding;
+-	const std::array<std::pair<Binding, VkDescriptorType>, 5> kinds {{
++	std::vector<std::pair<Binding, VkDescriptorType>> kinds {
+ 		{ Binding::SampledImages, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+ 		{ Binding::StorageImages, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+ 		{ Binding::Samplers, VK_DESCRIPTOR_TYPE_SAMPLER },
+ 		{ Binding::FetchImages, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+ 		{ Binding::ComparisonSamplers, VK_DESCRIPTOR_TYPE_SAMPLER },
+-	}};
+-	std::array<VkDescriptorSetLayoutBinding, 5> bindings {};
+-	std::array<VkDescriptorBindingFlags, 5> bindingFlags {};
++	};
++	if (_texelBuffers) {
++		kinds.emplace_back(Binding::UniformTexelBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
++		kinds.emplace_back(Binding::StorageTexelBuffers, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
++	}
++	std::vector<VkDescriptorSetLayoutBinding> bindings(kinds.size());
++	std::vector<VkDescriptorBindingFlags> bindingFlags(kinds.size());
+ 	for (size_t i = 0; i < kinds.size(); ++i) {
+ 		auto& binding = bindings[i];
+ 		binding.binding = static_cast<uint32_t>(kinds[i].first);
+@@ -153,11 +166,15 @@ bool Indium::ResourceHeap::create() {
+ 		return false;
+ 	}
+ 
+-	const std::array<VkDescriptorPoolSize, 3> sizes {{
++	std::vector<VkDescriptorPoolSize> sizes {
+ 		{ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2 * textures },
+ 		{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, textures },
+ 		{ VK_DESCRIPTOR_TYPE_SAMPLER, 2 * samplers },
+-	}};
++	};
++	if (_texelBuffers) {
++		sizes.push_back({ VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, textures });
++		sizes.push_back({ VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, textures });
++	}
+ 	VkDescriptorPoolCreateInfo poolInfo {};
+ 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+ 	poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+@@ -180,6 +197,29 @@ bool Indium::ResourceHeap::create() {
+ 		_unavailableReason = "the resource heap's descriptor set could not be allocated";
+ 		return false;
+ 	}
++
++	// element 0, what a nil member reads: an empty texture, and any sampler
++	std::vector<VkWriteDescriptorSet> writes;
++	VkDescriptorImageInfo empty {};
++	empty.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
++	if (auto fallback = std::dynamic_pointer_cast<PrivateSamplerState>(_device.fallbackSampler())) {
++		empty.sampler = fallback->sampler();
++	}
++	const VkBufferView emptyView = VK_NULL_HANDLE;
++	for (const auto& [binding, type]: kinds) {
++		if (type == VK_DESCRIPTOR_TYPE_SAMPLER ? empty.sampler == VK_NULL_HANDLE : !_device.nullDescriptorEnabled()) {
++			continue;
++		}
++		auto& write = writes.emplace_back();
++		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++		write.dstSet = _set;
++		write.dstBinding = static_cast<uint32_t>(binding);
++		write.descriptorCount = 1;
++		write.descriptorType = type;
++		write.pImageInfo = &empty;
++		write.pTexelBufferView = &emptyView;
++	}
++	DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
+ 	return true;
+ };
+ 
+@@ -198,13 +238,16 @@ VkDescriptorSet Indium::ResourceHeap::set() {
+ 	return create() ? _set : VK_NULL_HANDLE;
+ };
+ 
++bool Indium::ResourceHeap::complete() {
++	std::lock_guard lock(_mutex);
++	return create() && _texelBuffers;
++};
++
+ uint32_t Indium::ResourceHeap::addTexture(PrivateTexture& texture) {
+-	// a texture_buffer is a texel buffer, which the heap has no element kind for
+-	if (texture.bufferView() != VK_NULL_HANDLE) {
+-		return 0;
+-	}
++	// a texture_buffer is a texel buffer, which has bindings of its own
++	const VkBufferView bufferView = texture.bufferView();
+ 	std::lock_guard lock(_mutex);
+-	if (!create()) {
++	if (!create() || (bufferView != VK_NULL_HANDLE && !_texelBuffers)) {
+ 		return 0;
+ 	}
+ 	auto element = _textures.take();
+@@ -215,6 +258,25 @@ uint32_t Indium::ResourceHeap::addTexture(PrivateTexture& texture) {
+ 	// the views the texture is accessed through, as for a binding (see createDescriptorSets): a texture that may be
+ 	// written has a storage view, any other is read through its sampled and fetch views
+ 	using Binding = Iridium::ResourceHeapBinding;
++	if (bufferView != VK_NULL_HANDLE) {
++		std::vector<VkWriteDescriptorSet> writes;
++		const auto add = [&](Binding binding, VkDescriptorType type) {
++			auto& write = writes.emplace_back();
++			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++			write.dstSet = _set;
++			write.dstBinding = static_cast<uint32_t>(binding);
++			write.dstArrayElement = element;
++			write.descriptorCount = 1;
++			write.descriptorType = type;
++			write.pTexelBufferView = &bufferView;
++		};
++		add(Binding::UniformTexelBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
++		if (!!(texture.usage() & TextureUsage::ShaderWrite)) {
++			add(Binding::StorageTexelBuffers, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
++		}
++		DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
++		return element;
++	}
+ 	std::vector<std::pair<Binding, VkImageView>> views;
+ 	views.emplace_back(Binding::SampledImages, texture.sampledImageView());
+ 	views.emplace_back(Binding::FetchImages, texture.fetchImageView());
+diff --git a/src/indium/spirv-scan.cpp b/src/indium/spirv-scan.cpp
+index 2d6650341391d203c9638030e5ba1a64e6e8f068..56c6c81c370ca8f28318964672f934da035023bc 100644
+--- a/src/indium/spirv-scan.cpp
++++ b/src/indium/spirv-scan.cpp
+@@ -1,5 +1,7 @@
+ #include <indium/spirv-scan.private.hpp>
+ 
++#include <iridium/iridium.hpp>
++
+ #include <cstring>
+ #include <set>
+ #include <unordered_set>
+@@ -24,6 +26,7 @@ namespace {
+ 	constexpr uint32_t storageClassInput = 1;
+ 	constexpr uint32_t decorationLocation = 30;
+ 	constexpr uint32_t decorationBinding = 33;
++	constexpr uint32_t decorationDescriptorSet = 34;
+ 
+ 	struct VectorType {
+ 		uint32_t componentType;
+@@ -133,6 +136,7 @@ std::optional<Indium::SpirvScan> Indium::scanSpirv(const void* data, size_t leng
+ 	std::unordered_map<uint32_t, std::string> scalars;
+ 	std::unordered_map<uint32_t, VectorType> vectors;
+ 	std::unordered_map<uint32_t, MatrixType> matrices;
++	std::vector<uint32_t> heapVariables;
+ 	std::unordered_map<uint32_t, RawImage> images;
+ 	std::unordered_map<uint32_t, uint32_t> imageOfSampledImage;
+ 	std::unordered_map<uint32_t, uint32_t> elementOfArray;
+@@ -226,6 +230,8 @@ std::optional<Indium::SpirvScan> Indium::scanSpirv(const void* data, size_t leng
+ 					locations[words[at + 1]] = words[at + 3];
+ 				} else if (count == 4 && words[at + 2] == decorationBinding) {
+ 					bindings[words[at + 1]] = words[at + 3];
++				} else if (count == 4 && words[at + 2] == decorationDescriptorSet && words[at + 3] == Iridium::resourceHeapSet) {
++					heapVariables.push_back(words[at + 1]);
+ 				}
+ 				break;
+ 			default:
+@@ -234,6 +240,11 @@ std::optional<Indium::SpirvScan> Indium::scanSpirv(const void* data, size_t leng
+ 		at += count;
+ 	}
+ 
++	// the arrays of the resource heap are not bindings of a function, and have the numbers of some that are
++	for (uint32_t id: heapVariables) {
++		bindings.erase(id);
++	}
++
+ 	// the image type of a variable with a Binding, by what it points to
+ 	auto imageOf = [&](uint32_t variable) -> std::optional<SpirvImageType> {
+ 		auto declared = variables.find(variable);
+diff --git a/test/render-pipeline-topology/render-pipeline-topology.cpp b/test/render-pipeline-topology/render-pipeline-topology.cpp
+index dfc06093a03e507b1f7e38d95bb68def520fc85f..e7a530c2947f9ba4c90ef43edb1105eb53e036a3 100644
+--- a/test/render-pipeline-topology/render-pipeline-topology.cpp
++++ b/test/render-pipeline-topology/render-pipeline-topology.cpp
+@@ -1,11 +1,8 @@
+ // Copyright (C) 2026 Darling Developers
+ //
+-// A render pipeline state makes the Vulkan pipeline of a primitive topology class (points, lines, triangles) when
+-// the first draw of that class asks for it, not the three of them when the state is first set on an encoder:
+-//  - setting the state makes no pipeline, a triangle draw makes one, and more triangle draws, in this pass or in
+-//    another one, make no more;
+-//  - a line draw and a point draw make one each, the first time only;
+-//  - triangles still come out right, and every pipeline made is destroyed with the state.
++// Creating a render pipeline state prepares one topology class, triangles unless the descriptor specifies
++// another. Setting the state and drawing that class must cost no more Vulkan pipelines, even in a new pass.
++// Drawing another class makes one on demand. Check the colors and the lifetime of used and unused pipelines.
+ // It needs a device. "BENCH" lines tell how many pipelines the first use of a state made and how long it took,
+ // for comparing builds (the driver compiles the shaders for each pipeline; run with INDIUM_PIPELINE_CACHE_DIR=off and
+ // the driver's own shader cache off to time a cold compile). Those numbers are not checked.
+@@ -32,12 +29,16 @@ void report(bool ok, const char* what) {
+ 	failures += !ok;
+ }
+ 
++std::atomic<VkPrimitiveTopology> lastTopology { VK_PRIMITIVE_TOPOLOGY_MAX_ENUM };
+ std::atomic<unsigned> pipelineCreations { 0 };
+ std::atomic<unsigned> pipelineDestructions { 0 };
+ std::atomic<uint64_t> pipelineNanoseconds { 0 };
+ 
+ PFN_vkCreateGraphicsPipelines originalCreateGraphicsPipelines;
+ VKAPI_ATTR VkResult VKAPI_CALL countCreateGraphicsPipelines(VkDevice device, VkPipelineCache cache, uint32_t count, const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator, VkPipeline* pipelines) {
++	if (count) {
++		lastTopology = infos[count - 1].pInputAssemblyState->topology;
++	}
+ 	auto start = std::chrono::steady_clock::now();
+ 	auto result = originalCreateGraphicsPipelines(device, cache, count, infos, allocator, pipelines);
+ 	pipelineNanoseconds += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
+@@ -72,9 +73,10 @@ struct Scene {
+ 		target = device->newTexture(descriptor);
+ 	}
+ 
+-	std::shared_ptr<Indium::RenderPipelineState> makePipelineState() {
++	std::shared_ptr<Indium::RenderPipelineState> makePipelineState(Indium::PrimitiveTopologyClass topology = Indium::PrimitiveTopologyClass::Unspecified) {
+ 		auto library = device->newLibrary(shader, shader_len);
+ 		Indium::RenderPipelineDescriptor psoDescriptor {};
++		psoDescriptor.inputPrimitiveTopology = topology;
+ 		psoDescriptor.vertexFunction = library->newFunction("vertexShader");
+ 		psoDescriptor.fragmentFunction = library->newFunction("fragmentShader");
+ 		psoDescriptor.colorAttachments.emplace_back();
+@@ -131,19 +133,21 @@ void drawOther(Indium::RenderCommandEncoder& encoder, Indium::PrimitiveType type
+ 
+ void test(Indium::Device* device) {
+ 	Scene scene(device);
++	unsigned before = pipelineCreations;
+ 	auto pso = scene.makePipelineState();
++	unsigned prepared = pipelineCreations;
++	report(prepared - before == 1 && lastTopology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, "creating the state prepares only triangles");
+ 
+-	unsigned before = pipelineCreations;
+ 	auto start = std::chrono::steady_clock::now();
+ 	uint64_t nanosecondsBefore = pipelineNanoseconds;
+ 
+ 	unsigned afterSetting = 0;
+ 	scene.pass(pso, [&](Indium::RenderCommandEncoder& encoder) {
+-		afterSetting = pipelineCreations - before;
++		afterSetting = pipelineCreations - prepared;
+ 		drawQuadrants(encoder);
+ 	});
+ 	double firstUse = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+-	unsigned afterTriangles = pipelineCreations - before;
++	unsigned afterTriangles = pipelineCreations - prepared;
+ 	double compile = (pipelineNanoseconds - nanosecondsBefore) / 1e6;
+ 
+ 	std::vector<uint32_t> pixels(64 * 64);
+@@ -156,7 +160,7 @@ void test(Indium::Device* device) {
+ 	}
+ 	report(seen == std::set<uint32_t> { 0xff0000ff, 0xff00ff00, 0xffff0000, 0xffffffff }, "triangles are drawn in their colors");
+ 	report(afterSetting == 0, "setting a render pipeline state on an encoder makes no pipeline");
+-	report(afterTriangles == 1, "the first triangle draws make one pipeline");
++	report(afterTriangles == 0, "the first triangle draws use the prepared pipeline");
+ 
+ 	std::printf("BENCH first use of a render pipeline state drawing triangles: %u vkCreateGraphicsPipelines, %.1f ms of them, %.1f ms for the pass\n",
+ 		afterTriangles, compile, firstUse);
+@@ -182,11 +186,19 @@ void test(Indium::Device* device) {
+ 	});
+ 	report(pipelineCreations - before == 3, "all three classes in one pass make no more");
+ 
+-	// a state that is set and never drawn with makes nothing
++	// A state that is set but never drawn with owns just its prepared pipeline.
+ 	unsigned unused = pipelineCreations;
+ 	auto idle = scene.makePipelineState();
++	report(pipelineCreations == unused + 1, "an unused state prepares one pipeline");
+ 	scene.pass(idle, [](Indium::RenderCommandEncoder&) {});
+-	report(pipelineCreations == unused, "a state that draws nothing makes no pipeline");
++	report(pipelineCreations == unused + 1, "setting an unused state makes no further pipeline");
++
++	unsigned lines = pipelineCreations;
++	auto lineState = scene.makePipelineState(Indium::PrimitiveTopologyClass::Line);
++	report(pipelineCreations == lines + 1 && lastTopology == VK_PRIMITIVE_TOPOLOGY_LINE_LIST, "an explicit line state prepares only lines");
++	scene.pass(lineState, [](Indium::RenderCommandEncoder& encoder) { drawOther(encoder, Indium::PrimitiveType::LineStrip); });
++	report(pipelineCreations == lines + 1, "the first line strip uses the prepared line pipeline");
++	lineState.reset();
+ 
+ 	pso.reset();
+ 	idle.reset();

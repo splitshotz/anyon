@@ -6,4 +6,7 @@ the RTX 4060 with X11 under gamescope: 5 runs in one of 3 pictures while drawing
 - Not the missing wait between processes: that was a separate bug, is fixed (IOSurface write tickets), and dashes were still seen.
 - Not reproduced by `tests/surface_coherency.m` (GPU writes, CPU reads), `tests/surface_two_process.m` (another process reads) or
   `tests/surface_cpu_to_gpu.m` (CPU writes; Metal copy, OpenGL copy, OpenGL drawing).
-- Next: find which path the window's process shows the surface by, and try with the `org.darlinghq.iosurface` `DMABuf` default off.
+- Possible cause, fixed on 26 December: the NVIDIA card accessed the memory of surfaces past the processor's cache, which left 64-byte lines
+  of old contents (`iosurface_gpu_write` and two more tests showed it every time and pass now). In 4 pictures of VS Code with and
+  4 without the fix, drawn in software, no dashes were seen, so it is not shown that this was the same fault.
+- If they come back: find which path the window's process shows the surface by, and try with the `org.darlinghq.iosurface` `DMABuf` default off.

@@ -62,7 +62,7 @@ index 831670edd70f0c3444878473698a925d2db6db78..13bc957e61ef9ec284c2bb90bc846822
  	SystemSymbols/tabler-filter.svg SystemSymbols/tabler-filter.svg
  	SystemSymbols/tabler-ruler-2.svg SystemSymbols/tabler-ruler-2.svg
 diff --git a/AppKit/DarlingDisplay.m b/AppKit/DarlingDisplay.m
-index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..d4fd6b12b9477b1a29f4ce76c3632ef0375fcf93 100644
+index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..43c89edb7dfe40c97a512e120be9559b7d689e7f 100644
 --- a/AppKit/DarlingDisplay.m
 +++ b/AppKit/DarlingDisplay.m
 @@ -23,6 +23,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -74,7 +74,7 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..d4fd6b12b9477b1a29f4ce76c3632ef0
  #import <AppKit/NSGraphicsContext.h>
  #import <AppKit/NSImage.h>
  #import <AppKit/NSFontManager.h>
-@@ -60,46 +62,215 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+@@ -60,46 +62,219 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
      return valid && value;
  }
  
@@ -211,6 +211,10 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..d4fd6b12b9477b1a29f4ce76c3632ef0
 +    return menuHasKey(key, NSCommandKeyMask) || !menuHasKey(key, NSControlKeyMask);
 +}
 +
++- (BOOL) textKeysAreThoseOfTheDesktop {
++    return [self _controlKeyUse] == DarlingControlKeyIsCommand;
++}
++
 +- (BOOL) shortcutsShowKeyNames {
 +    return [self _controlKeyUse] != DarlingControlKeyIsControl;
 +}
@@ -310,7 +314,7 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..d4fd6b12b9477b1a29f4ce76c3632ef0
  }
  
  - (void) dealloc {
-@@ -170,7 +341,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+@@ -170,7 +345,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
          return dynamicMenuColor(colorName, [NSColor colorWithSRGBRed: 246.0f / 255 green: 246.0f / 255 blue: 246.0f / 255 alpha: 1.0f],
                                  [NSColor colorWithSRGBRed: 55.0f / 255 green: 55.0f / 255 blue: 55.0f / 255 alpha: 1.0f]);
      if ([colorName isEqual: @"mainMenuBarColor"])
@@ -875,14 +879,18 @@ index b3d2c54d234eb801560d1b61845d3c9a80bc66ac..9ed81a13bf40b0546d19c39c3d25f6d4
      [parts addObject: shortcutKeyName(key)];
      return [NSArray arrayWithObject: parts];
 diff --git a/AppKit/NSDisplay.m b/AppKit/NSDisplay.m
-index 41de75b110bb33c0488b24511dc4c9ef652cc0b3..c97e051cd71de8ce301b1c398f33b74451c8f5ab 100644
+index 41de75b110bb33c0488b24511dc4c9ef652cc0b3..b1fbebfac727d7849ddc7f52e6acf85e4e44207c 100644
 --- a/AppKit/NSDisplay.m
 +++ b/AppKit/NSDisplay.m
-@@ -663,6 +663,20 @@ static CGFloat CursorRenderScale(void) {
+@@ -663,6 +663,24 @@ static CGFloat CursorRenderScale(void) {
      return NO;
  }
  
 +- (BOOL) shortcutsShowKeyNames {
++    return NO;
++}
++
++- (BOOL) textKeysAreThoseOfTheDesktop {
 +    return NO;
 +}
 +
@@ -945,7 +953,7 @@ index 22abb1371961d5d2febfb45844b1b2aa9d6dc22c..530412dbce07c4752c7ac99783a8085c
  
  - (NSFont *) fontWithSize: (CGFloat) fontSize {
 diff --git a/AppKit/NSGlassEffectView.m b/AppKit/NSGlassEffectView.m
-index afaef6e0eeff1bcac864c74c236620c6b659046a..fb34a7344f89b1d7d775f0bba82dd6a16156ecbc 100644
+index afaef6e0eeff1bcac864c74c236620c6b659046a..c9449aabbff246bde7901a211a26600b299f6491 100644
 --- a/AppKit/NSGlassEffectView.m
 +++ b/AppKit/NSGlassEffectView.m
 @@ -18,8 +18,40 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
@@ -1097,7 +1105,50 @@ index afaef6e0eeff1bcac864c74c236620c6b659046a..fb34a7344f89b1d7d775f0bba82dd6a1
  }
  
  - (void) dealloc
-@@ -85,8 +198,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -77,6 +190,42 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ @synthesize contentView = _containerContentView;
+ @synthesize spacing = _spacing;
+ 
++- (instancetype) initWithFrame: (NSRect) frame
++{
++    self = [super initWithFrame: frame];
++    if (self == nil)
++        return nil;
++
++    [self setWantsLayer: YES];
++    return self;
++}
++
++- (BOOL) wantsUpdateLayer
++{
++    return YES;
++}
++
++- (void) updateLayer
++{
++    if (_spacing > 0) {
++        // "_cocotronGlassContainer" is read by CARenderer to merge descendant glass shapes in one pass.
++        CAFilter *container = [CAFilter filterWithType: @"_cocotronGlassContainer"];
++        [container setValue: @(_spacing) forKey: @"inputSpacing"];
++        [[self layer] setFilters: @[ container ]];
++    } else {
++        [[self layer] setFilters: nil];
++    }
++}
++
++- (void) setSpacing: (CGFloat) spacing
++{
++    if (_spacing == spacing)
++        return;
++
++    _spacing = spacing;
++    [self setNeedsDisplay: YES];
++}
++
+ - (void) setContentView: (NSView *) view
+ {
+     if (_containerContentView == view)
+@@ -85,8 +234,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
      [_containerContentView removeFromSuperview];
      [_containerContentView release];
      _containerContentView = [view retain];
@@ -2787,6 +2838,118 @@ index c9a9714cb98ac9542d4b26fc32cbe5b627254a13..599a327e14b487ac0fbb84ea4e079182
      GlyphDrawer draw = drawerForName(name);
      if (draw != NULL) {
          CGFloat line = MAX(1.0, floor(NSWidth(rect) / 12.0));
+diff --git a/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h b/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h
+index a465cb13a8b9c1c5dc1e1bb88311aca806c04169..3ad1fb9dfc47a924f3d7bab09b1b66384a1d458a 100644
+--- a/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h
++++ b/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h
+@@ -19,7 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+ #import <Foundation/NSObject.h>
+ 
+-@class NSArray, NSDictionary, NSKeyboardBinding;
++@class NSArray, NSDictionary, NSEvent, NSKeyboardBinding;
+ 
+ @interface NSKeyboardBindingManager : NSObject {
+     NSDictionary *_dictionary;
+@@ -44,4 +44,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ - (NSKeyboardBinding *) keyBindingWithString: (NSString *) string
+                                modifierFlags: (unsigned) flags;
+ 
++// What the key means to the client, the object that gets the commands. In editable text Home, End and the page keys do what
++// they do in the desktop's own programs, where the display says so and the program has no binding of its own for them.
++- (NSKeyboardBinding *) keyBindingForEvent: (NSEvent *) event client: (id) client;
++
+ @end
+diff --git a/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.m b/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.m
+index 2a5b8c49dde3879186be799515f536809a5a5cfb..f038ee520888d3be165852979d626e6e88503b8f 100644
+--- a/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.m
++++ b/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.m
+@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+ // Original - David Young <daver@geeks.org>
++#import <AppKit/NSDisplay.h>
+ #import <AppKit/NSEvent.h>
+ #import <AppKit/NSKeyboardBinding.h>
+ #import <AppKit/NSKeyboardBindingManager.h>
+@@ -167,11 +168,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     return _nextKeyBindingManager;
+ }
+ 
+-- (NSKeyboardBinding *) keyBindingWithString: (NSString *) string
+-                               modifierFlags: (unsigned) flags
+-{
+-    int i, count = [_keyBindings count];
+-
++// The binding of this manager alone, without those of the next ones
++- (NSKeyboardBinding *) _ownBindingWithString: (NSString *) string modifierFlags: (unsigned) flags {
+     // Physical left/right modifier bits describe the key that was pressed,
+     // not a different key binding. Wayland includes them on ordinary keys.
+     flags &= NSDeviceIndependentModifierFlagsMask;
+@@ -180,16 +178,57 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     flags &= ~NSFunctionKeyMask;
+     flags &= ~NSAlphaShiftKeyMask;
+ 
+-    for (i = 0; i < count; ++i) {
+-        NSKeyboardBinding *keyBinding = [_keyBindings objectAtIndex: i];
+-
++    for (NSKeyboardBinding *keyBinding in _keyBindings)
+         if ([[keyBinding string] isEqualToString: string] &&
+             (flags == ([keyBinding modifierMask] & ~NSNumericPadKeyMask)))
+             return keyBinding;
+-    }
++    return nil;
++}
++
++- (NSKeyboardBinding *) keyBindingWithString: (NSString *) string
++                               modifierFlags: (unsigned) flags
++{
++    return [self _ownBindingWithString: string modifierFlags: flags]
++        ?: [_nextKeyBindingManager keyBindingWithString: string modifierFlags: flags];
++}
++
++static BOOL isEditableText(id client) {
++    if (![client respondsToSelector: @selector(insertText:)] &&
++        ![client respondsToSelector: @selector(insertText:replacementRange:)])
++        return NO;
++    return ![client respondsToSelector: @selector(isEditable)] || [client isEditable];
++}
++
++// macOS scrolls with these keys and leaves the insertion point where it is.
++static NSKeyboardBindingManager *desktopTextBindings(void) {
++    static NSKeyboardBindingManager *manager;
++    if (manager == nil)
++        manager = [[NSKeyboardBindingManager alloc] initWithDictionary: @{
++            @"0xF729" : @"moveToBeginningOfLine:",
++            @"shift,0xF729" : @"moveToBeginningOfLineAndModifySelection:",
++            @"control,0xF729" : @"moveToBeginningOfDocument:",
++            @"control,shift,0xF729" : @"moveToBeginningOfDocumentAndModifySelection:",
++            @"0xF72B" : @"moveToEndOfLine:",
++            @"shift,0xF72B" : @"moveToEndOfLineAndModifySelection:",
++            @"control,0xF72B" : @"moveToEndOfDocument:",
++            @"control,shift,0xF72B" : @"moveToEndOfDocumentAndModifySelection:",
++            @"0xF72C" : @"pageUp:",
++            @"0xF72D" : @"pageDown:",
++        }];
++    return manager;
++}
+ 
+-    return [_nextKeyBindingManager keyBindingWithString: string
+-                                          modifierFlags: flags];
++- (NSKeyboardBinding *) keyBindingForEvent: (NSEvent *) event client: (id) client {
++    NSString *string = [event charactersIgnoringModifiers];
++    unsigned flags = [event modifierFlags];
++    NSKeyboardBinding *binding = nil;
++
++    // The standard bindings are the last of the chain; the ones before them are the program's.
++    if (_nextKeyBindingManager == nil && isEditableText(client) &&
++        [[NSDisplay currentDisplay] textKeysAreThoseOfTheDesktop])
++        binding = [desktopTextBindings() _ownBindingWithString: string modifierFlags: flags];
++    return binding ?: [self _ownBindingWithString: string modifierFlags: flags]
++        ?: [_nextKeyBindingManager keyBindingForEvent: event client: client];
+ }
+ 
+ @end
 diff --git a/AppKit/NSMenu.subproj/NSMainMenuView.m b/AppKit/NSMenu.subproj/NSMainMenuView.m
 index a5bea00a9e28b3a0aaa16c78043f5109c2786891..4c1d1f61d2912bff327e21ec2deb621c29a5108b 100644
 --- a/AppKit/NSMenu.subproj/NSMainMenuView.m
@@ -3287,10 +3450,24 @@ index b3b3b76beabc7e96f660561099bf4b9daf7da0c9..b48073cdf4ec092d545fef46da2e2fda
 +
 +@end
 diff --git a/AppKit/NSResponder.m b/AppKit/NSResponder.m
-index 8e8c1b25aae73456c62256ad22aaf0c1594a5390..0cd4e9545e8f9dc747cf07b5e6b57896079a7390 100644
+index 8e8c1b25aae73456c62256ad22aaf0c1594a5390..485f21d7125b71dbaa0fe3d01f608100f38f35a9 100644
 --- a/AppKit/NSResponder.m
 +++ b/AppKit/NSResponder.m
-@@ -147,24 +147,19 @@ NSString *const NSUserActivityDocumentURLKey = @"NSUserActivityDocumentURL";
+@@ -124,11 +124,9 @@ NSString *const NSUserActivityDocumentURLKey = @"NSUserActivityDocumentURL";
+ 
+     for (i = 0; i < icount; i++) {
+         NSEvent *event = [events objectAtIndex: i];
+-        NSString *string = [event charactersIgnoringModifiers];
++        NSString *string;
+         NSKeyboardBinding *keyBinding =
+-                [[NSKeyboardBindingManager defaultKeyBindingManager]
+-                        keyBindingWithString: string
+-                               modifierFlags: [event modifierFlags]];
++                [[NSKeyboardBindingManager defaultKeyBindingManager] keyBindingForEvent: event client: self];
+         NSArray *selectorNames = [keyBinding selectorNames];
+ 
+         if (selectorNames != nil) {
+@@ -147,24 +145,19 @@ NSString *const NSUserActivityDocumentURLKey = @"NSUserActivityDocumentURL";
              if ([string length] >
                  0) { // FIX THIS IN APPKIT shouldnt get 0 length
  
@@ -3514,18 +3691,67 @@ index ceb84dfe3770e4cac5546d8a0e657a1cfcc4be76..090f416560bfb2465e5b849297ec02fc
              if (minAtLowY)
                  fill.size.height = MAX(0, NSMidY(body) - NSMinY(track));
 diff --git a/AppKit/NSStackView.m b/AppKit/NSStackView.m
-index edb6e8271f48a7b4312c1df881ca540ee07ae5c6..d60ff7e22495c69d61fbd597f46369a828b91f24 100644
+index edb6e8271f48a7b4312c1df881ca540ee07ae5c6..0b4d23943085d06f50669041fce139f9dd564806 100644
 --- a/AppKit/NSStackView.m
 +++ b/AppKit/NSStackView.m
-@@ -1267,6 +1267,7 @@ typedef struct {
+@@ -28,6 +28,7 @@
+ 
+ static void *const HiddenContext = (void *) &HiddenContext;
+ static const CGFloat DefaultSpacing = 8;
++static const char constraintModeKey;
+ 
+ @interface NSView (NSStackViewPrivate)
+ - (void) _removeViewWithoutDisplay: (NSView *) view;
+@@ -123,11 +124,9 @@ static const CGFloat DefaultSpacing = 8;
+     _alignment = NSLayoutAttributeNotAnAttribute;
+     _distribution = NSStackViewDistributionGravityAreas;
+     _spacing = DefaultSpacing;
+-    // QUIRK: a new stack view keeps hidden views in its layout (detachesHiddenViews is NO). Not
+-    // documented. Evidence: black-box observation of NSStackView on macOS 10.14.4 (tier 2; macOS
+-    // 26.7.3 detaches them by default, and archives of both always record the setting). Test:
+-    // appkit-stack-view-gravity-areas.m (test_quirk_detaches_hidden_views_default)
+-    _detachesHiddenViews = NO;
++    // Hidden arranged views are detached by default on macOS 10.11+ (documented in NSStackView.h
++    // and observed on macOS 26.7.3); archives record NSStackViewDetachesHiddenViews explicitly.
++    _detachesHiddenViews = YES;
+     _entries = [[NSMutableArray alloc] init];
+ }
+ 
+@@ -1044,6 +1043,13 @@ typedef struct {
+     if ([self _updateDroppedViews])
+         return;
+ 
++    if ([self _constraintArrangementIsActive]) {
++        [self setNeedsUpdateConstraints: YES];
++        return;
++    }
++    if (objc_getAssociatedObject(self, &constraintModeKey) != nil)
++        [self setNeedsUpdateConstraints: YES];
++
+     NSArray *attached = [self _attachedEntries];
+     NSUInteger i, count = [attached count];
+ 
+@@ -1051,10 +1057,6 @@ typedef struct {
+         [self _recordArrangedSizesOfEntries: _entries];
+         return;
+     }
+-    if ([self _constraintArrangementIsActive]) {
+-        [self setNeedsUpdateConstraints: YES];
+-        return;
+-    }
+ 
+     NSRect bounds = [self bounds];
+     BOOL vertical = [self _isVertical], flipped = [self isFlipped];
+@@ -1267,7 +1269,7 @@ typedef struct {
  #pragma mark - Constraint-based arrangement
  
  static const char arrangementConstraintsKey;
+-static const char constraintModeKey;
 +static const char centerAreaGuideKey;
- static const char constraintModeKey;
  
  // When an arranged view takes part in Auto Layout (it has constraints of its
-@@ -1474,27 +1475,28 @@ static const NSLayoutPriority SizingPriority = 249;
+ // own, or the client turned its autoresizing translation off), the stack view
+@@ -1474,27 +1476,28 @@ static const NSLayoutPriority SizingPriority = 249;
      }
  
      if (gravityAreas) {
@@ -3571,7 +3797,7 @@ index edb6e8271f48a7b4312c1df881ca540ee07ae5c6..d60ff7e22495c69d61fbd597f46369a8
      } else {
          // Views that hug their content least take the space the stack view has
          // to spare. With equal priorities the earlier view takes it: the later
-@@ -1539,6 +1541,13 @@ static const NSLayoutPriority SizingPriority = 249;
+@@ -1539,6 +1542,13 @@ static const NSLayoutPriority SizingPriority = 249;
          [self removeConstraints: old];
      }
  
@@ -3775,7 +4001,7 @@ index 64979e9e353b670799a0450c82220ec45eeef676..0faa578d6e4cca5e9180874d88b4d989
                      dictionaryWithObject: [NSFont systemFontOfSize: 13.0 * scale]
                                    forKey: NSFontAttributeName];
 diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
-index 477bdb8b57be30289ba925cdda8a1374f4144da9..0bd1067e0665e96790c377664a29039be3528e25 100644
+index 477bdb8b57be30289ba925cdda8a1374f4144da9..1fa199428f47c09ea8aec0a43d103d1b10d95069 100644
 --- a/AppKit/NSTextInput.m
 +++ b/AppKit/NSTextInput.m
 @@ -90,10 +90,10 @@ static BOOL hidesCursorAccessories;
@@ -3792,8 +4018,19 @@ index 477bdb8b57be30289ba925cdda8a1374f4144da9..0bd1067e0665e96790c377664a29039b
  }
  
  static BOOL isInsertableText(NSString *text) {
+@@ -118,9 +118,7 @@ static BOOL isInsertableText(NSString *text) {
+         return NO;
+ 
+     NSKeyboardBinding *binding = [[NSKeyboardBindingManager
+-            defaultKeyBindingManager]
+-            keyBindingWithString: [event charactersIgnoringModifiers]
+-                   modifierFlags: [event modifierFlags]];
++            defaultKeyBindingManager] keyBindingForEvent: event client: _client];
+     NSArray *selectorNames = [binding selectorNames];
+ 
+     if (selectorNames != nil) {
 diff --git a/AppKit/NSTextView.subproj/NSTextView.m b/AppKit/NSTextView.subproj/NSTextView.m
-index ded55c9cb50b2edf90478fa3282a7a3af305fffb..0a6c5ce8cce5d14734adaf380d7ca7eba9b15316 100644
+index ded55c9cb50b2edf90478fa3282a7a3af305fffb..49aaad85f8c44cd4ad9221d9dbeb636ddb5a883a 100644
 --- a/AppKit/NSTextView.subproj/NSTextView.m
 +++ b/AppKit/NSTextView.subproj/NSTextView.m
 @@ -742,7 +742,16 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
@@ -3814,6 +4051,132 @@ index ded55c9cb50b2edf90478fa3282a7a3af305fffb..0a6c5ce8cce5d14734adaf380d7ca7eb
  }
  
  - (NSDictionary *) markedTextAttributes {
+@@ -2213,84 +2222,59 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
+     [self deleteBackward: sender];
+ }
+ 
+-- (void) moveToBeginningOfLine: sender {
+-    NSLayoutManager *layoutManager = [self _backingLayoutManager];
+-    NSRange range = [layoutManager
+-            _softLineRangeForCharacterAtIndex: [self selectedRange].location];
++// The visible line at the index, without the line break or the space at which it wraps: behind either, the insertion point
++// would be on the next line.
++- (NSRange) _lineContentsRangeForCharacterAtIndex: (NSUInteger) index {
++    NSRange range = [[self _backingLayoutManager] _softLineRangeForCharacterAtIndex: index];
++    NSString *string = [NS_EXTRA(NSTextView, self)->_textStorage string];
++    NSUInteger length = [string length], end = MIN(NSMaxRange(range), length), contentsEnd = end;
+ 
+-    [self _setAndScrollToRange: NSMakeRange(range.location, 0)];
++    // Behind a line break at the end of the text there is an empty line.
++    if (index == length && length > 0) {
++        NSUInteger start = 0;
++        [string getLineStart: &start end: NULL contentsEnd: NULL forRange: NSMakeRange(length, 0)];
++        if (start == length)
++            return NSMakeRange(length, 0);
++    }
++    if (end > range.location) {
++        [string getLineStart: NULL end: NULL contentsEnd: &contentsEnd forRange: NSMakeRange(end - 1, 0)];
++        contentsEnd = MAX(MIN(contentsEnd, end), range.location);
++        if (contentsEnd == end && end < length && end - range.location > 1 &&
++            [[NSCharacterSet whitespaceCharacterSet] characterIsMember: [string characterAtIndex: end - 1]])
++            contentsEnd--;
++    }
++    return NSMakeRange(range.location, contentsEnd - range.location);
+ }
+ 
+-- (void) moveToBeginningOfLineAndModifySelection: sender {
+-    NSRange selectedRange = [self selectedRange];
+-    NSRange lineRange;
+-    NSUInteger index;
+-    BOOL upstream = NO;
+-
+-    if (NSMaxRange(selectedRange) <= NS_EXTRA(NSTextView, self)->_selectionOrigin) {
+-        upstream = YES;
+-        index = selectedRange.location;
+-    } else
+-        index = NSMaxRange(selectedRange);
+-
+-    lineRange = [[self _backingLayoutManager] _softLineRangeForCharacterAtIndex: index];
+-
+-    if (upstream) {
+-        NSUInteger delta = selectedRange.location - lineRange.location;
++// The end of the selection that Shift with a key moves; the other one stays where the selection was begun.
++- (NSUInteger) _movingEndOfSelection {
++    NSRange range = [self selectedRange];
++    return range.location < NS_EXTRA(NSTextView, self)->_selectionOrigin ? range.location : NSMaxRange(range);
++}
+ 
+-        selectedRange.location -= delta;
+-        selectedRange.length += delta;
+-    } else {
+-        int delta = NSMaxRange(selectedRange) - NSMaxRange(lineRange);
++- (void) _moveEndOfSelectionTo: (NSUInteger) index {
++    // The storage can shrink under a selection without resetting the anchor.
++    NSUInteger origin = MIN(NS_EXTRA(NSTextView, self)->_selectionOrigin, [NS_EXTRA(NSTextView, self)->_textStorage length]);
++    BOOL upstream = index < origin;
++    [self _setAndScrollToRange: NSMakeRange(MIN(index, origin), upstream ? origin - index : index - origin) upstream: upstream];
++}
+ 
+-        if (delta > 0 && delta < selectedRange.length)
+-            selectedRange.length -= delta;
+-        else
+-            selectedRange.length = 0;
+-    }
++- (void) moveToBeginningOfLine: sender {
++    NSRange line = [self _lineContentsRangeForCharacterAtIndex: [self selectedRange].location];
++    [self _setAndScrollToRange: NSMakeRange(line.location, 0)];
++}
+ 
+-    [self _setAndScrollToRange: selectedRange upstream: upstream];
++- (void) moveToBeginningOfLineAndModifySelection: sender {
++    [self _moveEndOfSelectionTo: [self _lineContentsRangeForCharacterAtIndex: [self _movingEndOfSelection]].location];
+ }
+ 
+ - (void) moveToEndOfLine: sender {
+-    NSLayoutManager *layoutManager = [self _backingLayoutManager];
+-    NSRange range = [layoutManager
+-            _softLineRangeForCharacterAtIndex: [self selectedRange].location];
+-
+-    [self _setAndScrollToRange: NSMakeRange(NSMaxRange(range), 0)];
++    NSRange line = [self _lineContentsRangeForCharacterAtIndex: NSMaxRange([self selectedRange])];
++    [self _setAndScrollToRange: NSMakeRange(NSMaxRange(line), 0)];
+ }
+ 
+ - (void) moveToEndOfLineAndModifySelection: sender {
+-    NSRange selectedRange = [self selectedRange];
+-    NSRange lineRange;
+-    NSUInteger index;
+-    BOOL downstream = NO;
+-
+-    if (selectedRange.location >= NS_EXTRA(NSTextView, self)->_selectionOrigin) {
+-        downstream = YES;
+-        index = NSMaxRange(selectedRange);
+-    } else
+-        index = selectedRange.location;
+-
+-    lineRange = [[self _backingLayoutManager] _softLineRangeForCharacterAtIndex: index];
+-
+-    if (downstream) {
+-        NSUInteger delta = NSMaxRange(lineRange) - NSMaxRange(selectedRange);
+-
+-        selectedRange.length += delta;
+-    } else {
+-        int delta = NSMaxRange(lineRange) - selectedRange.location;
+-
+-        if (delta > 0 && delta < selectedRange.length) {
+-            selectedRange.location += delta;
+-            selectedRange.length -= delta;
+-        } else {
+-            selectedRange.location = NS_EXTRA(NSTextView, self)->_selectionOrigin;
+-            selectedRange.length = 0;
+-        }
+-    }
+-
+-    [self _setAndScrollToRange: selectedRange upstream: (downstream == NO)];
++    [self _moveEndOfSelectionTo: NSMaxRange([self _lineContentsRangeForCharacterAtIndex: [self _movingEndOfSelection]])];
+ }
+ 
+ - (void) moveToBeginningOfParagraph: sender {
 diff --git a/AppKit/NSThemeFrame.h b/AppKit/NSThemeFrame.h
 index 3dadaedfe47a334c5a1526956994ec90d7baa399..67274770eb764db99826dca1938fc284f3ae0724 100644
 --- a/AppKit/NSThemeFrame.h
@@ -13019,16 +13382,19 @@ index f64f7609f63ba82bcf25a13270858984d5945906..cede1e984892994c350c614464aedb22
  @property(getter=isHighlighted) BOOL highlighted;
  @property(nonatomic, getter=isEditable) BOOL editable;
 diff --git a/AppKit/include/AppKit/NSDisplay.h b/AppKit/include/AppKit/NSDisplay.h
-index b8a19784410e93563b8347a9e013c2c0e625fe2f..ab7bae112d761197d381ac5a8579e940bb2e73ba 100644
+index b8a19784410e93563b8347a9e013c2c0e625fe2f..d61021b96d4b94a1b5d157f43d692c0b78eb9311 100644
 --- a/AppKit/include/AppKit/NSDisplay.h
 +++ b/AppKit/include/AppKit/NSDisplay.h
-@@ -141,6 +141,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -141,6 +141,17 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
  // NO unless the backend maps Control.
  - (BOOL) controlStandsInForCommand: (NSEventModifierFlags) flags
                         keyEquivalent: (unichar) key;
 +// Whether shortcuts are written with the names on the keys of this system's keyboards (Ctrl+Alt+F) and not with the
 +// symbols of a Mac's. NO unless the backend maps Control.
 +- (BOOL) shortcutsShowKeyNames;
++// Whether Home, End and the page keys move the insertion point in editable text as in the programs of this system (Home goes
++// to the start of the line), where a Mac's scroll. NO unless Control stands in for Command.
++- (BOOL) textKeysAreThoseOfTheDesktop;
 +// The modifiers to hold on this system's keyboard for a shortcut with these modifiers and this key (in lower case).
 +- (NSEventModifierFlags) typedModifiersForShortcut: (NSEventModifierFlags) flags
 +                                     keyEquivalent: (unichar) key;
@@ -14358,10 +14724,10 @@ index 7c4d3506707b792764e2bad08cd719ad4ecb260f..1483216b9425191c04c8f0257af2177f
  @end
 diff --git a/QuartzCore/CAGlassShader.h b/QuartzCore/CAGlassShader.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8ae8ae888ac00eba36c71e7b1bdb572ff07dc91e
+index 0000000000000000000000000000000000000000..f6a461d04ab0d58c20799b15f4e7ce6ea321e49a
 --- /dev/null
 +++ b/QuartzCore/CAGlassShader.h
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,163 @@
 +/*
 + Liquid Glass: what is behind is bent at the rim, frosted inside the shape and given the tone of the glass; a thin light line
 + lies on the inner edge, a dark hairline and a faint shadow outside. Ported from the "liquid-glass" shader (glass.agsl) given to
@@ -14374,22 +14740,23 @@ index 0000000000000000000000000000000000000000..8ae8ae888ac00eba36c71e7b1bdb572f
 +uniform sampler2D diffusion; /* blurred widely */
 +uniform sampler2D softPage; /* blurred a little, for large glass */
 +uniform vec4 capture; /* the part of the drawable the textures show, px */
-+uniform vec4 shape; /* centre and half size, px */
-+uniform vec3 look; /* share of diffusion, offset and gain of the face */
-+uniform vec4 tint;
-+uniform float radius; /* px */
++uniform vec4 shapes[16]; /* centre and half size, px */
++uniform vec3 looks[16]; /* share of diffusion, offset and gain of the face */
++uniform vec4 tints[16];
++uniform vec4 params[16]; /* radius (px), opacity, dark, large */
++uniform float reaches[16]; /* smooth union reach per shape, pt */
++uniform int shapeCount;
 +uniform float scale; /* px per point */
-+uniform float dark;
-+uniform float large;
-+uniform float opacity;
 +uniform float up; /* 1 when larger rows are higher in the picture, else -1 */
 +
 +float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 +float sat(float x) { return clamp(x, 0.0, 1.0); }
 +float circ(float t) { float u = 1.0 - sat(t); return 1.0 - sqrt(max(1.0 - u * u, 0.0)); }
-+vec3 behind(vec2 px) {
++vec3 behind(vec2 px, float large) {
 +    vec2 uv = (px - capture.xy) / capture.zw;
-+    return large > 0.5 ? texture2D(softPage, uv).rgb : texture2D(page, uv).rgb;
++    if (large <= 0.001) return texture2D(page, uv).rgb;
++    if (large >= 0.999) return texture2D(softPage, uv).rgb;
++    return mix(texture2D(page, uv).rgb, texture2D(softPage, uv).rgb, large);
 +}
 +
 +/* Distance and outward normal. Capsules have circular ends, larger shapes continuous corners. */
@@ -14417,7 +14784,7 @@ index 0000000000000000000000000000000000000000..8ae8ae888ac00eba36c71e7b1bdb572f
 +}
 +
 +/* Compresses the brightness and keeps the saturation. */
-+vec3 face(vec3 c) {
++vec3 face(vec3 c, vec3 look, float dark) {
 +    vec3 l = vec3(dot(c, vec3(0.8633, -0.3262, -0.0328)), dot(c, vec3(-0.0969, 0.6338, -0.0330)),
 +                  dot(c, vec3(-0.0970, -0.3262, 0.9272))) * look.z + look.y;
 +    vec3 d = vec3(dot(c, vec3(1.2360, -0.2146, -0.0216)), dot(c, vec3(-0.0638, 1.0860, -0.0217)),
@@ -14432,10 +14799,54 @@ index 0000000000000000000000000000000000000000..8ae8ae888ac00eba36c71e7b1bdb572f
 +    vec4 under = texture2D(page, (fc - capture.xy) / capture.zw);
 +    vec4 o = under;
 +    float aa = 1.0 / scale;
-+    vec3 b = box(fc - shape.xy, shape.zw, radius);
-+    float d = b.x / scale;
-+    vec2 n = b.yz;
-+    float hs = min(shape.z, shape.w) / scale;
++
++    float d = 1e9;
++    vec2 n = vec2(0.0, 1.0);
++    float hs = 0.0;
++    vec3 look = vec3(0.0);
++    vec4 tint = vec4(0.0);
++    float opacity = 0.0;
++    float dark = 0.0;
++    float large = 0.0;
++    float reach = 0.0;
++    for (int i = 0; i < 16; i++) {
++        if (i >= shapeCount)
++            break;
++        vec3 b = box(fc - shapes[i].xy, shapes[i].zw, params[i].x);
++        float di = b.x / scale;
++        vec2 ni = b.yz;
++        float hsi = min(shapes[i].z, shapes[i].w) / scale;
++        float ri = reaches[i];
++        if (i == 0) {
++            d = di; n = ni; hs = hsi;
++            look = looks[0]; tint = tints[0];
++            opacity = params[0].y; dark = params[0].z; large = params[0].w;
++            reach = ri;
++        } else {
++            float k = min(reach, ri);
++            if (k > 0.0) {
++                /* Polynomial smooth union: distance, normal and material blend through the neck. */
++                float h = clamp(0.5 + 0.5 * (di - d) / k, 0.0, 1.0);
++                d = mix(di, d, h) - k * h * (1.0 - h);
++                n = mix(ni, n, h);
++                hs = mix(hsi, hs, h);
++                look = mix(looks[i], look, h);
++                tint = mix(tints[i], tint, h);
++                opacity = mix(params[i].y, opacity, h);
++                dark = mix(params[i].z, dark, h);
++                large = mix(params[i].w, large, h);
++                reach = mix(ri, reach, h);
++            } else if (di < d) {
++                d = di; n = ni; hs = hsi;
++                look = looks[i]; tint = tints[i];
++                opacity = params[i].y; dark = params[i].z; large = params[i].w;
++                reach = ri;
++            }
++        }
++    }
++    float gradLen = max(length(n), 0.25);
++    d /= gradLen;
++    n /= gradLen;
 +    float H = 2.0 * hs;
 +    float big = sat((H - 64.0) / 96.0);
 +
@@ -14444,25 +14855,25 @@ index 0000000000000000000000000000000000000000..8ae8ae888ac00eba36c71e7b1bdb572f
 +    float side = abs(n.x * n.x * n.x);
 +    float hairline = mix((0.66 - 0.53 * sat(luma(o.rgb) - 0.31)) * mix(0.28, 1.0, side), 0.58, tint.a) *
 +                     sat((0.5333 - d) / aa + 0.5);
-+    float k = (1.0 - (1.0 - shadow) * (1.0 - hairline)) * sat(d / aa + 0.5);
-+    o = vec4(o.rgb * (1.0 - k), o.a + (1.0 - o.a) * k);
++    float km = (1.0 - (1.0 - shadow) * (1.0 - hairline)) * sat(d / aa + 0.5);
++    o = vec4(o.rgb * (1.0 - km), o.a + (1.0 - o.a) * km);
 +
 +    float cover = sat(0.5 - d / aa);
 +    if (cover > 0.0) {
 +        float s = max(-d, 0.0);
 +        /* The rim shows what lies deeper inside, folded back; its last point looks outwards. */
-+        vec3 c = behind(fc - n * min(hs, 60.0) * circ(s / min(H * 0.25, 20.0)) * scale);
++        vec3 c = behind(fc - n * min(hs, 60.0) * circ(s / min(H * 0.25, 20.0)) * scale, large);
 +        vec3 F = texture2D(diffusion, (fc - capture.xy) / capture.zw).rgb;
 +        c = mix(mix(c, mix(max(c, F), min(c, F), dark), 0.9 * sat(look.x * 2.0)), F, look.x);
 +        float outer = max(16.0, H * 0.25);
-+        c = mix(c, behind(fc + n * outer * circ(s / max(16.0, 0.2 * H)) * scale), 0.6 * sat(1.0 - s));
-+        c = face(c);
++        c = mix(c, behind(fc + n * outer * circ(s / max(16.0, 0.2 * H)) * scale, large), 0.6 * sat(1.0 - s));
++        c = face(c, look, dark);
 +        if (big > 0.0) {
-+            float reach = min(0.35 * H, 40.0);
-+            vec3 e = behind(fc + n * reach * 0.8 * scale);
++            float reachDist = min(0.35 * H, 40.0);
++            vec3 e = behind(fc + n * reachDist * 0.8 * scale, large);
 +            float L = luma(e);
 +            vec3 bleed = mix(clamp(e * 0.35 + 0.66, 0.0, 1.0), clamp(e * 0.9 + 0.125, 0.0, 1.0), dark);
-+            c = mix(c, bleed, big * circ(s / reach) * mix(0.5 * (0.35 + 0.65 * L * L), 0.55 * L * L, dark));
++            c = mix(c, bleed, big * circ(s / reachDist) * mix(0.5 * (0.35 + 0.65 * L * L), 0.55 * L * L, dark));
 +        }
 +        float ring = (s - 8.0 * max(up * n.y, 0.0)) / 5.0;
 +        c *= 1.0 - 0.022 * exp(-ring * ring) * (1.0 - big) * (1.0 - dark);
@@ -15513,7 +15924,7 @@ index a6059272d438f0eb710a6da6652b99e0c2eb84e8..bd7f96ecd02dcd632660c66cea05eec6
 +
  @end
 diff --git a/QuartzCore/CARenderer.m b/QuartzCore/CARenderer.m
-index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acecc31ac296 100644
+index 6273517247560d2002e1b89922b1930824bbde9f..7c6b34d09116e99fec0bfb5e0103a5ea72d06800 100644
 --- a/QuartzCore/CARenderer.m
 +++ b/QuartzCore/CARenderer.m
 @@ -15,6 +15,7 @@
@@ -15657,7 +16068,7 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +    *result = valueFunctionTransform(name, v);
 +    return YES;
 +}
- 
++
 +// The transform with the animations of "transform" and then of its key paths
 +// (transform.rotation.z, transform.scale.x and so on) applied. An animation of "transform" replaces what is
 +// there, or with additive comes after it. WebKit animates "scale() rotate()" as two of these with value functions.
@@ -15668,7 +16079,7 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +{
 +    if (!hasAnimations)
 +        return defaultValue;
-+
+ 
 +    CATransform3D result = defaultValue;
      NSString *prefix = [key stringByAppendingString: @"."];
      CARendererAnimation list[kMaxRendererAnimations];
@@ -15690,18 +16101,40 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
      for (NSUInteger i = 0; i < count; i++) {
          CAAnimation *part = list[i].animation;
          if (![part isKindOfClass: [CAPropertyAnimation class]])
-@@ -2364,8 +2452,8 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
+@@ -1100,6 +1188,8 @@ static GLint interpolationFromName(NSString *name) {
+         return GL_LINEAR;
+ }
+ 
++struct CARendererGlassGroup;
++
+ // Column-major 4x4 matrix helpers mirroring OpenGL modelview state on the CPU
+ // so clean/empty layers issue zero glGetDoublev or redundant glLoadMatrixd calls.
+ typedef struct {
+@@ -1107,6 +1197,7 @@ typedef struct {
+     GLint viewport[4];
+     GLdouble loadedModelview[16];
+     BOOL modelviewValid;
++    struct CARendererGlassGroup *glassGroup;
+ } CARendererFrameState;
+ 
+ static void mat4Identity(GLdouble *m) {
+@@ -2364,11 +2455,10 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
  // The first backdrop path supports rectangles aligned with the drawable.
  // Restrict the capture to this application framebuffer and draw the result
  // only where the layer intersects the inherited clip.
 -static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
 -                                 const CARendererClip *clip) {
+-    GLdouble model[16], projection[16], origin[2], right[2], top[2], corner[2];
+-    glGetDoublev(GL_MODELVIEW_MATRIX, model);
+-    glGetDoublev(GL_PROJECTION_MATRIX, projection);
 +// The unclipped place of a layer of that size, or an empty one when it is not aligned.
-+static CGRect alignedRectangle(CGSize size, const GLint viewport[4]) {
-     GLdouble model[16], projection[16], origin[2], right[2], top[2], corner[2];
-     glGetDoublev(GL_MODELVIEW_MATRIX, model);
-     glGetDoublev(GL_PROJECTION_MATRIX, projection);
-@@ -2382,8 +2470,13 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
++static CGRect alignedRectangleForMatrix(const GLdouble *model, const GLdouble *projection,
++                                        CGSize size, const GLint viewport[4]) {
++    GLdouble origin[2], right[2], top[2], corner[2];
+     if (!windowPoint(model, projection, viewport, 0, 0, origin) ||
+         !windowPoint(model, projection, viewport, size.width, 0, right) ||
+         !windowPoint(model, projection, viewport, 0, size.height, top) ||
+@@ -2382,8 +2472,20 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
            fabs(corner[1] - top[1]) < tolerance))
          return CGRectZero;
  
@@ -15711,17 +16144,46 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +                      fabs(right[0] - origin[0]), fabs(top[1] - origin[1]));
 +}
 +
++static CGRect alignedRectangle(CGSize size, const GLint viewport[4]) {
++    GLdouble model[16], projection[16];
++    glGetDoublev(GL_MODELVIEW_MATRIX, model);
++    glGetDoublev(GL_PROJECTION_MATRIX, projection);
++    return alignedRectangleForMatrix(model, projection, size, viewport);
++}
++
 +static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
 +                                 const CARendererClip *clip) {
 +    CGRect rect = alignedRectangle(size, viewport);
      if (CGRectIsEmpty(rect))
          return CGRectZero;
      CGRect drawable = CGRectMake(viewport[0], viewport[1], viewport[2], viewport[3]);
-@@ -2548,6 +2641,185 @@ restore:
+@@ -2548,6 +2650,435 @@ restore:
      glDeleteTextures(2, textures);
  }
  
 +#include "CAGlassShader.h"
++
++enum { CARendererMaxGlassShapes = 16 };
++
++typedef struct {
++    CALayer *layer;
++    CAFilter *filter;
++    CGRect shape;
++    CGFloat opacity;
++    CGFloat scale;
++    CGFloat reach;
++    NSInteger cluster;
++} CARendererGlassShape;
++
++typedef struct CARendererGlassGroup {
++    CGFloat spacing;
++    NSUInteger count;
++    CARendererGlassShape shapes[CARendererMaxGlassShapes];
++    BOOL clusterDrawn[CARendererMaxGlassShapes];
++    struct CARendererGlassGroup *previous;
++} CARendererGlassGroup;
++
++static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime);
 +
 +// The glass of NSGlassEffectView. The filter type is private to this implementation; its inputs are inputCornerRadius,
 +// inputClear, inputDark, inputTintColor and inputPlateColor.
@@ -15731,6 +16193,97 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +            [[object type] isEqualToString: @"_cocotronGlass"])
 +            return object;
 +    return nil;
++}
++
++// The container filter of NSGlassEffectContainerView: positive inputSpacing merges descendant glass shapes in one pass.
++static CGFloat glassContainerSpacing(CALayer *layer) {
++    for (id object in layer.filters)
++        if ([object isKindOfClass: [CAFilter class]] && [(CAFilter *) object isEnabled] &&
++            [[(CAFilter *) object type] isEqualToString: @"_cocotronGlassContainer"]) {
++            id value = [object valueForKey: @"inputSpacing"];
++            if ([value isKindOfClass: [NSNumber class]])
++                return [value doubleValue];
++        }
++    return 0;
++}
++
++static NSInteger glassGroupIndex(const CARendererGlassGroup *group, CALayer *layer) {
++    if (group == NULL)
++        return -1;
++    for (NSUInteger i = 0; i < group->count; i++)
++        if (group->shapes[i].layer == layer)
++            return (NSInteger) i;
++    return -1;
++}
++
++// Exact edge-to-edge gap (in points) between two axis-aligned rounded rectangles.
++static CGFloat glassShapeGap(const CARendererGlassShape *a, const CARendererGlassShape *b) {
++    CGFloat s1 = a->scale > 0 ? a->scale : 1, s2 = b->scale > 0 ? b->scale : 1;
++    CGFloat hw1 = a->shape.size.width / (2 * s1), hh1 = a->shape.size.height / (2 * s1);
++    CGFloat hw2 = b->shape.size.width / (2 * s2), hh2 = b->shape.size.height / (2 * s2);
++    CGFloat r1 = fmax(0, fmin([[a->filter valueForKey: @"inputCornerRadius"] doubleValue], fmin(hw1, hh1)));
++    CGFloat r2 = fmax(0, fmin([[b->filter valueForKey: @"inputCornerRadius"] doubleValue], fmin(hw2, hh2)));
++    CGFloat cx1 = CGRectGetMidX(a->shape) / s1, cy1 = CGRectGetMidY(a->shape) / s1;
++    CGFloat cx2 = CGRectGetMidX(b->shape) / s2, cy2 = CGRectGetMidY(b->shape) / s2;
++    CGFloat dx = fmax(fabs(cx1 - cx2) - (hw1 - r1) - (hw2 - r2), 0);
++    CGFloat dy = fmax(fabs(cy1 - cy2) - (hh1 - r1) - (hh2 - r2), 0);
++    return hypot(dx, dy) - (r1 + r2);
++}
++
++// Smooth union reach k (in points) for a pair separated by gap: 2*spacing at gap <= spacing
++// (so midpoint smin = (gap - spacing)/2 < 0 iff gap < spacing), smoothly falling to 0 at 1.5*spacing.
++static CGFloat glassReachForGap(CGFloat gap, CGFloat spacing) {
++    if (spacing <= 0 || gap >= 1.5 * spacing)
++        return 0;
++    if (gap <= spacing)
++        return 2.0 * spacing;
++    CGFloat t = (1.5 * spacing - gap) / (0.5 * spacing);
++    return 2.0 * spacing * t * t * (3.0 - 2.0 * t);
++}
++
++// Groups collected shapes into connected components within 1.5*spacing and assigns per-shape reach.
++static void clusterGlassGroup(CARendererGlassGroup *group) {
++    CGFloat limit = 1.5 * group->spacing;
++    for (NSUInteger i = 0; i < group->count; i++) {
++        group->shapes[i].cluster = -1;
++        group->shapes[i].reach = 0;
++        group->clusterDrawn[i] = NO;
++    }
++    NSInteger nextCluster = 0;
++    NSUInteger queue[CARendererMaxGlassShapes];
++    for (NSUInteger i = 0; i < group->count; i++) {
++        if (group->shapes[i].cluster >= 0)
++            continue;
++        NSInteger cid = nextCluster++;
++        NSUInteger head = 0, tail = 0;
++        group->shapes[i].cluster = cid;
++        queue[tail++] = i;
++        while (head < tail) {
++            NSUInteger cur = queue[head++];
++            for (NSUInteger j = 0; j < group->count; j++) {
++                if (group->shapes[j].cluster >= 0)
++                    continue;
++                if (glassShapeGap(&group->shapes[cur], &group->shapes[j]) < limit) {
++                    group->shapes[j].cluster = cid;
++                    queue[tail++] = j;
++                }
++            }
++        }
++        if (tail >= 2) {
++            for (NSUInteger a = 0; a < tail; a++) {
++                NSUInteger idx = queue[a];
++                CGFloat minGap = limit;
++                for (NSUInteger b = 0; b < tail; b++) {
++                    if (a == b)
++                        continue;
++                    CGFloat g = glassShapeGap(&group->shapes[idx], &group->shapes[queue[b]]);
++                    if (g < minGap)
++                        minGap = g;
++                }
++                group->shapes[idx].reach = glassReachForGap(minGap, group->spacing);
++            }
++        }
++    }
 +}
 +
 +- (GLuint) _glassProgram {
@@ -15763,35 +16316,134 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +    return YES;
 +}
 +
-+// Draws the glass over what the frame has so far, and its shadow around it. NO when it cannot be drawn here.
-+- (BOOL) _drawGlass: (CAFilter *) glass
-+             bounds: (CGRect) bounds
-+            opacity: (CGFloat) opacity
-+               clip: (const CARendererClip *) clip
-+             matrix: (const GLdouble *) matrix
-+              frame: (CARendererFrameState *) frame {
++// Collects aligned glass backdrop layers inside a glass container's subtree, stopping at nested containers or masks.
++- (void) _collectGlassInLayer: (CALayer *) layer
++                  currentTime: (CFTimeInterval) currentTime
++                parentOpacity: (CGFloat) parentOpacity
++                 parentMatrix: (const GLdouble *) parentMatrix
++                        frame: (const CARendererFrameState *) frame
++                         into: (CARendererGlassGroup *) group {
++    if (layer.hidden || group->count >= CARendererMaxGlassShapes)
++        return;
++
++    BOOL hasAnims = [layer _hasAnyAnimations];
++    CGPoint anchorPoint =
++            interpolatePointInLayerKey(layer, @"anchorPoint", hasAnims,
++                                       layer.anchorPoint, currentTime);
++    CGPoint position =
++            interpolatePointInLayerKey(layer, @"position", hasAnims,
++                                       layer.position, currentTime);
++    CGRect bounds =
++            interpolateRectInLayerKey(layer, @"bounds", hasAnims,
++                                      layer.bounds, currentTime);
++    CGFloat opacity =
++            interpolateFloatInLayerKey(layer, @"opacity", hasAnims,
++                                       layer.opacity, currentTime) *
++            parentOpacity;
++    if (opacity <= 0)
++        return;
++
++    GLdouble localMatrix[16];
++    memcpy(localMatrix, parentMatrix, sizeof(localMatrix));
++    mat4Translate(localMatrix, position.x, position.y, 0.0);
++    mat4MultiplyCATransform3D(localMatrix, interpolateTransformInLayerKey(
++            layer, @"transform", hasAnims, layer.transform, currentTime));
++    mat4Translate(localMatrix, -bounds.size.width * anchorPoint.x,
++                  -bounds.size.height * anchorPoint.y, 0.0);
++
++    if (layer.geometryFlipped) {
++        mat4Translate(localMatrix, 0.0, bounds.size.height, 0.0);
++        mat4ScaleYFlip(localMatrix);
++    }
++
++    if (glassContainerSpacing(layer) > 0)
++        return;
++
++    BOOL isTransformLayer = [layer isKindOfClass: [CATransformLayer class]];
++    if (!isTransformLayer && [layer isKindOfClass: [CABackdropLayer class]]) {
++        CAFilter *glass = glassFilter(layer);
++        if (glass != nil) {
++            CGRect shape = alignedRectangleForMatrix(localMatrix, frame->projection,
++                                                     bounds.size, frame->viewport);
++            CGFloat scale = pixelsPerUnit(localMatrix, frame);
++            if (!CGRectIsEmpty(shape) && scale > 0 && isfinite(scale)) {
++                CARendererGlassShape *slot = &group->shapes[group->count++];
++                slot->layer = layer;
++                slot->filter = glass;
++                slot->shape = shape;
++                slot->opacity = opacity;
++                slot->scale = scale;
++                slot->reach = 0;
++                slot->cluster = -1;
++            }
++            return;
++        }
++    }
++
++    if (layer.masksToBounds && !isTransformLayer)
++        return;
++
++    NSArray *children = sublayersBackToFront(layer, currentTime);
++    if (children == nil)
++        return;
++
++    GLdouble sublayerMatrix[16];
++    memcpy(sublayerMatrix, localMatrix, sizeof(sublayerMatrix));
++    mat4ApplySublayerTransform(sublayerMatrix, layer.sublayerTransform, anchorPoint, bounds);
++    mat4Translate(sublayerMatrix, -bounds.origin.x, -bounds.origin.y, 0.0);
++    for (CALayer *child in children)
++        [self _collectGlassInLayer: child
++                       currentTime: currentTime
++                     parentOpacity: opacity
++                      parentMatrix: sublayerMatrix
++                             frame: frame
++                              into: group];
++}
++
++// Draws one or more glass shapes over what the frame has so far, merging shapes closer than spacing.
++// NO when it cannot be drawn here.
++- (BOOL) _drawGlassShapes: (const CARendererGlassShape *) shapes
++                    count: (NSUInteger) count
++                  spacing: (CGFloat) spacing
++                     clip: (const CARendererClip *) clip
++                    frame: (CARendererFrameState *) frame {
 +    GLint drawFramebuffer, readFramebuffer, viewport[4];
 +    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
-+    if (clip->planes != 0 || drawFramebuffer != NS_EXTRA(CARenderer, self)->_backdropDestination)
++    if (count == 0 || count > CARendererMaxGlassShapes || clip->planes != 0 ||
++        drawFramebuffer != NS_EXTRA(CARenderer, self)->_backdropDestination)
 +        return NO;
 +    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
 +    glGetIntegerv(GL_VIEWPORT, viewport);
-+    ensureModelviewLoaded(frame, matrix);
-+    CGRect shape = alignedRectangle(bounds.size, viewport);
-+    CGFloat scale = pixelsPerUnit(matrix, frame);
-+    if (CGRectIsEmpty(shape) || !(scale > 0) || !isfinite(scale))
++
++    CGFloat scale = shapes[0].scale;
++    if (!(scale > 0) || !isfinite(scale))
 +        return NO;
++    CGRect unionShape = shapes[0].shape;
++    CGFloat maxShortSide = 0;
++    for (NSUInteger i = 0; i < count; i++) {
++        if (CGRectIsEmpty(shapes[i].shape) || !(shapes[i].scale > 0) || !isfinite(shapes[i].scale))
++            return NO;
++        unionShape = CGRectUnion(unionShape, shapes[i].shape);
++        CGFloat ss = fmin(shapes[i].shape.size.width, shapes[i].shape.size.height) / shapes[i].scale;
++        if (ss > maxShortSide)
++            maxShortSide = ss;
++    }
 +
 +    // Up in the picture is towards larger rows, unless it is drawn upside down to be read back.
 +    GLdouble projection[16];
 +    glGetDoublev(GL_PROJECTION_MATRIX, projection);
++    CGFloat extraPad = spacing > 0 ? fmin(spacing, 40) : 0;
 +    CGRect drawable = CGRectMake(viewport[0], viewport[1], viewport[2], viewport[3]);
-+    CGRect target = CGRectIntersection(CGRectIntegral(CGRectInset(shape, -40 * scale, -40 * scale)), drawable);
++    CGRect target = CGRectIntersection(
++            CGRectIntegral(CGRectInset(unionShape, -(40 + extraPad) * scale, -(40 + extraPad) * scale)),
++            drawable);
 +    if (clip->scissor)
 +        target = CGRectIntersection(target, CGRectMake(clip->box[0], clip->box[1], clip->box[2], clip->box[3]));
 +    if (CGRectIsEmpty(target))
 +        return YES;
-+    CGRect capture = CGRectIntersection(CGRectIntegral(CGRectInset(shape, -48 * scale, -48 * scale)), drawable);
++    CGRect capture = CGRectIntersection(
++            CGRectIntegral(CGRectInset(unionShape, -(48 + extraPad) * scale, -(48 + extraPad) * scale)),
++            drawable);
 +    GLint width = capture.size.width, height = capture.size.height, maximumTextureSize;
 +    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumTextureSize);
 +    GLuint blur = [self _backdropBlurProgram], program = [self _glassProgram];
@@ -15826,8 +16478,7 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 +
 +    // Large glass lies over a page that is blurred a little already; both blurs are drawn small, where they cost little.
-+    CGFloat shortSide = fmin(shape.size.width, shape.size.height) / scale;
-+    BOOL large = shortSide > 64;
++    BOOL large = maxShortSide > 64;
 +    glGenFramebuffers(1, &framebuffer);
 +    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 +    GLsizei smallWidth = MAX(width / 4, 1), smallHeight = MAX(height / 4, 1);
@@ -15853,28 +16504,51 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 +        glUniform1i(glGetUniformLocation(program, samplers[i]), i);
 +    }
-+    BOOL dark = [[glass valueForKey: @"inputDark"] boolValue], clear = [[glass valueForKey: @"inputClear"] boolValue];
-+    CGFloat big = fmax(0, fmin((shortSide - 64) / 96, 1)), radius = [[glass valueForKey: @"inputCornerRadius"] doubleValue];
-+    // Share of diffusion, offset and gain of the face, for a control and for a large plate.
-+    const CGFloat control[3] = { clear ? 0.12 : 0.5, dark ? (clear ? 0.11 : 0.125) : (clear ? 0.425 : 0.52), dark || !clear ? 1 : 1.09 };
-+    const CGFloat plate[3] = { 0.6, dark ? 0.125 : 0.7, dark ? 0.75 : 0.54 };
-+    GLfloat look[3], tint[4] = {0};
-+    for (int i = 0; i < 3; i++)
-+        look[i] = clear ? control[i] : control[i] + (plate[i] - control[i]) * big;
-+    CGColorRef color = (CGColorRef) [glass valueForKey: @"inputTintColor"];
-+    if (color != NULL && CGColorGetNumberOfComponents(color) == 4)
-+        for (int i = 0; i < 4; i++)
-+            tint[i] = CGColorGetComponents(color)[i];
++
++    GLfloat shapeVecs[CARendererMaxGlassShapes * 4];
++    GLfloat lookVecs[CARendererMaxGlassShapes * 3];
++    GLfloat tintVecs[CARendererMaxGlassShapes * 4];
++    GLfloat paramVecs[CARendererMaxGlassShapes * 4];
++    GLfloat reachVals[CARendererMaxGlassShapes];
++    for (NSUInteger i = 0; i < count; i++) {
++        CAFilter *glass = shapes[i].filter;
++        CGRect rect = shapes[i].shape;
++        CGFloat shapeScale = shapes[i].scale;
++        CGFloat shortSide = fmin(rect.size.width, rect.size.height) / shapeScale;
++        BOOL dark = [[glass valueForKey: @"inputDark"] boolValue];
++        BOOL clear = [[glass valueForKey: @"inputClear"] boolValue];
++        CGFloat big = fmax(0, fmin((shortSide - 64) / 96, 1));
++        CGFloat radius = [[glass valueForKey: @"inputCornerRadius"] doubleValue];
++        // Share of diffusion, offset and gain of the face, for a control and for a large plate.
++        const CGFloat control[3] = { clear ? 0.12 : 0.5, dark ? (clear ? 0.11 : 0.125) : (clear ? 0.425 : 0.52), dark || !clear ? 1 : 1.09 };
++        const CGFloat plate[3] = { 0.6, dark ? 0.125 : 0.7, dark ? 0.75 : 0.54 };
++        shapeVecs[i * 4 + 0] = CGRectGetMidX(rect);
++        shapeVecs[i * 4 + 1] = CGRectGetMidY(rect);
++        shapeVecs[i * 4 + 2] = rect.size.width / 2;
++        shapeVecs[i * 4 + 3] = rect.size.height / 2;
++        for (int c = 0; c < 3; c++)
++            lookVecs[i * 3 + c] = clear ? control[c] : control[c] + (plate[c] - control[c]) * big;
++        for (int c = 0; c < 4; c++)
++            tintVecs[i * 4 + c] = 0;
++        CGColorRef color = (CGColorRef) [glass valueForKey: @"inputTintColor"];
++        if (color != NULL && CGColorGetNumberOfComponents(color) == 4)
++            for (int c = 0; c < 4; c++)
++                tintVecs[i * 4 + c] = CGColorGetComponents(color)[c];
++        paramVecs[i * 4 + 0] = fmax(radius, 0) * shapeScale;
++        paramVecs[i * 4 + 1] = shapes[i].opacity;
++        paramVecs[i * 4 + 2] = dark ? 1.0f : 0.0f;
++        paramVecs[i * 4 + 3] = shortSide > 64 ? 1.0f : 0.0f;
++        reachVals[i] = fmax(shapes[i].reach, 0);
++    }
++
 +    glUniform4f(glGetUniformLocation(program, "capture"), capture.origin.x, capture.origin.y, width, height);
-+    glUniform4f(glGetUniformLocation(program, "shape"), CGRectGetMidX(shape), CGRectGetMidY(shape),
-+                shape.size.width / 2, shape.size.height / 2);
-+    glUniform3f(glGetUniformLocation(program, "look"), look[0], look[1], look[2]);
-+    glUniform4fv(glGetUniformLocation(program, "tint"), 1, tint);
-+    glUniform1f(glGetUniformLocation(program, "radius"), fmax(radius, 0) * scale);
++    glUniform4fv(glGetUniformLocation(program, "shapes"), (GLsizei) count, shapeVecs);
++    glUniform3fv(glGetUniformLocation(program, "looks"), (GLsizei) count, lookVecs);
++    glUniform4fv(glGetUniformLocation(program, "tints"), (GLsizei) count, tintVecs);
++    glUniform4fv(glGetUniformLocation(program, "params"), (GLsizei) count, paramVecs);
++    glUniform1fv(glGetUniformLocation(program, "reaches"), (GLsizei) count, reachVals);
++    glUniform1i(glGetUniformLocation(program, "shapeCount"), (GLint) count);
 +    glUniform1f(glGetUniformLocation(program, "scale"), scale);
-+    glUniform1f(glGetUniformLocation(program, "dark"), dark);
-+    glUniform1f(glGetUniformLocation(program, "large"), large);
-+    glUniform1f(glGetUniformLocation(program, "opacity"), opacity);
 +    glUniform1f(glGetUniformLocation(program, "up"), projection[5] < 0 ? -1 : 1);
 +    drawBackdropQuad(CGRectMake(2 * (target.origin.x - viewport[0]) / viewport[2] - 1,
 +                                2 * (target.origin.y - viewport[1]) / viewport[3] - 1,
@@ -15900,10 +16574,26 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +    return drawn;
 +}
 +
++// Draws the glass over what the frame has so far, and its shadow around it. NO when it cannot be drawn here.
++- (BOOL) _drawGlass: (CAFilter *) glass
++             bounds: (CGRect) bounds
++            opacity: (CGFloat) opacity
++               clip: (const CARendererClip *) clip
++             matrix: (const GLdouble *) matrix
++              frame: (CARendererFrameState *) frame {
++    ensureModelviewLoaded(frame, matrix);
++    CGRect shape = alignedRectangle(bounds.size, frame->viewport);
++    CGFloat scale = pixelsPerUnit(matrix, frame);
++    if (CGRectIsEmpty(shape) || !(scale > 0) || !isfinite(scale))
++        return NO;
++    CARendererGlassShape single = { nil, glass, shape, opacity, scale, 0, -1 };
++    return [self _drawGlassShapes: &single count: 1 spacing: 0 clip: clip frame: frame];
++}
++
  // The depth of a sublayer as used for ordering siblings. A NaN counts as 0, the default
  // zPosition, so every layer has a comparable depth.
  static CGFloat siblingDepth(CALayer *child, CFTimeInterval currentTime) {
-@@ -2802,8 +3074,17 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2802,8 +3333,44 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
  
      if (!isTransformLayer) {
          if ([layer isKindOfClass: [CABackdropLayer class]])
@@ -15914,15 +16604,89 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acec
 +            if (glass == nil)
 +                [self _blurBackdropOfLayer: layer bounds: bounds opacity: opacity clip: clip
 +                                    matrix: localMatrix frame: frame];
-+            else if (![self _drawGlass: glass bounds: bounds opacity: opacity clip: clip matrix: localMatrix frame: frame])
-+                // Nothing to look through here (a group drawn on its own, a turned layer): a plate keeps the content legible.
-+                [self _drawBackgroundOfLayer: layer color: (CGColorRef) [glass valueForKey: @"inputPlateColor"]
-+                                cornerRadius: [[glass valueForKey: @"inputCornerRadius"] doubleValue]
-+                                      bounds: bounds opacity: opacity matrix: localMatrix frame: frame];
++            else {
++                BOOL handled = NO;
++                CARendererGlassGroup *group = frame->glassGroup;
++                NSInteger idx = glassGroupIndex(group, layer);
++                if (idx >= 0) {
++                    NSInteger cid = group->shapes[idx].cluster;
++                    if (cid >= 0 && cid < CARendererMaxGlassShapes) {
++                        if (group->clusterDrawn[cid]) {
++                            handled = YES;
++                        } else {
++                            CARendererGlassShape clusterShapes[CARendererMaxGlassShapes];
++                            NSUInteger clusterCount = 0;
++                            for (NSUInteger i = 0; i < group->count; i++)
++                                if (group->shapes[i].cluster == cid)
++                                    clusterShapes[clusterCount++] = group->shapes[i];
++                            if (clusterCount >= 2) {
++                                group->clusterDrawn[cid] = [self _drawGlassShapes: clusterShapes
++                                                                            count: clusterCount
++                                                                          spacing: group->spacing
++                                                                             clip: clip
++                                                                            frame: frame];
++                                handled = group->clusterDrawn[cid];
++                            }
++                        }
++                    }
++                }
++                if (!handled && ![self _drawGlass: glass bounds: bounds opacity: opacity clip: clip matrix: localMatrix frame: frame])
++                    // Nothing to look through here (a group drawn on its own, a turned layer): a plate keeps the content legible.
++                    [self _drawBackgroundOfLayer: layer color: (CGColorRef) [glass valueForKey: @"inputPlateColor"]
++                                    cornerRadius: [[glass valueForKey: @"inputCornerRadius"] doubleValue]
++                                          bounds: bounds opacity: opacity matrix: localMatrix frame: frame];
++            }
 +        }
          CGColorRef background = interpolateColorInLayerKey(
                  layer, @"backgroundColor", hasAnims, layer.backgroundColor, currentTime);
          if (background != NULL)
+@@ -2844,6 +3411,28 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+         memcpy(sublayerMatrix, localMatrix, sizeof(sublayerMatrix));
+         mat4ApplySublayerTransform(sublayerMatrix, layer.sublayerTransform, anchorPoint, bounds);
+         mat4Translate(sublayerMatrix, -bounds.origin.x, -bounds.origin.y, 0.0);
++
++        CARendererGlassGroup group;
++        BOOL pushedGroup = NO;
++        CGFloat containerSpacing = glassContainerSpacing(layer);
++        if (containerSpacing > 0) {
++            group.spacing = containerSpacing;
++            group.count = 0;
++            group.previous = frame->glassGroup;
++            for (CALayer *child in children)
++                [self _collectGlassInLayer: child
++                               currentTime: currentTime
++                             parentOpacity: opacity
++                              parentMatrix: sublayerMatrix
++                                     frame: frame
++                                      into: &group];
++            if (group.count >= 2) {
++                clusterGlassGroup(&group);
++                frame->glassGroup = &group;
++                pushedGroup = YES;
++            }
++        }
++
+         for (CALayer *child in children)
+             [self _renderLayer: child
+                     currentTime: currentTime
+@@ -2852,6 +3441,9 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+                    parentMatrix: sublayerMatrix
+                           frame: frame
+                            clip: clip];
++
++        if (pushedGroup)
++            frame->glassGroup = group.previous;
+     }
+ 
+     if (masks)
+@@ -3119,6 +3711,7 @@ static void displayLayerTreeIfNeeded(CALayer *layer, CATransform3D superlayerToR
+     glGetIntegerv(GL_VIEWPORT, frameState.viewport);
+     mat4Identity(frameState.loadedModelview);
+     frameState.modelviewValid = YES;
++    frameState.glassGroup = NULL;
+ 
+     GLdouble rootMatrix[16];
+     mat4Identity(rootMatrix);
 diff --git a/QuartzCore/CASpringAnimation.m b/QuartzCore/CASpringAnimation.m
 index 8ca7197e395d2361d742f1b92a327e487eac1114..894493c438c41dedb2babfa181875bcf2f9178ce 100644
 --- a/QuartzCore/CASpringAnimation.m
@@ -16394,6 +17158,112 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
          return failures != 0;
      }
  }
+diff --git a/tests/appkit-desktop-text-keys.m b/tests/appkit-desktop-text-keys.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..2391113a65cf122ce74f798597b7b425550b9afe
+--- /dev/null
++++ b/tests/appkit-desktop-text-keys.m
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: MIT
++//
++// Home, End and the page keys in editable text do what they do in Linux programs when Control stands in for Command (the
++// ControlKeyActsAsCommand preference of org.darlinghq.AppKit, here set to true): the start and end of the line, with Control of
++// the document, and the insertion point moves with the page keys. Text that cannot be edited and views that take no text keep the
++// commands of macOS, and so does everything when the preference is false.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++#include <string.h>
++
++static NSString *command;
++static int failures;
++
++@interface Plain : NSView
++@end
++@implementation Plain
++- (void) doCommandBySelector: (SEL) selector { command = NSStringFromSelector(selector); }
++@end
++
++@interface Text : NSTextView
++@end
++@implementation Text
++- (void) doCommandBySelector: (SEL) selector { command = NSStringFromSelector(selector); [super doCommandBySelector: selector]; }
++@end
++
++static void press(NSView *view, unichar key, unsigned short code, NSEventModifierFlags flags, NSString *expected) {
++    NSString *string = [NSString stringWithCharacters: &key length: 1];
++    command = nil;
++    [view interpretKeyEvents: @[[NSEvent keyEventWithType: NSEventTypeKeyDown location: NSZeroPoint
++        modifierFlags: flags | NSEventModifierFlagFunction timestamp: 0 windowNumber: 0 context: nil
++        characters: string charactersIgnoringModifiers: string isARepeat: NO keyCode: code]]];
++    if (![command isEqualToString: expected]) {
++        printf("FAIL %s key %x flags %lx: %s, expected %s\n", [[view className] UTF8String], key, (unsigned long) flags,
++               [command UTF8String] ?: "nothing", [expected UTF8String]);
++        failures++;
++    }
++}
++
++static void at(NSTextView *text, NSRange expected, int line) {
++    if (!NSEqualRanges([text selectedRange], expected)) {
++        printf("FAIL line %d: the selection is %s, expected %s\n", line, [NSStringFromRange([text selectedRange]) UTF8String],
++               [NSStringFromRange(expected) UTF8String]);
++        failures++;
++    }
++}
++
++int main(int argc, char **argv) {
++    @autoreleasepool {
++        BOOL desktop = argc < 2 || strcmp(argv[1], "off") != 0;
++        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), desktop ? kCFBooleanTrue : kCFBooleanFalse, CFSTR("org.darlinghq.AppKit"));
++        CFPreferencesAppSynchronize(CFSTR("org.darlinghq.AppKit"));
++        [NSApplication sharedApplication];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 400, 300) styleMask: NSWindowStyleMaskTitled
++                                                         backing: NSBackingStoreBuffered defer: NO];
++        Text *text = [[Text alloc] initWithFrame: NSMakeRect(0, 0, 400, 300)];
++        Plain *plain = [[Plain alloc] initWithFrame: NSMakeRect(0, 0, 10, 10)];
++        [[window contentView] addSubview: text];
++        [text setString: @"first\nsecond\nthird"];
++        const NSEventModifierFlags shift = NSEventModifierFlagShift, control = NSEventModifierFlagControl;
++
++        [text setSelectedRange: NSMakeRange(9, 0)]; // in "second", which has 6 to 12
++        if (desktop) {
++            press(text, NSHomeFunctionKey, 115, 0, @"moveToBeginningOfLine:"); at(text, NSMakeRange(6, 0), __LINE__);
++            press(text, NSEndFunctionKey, 119, shift, @"moveToEndOfLineAndModifySelection:"); at(text, NSMakeRange(6, 6), __LINE__);
++            press(text, NSEndFunctionKey, 119, 0, @"moveToEndOfLine:"); at(text, NSMakeRange(12, 0), __LINE__);
++            press(text, NSHomeFunctionKey, 115, shift, @"moveToBeginningOfLineAndModifySelection:"); at(text, NSMakeRange(6, 6), __LINE__);
++            press(text, NSHomeFunctionKey, 115, control, @"moveToBeginningOfDocument:"); at(text, NSMakeRange(0, 0), __LINE__);
++            press(text, NSEndFunctionKey, 119, control, @"moveToEndOfDocument:"); at(text, NSMakeRange(18, 0), __LINE__);
++            press(text, NSHomeFunctionKey, 115, control | shift, @"moveToBeginningOfDocumentAndModifySelection:"); at(text, NSMakeRange(0, 18), __LINE__);
++            // The empty last line, a line break of two characters, a selection that crosses its start, and a wrapped line
++            [text setString: @"one\n"]; [text setSelectedRange: NSMakeRange(4, 0)];
++            press(text, NSHomeFunctionKey, 115, 0, @"moveToBeginningOfLine:"); at(text, NSMakeRange(4, 0), __LINE__);
++            press(text, NSEndFunctionKey, 119, 0, @"moveToEndOfLine:"); at(text, NSMakeRange(4, 0), __LINE__);
++            [text setString: @"one\r\ntwo"]; [text setSelectedRange: NSMakeRange(1, 0)];
++            press(text, NSEndFunctionKey, 119, shift, @"moveToEndOfLineAndModifySelection:"); at(text, NSMakeRange(1, 2), __LINE__);
++            press(text, NSHomeFunctionKey, 115, shift, @"moveToBeginningOfLineAndModifySelection:"); at(text, NSMakeRange(0, 1), __LINE__);
++            NSMutableString *words = [NSMutableString string];
++            for (int i = 0; i < 60; i++) [words appendString: @"word "];
++            [text setString: words]; [text setSelectedRange: NSMakeRange(2, 0)];
++            press(text, NSEndFunctionKey, 119, 0, @"moveToEndOfLine:");
++            NSUInteger wrap = [text selectedRange].location;
++            if (wrap < 10 || wrap > 200 || wrap % 5 != 4) { printf("FAIL: the end of the wrapped line is %lu\n", (unsigned long) wrap); failures++; }
++            press(text, NSHomeFunctionKey, 115, 0, @"moveToBeginningOfLine:"); at(text, NSMakeRange(0, 0), __LINE__);
++            press(text, NSPageDownFunctionKey, 121, 0, @"pageDown:");
++            press(text, NSPageUpFunctionKey, 116, 0, @"pageUp:");
++        } else {
++            press(text, NSHomeFunctionKey, 115, 0, @"scrollToBeginningOfDocument:"); at(text, NSMakeRange(9, 0), __LINE__);
++            press(text, NSPageDownFunctionKey, 121, 0, @"scrollPageDown:");
++        }
++        [text setEditable: NO];
++        press(text, NSHomeFunctionKey, 115, 0, @"scrollToBeginningOfDocument:");
++        press(plain, NSEndFunctionKey, 119, 0, @"scrollToEndOfDocument:");
++        press(plain, NSPageDownFunctionKey, 121, 0, @"scrollPageDown:");
++
++        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), NULL, CFSTR("org.darlinghq.AppKit"));
++        CFPreferencesAppSynchronize(CFSTR("org.darlinghq.AppKit"));
++        puts(failures ? "FAIL" : "PASS");
++        return failures != 0;
++    }
++}
 diff --git a/tests/appkit-file-uri-list.m b/tests/appkit-file-uri-list.m
 index bfb662e7ff91a7d1632110915a76f17a489b487f..a91387f2b2554cab2cd1bbd14da69a0fe57e74d1 100644
 --- a/tests/appkit-file-uri-list.m
@@ -16440,6 +17310,132 @@ index 0000000000000000000000000000000000000000..fe3e7acc7b81204baee53877d0ee610f
 +        puts(ok ? "PASS" : "FAIL");
 +        return !ok;
 +    }
++}
+diff --git a/tests/appkit-glass-effect-container.m b/tests/appkit-glass-effect-container.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..3983120188935e4a4ced7591a555acdf87d67fb5
+--- /dev/null
++++ b/tests/appkit-glass-effect-container.m
+@@ -0,0 +1,120 @@
++// SPDX-License-Identifier: MIT
++// CFLAGS: -framework AppKit -framework QuartzCore
++// NSGlassEffectContainerView merges descendant glass views nearer than spacing into one shape
++// while keeping those further apart separate. With "hold" it stays open for a picture.
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++#include <stdio.h>
++#include <string.h>
++
++static int bad;
++#define CHECK(ok, what) do { BOOL r_ = (ok); printf("%s: %s\n", r_ ? "PASS" : "FAIL", what); bad += !r_; } while (0)
++
++@interface StripedBackdrop : NSView
++@end
++@implementation StripedBackdrop
++- (BOOL) isFlipped { return YES; }
++- (void) drawRect: (NSRect) r {
++    NSRect b = [self bounds];
++    CGFloat w = b.size.width / 6;
++    NSColor *colors[] = {
++        [NSColor colorWithSRGBRed: 0.96 green: 0.96 blue: 0.98 alpha: 1],
++        [NSColor colorWithSRGBRed: 0.14 green: 0.16 blue: 0.22 alpha: 1],
++        [NSColor colorWithSRGBRed: 0.88 green: 0.26 blue: 0.24 alpha: 1],
++        [NSColor colorWithSRGBRed: 0.18 green: 0.48 blue: 0.92 alpha: 1],
++        [NSColor colorWithSRGBRed: 0.16 green: 0.72 blue: 0.44 alpha: 1],
++        [NSColor colorWithSRGBRed: 0.95 green: 0.68 blue: 0.18 alpha: 1],
++    };
++    for (int i = 0; i < 6; i++) {
++        [colors[i] setFill];
++        NSRectFill(NSMakeRect(i * w, 0, w + 1, b.size.height));
++    }
++    for (int y = 6; y < b.size.height; y += 22)
++        [@"Liquid Glass container merging: closer than spacing flows into one shape, further apart stays separate."
++            drawAtPoint: NSMakePoint(8, y)
++            withAttributes: @{ NSForegroundColorAttributeName: [NSColor colorWithCalibratedWhite: 0.55 alpha: 0.75],
++                               NSFontAttributeName: [NSFont systemFontOfSize: 13] }];
++}
++@end
++
++static NSGlassEffectView *roundGlass(NSRect frame, NSString *label, NSString *look, NSColor *tint) {
++    NSGlassEffectView *g = [[[NSGlassEffectView alloc] initWithFrame: frame] autorelease];
++    g.cornerRadius = frame.size.height / 2;
++    g.tintColor = tint;
++    g.appearance = [NSAppearance appearanceNamed: look];
++    NSTextField *t = [NSTextField labelWithString: label];
++    t.alignment = NSTextAlignmentCenter;
++    t.font = [NSFont systemFontOfSize: 17 weight: NSFontWeightSemibold];
++    t.textColor = [look isEqualToString: NSAppearanceNameDarkAqua] ? [NSColor whiteColor] : [NSColor blackColor];
++    NSView *c = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, frame.size.width, frame.size.height)] autorelease];
++    t.frame = NSMakeRect(0, frame.size.height / 2 - 11, frame.size.width, 22);
++    [c addSubview: t];
++    g.contentView = c;
++    return g;
++}
++
++static NSGlassEffectContainerView *makePairContainer(NSRect frame, CGFloat spacing, CGFloat gap,
++                                                     NSString *look, NSColor *tintA, NSColor *tintB,
++                                                     NSString *labelA, NSString *labelB) {
++    NSGlassEffectContainerView *container = [[[NSGlassEffectContainerView alloc] initWithFrame: frame] autorelease];
++    container.spacing = spacing;
++    NSView *content = [[[NSView alloc] initWithFrame: container.bounds] autorelease];
++    CGFloat d = 54;
++    CGFloat total = d * 2 + gap;
++    CGFloat x0 = floor((frame.size.width - total) / 2);
++    CGFloat y0 = floor((frame.size.height - d) / 2);
++    [content addSubview: roundGlass(NSMakeRect(x0, y0, d, d), labelA, look, tintA)];
++    [content addSubview: roundGlass(NSMakeRect(x0 + d + gap, y0, d, d), labelB, look, tintB)];
++    container.contentView = content;
++    return container;
++}
++
++int main(int argc, char **argv) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++        NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(20, 20, 620, 340)
++                                                  styleMask: NSWindowStyleMaskTitled
++                                                    backing: NSBackingStoreBuffered
++                                                      defer: NO];
++        StripedBackdrop *page = [[StripedBackdrop alloc] initWithFrame: NSMakeRect(0, 0, 620, 340)];
++        [page setWantsLayer: YES];
++        [w setContentView: page];
++
++        NSString *light = NSAppearanceNameAqua, *dark = NSAppearanceNameDarkAqua;
++        // Row 1 (light): merged pair (gap 10 < spacing 24) on left, separate pair (gap 36 > spacing 24) on right.
++        NSGlassEffectContainerView *lightClose = makePairContainer(NSMakeRect(20, 20, 270, 90), 24, 10, light, nil, nil, @"A", @"B");
++        NSGlassEffectContainerView *lightFar = makePairContainer(NSMakeRect(320, 20, 270, 90), 24, 36, light, nil, nil, @"C", @"D");
++        // Row 2 (dark): merged pair on left, separate pair on right.
++        NSGlassEffectContainerView *darkClose = makePairContainer(NSMakeRect(20, 125, 270, 90), 24, 10, dark, nil, nil, @"E", @"F");
++        NSGlassEffectContainerView *darkFar = makePairContainer(NSMakeRect(320, 125, 270, 90), 24, 36, dark, nil, nil, @"G", @"H");
++        // Row 3: 3-button merged cluster + tinted merged pair.
++        NSGlassEffectContainerView *triple = [[[NSGlassEffectContainerView alloc] initWithFrame: NSMakeRect(20, 230, 270, 90)] autorelease];
++        triple.spacing = 24;
++        NSView *tripleContent = [[[NSView alloc] initWithFrame: triple.bounds] autorelease];
++        [tripleContent addSubview: roundGlass(NSMakeRect(42, 18, 54, 54), @"1", light, nil)];
++        [tripleContent addSubview: roundGlass(NSMakeRect(106, 18, 54, 54), @"2", light, nil)];
++        [tripleContent addSubview: roundGlass(NSMakeRect(170, 18, 54, 54), @"3", light, nil)];
++        triple.contentView = tripleContent;
++
++        NSGlassEffectContainerView *tinted = makePairContainer(NSMakeRect(320, 230, 270, 90), 24, 10, dark,
++                                                               [NSColor systemRedColor], [NSColor systemBlueColor], @"R", @"B");
++
++        for (NSView *v in @[ lightClose, lightFar, darkClose, darkFar, triple, tinted ])
++            [page addSubview: v];
++
++        [w makeKeyAndOrderFront: nil];
++        [NSApp finishLaunching];
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: argc > 1 && !strcmp(argv[1], "hold") ? 10 : 1]];
++
++        CHECK(lightClose.wantsLayer && lightClose.layer != nil, "container has a backing layer");
++        NSArray *filters = lightClose.layer.filters;
++        CHECK([filters count] == 1 && [[[filters firstObject] valueForKey: @"inputSpacing"] doubleValue] == 24.0,
++              "container exposes spacing via _cocotronGlassContainer filter");
++
++        lightClose.spacing = 0;
++        [lightClose displayIfNeeded];
++        CHECK([lightClose.layer.filters count] == 0, "setting spacing to 0 removes container filter");
++    }
++    return bad;
 +}
 diff --git a/tests/appkit-glass-effect-geometry.m b/tests/appkit-glass-effect-geometry.m
 new file mode 100644
@@ -17505,6 +18501,267 @@ index 0000000000000000000000000000000000000000..3cd2018baf92800313f6aa7d74f5380c
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-stack-view-gravity-areas.m b/tests/appkit-stack-view-gravity-areas.m
+index 272ad1ac50dc370d46743f31ffc76b962e47d8f8..9026beef9b2ed3b0131ed0f37737c9caf7ffc418 100644
+--- a/tests/appkit-stack-view-gravity-areas.m
++++ b/tests/appkit-stack-view-gravity-areas.m
+@@ -2,10 +2,10 @@
+ //
+ // NSStackView gravity areas and what goes with them: the layout of the leading, center and
+ // trailing areas (spacing, custom spacing, hugging below the default stretching a view, the
+-// distributions), the fitting size, hidden views that are not detached by default, views detached
++// distributions), the fitting size, hidden views detached by default, views detached
+ // for lack of room by their visibility priority, and a nib that holds views in gravity areas.
+-// Expected frames were observed on macOS 10.14.4 (black-box, i386); 26.7.3 agrees on all of them
+-// but the QUIRK noted at test_quirk_detaches_hidden_views_default.
++// Expected frames were observed on macOS 26.7.3 (and 10.14.4 for everything but the
++// detachesHiddenViews default, which is YES for apps linked on macOS 10.11+).
+ //
+ // Usage: appkit-stack-view-gravity-areas [<tests/fixtures/nibarchive directory>]
+ // The compiled nib is read on Darling and on macOS 26.7.3 only; macOS 10.14.4 does not instantiate
+@@ -405,25 +405,30 @@ static void test_quirk_pixel_aligned_frames(void)
+     }
+ }
+ 
+-// QUIRK: a new stack view does not detach hidden views. See -[NSStackView _setUpStackView].
+-static void test_quirk_detaches_hidden_views_default(void)
++// A new stack view detaches hidden views by default (macOS 10.11+ / 26.7.3); setting
++// detachesHiddenViews to NO keeps them in the layout.
++static void test_detaches_hidden_views_default(void)
+ {
+     NSStackView *stack = framedStack(300, 30, NSUserInterfaceLayoutOrientationHorizontal);
+     NSArray *views = fourViews(stack);
+     NSView *b = [views objectAtIndex:1];
+ 
+-    CHECK(![stack detachesHiddenViews], "a new stack view does not detach hidden views");
++    CHECK([stack detachesHiddenViews], "a new stack view detaches hidden views by default");
+     [b setHidden:YES];
+     layout();
+-    CHECK([[stack detachedViews] count] == 0, "a hidden view is not detached by default");
+-    expectFrame([views objectAtIndex:2], 140, 10, 20, 10, "a hidden view still takes its room");
+-    [stack setDetachesHiddenViews:YES];
+-    layout();
+-    CHECK([[stack detachedViews] containsObject:b], "a hidden view is detached once the stack view detaches them");
++    CHECK([[stack detachedViews] containsObject:b], "a hidden view is detached by default");
+     expectFrame([views objectAtIndex:0], 0, 5, 40, 20, "A with B detached");
+     expectFrame([views objectAtIndex:2], 140, 10, 20, 10, "the center area stays centered with B detached");
+     expectFrame([views objectAtIndex:3], 250, 5, 50, 20, "D with B detached");
+     expectFitting(stack, 136, "fitting size without B");
++    [stack setDetachesHiddenViews:NO];
++    layout();
++    CHECK([[stack detachedViews] count] == 0, "a hidden view stays attached when detachesHiddenViews is NO");
++    expectFrame([views objectAtIndex:2], 140, 10, 20, 10, "a hidden view still takes its room");
++    expectFitting(stack, 192, "fitting size with hidden B attached");
++    [stack setDetachesHiddenViews:YES];
++    layout();
++    CHECK([[stack detachedViews] containsObject:b], "a hidden view detaches again once enabled");
+     [b setHidden:NO];
+     layout();
+     CHECK([[stack detachedViews] count] == 0, "a shown view is attached again");
+@@ -716,7 +721,7 @@ int main(int argc, char **argv)
+         test_quirk_gravity_area_stretch();
+         test_fill_distributions();
+         test_quirk_pixel_aligned_frames();
+-        test_quirk_detaches_hidden_views_default();
++        test_detaches_hidden_views_default();
+         test_quirk_visibility_priority_drop();
+         test_decode_gravity_archive();
+         if (argc > 1)
+diff --git a/tests/appkit-stack-view-hidden-detaches-by-default.m b/tests/appkit-stack-view-hidden-detaches-by-default.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..394c9405ce3970f1738c9c7eb11494c6b88689c4
+--- /dev/null
++++ b/tests/appkit-stack-view-hidden-detaches-by-default.m
+@@ -0,0 +1,163 @@
++// CFLAGS: -framework AppKit
++// A constraint-arranged NSStackView detaches hidden arranged subviews by default (macOS 10.11+),
++// so hiding a wide or tall arranged subview does not inflate the stack view or push its siblings
++// past the container's edges, and hiding the last attached view clears the arrangement constraints.
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(cond, ...) do { \
++    if (!(cond)) { \
++        printf("FAIL line %d: ", __LINE__); \
++        printf(__VA_ARGS__); \
++        printf("\n"); \
++        failures++; \
++    } \
++} while (0)
++
++static NSView *fixedView(CGFloat width, CGFloat height) {
++    NSView *view = [[[NSView alloc] initWithFrame: NSZeroRect] autorelease];
++    [view setTranslatesAutoresizingMaskIntoConstraints: NO];
++    [[[view widthAnchor] constraintEqualToConstant: width] setActive: YES];
++    [[[view heightAnchor] constraintEqualToConstant: height] setActive: YES];
++    return view;
++}
++
++static void testBottomBarHiddenSubview(void) {
++    NSView *leading = fixedView(102, 32);
++    NSView *trailing = fixedView(137, 32);
++    NSView *spacer = [[[NSView alloc] initWithFrame: NSZeroRect] autorelease];
++    [spacer setTranslatesAutoresizingMaskIntoConstraints: NO];
++    [spacer setContentHuggingPriority: NSLayoutPriorityDefaultLow forOrientation: NSLayoutConstraintOrientationHorizontal];
++    [[[spacer widthAnchor] constraintGreaterThanOrEqualToConstant: 12] setActive: YES];
++
++    NSView *optionalGroup = fixedView(199, 48);
++
++    NSStackView *stack = [NSStackView stackViewWithViews: @[ leading, spacer, optionalGroup, trailing ]];
++    [stack setTranslatesAutoresizingMaskIntoConstraints: NO];
++    [stack setAlignment: NSLayoutAttributeCenterY];
++    [stack setSpacing: 16];
++    [stack setCustomSpacing: 0 afterView: leading];
++    [stack setCustomSpacing: 0 afterView: spacer];
++
++    NSView *bar = [[[NSView alloc] initWithFrame: NSZeroRect] autorelease];
++    [bar setTranslatesAutoresizingMaskIntoConstraints: NO];
++    [bar addSubview: stack];
++    [NSLayoutConstraint activateConstraints: @[
++        [[bar widthAnchor] constraintEqualToConstant: 482],
++        [[stack topAnchor] constraintEqualToAnchor: [bar topAnchor] constant: 12],
++        [[stack bottomAnchor] constraintEqualToAnchor: [bar bottomAnchor] constant: -12],
++        [[stack leadingAnchor] constraintEqualToAnchor: [bar leadingAnchor] constant: 18],
++        [[stack trailingAnchor] constraintEqualToAnchor: [bar trailingAnchor] constant: -18],
++    ]];
++
++    NSWindow *window = [[[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 482, 200)
++                                                    styleMask: NSWindowStyleMaskBorderless
++                                                      backing: NSBackingStoreBuffered
++                                                        defer: YES] autorelease];
++    NSView *root = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 482, 200)] autorelease];
++    [root addSubview: bar];
++    [NSLayoutConstraint activateConstraints: @[
++        [[bar leadingAnchor] constraintEqualToAnchor: [root leadingAnchor]],
++        [[bar bottomAnchor] constraintEqualToAnchor: [root bottomAnchor]],
++    ]];
++    [window setContentView: root];
++
++    [optionalGroup setHidden: YES];
++    [root layoutSubtreeIfNeeded];
++
++    CHECK([stack detachesHiddenViews], "detachesHiddenViews defaults to YES");
++    CHECK([[stack detachedViews] containsObject: optionalGroup], "hidden optional group is detached");
++    CHECK(fabs(NSHeight([bar frame]) - 56) < 0.5, "bar height is 56, got %g", NSHeight([bar frame]));
++    CHECK(fabs(NSHeight([stack frame]) - 32) < 0.5, "stack height is 32, got %g", NSHeight([stack frame]));
++    CHECK(fabs(NSMinX([leading frame])) < 0.5, "leading view starts at x=0, got %g", NSMinX([leading frame]));
++    CHECK(fabs(NSMaxX([trailing frame]) - 446) < 0.5, "trailing view ends at x=446, got %g", NSMaxX([trailing frame]));
++    CHECK(fabs(NSWidth([spacer frame]) - 207) < 0.5, "spacer takes remaining 207pt, got %g", NSWidth([spacer frame]));
++
++    [optionalGroup setHidden: NO];
++    [root layoutSubtreeIfNeeded];
++    CHECK([[stack detachedViews] count] == 0, "shown optional group reattaches");
++    CHECK(fabs(NSHeight([bar frame]) - 72) < 0.5, "bar grows to 72 with optional group visible, got %g", NSHeight([bar frame]));
++
++    [optionalGroup setHidden: YES];
++    [root layoutSubtreeIfNeeded];
++    CHECK(fabs(NSHeight([bar frame]) - 56) < 0.5, "bar collapses back to 56, got %g", NSHeight([bar frame]));
++    CHECK(fabs(NSMinX([leading frame])) < 0.5, "leading view returns to x=0, got %g", NSMinX([leading frame]));
++}
++
++static void testTrailingStatusRow(void) {
++    NSView *status = fixedView(48, 15);
++    NSView *action = fixedView(137, 32);
++    NSStackView *row = [NSStackView stackViewWithViews: @[ status, action ]];
++    [row setTranslatesAutoresizingMaskIntoConstraints: NO];
++    [row setAlignment: NSLayoutAttributeCenterY];
++    [row setSpacing: 10];
++
++    NSView *card = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 438, 44)] autorelease];
++    [card addSubview: row];
++    [NSLayoutConstraint activateConstraints: @[
++        [[row trailingAnchor] constraintEqualToAnchor: [card trailingAnchor] constant: -15],
++        [[row centerYAnchor] constraintEqualToAnchor: [card centerYAnchor]],
++    ]];
++
++    NSWindow *window = [[[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 438, 44)
++                                                    styleMask: NSWindowStyleMaskBorderless
++                                                      backing: NSBackingStoreBuffered
++                                                        defer: YES] autorelease];
++    [window setContentView: card];
++
++    [action setHidden: YES];
++    [card layoutSubtreeIfNeeded];
++    CHECK([[row detachedViews] containsObject: action], "hidden trailing action is detached");
++    CHECK(fabs(NSWidth([row frame]) - 48) < 0.5, "row width shrinks to 48, got %g", NSWidth([row frame]));
++    CHECK(fabs(NSMinX([row frame]) - 375) < 0.5, "status is right-aligned at x=375, got %g", NSMinX([row frame]));
++}
++
++static void testHideLastViewClearsConstraints(void) {
++    NSView *only = fixedView(100, 30);
++    NSStackView *stack = [NSStackView stackViewWithViews: @[ only ]];
++    [stack setTranslatesAutoresizingMaskIntoConstraints: NO];
++
++    NSView *root = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 300, 100)] autorelease];
++    [root addSubview: stack];
++    [NSLayoutConstraint activateConstraints: @[
++        [[stack leadingAnchor] constraintEqualToAnchor: [root leadingAnchor]],
++        [[stack topAnchor] constraintEqualToAnchor: [root topAnchor]],
++    ]];
++
++    NSWindow *window = [[[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 300, 100)
++                                                    styleMask: NSWindowStyleMaskBorderless
++                                                      backing: NSBackingStoreBuffered
++                                                        defer: YES] autorelease];
++    [window setContentView: root];
++    [root layoutSubtreeIfNeeded];
++    CHECK([[stack constraints] count] > 0, "arrangement constraints created while view is attached");
++
++    [only setHidden: YES];
++    [root layoutSubtreeIfNeeded];
++    CHECK([[stack arrangedSubviews] count] == 0, "all views detached");
++    CHECK([[stack constraints] count] == 0, "arrangement constraints cleared when last view hides, got %lu",
++          (unsigned long) [[stack constraints] count]);
++
++    [only setHidden: NO];
++    [root layoutSubtreeIfNeeded];
++    CHECK([[stack arrangedSubviews] count] == 1, "view reattaches when shown");
++    CHECK(fabs(NSWidth([stack frame]) - 100) < 0.5 && fabs(NSHeight([stack frame]) - 30) < 0.5,
++          "stack restores 100x30, got %s", [NSStringFromRect([stack frame]) UTF8String]);
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        testBottomBarHiddenSubview();
++        testTrailingStatusRow();
++        testHideLastViewClearsConstraints();
++    }
++    if (failures) {
++        printf("FAIL (%d)\n", failures);
++        return 1;
++    }
++    printf("PASS\n");
++    return 0;
++}
+diff --git a/tests/appkit-stack-view-layout.m b/tests/appkit-stack-view-layout.m
+index 68a9157e5960f518039bded3919ed0936b53f13f..93282924245013d38fe65a2888d1d2876360b291 100644
+--- a/tests/appkit-stack-view-layout.m
++++ b/tests/appkit-stack-view-layout.m
+@@ -64,7 +64,7 @@ int main(void)
+         expect(stack.alignment == NSLayoutAttributeCenterY, @"default horizontal alignment");
+         expect(stack.spacing == 8, @"default spacing");
+         expect(stack.distribution == NSStackViewDistributionGravityAreas, @"default distribution");
+-        expect(!stack.detachesHiddenViews, @"hidden views are not detached by default (macOS 10.14.4)");
++        expect(stack.detachesHiddenViews, @"hidden views are detached by default");
+ 
+         // Gravity areas, horizontal.
+         NSView *a = box(40, 20), *b = box(30, 20), *c = box(20, 10), *d = box(50, 20);
+@@ -214,9 +214,9 @@ int main(void)
+         NSStackView *decoded = [NSKeyedUnarchiver unarchiveObjectWithData:
+                 [NSKeyedArchiver archivedDataWithRootObject:source]];
+         NSArray *arranged = decoded.arrangedSubviews;
+-        expect([arranged count] == 3 && [decoded.views count] == 3 && [decoded.detachedViews count] == 0,
+-               @"decoded subviews become views; the hidden one stays as hidden views are not detached by default");
+-        NSView *decodedUpper = [arranged objectAtIndex:0], *decodedLower = [arranged objectAtIndex:2];
++        expect([arranged count] == 2 && [decoded.views count] == 3 && [decoded.detachedViews count] == 1,
++               @"decoded subviews become views; the hidden one is detached by default");
++        NSView *decodedUpper = [arranged objectAtIndex:0], *decodedLower = [arranged objectAtIndex:1];
+         expect(NSWidth([decodedUpper frame]) == 20 && NSWidth([decodedLower frame]) == 10 &&
+                        NSWidth([[decoded.views objectAtIndex:1] frame]) == 15 &&
+                        [[decoded.views objectAtIndex:1] isHidden],
 diff --git a/tests/appkit-status-item-views.m b/tests/appkit-status-item-views.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..102acf4baa93447348791e67bdb8282e0184c3a8
@@ -19702,6 +20959,209 @@ index 33e0e710ff63dc5f827857f9a9e49793f8bd64e2..ab43038c88e34c31c27da2a574389bf0
          glViewport(0, 0, 32, 32);
          glMatrixMode(GL_PROJECTION);
          glLoadIdentity();
+diff --git a/tests/quartzcore-renderer-glass-merge.m b/tests/quartzcore-renderer-glass-merge.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..88dbaa94e4e722fcdb774baff4336c4426aeacce
+--- /dev/null
++++ b/tests/quartzcore-renderer-glass-merge.m
+@@ -0,0 +1,197 @@
++/*
++ * Copyright (C) 2026 The Anyon contributors
++ * Glass shapes in one container closer than spacing merge into one shape; further apart they stay separate.
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++// CFLAGS: -framework QuartzCore -framework OpenGL -framework CoreGraphics
++#define GL_GLEXT_PROTOTYPES 1
++#define GL_SILENCE_DEPRECATION 1
++#import <Foundation/Foundation.h>
++#import <OpenGL/OpenGL.h>
++#import <OpenGL/gl.h>
++#import <OpenGL/glext.h>
++#import <QuartzCore/QuartzCore.h>
++
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++@interface CAFilter : NSObject
+++ (instancetype) filterWithType: (NSString *) type;
++- (void) setEnabled: (BOOL) enabled;
++@end
++
++enum {
++    Width = 320,
++    Height = 140
++};
++
++static uint8_t pixels[Width * Height * 4];
++
++static void expect(BOOL passed, const char *reason) {
++    if (!passed) {
++        fprintf(stderr, "FAIL: %s\n", reason);
++        exit(1);
++    }
++}
++
++static CALayer *colorLayer(CGRect frame, CGFloat red, CGFloat green, CGFloat blue) {
++    CALayer *layer = [CALayer layer];
++    layer.frame = frame;
++    CGColorRef color = CGColorCreateGenericRGB(red, green, blue, 1);
++    layer.backgroundColor = color;
++    CGColorRelease(color);
++    return layer;
++}
++
++static CALayer *roundGlassLayer(CGRect frame, CGColorRef plate) {
++    CALayer *glass = [NSClassFromString(@"CABackdropLayer") layer];
++    glass.frame = frame;
++    CAFilter *filter = [NSClassFromString(@"CAFilter") filterWithType: @"_cocotronGlass"];
++    [filter setValue: @(frame.size.height / 2) forKey: @"inputCornerRadius"];
++    [filter setValue: @YES forKey: @"inputDark"];
++    [filter setValue: (id) plate forKey: @"inputPlateColor"];
++    glass.backgroundFilters = @[filter];
++    return glass;
++}
++
++static const uint8_t *pixel(int x, int y) {
++    return &pixels[4 * (y * Width + x)];
++}
++
++static void render(CARenderer *renderer) {
++    [CATransaction flush];
++    glViewport(0, 0, Width, Height);
++    glMatrixMode(GL_PROJECTION);
++    glLoadIdentity();
++    glOrtho(0, Width, 0, Height, -1, 1);
++    glMatrixMode(GL_MODELVIEW);
++    glLoadIdentity();
++    [renderer beginFrameAtTime: CACurrentMediaTime() timeStamp: NULL];
++    [renderer render];
++    [renderer endFrame];
++    glFinish();
++    glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++}
++
++static BOOL isGlassOverSeam(const uint8_t *p) {
++    return p[0] > 35 && p[2] > 35;
++}
++
++static BOOL isUntouchedBlue(const uint8_t *p) {
++    return p[0] < 15 && p[1] < 15 && p[2] > 240;
++}
++
++static BOOL isUntouchedRed(const uint8_t *p) {
++    return p[0] > 240 && p[1] < 15 && p[2] < 15;
++}
++
++int main(void) {
++    @autoreleasepool {
++        CGLPixelFormatAttribute attributes[] = {0};
++        CGLPixelFormatObj format = NULL;
++        CGLContextObj context = NULL;
++        GLint screenCount = 0;
++        expect(CGLChoosePixelFormat(attributes, &format, &screenCount) == kCGLNoError &&
++               format != NULL, "OpenGL pixel format");
++        expect(CGLCreateContext(format, NULL, &context) == kCGLNoError && context != NULL,
++               "OpenGL context");
++        CGLReleasePixelFormat(format);
++        expect(CGLSetCurrentContext(context) == kCGLNoError, "make OpenGL context current");
++
++        GLuint framebuffer, colorBuffer;
++        glGenFramebuffers(1, &framebuffer);
++        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
++        glGenRenderbuffers(1, &colorBuffer);
++        glBindRenderbuffer(GL_RENDERBUFFER, colorBuffer);
++        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, Width, Height);
++        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorBuffer);
++        expect(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "color buffer");
++
++        CALayer *root = [CALayer layer];
++        root.frame = CGRectMake(0, 0, Width, Height);
++        [root addSublayer: colorLayer(CGRectMake(0, 0, Width / 2, Height), 1, 0, 0)];
++        [root addSublayer: colorLayer(CGRectMake(Width / 2, 0, Width / 2, Height), 0, 0, 1)];
++
++        CGColorRef plate = CGColorCreateGenericRGB(0, 1, 0, 1);
++        CALayer *container = [CALayer layer];
++        container.frame = root.bounds;
++        CAFilter *merge = [NSClassFromString(@"CAFilter") filterWithType: @"_cocotronGlassContainer"];
++        [merge setValue: @24.0 forKey: @"inputSpacing"];
++        container.filters = @[merge];
++
++        // Two 48x48 circles symmetrically straddling the seam at x=160, gap = 10 (< spacing 24).
++        CALayer *left = roundGlassLayer(CGRectMake(107, 46, 48, 48), plate);
++        CALayer *right = roundGlassLayer(CGRectMake(165, 46, 48, 48), plate);
++        [container addSublayer: left];
++        [container addSublayer: right];
++        [root addSublayer: container];
++
++        CARenderer *renderer = [CARenderer rendererWithCGLContext: context options: nil];
++        renderer.bounds = root.bounds;
++        renderer.layer = root;
++
++        // 1. Gap 10 < spacing 24: the two circles merge across the seam at x=160.
++        render(renderer);
++        const uint8_t *midClose = pixel(160, 70);
++        const uint8_t *neckHi = pixel(160, 82);
++        const uint8_t *neckLo = pixel(160, 58);
++        const uint8_t *above = pixel(160, 125);
++        const uint8_t *leftBody = pixel(131, 70);
++        const uint8_t *rightBody = pixel(189, 70);
++        printf("close (gap 10, spacing 24): mid=%u,%u,%u neckHi=%u,%u,%u above=%u,%u,%u\n",
++               midClose[0], midClose[1], midClose[2], neckHi[0], neckHi[1], neckHi[2],
++               above[0], above[1], above[2]);
++        expect(isGlassOverSeam(midClose), "midpoint between circles closer than spacing is merged glass");
++        expect(isGlassOverSeam(neckHi) && isGlassOverSeam(neckLo), "merged bridge has vertical thickness");
++        expect(isUntouchedBlue(above), "far above the merged bridge the backdrop is untouched");
++        expect(leftBody[0] > 120 && leftBody[2] < 100 && leftBody[1] < 80, "left circle shows red glass");
++        expect(rightBody[2] > 120 && rightBody[0] < 100 && rightBody[1] < 80, "right circle shows blue glass");
++
++        // 2. Gap 36 > spacing 24: the two circles stay separate with untouched backdrop between them.
++        left.frame = CGRectMake(94, 46, 48, 48);
++        right.frame = CGRectMake(178, 46, 48, 48);
++        render(renderer);
++        const uint8_t *midFar = pixel(160, 70);
++        const uint8_t *midFarLeft = pixel(158, 70);
++        printf("far (gap 36, spacing 24): mid=%u,%u,%u midLeft=%u,%u,%u\n",
++               midFar[0], midFar[1], midFar[2], midFarLeft[0], midFarLeft[1], midFarLeft[2]);
++        expect(isUntouchedBlue(midFar) && isUntouchedRed(midFarLeft),
++               "gap larger than spacing leaves the backdrop untouched between the two shapes");
++        static uint8_t apart[sizeof(pixels)];
++        memcpy(apart, pixels, sizeof(pixels));
++        container.filters = nil;
++        render(renderer);
++        expect(memcmp(apart, pixels, sizeof(pixels)) == 0, "shapes far apart look as they do without a container");
++
++        // 3. Gap 10 with spacing 0: stays separate.
++        left.frame = CGRectMake(107, 46, 48, 48);
++        right.frame = CGRectMake(165, 46, 48, 48);
++        [merge setValue: @0.0 forKey: @"inputSpacing"];
++        container.filters = @[merge];
++        render(renderer);
++        const uint8_t *midZero = pixel(160, 70);
++        printf("zero spacing (gap 10): mid=%u,%u,%u\n", midZero[0], midZero[1], midZero[2]);
++        expect(isUntouchedBlue(midZero), "spacing 0 keeps close shapes separate");
++
++        // 4. Nested content layer on top of merged glass stays crisp and unblurred.
++        [merge setValue: @24.0 forKey: @"inputSpacing"];
++        container.filters = @[merge];
++        CALayer *dot = colorLayer(CGRectMake(18, 18, 12, 12), 0, 1, 0);
++        [left addSublayer: dot];
++        render(renderer);
++        const uint8_t *dotPx = pixel(131, 70);
++        expect(dotPx[1] > 240 && dotPx[0] < 15 && dotPx[2] < 15, "content sublayer draws crisp on top of merged glass");
++        expect(isGlassOverSeam(pixel(160, 70)), "glass still merges with content sublayers present");
++
++        CGColorRelease(plate);
++        renderer.layer = nil;
++        glDeleteFramebuffers(1, &framebuffer);
++        glDeleteRenderbuffers(1, &colorBuffer);
++        CGLSetCurrentContext(NULL);
++        CGLReleaseContext(context);
++        puts("PASS: glass shapes closer than spacing merge and separate further apart");
++    }
++    return 0;
++}
 diff --git a/tests/quartzcore-renderer-glass.m b/tests/quartzcore-renderer-glass.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..1292120d3b2447883da402f5574be47b02cc8915
