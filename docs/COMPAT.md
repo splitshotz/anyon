@@ -24,7 +24,7 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
 | IINA | AppKit, mpv | plays a test video, upright and at its proper speed, with sound; opens it as an argument, from its Open button and while it runs; pause, seeking and the controls work |
 | Rectangle | AppKit | starts into the tray, no permission window any more; moving windows was not tried and is not expected to work |
 | Ice | SwiftUI | question about updates draws |
-| AltTab | AppKit | permission window draws, with a grey band, and the "Quit" button's label cut off |
+| AltTab | AppKit | permission window draws with whole labels; a grey band stays, in a colour the app asks for itself; not used further |
 | Stats | AppKit | runs in the menu bar only; its setup window was seen in an earlier run |
 | Sublime Text | OpenGL | window draws, typing two lines of text works, opens files |
 | RetroArch | Metal | main menu draws, the arrow keys move in it; no game was tried |
@@ -32,7 +32,7 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
 | Inkscape | GTK | welcome window and a new document draw, shapes can be drawn with the mouse, files open and keys work at once; its first window is very low |
 | Jumpy | Bevy (Metal) | main menu draws, no game was played; started from its own folder, where it looks for its files |
 | iTerm2 | AppKit, Metal | terminal draws, typed commands run in the shell |
-| Blender | own toolkit | stops at start: no graphics backend |
+| Blender | own toolkit (Metal) | opens; the interface and viewport draw; rotating, edit mode, extruding, wireframe and flat shading work; in the default Studio lighting the cube is black and grid lines show through it; Material Preview crashes; saving, rendering and sculpting were not tried |
 | Maccy | SwiftUI, SwiftData | stops at start |
 
 ## What stops them, by cause
@@ -41,8 +41,8 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
   Inkscape has set itself up. Handed over after that call, the file opens.
 - **Missing API.** Maccy: the SwiftData framework (59 symbols) and
   40 SwiftUI symbols, 14 of them required.
-- **Blender** wants a Metal device with argument buffers of tier 2, and says so with `--debug-gpu`; the engine has tier 1 and reports
-  that. Tier 2 alone would not be enough: with it claimed for a test, 30 of Blender's shader libraries compiled and the 31st did
-  not. Its texture type is a class template with specialised templates inside, which the engine's shader compiler cannot read yet.
+- **Blender** crashes in Material Preview: the shader compiler refuses 53 of its EEVEE libraries, for three gaps in C++ and Metal
+  (member initialisers with several arguments, conversion operators that are no templates, the mip argument of `get_width` on a
+  texture for writing), and Blender uses a shader without checking that it compiled.
 - **Text layout.** `-[NSLayoutManager locationForGlyphAtIndex:]` gives positions in the text container; macOS gives them in the
   line fragment. Apps that add the two, for line numbers for example, would draw in the wrong place.

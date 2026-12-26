@@ -7,11 +7,11 @@
   ["Dolphin", "draws", "its window, no game tried"], ["PCSX2", "draws", "its window, no game tried"],
   ["DuckStation", "draws", "its window, no game tried"], ["Cemu", "draws", "its window, no game tried"],
   ["Thrive", "draws", "main menu and new game setup, then stays at loading shaders"], ["GZDoom", "partly", "start screen draws"], ["YARG (Unity 6)", "draws", "main menu"],
-  ["GravityMark", "partly", "opens, then an initialisation error"],
+  ["GravityMark", "partly", "finds its files and starts; a shader with reference members stops the benchmark"],
   ["Stats", "partly", "gauges in the tray, network speeds missing"], ["IINA", "draws", "plays video with sound, opens files"], ["Veloren", "no", "crashes at start"], ["Jumpy", "draws", "main menu, no game played"],
-  ["Daggerfall Unity", "draws", "3D scene and setup screen, no game files tried"], ["RetroArch", "draws", "its menu, no game tried"], ["Blender", "no", "needs argument buffers tier 2"],
+  ["Daggerfall Unity", "draws", "3D scene and setup screen, no game files tried"], ["RetroArch", "draws", "its menu, no game tried"], ["Blender", "partly", "opens, basic modelling works, shading wrong, Material Preview crashes"],
   ["Firefox", "draws", "welcome page"], ["Telegram", "draws", "welcome page"], ["KeePassXC", "draws", "first-start question"], ["LocalSend", "draws", "no transfer tried"],
-  ["Inkscape", "draws", "opens files, drawing works"], ["Sublime Text", "draws", "opens files, typing works"], ["iTerm2", "draws", "runs commands"]
+  ["Inkscape", "draws", "opens files, drawing works"], ["Sublime Text", "draws", "opens, edits and saves files"], ["iTerm2", "draws", "runs commands"]
  ],
  "areas": {
   "Foundation": {"issue": 1, "about": "Anyon has to install and run on any normal Linux desktop, not only on the one PC it was made on.", "code": "`src/`, `ui/`, `tools/setup.sh`, `Containerfile`"},

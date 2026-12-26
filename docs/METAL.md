@@ -1,5 +1,6 @@
 # Metal: what runs, how fast, what is missing
 Measured 25 December 2026 on this PC: RTX 4060, driver 620.85.02, i7-14700F, engine `engines/dev` as of that evening (metal submodule c00f531 to 65a96a2).
+**Since then** the ten constructs of `tests/msl/` all compile, and Blender, Jumpy, YARG, Thrive, Factorio and RetroArch reach their screens; [COMPAT.md](COMPAT.md) has the present state. The table below is that of 25 December.
 "Drew" means a screenshot was looked at. The engine was being changed during the runs.
 
 ## 1. Real programs
@@ -86,7 +87,7 @@ All card features below were read from the driver. Paths are in `engine/src/exte
 |---|---|---|---|---|
 | Families Mac2, Common3 | Reported, `private-include/Metal/MTLDeviceInfo.h:123` | - | - | - |
 | Family Metal3 | Not reported (same place) | Everything it needs | Small, after tier 2 | High: engines gate features on it |
-| Argument buffers tier 2, bindless | Tier 1 reported, DD:791. Metallib shaders already read a global resource heap (`air.cpp:8000`, `resource-heap.cpp`); MSL source shaders do not, and encoders take only textures, samplers and pointers (DD:1532) | descriptor indexing (1M), `EXT_descriptor_buffer`, `EXT_mutable_descriptor_type` | Medium: mslc side | **Highest**: Unreal, recent Unity, MoltenVK |
+| Argument buffers tier 2, bindless | **Since 26 December tier 2 is reported** where Vulkan has the descriptor indexing it needs, also for MSL source; tested on one NVIDIA card. Before: tier 1 reported, DD:791. Metallib shaders already read a global resource heap (`air.cpp:8000`, `resource-heap.cpp`); MSL source shaders do not, and encoders take only textures, samplers and pointers (DD:1532) | descriptor indexing (1M), `EXT_descriptor_buffer`, `EXT_mutable_descriptor_type` | Medium: mslc side | **Highest**: Unreal, recent Unity, MoltenVK |
 | Indirect command buffers | CPU-encoded ones are replayed on the CPU, `MTLIndirectCommandBufferExecution.mm`; shaders cannot encode them | `EXT_device_generated_commands` | Large | Medium: GPU-driven games |
 | Mesh shaders | Refused, DD:889 | `EXT_mesh_shader` | Large: both compilers | Medium to high for newest games |
 | Ray tracing | Refused, DD:700; descriptors only | `KHR_ray_query`, `KHR_acceleration_structure` | Very large | Medium: always optional in games |
@@ -106,8 +107,9 @@ All card features below were read from the driver. Paths are in `engine/src/exte
 | Metal 4 API | Descriptor classes; queues refused, `MTLDeviceExtras.mm:206` | Fits Vulkan well | Large | None for Intel, high later |
 
 ## 4. What to do first
-1. **The ten shader constructs in `tests/msl/`.** They alone stop GravityMark, Factorio, GZDoom, Thrive, Veloren and Jumpy, and every MoltenVK program tried. Some may hit a further problem afterwards.
+1. **The ten shader constructs in `tests/msl/`.** *Done.* They alone stop GravityMark, Factorio, GZDoom, Thrive, Veloren and Jumpy, and every MoltenVK program tried. Some may hit a further problem afterwards.
 2. **Two missing functions outside Metal**: `_locale_charset` (libiconv) and `_AudioConverterFillBuffer` (AudioToolbox). The first stops Daggerfall Unity; the second breaks loading in YARG, which also needs the `[[color]]` fix from item 1.
-3. **Compile the triangle pipeline when it is created**, and cache compiled MSL source on disk. Removes 12 to 90 ms stutters.
+3. **Compile the triangle pipeline when it is created** (*done*: the first draw with a new pipeline went from 14 ms to 0.3 ms on an RTX 4060,
+   and creating it takes the 14 ms instead), and cache compiled MSL source on disk.
 4. **Cheaper draws**: write descriptor sets only when bindings change, work out pool sizes once per pipeline, avoid allocation per draw. Best target for the "70% of native" goal; I have not measured how much it would gain.
-5. **Argument buffers tier 2 for MSL source, then report Metal3**. Next to it: static Shared buffers in the card's own memory.
+5. **Argument buffers tier 2 for MSL source** (*done*), **then report Metal3**. Next to it: static Shared buffers in the card's own memory.
