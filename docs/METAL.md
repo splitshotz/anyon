@@ -12,7 +12,7 @@ The apps report the GPU as an AMD RX 6900 XT (the manager's default on NVIDIA). 
 | osu! lazer 2026.1223 | Veldrid | **Drew correctly**: first-run screen, all 32 libraries compiled. The very first start was still black after 50 s; later starts draw within 45 s |
 | Taisei 1.4.6 | SDL3 GPU, SPIRV-Cross | **Drew correctly**: story scene, 23 libraries, no failure. Gameplay not tried |
 | Ruffle nightly | wgpu | **Drew correctly**: its own window (logs "graphics API metal"). No Flash file played |
-| GravityMark 1.89 | own engine, compute-heavy | Splash and UI draw. Stops: `threadgroup` array with an initialiser |
+| GravityMark 1.89 | own engine, compute-heavy | Splash and UI draw. 349 shaders compile. Stops: draw commands written by a shader (task 29) |
 | Factorio demo 2.1.23 | own Metal backend, SPIRV-Cross | Stops at start: `Arr<T,N>({...})` in `compress-rygDXT-frag.metal`. The 18 other traced libraries compile |
 | GZDoom 4.14.2 + Freedoom | MoltenVK 1.2.6 | Black: MoltenVK's command shaders fail (`typedef enum : uint32_t {`), and it presents with them |
 | Thrive 2.0 (Godot 4) | MoltenVK | Exits: 88 of 162 traced libraries fail: `void*` in an argument buffer (51), `Arr<T,N>({...})` (30), `threadgroup` reference passed to a helper (5), others 2 |

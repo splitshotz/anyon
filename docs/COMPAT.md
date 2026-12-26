@@ -32,7 +32,7 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
 | Inkscape | GTK | welcome window and a new document draw, shapes can be drawn with the mouse, files open and keys work at once; its first window is very low |
 | Jumpy | Bevy (Metal) | main menu draws, no game was played; started from its own folder, where it looks for its files |
 | iTerm2 | AppKit, Metal | terminal draws, typed commands run in the shell |
-| Blender | own toolkit (Metal) | opens; the interface and viewport draw; rotating, edit mode, extruding, wireframe and flat shading work; in the default Studio lighting the cube is black and grid lines show through it; Material Preview crashes; saving, rendering and sculpting were not tried |
+| Blender | own toolkit (Metal) | opens; the interface and viewport draw; rotating, edit mode, extruding, wireframe and flat shading work; so does the default Studio lighting; Material Preview crashes; saving, rendering and sculpting were not tried |
 | Maccy | SwiftUI, SwiftData | stops at start |
 
 ## What stops them, by cause
@@ -41,8 +41,7 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
   Inkscape has set itself up. Handed over after that call, the file opens.
 - **Missing API.** Maccy: the SwiftData framework (59 symbols) and
   40 SwiftUI symbols, 14 of them required.
-- **Blender** crashes in Material Preview: the shader compiler refuses 53 of its EEVEE libraries, for three gaps in C++ and Metal
-  (member initialisers with several arguments, conversion operators that are no templates, the mip argument of `get_width` on a
-  texture for writing), and Blender uses a shader without checking that it compiled.
+- **Blender** crashes in Material Preview: the shader compiler refuses 10 of its 53 EEVEE libraries, most for a struct with a union in it used
+  as a value, and Blender uses a shader without checking that it compiled.
 - **Text layout.** `-[NSLayoutManager locationForGlyphAtIndex:]` gives positions in the text container; macOS gives them in the
   line fragment. Apps that add the two, for line numbers for example, would draw in the wrong place.

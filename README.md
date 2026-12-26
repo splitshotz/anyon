@@ -112,14 +112,14 @@ Measured 2026-12-26. What the numbers mean:
 | Thrive | Draws | main menu and new game setup, then stays at loading shaders |
 | GZDoom | Partly | start screen draws |
 | YARG (Unity 6) | Draws | main menu |
-| GravityMark | Partly | finds its files and starts; a shader with reference members stops the benchmark |
+| GravityMark | Partly | draws its start screen; needs draw commands written by the GPU |
 | Stats | Partly | gauges in the tray, network speeds missing |
 | IINA | Draws | plays video with sound, opens files |
 | Veloren | Not yet | crashes at start |
 | Jumpy | Draws | main menu, no game played |
 | Daggerfall Unity | Draws | 3D scene and setup screen, no game files tried |
 | RetroArch | Draws | its menu, no game tried |
-| Blender | Partly | opens, basic modelling works, shading wrong, Material Preview crashes |
+| Blender | Partly | opens, basic modelling works, Material Preview crashes |
 | Firefox | Draws | welcome page |
 | Telegram | Draws | welcome page |
 | KeePassXC | Draws | first-start question |

@@ -79,13 +79,14 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee1a40ad300641d9357483fd7df1ac62
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/sources.cmake b/sources.cmake
-index cf2359b9dd13250798fe396aacefdca7b6d38827..920110942201c18eaaa97b05756a9644695150f4 100644
+index cf2359b9dd13250798fe396aacefdca7b6d38827..20d91f66ca6593c676240ac9c5eb884f77485183 100644
 --- a/sources.cmake
 +++ b/sources.cmake
-@@ -25,8 +25,10 @@ set(MSLC_LIBRARY_SOURCES
+@@ -25,8 +25,11 @@ set(MSLC_LIBRARY_SOURCES
  	${CMAKE_CURRENT_LIST_DIR}/src/preprocessor/expr.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/preprocessor/files.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/ast.cpp
++	${CMAKE_CURRENT_LIST_DIR}/src/reference_members.cpp
 +	${CMAKE_CURRENT_LIST_DIR}/src/unpack_structs.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/pixel_types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/simdgroup_matrix.cpp
@@ -93,7 +94,7 @@ index cf2359b9dd13250798fe396aacefdca7b6d38827..920110942201c18eaaa97b05756a9644
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_calls.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_expr.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_fold.cpp
-@@ -54,7 +56,9 @@ set(MSLC_LIBRARY_SOURCES
+@@ -54,7 +57,9 @@ set(MSLC_LIBRARY_SOURCES
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/layout.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/sema/argument_buffers.cpp
@@ -308,7 +309,7 @@ index 62b5c18d93a8963555a2661e76c6e4158f7ed716..4bcb28517928dbac4e44cd87ddad637b
  		}
  	}
 diff --git a/src/ast.h b/src/ast.h
-index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f00384d58a 100644
+index 52a904a7b45d33863ee43a77d1b452dde08ad470..9e06d7891799ca35cba85d1d276cfa026e608643 100644
 --- a/src/ast.h
 +++ b/src/ast.h
 @@ -79,6 +79,11 @@ enum class TextureAccess { Sample, Write, Read, ReadWrite };
@@ -458,7 +459,16 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	// A member of an anonymous union: nonzero, the same for every member of one union. The members with the same
  	// alternative follow one another like a struct's; each alternative starts at the union's offset.
  	uint32_t unionId = 0;
-@@ -860,6 +909,11 @@ struct StructDecl {
+@@ -802,6 +851,8 @@ struct StructField {
+ 	uint32_t unionAlignment = 0;
+ 	// __attribute__((packed)) on the field: it starts at the next byte, or at its own alignas when it has one.
+ 	bool isPacked = false;
++	// "constant T &name": resolveReferenceMembers takes it out of the struct.
++	bool isReference = false;
+ };
+ 
+ // How the storage of a pixel data type (MSL 2.7, table 2.6) encodes its channels (8.7).
+@@ -860,6 +911,11 @@ struct StructDecl {
  	std::string name;
  	// The fields are flat: an anonymous union's members are the struct's own, laid out over one another (StructField).
  	std::vector<StructField> fields;
@@ -470,7 +480,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	uint32_t unionCount = 0;
  	// Declared with the union keyword: every field is a member of its one union.
  	bool isUnion = false;
-@@ -867,6 +921,8 @@ struct StructDecl {
+@@ -867,6 +923,8 @@ struct StructDecl {
  	uint32_t alignment = 0;
  	// __attribute__((packed)) on the struct: every field is placed as a packed field is.
  	bool isPacked = false;
@@ -479,7 +489,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	// The class template this is an instance of and the arguments it was made with; empty for a plain
  	// struct. A function template's parameter "Box<T>" deduces T from these.
  	std::string classTemplate;
-@@ -887,6 +943,11 @@ struct TemplateParameter {
+@@ -887,6 +945,11 @@ struct TemplateParameter {
  	std::string name;
  	bool isType = true;
  	ScalarKind kind = ScalarKind::Int; // the type of a non-type parameter
@@ -491,7 +501,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	// "typename... Ts" or "int... Is", which only the last parameter of a function template is.
  	bool isPack = false;
  	// The tokens after "=" (ending in an end-of-file token), or none when it has no default.
-@@ -911,6 +972,8 @@ struct ClassInstanceSeed {
+@@ -911,6 +974,8 @@ struct ClassInstanceSeed {
  	// The instance is made once the file is read this far (the end of the function template that names it), so
  	// that a specialization of the class template declared in between is found. Zero: as soon as it can be.
  	size_t notBefore = 0;
@@ -500,7 +510,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  };
  
  struct StructMember;
-@@ -969,11 +1032,17 @@ struct FunctionTemplate {
+@@ -969,11 +1034,17 @@ struct FunctionTemplate {
  	// A static member template has no object: it is called as S::f<...>(...) and its body reads no this.
  	bool staticMember = false;
  	bool constructorMember = false;
@@ -518,7 +528,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	// Holds the spelling the tokens of an instance's name point into.
  	std::shared_ptr<const void> spellings;
  	// With a parameter pack: the function parameter that is its pack, by position, when there is one. A call
-@@ -1011,6 +1080,11 @@ struct TemplateText {
+@@ -1011,6 +1082,11 @@ struct TemplateText {
  	std::vector<TemplateParameter> parameters;
  	std::vector<Token> tokens;
  	size_t line = 0;
@@ -530,7 +540,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	// The file-scope names declared above the template: a name its instances resolve to that is not here
  	// was declared after it, which clang does not find from the definition.
  	std::set<std::string> declaredBefore;
-@@ -1089,6 +1163,8 @@ struct FunctionDecl {
+@@ -1089,6 +1165,8 @@ struct FunctionDecl {
  
  	// A constructor lowered to a helper that returns the object, and how it was declared.
  	bool isConstructor = false;
@@ -539,7 +549,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	bool isExplicit = false;
  	bool isDeleted = false;
  	// Declared constexpr: a call with constant arguments is a constant expression.
-@@ -1114,6 +1190,15 @@ struct FunctionDecl {
+@@ -1114,6 +1192,15 @@ struct FunctionDecl {
  	// [[required_threads_per_threadgroup(x, y, z)]] on a kernel: its workgroup size, whatever the options say.
  	std::optional<std::array<uint32_t, 3>> requiredThreads;
  
@@ -555,7 +565,7 @@ index 52a904a7b45d33863ee43a77d1b452dde08ad470..5959e91b730c1a88c794b58cd4f3f0f0
  	// The name a host sees: the OpEntryPoint's and the reflection's.
  	const std::string& apiName() const { return hostName ? *hostName : name; }
  	// Why this entry point's struct-of-resources parameters could not be flattened; thrown only if it is emitted.
-@@ -1171,6 +1256,10 @@ struct TranslationUnit {
+@@ -1171,6 +1258,10 @@ struct TranslationUnit {
  	// The source spells device coherence, so the module uses the Vulkan memory model.
  	bool deviceCoherence = false;
  
@@ -662,13 +672,14 @@ index 010dfb12df16379a1198cadaf585c30db3a4c73d..7e41105181ec2881b1cd729521d3fa44
  			options.storageMipCounts = 1;
  		} else if (argument == "--compile-library") {
 diff --git a/src/mslc.cpp b/src/mslc.cpp
-index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a34c401ad3 100644
+index fca2d5714742b3e2485f53977c0b12edbf85c437..3d5b905ff032601136dbca262b3ce09e2f559fa9 100644
 --- a/src/mslc.cpp
 +++ b/src/mslc.cpp
-@@ -2,8 +2,10 @@
+@@ -2,8 +2,11 @@
  
  #include "lexer.h"
  #include "parser.h"
++#include "reference_members.h"
 +#include "unpack_structs.h"
  #include "preprocessor.h"
  #include "sema.h"
@@ -676,7 +687,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  #include "simdgroup_matrix.h"
  #include "spirv.h"
  
-@@ -11,7 +13,9 @@
+@@ -11,7 +14,9 @@
  #include <cstdlib>
  #include <cstring>
  #include <exception>
@@ -686,7 +697,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  #include <string>
  #include <vector>
  
-@@ -44,9 +48,18 @@ namespace {
+@@ -44,9 +49,18 @@ namespace {
  
  	enum class ArtifactKind { VulkanExecutable, LinkageObject };
  
@@ -706,7 +717,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  		mslc::PreprocessOptions preprocessOptions;
  		if (effective.sourcePath) {
  			preprocessOptions.sourcePath = effective.sourcePath;
-@@ -75,8 +88,20 @@ namespace {
+@@ -75,8 +89,20 @@ namespace {
  		mslc::PreprocessedSource preprocessed = mslc::preprocess(
  			std::string_view(source, sourceLength), preprocessOptions);
  		mslc::addSimdgroupMatrixLibrary(preprocessed);
@@ -727,7 +738,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  		// Not const: the emitter adds the closure types of lambdas to it.
  		mslc::TranslationUnit unit = [&]() {
  			try {
-@@ -86,7 +111,20 @@ namespace {
+@@ -86,7 +112,21 @@ namespace {
  					+ error.what());
  			}
  		}();
@@ -739,6 +750,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
 +		};
 +		std::for_each(unit.functions.begin(), unit.functions.end(), locate);
 +		std::for_each(unit.helpers.begin(), unit.helpers.end(), locate);
++		mslc::resolveReferenceMembers(unit);
 +		mslc::unpackResourceStructs(unit);
  		mslc::expandResourceParameters(unit);
 +		mslc::separateHandles(unit);
@@ -748,7 +760,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  
  		mslc::spirv::Builder builder;
  		const bool declaresFunctions = !unit.functions.empty() || !unit.helpers.empty();
-@@ -144,8 +182,19 @@ namespace {
+@@ -144,8 +184,19 @@ namespace {
  			module.clear();
  			return;
  		}
@@ -769,7 +781,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  		mslc::ModuleOptions moduleOptions;
  		moduleOptions.localSizeX = effective.localSizeX ? effective.localSizeX : 1;
  		moduleOptions.localSizeY = effective.localSizeY ? effective.localSizeY : 1;
-@@ -167,13 +216,13 @@ namespace {
+@@ -167,13 +218,13 @@ namespace {
  	// A function template's instance can name an instance of a class template that nothing made before (see
  	// NeedClassInstance): the file is compiled again with that instance made up front. Each round adds one,
  	// and a repeat is an error, so the rounds end; one asked for again by an earlier function template is made earlier.
@@ -786,7 +798,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  				return;
  			} catch (const mslc::NeedClassInstance& need) {
  				if (seeds.size() >= kMaxSeedRounds) {
-@@ -196,6 +245,58 @@ namespace {
+@@ -196,6 +247,58 @@ namespace {
  		}
  	}
  
@@ -845,7 +857,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..0656437e5a53d8e8be142071c2f922a3
  #ifdef MSLC_LIBRARY_ALLOCATION_TEST
  	thread_local int libraryFailAllocation = 0;
  #endif
-@@ -291,6 +392,11 @@ void mslc_default_options(MslcOptions* options) {
+@@ -291,6 +394,11 @@ void mslc_default_options(MslcOptions* options) {
  	options->macroCount = 0;
  	options->maskGridSize = 0;
  	options->storageMipCounts = 0;
@@ -1299,7 +1311,7 @@ index 50bf6c02b6850fe3dbc7c3f4997a3e19547ca624..170ccc708853347d8f791f6710971af8
  		if (const StructDecl* decl = !tagHidden && (fileScoped || !isLocal(resolved)) ? _unit.findStruct(braced) : nullptr;
  			decl && decl->pixel && lookahead(spelledTokens).kind == TokenKind::LParen) {
 diff --git a/src/parser/functions.cpp b/src/parser/functions.cpp
-index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2e87f67d6 100644
+index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..3b20e2c60efdf7f73bb15fe97f13cc54783f70f7 100644
 --- a/src/parser/functions.cpp
 +++ b/src/parser/functions.cpp
 @@ -69,9 +69,10 @@ void Parser::requireOperatorSignature(const FunctionDecl& decl, const std::strin
@@ -1315,7 +1327,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  	}
  	const Type& step = decl.parameters.back().type;
  	if (unqualified.compare(0, 16, "operator postfix") == 0
-@@ -105,17 +106,22 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+@@ -105,17 +106,24 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
  	// An entry point's texture or sampler parameter is taken by value only (Apple: "type 'texture2d<float> &' is
  	// not valid for attribute 'texture'").
  	if (at(TokenKind::Ampersand) && param.type.resource != ResourceKind::None) {
@@ -1337,11 +1349,13 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
 -	// "thread const texture2d<float> t" spells out the space a by-value parameter is in anyway.
 -	if (helper && !param.isReference && !param.type.isPointer && param.type.resource != ResourceKind::None
 +	// "thread const texture2d<float> t" and "thread S s" spell out the space a by-value parameter is in anyway.
-+	if (helper && !param.isReference && !param.type.isPointer && !param.type.arrayLength && !at(TokenKind::LParen)
++	// So does "thread const array<texture2d<float>, N> t".
++	const bool resourceArray = param.type.isStdArray && param.type.resource != ResourceKind::None;
++	if (helper && !param.isReference && !param.type.isPointer && (!param.type.arrayLength || resourceArray) && !at(TokenKind::LParen)
  		&& param.type.addressSpace == AddressSpace::Thread) {
  		param.type.addressSpace = AddressSpace::None;
  	}
-@@ -125,8 +131,16 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+@@ -125,8 +133,16 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
  	if (at(TokenKind::LParen) && lookahead().kind == TokenKind::Star) {
  		throw CompileError("a parameter that is a pointer to an array or to a function (\"T (*a)...\") is not lowered");
  	}
@@ -1360,7 +1374,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  		advance();
  		advance();
  	}
-@@ -145,6 +159,9 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+@@ -145,6 +161,9 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
  		declareLocal(param.name);
  		skipStandardAttributes(AttributeTarget::Declaration, true);
  	}
@@ -1370,7 +1384,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  	Type referenced;
  	if (arrayReference) {
  		// An entry point's attribute stands after the name, "T (&a [[buffer(0)]])[4]": Apple refuses it after the
-@@ -242,7 +259,8 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+@@ -242,7 +261,8 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
  		if (!pending && param.type.addressSpace != AddressSpace::None && !constantReference && !bufferPointer
  			&& !deviceReference
  			&& !((param.isReference || threadPointer) && param.type.addressSpace == AddressSpace::Thread)
@@ -1380,7 +1394,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  			throw CompileError(what + "is in the " + addressSpaceName(param.type.addressSpace)
  				+ " address space, which a helper function does not take yet");
  		}
-@@ -273,6 +291,20 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+@@ -273,6 +293,20 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
  			"yet; mslc takes a texture or sampler by value");
  	}
  
@@ -1401,7 +1415,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  	// A named "float4[4] v", also through an alias, would be bound as one element and indexed by component.
  	if (!unnamed && param.type.arrayLength && param.type.resource == ResourceKind::None) {
  		throw CompileError("parameter \"" + param.name + "\" of an entry point has an array type, which is not "
-@@ -307,7 +339,7 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+@@ -307,7 +341,7 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
  		param.attributes = parseParameterAttributes();
  	}
  
@@ -1410,7 +1424,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  	if (param.isReference && !_blocks.empty()) {
  		_blocks.back().references.insert(param.name);
  	}
-@@ -491,6 +523,8 @@ ParameterAttributes Parser::parseParameterAttributes() {
+@@ -491,6 +525,8 @@ ParameterAttributes Parser::parseParameterAttributes() {
  			attributes.builtin = ParameterAttributes::Builtin::SampleMask;
  		} else if (name == "point_coord") {
  			attributes.builtin = ParameterAttributes::Builtin::PointCoord;
@@ -1419,7 +1433,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  		} else if (name == "render_target_array_index") {
  			attributes.builtin = ParameterAttributes::Builtin::RenderTargetArrayIndex;
  		} else if (name == "viewport_array_index") {
-@@ -506,6 +540,14 @@ ParameterAttributes Parser::parseParameterAttributes() {
+@@ -506,6 +542,14 @@ ParameterAttributes Parser::parseParameterAttributes() {
  				throw CompileError("[[color]] needs an index");
  			}
  			attributes.colorIndex = argument;
@@ -1434,7 +1448,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  		} else if (name == "grid_origin" || name == "grid_size") {
  			throw CompileError("[[" + name + "]] reads the region set with setStageInRegion:, which is not passed to "
  				"mslc's modules yet");
-@@ -605,6 +647,15 @@ FieldAttributes Parser::parseFieldAttributes() {
+@@ -605,6 +649,15 @@ FieldAttributes Parser::parseFieldAttributes() {
  				throw CompileError("[[color]] needs an index");
  			}
  			attributes.colorIndex = argument;
@@ -1450,7 +1464,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  		} else if (name == "index") {
  			if (!argument) {
  				throw CompileError("[[index]] needs an index");
-@@ -621,16 +672,18 @@ FieldAttributes Parser::parseFieldAttributes() {
+@@ -621,16 +674,18 @@ FieldAttributes Parser::parseFieldAttributes() {
  					"\"" + name + "\" follows another");
  			}
  			attributes.interpolation = *interpolation;
@@ -1472,7 +1486,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  				"on a fragment input");
  		} else {
  			throw CompileError("unsupported attribute \"" + name + "\" on a struct field");
-@@ -642,8 +695,8 @@ FieldAttributes Parser::parseFieldAttributes() {
+@@ -642,8 +697,8 @@ FieldAttributes Parser::parseFieldAttributes() {
  	// A gated field crossing between stages would change their interface, which is fixed when a pipeline is
  	// made here. A vertex attribute stays declared and the host feeds it; sema refuses the other uses of one.
  	if (!attributes.functionConstant.empty() && !attributes.colorIndex && !attributes.sampleMask
@@ -1483,7 +1497,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  			"or vertex [[attribute(n)]] field only");
  	}
  	// Apple checks a blend source index where the field is declared, in a struct no stage uses too.
-@@ -757,12 +810,39 @@ void Parser::parseAttributeList(std::set<std::string>& seen, const std::function
+@@ -757,12 +812,39 @@ void Parser::parseAttributeList(std::set<std::string>& seen, const std::function
  				const bool resource = name == "buffer" || name == "texture" || name == "sampler";
  				const bool location = name == "color";
  				std::optional<FunctionConstantIndex> fromConstant;
@@ -1525,7 +1539,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  					argument = static_cast<uint32_t>(parseConstantIndex("attribute \"" + name + "\"", true));
  				}
  			}
-@@ -845,9 +925,9 @@ std::string Parser::parseAttributeString(const std::string& attribute) {
+@@ -845,9 +927,9 @@ std::string Parser::parseAttributeString(const std::string& attribute) {
  	return value;
  }
  
@@ -1538,7 +1552,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  std::optional<FunctionConstantIndex> Parser::parseFunctionConstantIndex(const std::string& attribute) {
  	const size_t start = _position;
  	ExpressionPtr expression;
-@@ -870,17 +950,11 @@ std::optional<FunctionConstantIndex> Parser::parseFunctionConstantIndex(const st
+@@ -870,17 +952,11 @@ std::optional<FunctionConstantIndex> Parser::parseFunctionConstantIndex(const st
  		_position = start;
  		return std::nullopt;
  	}
@@ -1557,7 +1571,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  }
  
  // Whether an expression names a function constant or a constant computed from one, among those declared so far.
-@@ -910,12 +984,109 @@ bool Parser::readsFunctionConstant(const Expression& expression) const {
+@@ -910,12 +986,109 @@ bool Parser::readsFunctionConstant(const Expression& expression) const {
  		|| (expression.right && readsFunctionConstant(*expression.right));
  }
  
@@ -1670,7 +1684,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  }
  
  // Notes a file-scope constant that is, or reads, a function constant, with the index it gives a resource: a
-@@ -927,6 +1098,7 @@ void Parser::recordConstantIndex(const VariableDeclaration& global) {
+@@ -927,6 +1100,7 @@ void Parser::recordConstantIndex(const VariableDeclaration& global) {
  		return;
  	}
  	std::optional<FunctionConstantIndex>& index = _constantIndexes[global.name];
@@ -1678,7 +1692,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  	const Type& type = global.type;
  	int64_t low = 0, high = 0;
  	if (type.vectorWidth > 1 || type.isPointer || type.arrayLength || !type.enumName.empty()
-@@ -942,26 +1114,7 @@ void Parser::recordConstantIndex(const VariableDeclaration& global) {
+@@ -942,26 +1116,7 @@ void Parser::recordConstantIndex(const VariableDeclaration& global) {
  	if ((type.scalar != ScalarKind::Int && type.scalar != ScalarKind::UInt) || value->kind != ExpressionKind::Binary) {
  		return;
  	}
@@ -1706,7 +1720,7 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..2b654f75aa55b1a83c8e365c2ac790e2
  }
  
  // C++17 [dcl.attr]: these change nothing mslc emits, so the name and the message of deprecated are read and dropped.
-@@ -1142,11 +1295,33 @@ FunctionDecl Parser::parseFunctionDeclaration(Stage stage) {
+@@ -1142,11 +1297,33 @@ FunctionDecl Parser::parseFunctionDeclaration(Stage stage) {
  	// parseCompoundStatement consumes the opening brace itself, so consuming it
  	// here as well would make it look for a second one.
  	_bodyOrder = decl.order;
@@ -1875,7 +1889,7 @@ index f3d49de88090a0b0ee070ec134894282b4a4b831..57710024f7e8c3a5f87cbb7215512425
  				deduceArrayLength(declaration);
  			}
 diff --git a/src/parser/structs.cpp b/src/parser/structs.cpp
-index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f65aded3e 100644
+index 4916ddee9e15f97afaac644abd628d405a8759a3..6393082e4862995efb7dab48bed9c6c5aaef2b06 100644
 --- a/src/parser/structs.cpp
 +++ b/src/parser/structs.cpp
 @@ -210,6 +210,7 @@ void Parser::parseStructBody(StructDecl& decl, uint32_t headAligned, bool headPa
@@ -1932,7 +1946,50 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	if (parseStructFunction(decl)) {
  		if (leading) {
  			throw CompileError(misplaced);
-@@ -407,6 +433,9 @@ void Parser::parseStructItem(StructDecl& decl, std::optional<LocalScope>& member
+@@ -308,12 +334,42 @@ void Parser::parseStructItem(StructDecl& decl, std::optional<LocalScope>& member
+ 			field.type = base;
+ 			parseDeclaratorStars(field.type);
+ 		}
++		if (at(TokenKind::Ampersand)) {
++			if (inUnion || field.type.isPointer || field.type.arrayLength || field.type.resource != ResourceKind::None
++				|| lookahead().kind != TokenKind::Identifier) {
++				throw CompileError("a member of \"" + decl.name + "\" that is a reference to a pointer, an array, a texture or a "
++					"sampler, or is in a union, is not lowered");
++			}
++			if (field.type.addressSpace == AddressSpace::None) {
++				throw CompileError("a member of \"" + decl.name + "\" that is a reference needs an address space");
++			}
++			advance();
++			field.isReference = true;
++			// What is in constant memory does not change, whether or not the source says so.
++			field.type.isConst = field.type.isConst || field.type.addressSpace == AddressSpace::Constant;
++		}
++		// "threadgroup uint (&name)[N]", a reference to an array: the field has the array's type. "T (&name)" is "T &name".
++		const bool arrayReference = !field.isReference && at(TokenKind::LParen) && lookahead().kind == TokenKind::Ampersand;
++		if (arrayReference) {
++			if (inUnion || field.type.isPointer || field.type.arrayLength || field.type.resource != ResourceKind::None
++				|| field.type.addressSpace == AddressSpace::None) {
++				throw CompileError("a member of \"" + decl.name + "\" that is a reference to an array of pointers, arrays or "
++					"textures, names no address space or is in a union, is not lowered");
++			}
++			advance();
++			advance();
++			field.isReference = true;
++			field.type.isConst = field.type.isConst || field.type.addressSpace == AddressSpace::Constant;
++		}
+ 		// "float(a);" declares a, as it does in a function.
+ 		if (atParenthesizedDeclarator()) {
+ 			field.name = parseDeclaratorName();
+ 		} else {
+ 			expectFieldName(field.name);
+ 		}
++		if (arrayReference) {
++			expect(TokenKind::RParen, "to close the name of a reference to an array");
++		}
+ 		skipStandardAttributes(AttributeTarget::Declaration, true);
+ 		if (field.name == "alignas" && at(TokenKind::LParen)) {
+ 			throw CompileError("alignas between the type and the name of a member of \"" + decl.name
+@@ -407,6 +463,9 @@ void Parser::parseStructItem(StructDecl& decl, std::optional<LocalScope>& member
  			field.alignment = std::max(field.alignment, field.type.aligned);
  		}
  		(*_structMembers)[kMemberNameKey + decl.name + "::" + field.name];
@@ -1942,7 +1999,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  		decl.fields.push_back(std::move(field));
  		if (!match(TokenKind::Comma)) {
  			break;
-@@ -416,6 +445,60 @@ void Parser::parseStructItem(StructDecl& decl, std::optional<LocalScope>& member
+@@ -416,6 +475,60 @@ void Parser::parseStructItem(StructDecl& decl, std::optional<LocalScope>& member
  	match(TokenKind::Semicolon);
  }
  
@@ -2003,7 +2060,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  bool Parser::isStaticMember(const std::string& name) const {
  	// A struct and a namespace cannot share a name, so a variable declared inside a struct's is its static member.
  	const auto declared = _declared.find(name);
-@@ -737,6 +820,85 @@ std::optional<Type> Parser::parseLocalTag() {
+@@ -737,6 +850,85 @@ std::optional<Type> Parser::parseLocalTag() {
  	return type;
  }
  
@@ -2089,7 +2146,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  bool Parser::atStructMemberType() const {
  	if (atKeyword("typedef") || atKeyword("using")) {
  		return true;
-@@ -745,9 +907,15 @@ bool Parser::atStructMemberType() const {
+@@ -745,9 +937,15 @@ bool Parser::atStructMemberType() const {
  	if (!atKeyword("enum")) {
  		return false;
  	}
@@ -2107,7 +2164,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  }
  
  // "typedef T N;", "using N = T;" or "enum [E] { ... };" in a struct body. The names are the struct's own, declared
-@@ -821,6 +989,97 @@ void Parser::bindMemberTypes(const std::string& structName) {
+@@ -821,6 +1019,97 @@ void Parser::bindMemberTypes(const std::string& structName) {
  	}
  }
  
@@ -2205,7 +2262,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  // "template <...> R f(...) const {...}" in a struct body. Like a member function it is read once the struct
  // is complete, but as a function template: its tokens are kept, and a call that selects it has it read with
  // its arguments bound, the object being a first parameter called this (see parseInstance).
-@@ -834,7 +1093,24 @@ void Parser::parseMemberTemplate(StructDecl& decl) {
+@@ -834,7 +1123,24 @@ void Parser::parseMemberTemplate(StructDecl& decl) {
  		throw CompileError("an explicit instantiation of a member template is not lowered (in " + quoted + ")");
  	}
  	if (lookahead().kind == TokenKind::Greater) {
@@ -2231,7 +2288,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	}
  	FunctionTemplate declaration;
  	declaration.line = line();
-@@ -901,7 +1177,26 @@ void Parser::parseMemberTemplate(StructDecl& decl) {
+@@ -901,7 +1207,26 @@ void Parser::parseMemberTemplate(StructDecl& decl) {
  		declaration.constructorMember = true;
  		decl.hasConstructors = true;
  	}
@@ -2258,7 +2315,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	if (declaration.constructorMember && !declaration.hasBody) {
  		throw CompileError("constructor template \"" + decl.name + "::" + name + "\" is declared and never defined");
  	}
-@@ -934,6 +1229,35 @@ void Parser::parseMemberTemplate(StructDecl& decl) {
+@@ -934,6 +1259,35 @@ void Parser::parseMemberTemplate(StructDecl& decl) {
  	_pendingMemberTemplates.push_back(std::move(declaration));
  }
  
@@ -2294,18 +2351,39 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  // A member that is not a field: a constructor, a member function or a member
  // that cannot be lowered. False, with nothing consumed, when the member is a
  // field. A function is skipped here and parsed once the struct is complete, since
-@@ -971,6 +1295,10 @@ bool Parser::parseStructFunction(StructDecl& decl) {
+@@ -971,6 +1325,31 @@ bool Parser::parseStructFunction(StructDecl& decl) {
  		isStatic = isStatic || lookahead(i).text == "static";
  	}
  	std::string functionName;
 +	if (lookahead(ahead).kind == TokenKind::Identifier && lookahead(ahead).text == "operator"
 +		&& lookahead(ahead + 1).kind == TokenKind::Identifier) {
-+		throw CompileError("a conversion operator that is not a template is not lowered (in " + quoted + ")");
++		// "operator T() const" is read on as the method "T <name>() const".
++		const size_t at = _position + ahead;
++		size_t paren = at + 1;
++		while (_tokens[paren].kind != TokenKind::LParen && _tokens[paren].kind != TokenKind::EndOfFile) {
++			++paren;
++		}
++		if (isStatic || _tokens[paren].kind != TokenKind::LParen || _tokens[paren + 1].kind != TokenKind::RParen) {
++			throw CompileError("a conversion operator is \"operator T()\", without parameters and not static (in " + quoted + ")");
++		}
++		// A value that has no address is converted, so the operator has to be a const one.
++		size_t after = paren + 2;
++		while (_tokens[after].text == "thread") {
++			++after;
++		}
++		if (_tokens[after].text != "const") {
++			throw CompileError("a conversion operator that is not const is not lowered (in " + quoted + ")");
++		}
++		if (_structMembers->count(decl.name + "::" + kConversionOperator)) {
++			throw CompileError("more than one conversion operator is not lowered (in " + quoted + ")");
++		}
++		std::rotate(_tokens.begin() + at, _tokens.begin() + at + 1, _tokens.begin() + paren);
++		_tokens[paren - 1].text = kConversionOperator;
 +	}
  	if (!isFunction) {
  		try {
  			_position = start + ahead;
-@@ -1066,10 +1394,21 @@ void Parser::finishStructFunctions(StructDecl& decl, std::optional<size_t> order
+@@ -1066,10 +1445,21 @@ void Parser::finishStructFunctions(StructDecl& decl, std::optional<size_t> order
  	_pendingMembers.clear();
  	std::vector<FunctionTemplate> templates = std::move(_pendingMemberTemplates);
  	_pendingMemberTemplates.clear();
@@ -2328,7 +2406,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	_memberStruct = decl.name;
  	std::map<std::string, Type> fields;
  	std::vector<std::string> fieldOrder;
-@@ -1090,7 +1429,16 @@ void Parser::finishStructFunctions(StructDecl& decl, std::optional<size_t> order
+@@ -1090,7 +1480,16 @@ void Parser::finishStructFunctions(StructDecl& decl, std::optional<size_t> order
  	for (const size_t start: starts) {
  		noteConstructor(decl, start);
  	}
@@ -2345,7 +2423,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	for (const size_t start: starts) {
  		parseStructMember(decl, start);
  	}
-@@ -1132,15 +1480,22 @@ void Parser::finishStructFunctions(StructDecl& decl, std::optional<size_t> order
+@@ -1132,15 +1531,22 @@ void Parser::finishStructFunctions(StructDecl& decl, std::optional<size_t> order
  	// A member template is read where the struct ends, with every member it can name in hand.
  	if (!templates.empty()) {
  		const std::shared_ptr<const void> names = captureNames();
@@ -2369,7 +2447,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	}
  	_memberFunctions.clear();
  	_position = resume;
-@@ -1189,9 +1544,11 @@ void Parser::noteConstructor(const StructDecl& decl, size_t start) {
+@@ -1189,9 +1595,11 @@ void Parser::noteConstructor(const StructDecl& decl, size_t start) {
  	info.helper = decl.name + "::" + tag;
  	if (at(TokenKind::RParen)) {
  		advance();
@@ -2383,7 +2461,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  		info.hasDefault = info.hasDefault || trivial;
  		info.acceptsZero = info.acceptsZero || !trivial;
  		info.hasNonTemplate = info.hasNonTemplate || !trivial;
-@@ -1312,6 +1669,11 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1312,6 +1720,11 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  		object.name = "this";
  		fn.parameters.push_back(std::move(object));
  	}
@@ -2395,7 +2473,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	parseHelperParameters(fn, quoted);
  	if (memberName == "operator[]" && fn.parameters.size() != 2) {
  		throw CompileError(quoted + " must take exactly one parameter");
-@@ -1358,6 +1720,12 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1358,6 +1771,12 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  			initialisers.emplace_back(field, std::move(value));
  		} while (match(TokenKind::Comma));
  	}
@@ -2408,7 +2486,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  
  	if (!isConstructor && !isStatic) {
  		parseObjectQualifiers(fn.parameters[0], quoted);
-@@ -1389,6 +1757,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1389,6 +1808,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  				throw CompileError("only a default constructor may be \"= default\" (" + quoted + ")");
  			}
  			expect(TokenKind::Semicolon, "after \"= default\"");
@@ -2418,7 +2496,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  			return;
  		}
  	}
-@@ -1398,6 +1769,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1398,6 +1820,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  			if (!fn.parameters.empty()) {
  				throw CompileError(quoted + " is declared and never defined");
  			}
@@ -2428,7 +2506,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  			return;
  		}
  		fn.isLocal = true;
-@@ -1428,7 +1802,32 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1428,7 +1853,32 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  	if (fn.parameters.empty() && initialisers.empty() && !delegates && emptyBody) {
  		return;
  	}
@@ -2461,7 +2539,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	const auto rewriteReturn = [&](const auto& self, Statement& s) -> void {
  		if (s.kind == StatementKind::Return) {
  			if (s.expression) {
-@@ -1446,7 +1845,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1446,7 +1896,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  		}
  		for (StatementPtr& child: s.switchPreamble) { self(self, *child); }
  	};
@@ -2472,7 +2550,7 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  
  	auto wrapper = std::make_unique<Statement>();
  	wrapper->kind = StatementKind::Compound;
-@@ -1482,7 +1883,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
+@@ -1482,7 +1934,9 @@ void Parser::parseStructMember(const StructDecl& decl, size_t start) {
  			wrapper->children.push_back(std::move(statement));
  		}
  	}
@@ -2483,6 +2561,27 @@ index 4916ddee9e15f97afaac644abd628d405a8759a3..2ad902762a924cc529217c510e1da63f
  	auto result = std::make_unique<Statement>();
  	result->kind = StatementKind::Return;
  	result->line = fn.line;
+@@ -1597,6 +2051,20 @@ ExpressionPtr Parser::parseMemberInitialiser(const std::string& field, const std
+ 		return value;
+ 	}
+ 	ExpressionPtr value = parseAssignment();
++	if (at(TokenKind::Comma) && (type.isVector() || type.isMatrix()) && !type.isPointer && !type.arrayLength) {
++		// "v(x, y, z)" constructs the member as "T(x, y, z)" does.
++		advance();
++		std::vector<ExpressionPtr> rest = parseArgumentList("to close a member initialiser");
++		auto construct = std::make_unique<Expression>();
++		construct->kind = ExpressionKind::Construct;
++		construct->line = value->line;
++		construct->constructType = type;
++		construct->constructType->isConst = false;
++		construct->arguments.push_back(std::move(value));
++		std::move(rest.begin(), rest.end(), std::back_inserter(construct->arguments));
++		measure(*construct);
++		return construct;
++	}
+ 	expect(TokenKind::RParen, "to close a member initialiser");
+ 	return value;
+ }
 diff --git a/src/parser/templates_class.cpp b/src/parser/templates_class.cpp
 index e5bd51f5f3031c9e2c5b744acb8adb9af8994a13..b8c5c04366bd7c044d04ab79f81479b624b86194 100644
 --- a/src/parser/templates_class.cpp
@@ -3411,6 +3510,755 @@ index 9b19e6ed6f92924bc04ec58fb92d8941f6398d88..90f2125a15cb1121662fc3f02d7a79af
  	void applyPragma(pp::Cursor* cursor, std::string_view first, const std::string& arguments, const pp::Loc& at);
  	bool evaluateCondition(pp::Cursor& cursor, const std::vector<Token>& line, const pp::Loc& at);
  	void requireNoExtra(const std::vector<Token>& line, size_t used, const char* directive,
+diff --git a/src/reference_members.cpp b/src/reference_members.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4cc1410ccdba40066316a6390afa774399eb25e
+--- /dev/null
++++ b/src/reference_members.cpp
+@@ -0,0 +1,713 @@
++#include "reference_members.h"
++
++#include "layout.h"
++
++#include <algorithm>
++#include <map>
++#include <set>
++
++namespace mslc {
++namespace {
++
++// The variable each reference member of an object names, by the member's name; "&x" for a pointer to the variable x. A member
++// that is not bound has none.
++using Names = std::map<std::string, std::string>;
++
++struct Object {
++	const StructDecl* type = nullptr;
++	Names names;
++};
++
++// The objects with reference members in scope.
++using Scope = std::map<std::string, Object>;
++
++struct Holder {
++	std::vector<StructField> fields; // all of them, as declared
++	std::vector<StructField> references;
++	// Per constructor, the index of the parameter that each member is bound to.
++	std::vector<std::pair<const FunctionDecl*, std::map<std::string, size_t>>> constructors;
++
++	const StructField* reference(const std::string& name) const {
++		const auto found = std::find_if(references.begin(), references.end(),
++			[&](const StructField& field) { return field.name == name; });
++		return found == references.end() ? nullptr : &*found;
++	}
++};
++
++ExpressionPtr identifier(const std::string& name, size_t line) {
++	auto expression = std::make_unique<Expression>();
++	expression->kind = ExpressionKind::Identifier;
++	expression->name = name;
++	expression->line = line;
++	return expression;
++}
++
++ExpressionPtr place(const std::string& name, size_t line) {
++	if (name[0] != '&') {
++		return identifier(name, line);
++	}
++	auto address = std::make_unique<Expression>();
++	address->kind = ExpressionKind::Unary;
++	address->unaryOperator = UnaryOperator::AddressOf;
++	address->line = line;
++	address->left = identifier(name.substr(1), line);
++	address->height = 2;
++	return address;
++}
++
++bool sameReferent(const Type& a, const Type& b) {
++	if (a.resource != ResourceKind::None || b.resource != ResourceKind::None) {
++		return a.resource == b.resource && a.isPointer == b.isPointer && a.arrayLength == b.arrayLength
++			&& typeName(a) == typeName(b);
++	}
++	return a.isPointer == b.isPointer && a.scalar == b.scalar && std::max(a.vectorWidth, 1u) == std::max(b.vectorWidth, 1u)
++		&& a.matrixColumns == b.matrixColumns && a.namedType == b.namedType && a.enumName == b.enumName
++		&& a.isPacked == b.isPacked && a.isAtomic == b.isAtomic && a.addressSpace == b.addressSpace
++		&& a.arrayLength == b.arrayLength && a.innerArrayLengths == b.innerArrayLengths && a.isStdArray == b.isStdArray;
++}
++
++bool isPointerToLocal(const Type& type) {
++	return type.isPointer && !type.arrayLength && type.resource == ResourceKind::None
++		&& (type.addressSpace == AddressSpace::Thread || type.addressSpace == AddressSpace::Threadgroup);
++}
++
++bool isTextureOrSampler(const Type& type) {
++	return type.resource != ResourceKind::None && !type.isPointer && (!type.arrayLength || type.isStdArray);
++}
++
++// The assignment, ++ or -- of a name.
++bool changes(const Expression& expression) {
++	return expression.kind == ExpressionKind::Assign || (expression.kind == ExpressionKind::Unary
++		&& (expression.unaryOperator == UnaryOperator::PreIncrement || expression.unaryOperator == UnaryOperator::PreDecrement
++			|| expression.unaryOperator == UnaryOperator::PostIncrement || expression.unaryOperator == UnaryOperator::PostDecrement));
++}
++
++class Resolver {
++public:
++	explicit Resolver(TranslationUnit& unit) : _unit(unit) {}
++
++	void run() {
++		for (StructDecl& decl: _unit.structs) {
++			// A struct without a constructor that has pointers or textures is unpackResourceStructs'.
++			const bool built = !decl.unionCount && !decl.lambda && std::any_of(_unit.helpers.begin(), _unit.helpers.end(),
++				[&](const FunctionDecl& helper) {
++					return helper.isConstructor && !helper.isImplicitConstructor && helper.returnType.namedType == decl.name;
++				});
++			const bool names = std::any_of(decl.fields.begin(), decl.fields.end(), [&](const StructField& field) {
++				return field.isReference || (built && isPointerToLocal(field.type));
++			});
++			if (!names) {
++				continue;
++			}
++			Holder holder;
++			holder.fields = decl.fields;
++			std::vector<StructField> kept;
++			for (StructField& field: decl.fields) {
++				(field.isReference || isPointerToLocal(field.type) || isTextureOrSampler(field.type) ? holder.references : kept)
++					.push_back(std::move(field));
++			}
++			decl.fields = std::move(kept);
++			_holders.emplace(decl.name, std::move(holder));
++		}
++		if (_holders.empty()) {
++			return;
++		}
++		refuseHeldElsewhere();
++		for (FunctionDecl& helper: _unit.helpers) {
++			if (helper.isConstructor && !helper.isDeleted && holderOf(helper.returnType)) {
++				readConstructor(helper);
++			}
++		}
++		for (FunctionDecl& helper: _unit.helpers) {
++			rewrite(helper);
++		}
++		for (FunctionDecl& function: _unit.functions) {
++			rewrite(function);
++		}
++	}
++
++private:
++	Holder* holderOf(const Type& type) {
++		const auto found = _holders.find(type.namedType);
++		return found == _holders.end() ? nullptr : &found->second;
++	}
++
++	[[noreturn]] static void refuse(const std::string& type, const std::string& why) {
++		throw CompileError("the struct \"" + type + "\" has a member that is a reference, a thread or threadgroup pointer or a "
++			"texture, which mslc resolves while compiling; " + why + " is not lowered");
++	}
++
++	// Where an object could be reached without its name.
++	void refuseHeldElsewhere() {
++		for (const StructDecl& decl: _unit.structs) {
++			for (const StructField& field: decl.fields) {
++				if (holderOf(field.type)) {
++					refuse(field.type.namedType, "a member of that type (\"" + field.name + "\" of \"" + decl.name + "\")");
++				}
++			}
++		}
++		for (const FunctionTemplate& pattern: _unit.templates) {
++			if (_holders.count(pattern.memberOf)) {
++				refuse(pattern.memberOf, "a member function template of it");
++			}
++		}
++		for (const auto& entry: _holders) {
++			for (const FunctionDecl& helper: _unit.helpers) {
++				if (helper.name.rfind(entry.first + "::operator", 0) == 0) {
++					refuse(entry.first, "an operator of it");
++				}
++			}
++		}
++	}
++
++	static Type referredType(const Parameter& parameter) {
++		Type type = parameter.type;
++		if (parameter.referencedLength) {
++			type.isPointer = false;
++			type.arrayLength = parameter.referencedLength;
++		}
++		type.isPointer = type.isPointer && !parameter.atomicReference;
++		return type;
++	}
++
++	// "this", the initialisers in member order, the body, "return this": see Parser::finishConstructor.
++	void readConstructor(FunctionDecl& constructor) {
++		const std::string& type = constructor.returnType.namedType;
++		Holder& holder = *holderOf(constructor.returnType);
++		std::map<std::string, size_t> bound;
++		std::vector<StatementPtr>& children = constructor.body->children;
++		if (children.empty() || !children[0]->declaration || children[0]->declaration->name != "this"
++			|| children[0]->declaration->initializer) {
++			refuse(type, "a constructor that calls another one");
++		}
++		for (auto child = children.begin() + 1; child != children.end();) {
++			const Expression* assign = (*child)->expression.get();
++			if ((*child)->kind != StatementKind::ExpressionStatement || !assign || !assign->initialises) {
++				break;
++			}
++			const StructField* const member = holder.reference(assign->left->memberName);
++			if (!member) {
++				++child;
++				continue;
++			}
++			size_t index = constructor.parameters.size();
++			if (assign->right->kind == ExpressionKind::Identifier && !assign->right->fileScope) {
++				for (size_t i = 0; i < constructor.parameters.size(); ++i) {
++					const Parameter& parameter = constructor.parameters[i];
++					if (parameter.name == assign->right->name
++						&& (parameter.isReference || parameter.atomicReference || parameter.referencedLength) == member->isReference && sameReferent(referredType(parameter), member->type)
++						&& (member->type.isConst || !parameter.type.isConst)) {
++						index = i;
++					}
++				}
++			}
++			if (index == constructor.parameters.size()) {
++				refuse(type, "binding \"" + member->name + "\" to anything but a parameter of the constructor of the "
++					"same type");
++			}
++			bound.emplace(member->name, index);
++			child = children.erase(child);
++		}
++		holder.constructors.emplace_back(&constructor, std::move(bound));
++	}
++
++	void rewrite(FunctionDecl& function) {
++		_function = &function;
++		_declared.clear();
++		_changed.clear();
++		Scope scope;
++		std::vector<Parameter> parameters;
++		for (Parameter& parameter: function.parameters) {
++			++_declared[parameter.name];
++			parameters.push_back(std::move(parameter));
++			const Holder* const holder = holderOf(parameters.back().type);
++			if (!holder) {
++				continue;
++			}
++			const Parameter object = parameters.back();
++			const std::string& type = object.type.namedType;
++			if (!function.isHelper() || object.type.arrayLength || object.hasDefault
++				|| (object.type.addressSpace != AddressSpace::None && object.type.addressSpace != AddressSpace::Thread)) {
++				refuse(type, "a parameter of an entry point, an array of it, one with a default value or one in another "
++					"address space than thread");
++			}
++			Object& known = scope[object.name];
++			known.type = _unit.findStruct(type);
++			for (const StructField& field: holder->references) {
++				Parameter reference;
++				reference.name = object.name + "." + field.name;
++				reference.type = field.type;
++				// As Parser::parseParameter reads one.
++				if (field.isReference && field.type.arrayLength && !field.type.isStdArray) {
++					reference.referencedLength = *field.type.arrayLength;
++					reference.type.arrayLength.reset();
++					reference.type.isPointer = true;
++				} else if (field.isReference) {
++					reference.atomicReference = field.type.isAtomic;
++					reference.type.isPointer = field.type.isAtomic;
++					reference.isReference = !field.type.isAtomic;
++				} else if (isTextureOrSampler(field.type)) {
++					reference.type.addressSpace = AddressSpace::None;
++				}
++				known.names[field.name] = reference.name;
++				parameters.push_back(std::move(reference));
++			}
++		}
++		function.parameters = std::move(parameters);
++		if (!function.isConstructor && holderOf(function.returnType)) {
++			refuse(function.returnType.namedType, "returning it from a function");
++		}
++		if (!function.body || function.isDeleted) {
++			return;
++		}
++		countDeclarations(*function.body);
++		if (function.isConstructor && holderOf(function.returnType)) {
++			const Holder& holder = *holderOf(function.returnType);
++			Object& self = scope["this"];
++			self.type = _unit.findStruct(function.returnType.namedType);
++			std::vector<StatementPtr> aliases;
++			for (const auto& [constructor, bound]: holder.constructors) {
++				if (constructor != &function) {
++					continue;
++				}
++				for (const auto& [member, index]: bound) {
++					ExpressionPtr parameter = identifier(function.parameters[index].name, function.line);
++					self.names[member] = bind(parameter, *holder.reference(member), "this", false, aliases);
++				}
++			}
++			insert(function.body->children, 0, std::move(aliases));
++		}
++		walk(*function.body, scope);
++	}
++
++	static void insert(std::vector<StatementPtr>& children, size_t at, std::vector<StatementPtr> added) {
++		children.insert(children.begin() + at, std::make_move_iterator(added.begin()), std::make_move_iterator(added.end()));
++	}
++
++	// Collects the names that the function gives another value.
++	void findChanged(const Expression* expression) {
++		if (!expression) {
++			return;
++		}
++		if (changes(*expression) && expression->left && expression->left->kind == ExpressionKind::Identifier) {
++			_changed.insert(expression->left->name);
++		}
++		findChanged(expression->left.get());
++		findChanged(expression->right.get());
++		for (const ExpressionPtr& argument: expression->arguments) {
++			findChanged(argument.get());
++		}
++		for (const InitializerElement& element: expression->elements) {
++			findChanged(element.value.get());
++		}
++	}
++
++	// ... and counts the declarations of each.
++	void countDeclarations(const Statement& statement) {
++		for (const ExpressionPtr* part: { &statement.expression, &statement.forCondition, &statement.forIncrement,
++				&statement.whileCondition }) {
++			findChanged(part->get());
++		}
++		for (const auto* declaration: { &statement.declaration, &statement.forInitializer }) {
++			if (*declaration) {
++				findChanged((*declaration)->initializer.get());
++				++_declared[(*declaration)->name];
++				for (const std::string& name: (*declaration)->bindings) {
++					++_declared[name];
++				}
++			}
++		}
++		for (const StatementPtr& child: statement.children) {
++			countDeclarations(*child);
++		}
++		for (const StatementPtr* part: { &statement.thenBranch, &statement.elseBranch, &statement.forBody, &statement.whileBody }) {
++			if (*part) {
++				countDeclarations(**part);
++			}
++		}
++		for (const StatementPtr& child: statement.switchPreamble) {
++			countDeclarations(*child);
++		}
++		for (const SwitchCase& branch: statement.switchCases) {
++			for (const StatementPtr& child: branch.body) {
++				countDeclarations(*child);
++			}
++		}
++	}
++
++	void walk(std::vector<StatementPtr>& children, Scope& scope) {
++		for (size_t i = 0; i < children.size(); ++i) {
++			std::vector<StatementPtr> aliases;
++			if (children[i]->kind == StatementKind::DeclarationStatement && children[i]->declaration) {
++				declare(*children[i]->declaration, scope, aliases);
++			} else {
++				walk(*children[i], scope);
++			}
++			const size_t added = aliases.size();
++			insert(children, i, std::move(aliases));
++			i += added;
++		}
++	}
++
++	void walk(Statement& statement, Scope scope) {
++		std::vector<StatementPtr> aliases;
++		if (statement.declaration) {
++			declare(*statement.declaration, scope, aliases);
++		}
++		if (statement.forInitializer) {
++			declare(*statement.forInitializer, scope, aliases);
++		}
++		if (!aliases.empty()) {
++			refuse("", "making an object of it in a statement of its own, from something that is not a variable,");
++		}
++		const bool returnsBuilt = statement.kind == StatementKind::Return && _function->isConstructor && statement.expression
++			&& statement.expression->kind == ExpressionKind::Identifier && statement.expression->name == "this";
++		if (!returnsBuilt) {
++			rewrite(statement.expression, scope);
++		}
++		for (ExpressionPtr* part: { &statement.assertCondition, &statement.forCondition, &statement.forIncrement,
++				&statement.whileCondition }) {
++			rewrite(*part, scope);
++		}
++		walk(statement.children, scope);
++		for (StatementPtr* part: { &statement.thenBranch, &statement.elseBranch, &statement.forBody, &statement.whileBody }) {
++			if (*part) {
++				walk(**part, scope);
++			}
++		}
++		walk(statement.switchPreamble, scope);
++		// A declaration under one label is in scope under the next.
++		for (SwitchCase& branch: statement.switchCases) {
++			rewrite(branch.value, scope);
++			walk(branch.body, scope);
++		}
++	}
++
++	// The object an expression names: x, &x, *x. Null for anything else.
++	static const Object* objectNamed(const Expression* expression, const Scope& scope) {
++		while (expression && ((expression->kind == ExpressionKind::Unary && expression->unaryOperator == UnaryOperator::AddressOf)
++			|| expression->isDereference)) {
++			expression = expression->left.get();
++		}
++		if (!expression || expression->kind != ExpressionKind::Identifier || expression->fileScope) {
++			return nullptr;
++		}
++		const auto found = scope.find(expression->name);
++		return found == scope.end() ? nullptr : &found->second;
++	}
++
++	// The name of what a reference member is bound to: that of the variable itself, or of a local reference to the place.
++	std::string bind(ExpressionPtr& place, const StructField& field, const std::string& object, bool checkType,
++		std::vector<StatementPtr>& aliases) {
++		if (!field.isReference && place->kind == ExpressionKind::Identifier && _changed.count(place->name)) {
++			throw CompileError("\"" + field.name + "\" is bound to \"" + place->name + "\", which the function changes; that "
++				"is not lowered for a struct member that is a pointer or a texture");
++		}
++		const bool array = field.isReference && field.type.arrayLength && !field.type.isStdArray;
++		const bool address = !field.isReference && place->kind == ExpressionKind::Unary
++			&& place->unaryOperator == UnaryOperator::AddressOf;
++		const Expression& variable = address ? *place->left : *place;
++		if (variable.kind == ExpressionKind::Identifier && !variable.fileScope && (!checkType || array)) {
++			const std::string& name = variable.name;
++			const bool global = std::any_of(_unit.globals.begin(), _unit.globals.end(),
++				[&](const VariableDeclaration& other) { return other.name == name; });
++			const auto found = _declared.find(name);
++			// A name with a dot is a hidden parameter or an alias, which nothing in the source hides.
++			if (name.find('.') != std::string::npos || (found == _declared.end() ? 0u : found->second) <= (global ? 0u : 1u)) {
++				return (address ? "&" : "") + name;
++			}
++		}
++		if (field.isReference ? field.type.isAtomic || array : !field.type.isPointer || field.type.isAtomic) {
++			throw CompileError("the member \"" + field.name + "\" is bound to an atomic, a texture or an array that is not a variable with "
++				"a name of its own, which is not lowered");
++		}
++		auto alias = std::make_unique<Statement>();
++		alias->kind = StatementKind::DeclarationStatement;
++		alias->line = place->line;
++		alias->declaration.emplace();
++		alias->declaration->type = field.type;
++		alias->declaration->name = object + "." + field.name + "." + std::to_string(_aliases++);
++		alias->declaration->isReference = field.isReference;
++		const std::string name = alias->declaration->name;
++		const size_t line = place->line;
++		alias->declaration->initializer = std::move(place);
++		place = identifier(name, line);
++		aliases.push_back(std::move(alias));
++		return name;
++	}
++
++	void declare(VariableDeclaration& declaration, Scope& scope, std::vector<StatementPtr>& aliases) {
++		for (ExpressionPtr& length: declaration.deferredLengths) {
++			rewrite(length, scope);
++		}
++		Expression* const value = declaration.initializer.get();
++		const Object* source = objectNamed(value, scope);
++		const Holder* holder = holderOf(declaration.type);
++		std::string type = declaration.type.namedType;
++		if (!holder && declaration.type.isAuto) {
++			type = source ? source->type->name : value && value->constructType ? value->constructType->namedType : "";
++			const auto found = _holders.find(type);
++			holder = found == _holders.end() ? nullptr : &found->second;
++		}
++		if (!holder) {
++			rewrite(declaration.initializer, scope);
++			scope.erase(declaration.name);
++			for (const std::string& name: declaration.bindings) {
++				scope.erase(name);
++			}
++			return;
++		}
++		if (_function->isConstructor && declaration.name == "this") {
++			if (declaration.listedMembers) {
++				for (const StructField& field: holder->references) {
++					declaration.listedMembers->erase(field.name);
++				}
++			}
++			return;
++		}
++		if (declaration.type.arrayLength || declaration.type.isPointer || !declaration.bindings.empty()
++			|| (value && value->kind == ExpressionKind::Unary)
++			|| (declaration.type.addressSpace != AddressSpace::None && declaration.type.addressSpace != AddressSpace::Thread)) {
++			refuse(type, "an array of it, a pointer to it as a local, or one in another address space than thread");
++		}
++		Object object;
++		object.type = _unit.findStruct(type);
++		// "S y(x)" and "S y{x}" copy.
++		if (value && !source) {
++			const Expression* only = value->kind == ExpressionKind::Call && value->arguments.size() == 1 ? value->arguments[0].get()
++				: value->kind == ExpressionKind::InitList && value->elements.size() == 1 ? value->elements[0].value.get() : nullptr;
++			source = objectNamed(only, scope);
++			if (source && source->type == object.type) {
++				ExpressionPtr copied = value->kind == ExpressionKind::Call ? std::move(value->arguments[0])
++					: std::move(value->elements[0].value);
++				declaration.initializer = std::move(copied);
++			} else {
++				source = nullptr;
++			}
++		}
++		if (source) {
++			object.names = source->names;
++		} else if (value && value->kind == ExpressionKind::Call && value->constructorCall) {
++			bindArguments(*value, *holder, type, declaration.name, object.names, scope, aliases);
++		} else if (value && value->kind == ExpressionKind::InitList && !object.type->hasConstructors) {
++			bindElements(*value, *holder, type, declaration.name, object.names, scope, aliases);
++		} else if (value) {
++			refuse(type, "making one (\"" + declaration.name + "\") by anything but a constructor, a braced list or a copy");
++		}
++		scope[declaration.name] = std::move(object);
++	}
++
++	void bindArguments(Expression& call, const Holder& holder, const std::string& type, const std::string& object, Names& names,
++		const Scope& scope, std::vector<StatementPtr>& aliases) {
++		const size_t given = call.arguments.size();
++		const std::map<std::string, size_t>* bound = nullptr;
++		for (const auto& [constructor, candidate]: holder.constructors) {
++			// Those that rewrite() has been through already have the parameters it adds, which only an object's have.
++			const std::vector<Parameter>& parameters = constructor->parameters;
++			if (std::any_of(parameters.begin(), parameters.end(), [&](const Parameter& each) { return holderOf(each.type); })) {
++				refuse(type, "a constructor that takes such an object beside others");
++			}
++			if (parameters.size() < given || (parameters.size() > given && !parameters[given].hasDefault)) {
++				continue;
++			}
++			if (bound && *bound != candidate) {
++				refuse(type, "constructors with as many parameters that bind its references to different ones");
++			}
++			bound = &candidate;
++		}
++		for (ExpressionPtr& argument: call.arguments) {
++			rewrite(argument, scope);
++		}
++		if (!bound) {
++			return; // no such constructor, which the emitter says
++		}
++		for (const auto& [member, index]: *bound) {
++			if (index >= given) {
++				refuse(type, "binding \"" + member + "\" to a default argument");
++			}
++			const StructField& field = *holder.reference(member);
++			// A thread reference to const also takes another type's value, by a temporary: a local reference is checked for it.
++			const bool converts = field.isReference && field.type.isConst && field.type.addressSpace != AddressSpace::Device
++				&& field.type.addressSpace != AddressSpace::Constant && field.type.addressSpace != AddressSpace::Threadgroup;
++			names[member] = bind(call.arguments[index], field, object, converts, aliases);
++		}
++	}
++
++	void bindElements(Expression& list, const Holder& holder, const std::string& type, const std::string& object, Names& names,
++		const Scope& scope, std::vector<StatementPtr>& aliases) {
++		std::vector<InitializerElement> kept;
++		size_t next = 0;
++		for (InitializerElement& element: list.elements) {
++			if (!element.fieldName.empty()) {
++				next = std::find_if(holder.fields.begin(), holder.fields.end(),
++					[&](const StructField& field) { return field.name == element.fieldName; }) - holder.fields.begin();
++			}
++			if (next >= holder.fields.size()) {
++				throw CompileError("the braced list of \"" + object + "\" has a value for no member of \"" + type + "\"");
++			}
++			const StructField& field = holder.fields[next++];
++			rewrite(element.value, scope);
++			if (field.isReference) {
++				if (element.value->kind == ExpressionKind::InitList) {
++					refuse(type, "binding \"" + field.name + "\" to a braced list");
++				}
++				names[field.name] = bind(element.value, field, object, true, aliases);
++				continue;
++			}
++			// Without its own braces an array or a struct would take several values.
++			if ((field.type.arrayLength || (!field.type.namedType.empty() && !field.type.isPointer))
++				&& element.value->kind != ExpressionKind::InitList && element.value->kind != ExpressionKind::Identifier) {
++				refuse(type, "a value for \"" + field.name + "\" in a braced list that is neither a variable nor in braces");
++			}
++			kept.push_back(std::move(element));
++		}
++		list.elements = std::move(kept);
++	}
++
++	// The variables an object's references name, as the arguments that follow it.
++	std::vector<ExpressionPtr> referenceArguments(const Object& object, size_t line) {
++		std::vector<ExpressionPtr> arguments;
++		for (const StructField& field: _holders.at(object.type->name).references) {
++			const auto found = object.names.find(field.name);
++			if (found == object.names.end()) {
++				throw CompileError("the member \"" + field.name + "\" of a \"" + object.type->name + "\" is never bound");
++			}
++			arguments.push_back(place(found->second, line));
++		}
++		return arguments;
++	}
++
++	void rewrite(ExpressionPtr& expression, const Scope& scope) {
++		if (!expression) {
++			return;
++		}
++		const Expression* const target = changes(*expression) || (expression->kind == ExpressionKind::Unary
++			&& expression->unaryOperator == UnaryOperator::AddressOf) ? expression->left.get() : nullptr;
++		if (target && target->kind == ExpressionKind::Member) {
++			const Object* const object = objectNamed(target->left.get(), scope);
++			const StructField* const field = object ? _holders.at(object->type->name).reference(target->memberName) : nullptr;
++			if (field && !field->isReference) {
++				refuse(object->type->name, "changing \"" + field->name + "\" or taking its address");
++			}
++		}
++		if (expression->kind == ExpressionKind::Member) {
++			if (const Object* object = objectNamed(expression->left.get(), scope)) {
++				if (_holders.at(object->type->name).reference(expression->memberName)) {
++					const auto found = object->names.find(expression->memberName);
++					if (found == object->names.end()) {
++						throw CompileError("the member \"" + expression->memberName + "\" of a \"" + object->type->name
++							+ "\" is never bound");
++					}
++					expression = place(found->second, expression->line);
++				}
++				return;
++			}
++		}
++		// The size of what a reference member names, or of an element of it: the emitter would see a parameter.
++		if (expression->kind == ExpressionKind::Sizeof) {
++			const Expression* operand = expression->left.get();
++			const bool element = operand->kind == ExpressionKind::Index && !operand->isDereference;
++			operand = element ? operand->left.get() : operand;
++			const Object* const object = operand->kind == ExpressionKind::Member ? objectNamed(operand->left.get(), scope) : nullptr;
++			const StructField* const field = object ? _holders.at(object->type->name).reference(operand->memberName) : nullptr;
++			if (field && field->isReference && (!element || field->type.arrayLength)) {
++				Type type = field->type;
++				if (element) {
++					type.dropOuterDimension();
++				}
++				auto size = std::make_unique<Expression>();
++				size->kind = ExpressionKind::IntLiteral;
++				size->intKind = ScalarKind::ULong;
++				size->isSizeof = true;
++				size->intValue = sizeofType(type, _unit);
++				size->line = expression->line;
++				expression = std::move(size);
++				return;
++			}
++		}
++		if (expression->kind == ExpressionKind::Call) {
++			rewriteCall(*expression, scope);
++			return;
++		}
++		if ((expression->kind == ExpressionKind::InitList || expression->kind == ExpressionKind::Construct)
++			&& expression->constructType && holderOf(*expression->constructType)) {
++			refuse(expression->constructType->namedType, "an object of it without a name");
++		}
++		if (const Object* object = objectNamed(expression.get(), scope)) {
++			refuse(object->type->name, "an object of it (\"" + objectName(*expression) + "\") used as a whole, other than as an "
++				"argument or to make a copy,");
++		}
++		rewrite(expression->left, scope);
++		rewrite(expression->right, scope);
++		for (ExpressionPtr& argument: expression->arguments) {
++			rewrite(argument, scope);
++		}
++		for (InitializerElement& element: expression->elements) {
++			rewrite(element.value, scope);
++		}
++	}
++
++	static std::string objectName(const Expression& expression) {
++		return expression.kind == ExpressionKind::Identifier ? expression.name : objectName(*expression.left);
++	}
++
++	void rewriteCall(Expression& call, const Scope& scope) {
++		if (call.constructorCall && call.constructType && holderOf(*call.constructType)) {
++			refuse(call.constructType->namedType, "an object of it without a name");
++		}
++		std::vector<ExpressionPtr> arguments;
++		const Object* const receiver = call.left && call.left->kind == ExpressionKind::Member
++			? objectNamed(call.left->left.get(), scope) : nullptr;
++		if (receiver) {
++			const std::string name = receiver->type->name + "::" + call.left->memberName;
++			bool onObject = false;
++			bool onNone = false;
++			for (const FunctionDecl& helper: _unit.helpers) {
++				if (helper.name == name) {
++					(!helper.parameters.empty() && helper.parameters[0].name == "this" ? onObject : onNone) = true;
++				}
++			}
++			if (onObject && onNone) {
++				refuse(receiver->type->name, "a static member function with the name of another (\"" + name + "\")");
++			}
++			if (onObject) {
++				arguments = referenceArguments(*receiver, call.line);
++			}
++		} else {
++			rewrite(call.left, scope);
++		}
++		for (ExpressionPtr& argument: call.arguments) {
++			const Object* const object = objectNamed(argument.get(), scope);
++			if (!object) {
++				rewrite(argument, scope);
++				arguments.push_back(std::move(argument));
++				continue;
++			}
++			if (call.left->kind == ExpressionKind::Identifier && _unit.functionTemplates.count(call.left->name)) {
++				refuse(object->type->name, "an object of it passed to a function template");
++			}
++			arguments.push_back(std::move(argument));
++			for (ExpressionPtr& reference: referenceArguments(*object, call.line)) {
++				arguments.push_back(std::move(reference));
++			}
++		}
++		call.arguments = std::move(arguments);
++	}
++
++	TranslationUnit& _unit;
++	std::map<std::string, Holder> _holders;
++	const FunctionDecl* _function = nullptr;
++	// How often the function declares each name.
++	std::map<std::string, unsigned> _declared;
++	// The names it gives another value.
++	std::set<std::string> _changed;
++	size_t _aliases = 0;
++};
++
++}
++
++void resolveReferenceMembers(TranslationUnit& unit) {
++	Resolver(unit).run();
++}
++
++}
+diff --git a/src/reference_members.h b/src/reference_members.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d49928d0e06f9be305f1db85495985a97516949e
+--- /dev/null
++++ b/src/reference_members.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include "ast.h"
++
++namespace mslc {
++
++// Takes the members that are references out of structs, as GravityMark (Tellusim's shader translator) writes them:
++//
++//     struct Main {
++//         constant Params &params;
++//         threadgroup uint &sum;
++//         uint half() { return params.count / 2; }
++//         Main(constant Params &p, threadgroup uint &s) : params(p), sum(s) { sum = half(); }
++//     };
++//
++// A reference is bound once, where its object is made, so what it names is known while compiling. The member goes, x.params
++// becomes the variable x was made with, and each function that takes an object, member functions included, gets a reference
++// parameter per such member behind the object. A use that would need the reference at run time is refused.
++//
++// The thread and threadgroup pointers of a struct with constructors, and the textures and samplers beside them, go the same
++// way: no value holds one. They could be changed later, unlike a reference, and that is refused.
++void resolveReferenceMembers(TranslationUnit& unit);
++
++}
 diff --git a/src/sema.h b/src/sema.h
 index 9a4e2d5cd74df226e08c2e648c81a4643f096273..d83438a4b1ad55da6f2b40af7282d9d415484cc4 100644
 --- a/src/sema.h
@@ -3520,10 +4368,29 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  	}
  	std::map<std::string, Named> buffers;
 diff --git a/src/sema/array_pointers.cpp b/src/sema/array_pointers.cpp
-index 8149806d845811ab72e01e6e7ba22a87e2b49bd5..c581baa91116f17c1db725b3f81bbb2913cddd12 100644
+index 8149806d845811ab72e01e6e7ba22a87e2b49bd5..d01650dc32a97932c1b0556ea35826f0c6bfef67 100644
 --- a/src/sema/array_pointers.cpp
 +++ b/src/sema/array_pointers.cpp
-@@ -148,7 +148,7 @@ bool Emitter::keepsPointerArgument(const Expression& call, const Expression& arg
+@@ -140,15 +140,24 @@ const Binding* Emitter::arrayPointerBinding(const Expression& expression) const
+ // A pointer argument of a helper or atomic call stays as written: the callee reads its array and offset
+ // itself. The rewrite and the scan that starts it have to agree, or emitExpression re-enters forever.
+ bool Emitter::keepsPointerArgument(const Expression& call, const Expression& argument) {
+-	return call.kind == ExpressionKind::Call && call.left->kind == ExpressionKind::Identifier
+-		&& (isAtomicFunction(builtinCalleeName(call.left->name)) || !helpersCalled(call).empty())
++	if (call.kind != ExpressionKind::Call) {
++		return false;
++	}
++	bool called = false;
++	if (call.left->kind == ExpressionKind::Identifier) {
++		called = isAtomicFunction(builtinCalleeName(call.left->name)) || !helpersCalled(call).empty();
++	} else if (call.left->kind == ExpressionKind::Member) {
++		const StructDecl* const owner = structOf(*call.left->left);
++		called = owner && !helpersNamed(owner->name + "::" + call.left->memberName).empty();
++	}
++	return called
+ 		&& arrayPointerValue(argument, true).has_value();
+ }
+ 
  bool Emitter::mentionsArrayPointer(const Expression& expression) {
  	if (expression.kind == ExpressionKind::Identifier && !expression.fileScope) {
  		const auto found = _bindings.find(expression.name);
@@ -3532,7 +4399,7 @@ index 8149806d845811ab72e01e6e7ba22a87e2b49bd5..c581baa91116f17c1db725b3f81bbb29
  	}
  	if (expression.left && mentionsArrayPointer(*expression.left)) return true;
  	if (expression.right && mentionsArrayPointer(*expression.right)) return true;
-@@ -172,6 +172,7 @@ std::optional<Emitter::ArrayPointerValue> Emitter::arrayPointerValue(const Expre
+@@ -172,6 +181,7 @@ std::optional<Emitter::ArrayPointerValue> Emitter::arrayPointerValue(const Expre
  			if (found == _bindings.end()) return std::nullopt;
  			const Binding& binding = found->second;
  			if (!binding.pointerBase.empty()) {
@@ -3540,7 +4407,7 @@ index 8149806d845811ab72e01e6e7ba22a87e2b49bd5..c581baa91116f17c1db725b3f81bbb29
  				return ArrayPointerValue { binding.pointerBase,
  					binding.pointerOffset.empty() ? nullptr : makeIdentifier(binding.pointerOffset, line),
  					binding.readOnly };
-@@ -351,7 +352,7 @@ ExpressionPtr Emitter::rewriteArrayPointers(const Expression& expression, bool d
+@@ -351,7 +361,7 @@ ExpressionPtr Emitter::rewriteArrayPointers(const Expression& expression, bool d
  		case ExpressionKind::Identifier:
  			if (!expression.fileScope) {
  				const auto found = _bindings.find(expression.name);
@@ -3549,7 +4416,7 @@ index 8149806d845811ab72e01e6e7ba22a87e2b49bd5..c581baa91116f17c1db725b3f81bbb29
  					throw CompileError("the pointer \"" + expression.name + "\" is used as a value, which is not "
  						"lowered: a thread or threadgroup pointer local can be indexed, dereferenced, stepped, "
  						"compared, passed to a helper and assigned a pointer into its own array, but not returned "
-@@ -593,6 +594,9 @@ const Expression* Emitter::lowerArrayPointers(const Expression& expression, bool
+@@ -593,6 +603,9 @@ const Expression* Emitter::lowerArrayPointers(const Expression& expression, bool
  // the pointer is two compile-time facts: the array it points into, fixed here, and an int offset variable that
  // moves. rewriteArrayPointers turns each use into an access on the array.
  void Emitter::declareArrayPointerLocal(const VariableDeclaration& declaration, const Type& declared) {
@@ -3560,7 +4427,7 @@ index 8149806d845811ab72e01e6e7ba22a87e2b49bd5..c581baa91116f17c1db725b3f81bbb29
  	if (declared.arrayLength || !declared.innerArrayLengths.empty()) {
  		throw CompileError("an array of pointers (" + quoted + ") is not lowered yet");
 diff --git a/src/sema/atomics_calls.cpp b/src/sema/atomics_calls.cpp
-index 8f808fc0eabbf1c725d1e40449f90addaae9f40f..f58168364bc6f9ac9ded4c2e7591872fe370c128 100644
+index 8f808fc0eabbf1c725d1e40449f90addaae9f40f..8578ba99d1a0aab588fedbd6c0ca41b1d364655e 100644
 --- a/src/sema/atomics_calls.cpp
 +++ b/src/sema/atomics_calls.cpp
 @@ -1085,6 +1085,69 @@ Id Emitter::emitMatrixCall(const Expression& expression, const std::string& name
@@ -3633,7 +4500,20 @@ index 8f808fc0eabbf1c725d1e40449f90addaae9f40f..f58168364bc6f9ac9ded4c2e7591872f
  // The helper a call names. A call through "." is a member function when the
  // receiver is a struct value, and then receiver is the expression to be passed
  // first.
-@@ -1235,11 +1298,15 @@ Emitter::HelperFunction* Emitter::findHelper(const Expression& call, const Expre
+@@ -1112,6 +1175,12 @@ Emitter::HelperFunction* Emitter::findHelper(const Expression& call, const Expre
+ 			|| (std::none_of(_helpers.begin(), _helpers.end(), isMember) && !templateNamed)) {
+ 			return nullptr;
+ 		}
++		// A texture that is a member, or that a member points at, has no value to look a method up by.
++		if (!texture) {
++			if (const auto held = peekResource(*member.left); held && held->binding.pointeeMsl.isTexture()) {
++				return nullptr;
++			}
++		}
+ 
+ 		// A local names its struct, so the receiver is evaluated as the first
+ 		// argument is; any other receiver is evaluated to learn what it is.
+@@ -1235,11 +1304,15 @@ Emitter::HelperFunction* Emitter::findHelper(const Expression& call, const Expre
  		}
  		return chosen;
  	}
@@ -3892,7 +4772,7 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..b2f0070f2921061b6919d73cf5c9a861
  			const std::string* sourceName = _types.structNameOf(_builder.typeOf(*values[0]), nullptr);
  			if (sourceName && *sourceName == target.namedType) {
 diff --git a/src/sema/convert.cpp b/src/sema/convert.cpp
-index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..a1ad7ae7837294f5cb8cf9e8e1b1a662fa8721ad 100644
+index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..48224e419f7e293e677031b36822b1afa51ae51e 100644
 --- a/src/sema/convert.cpp
 +++ b/src/sema/convert.cpp
 @@ -12,6 +12,9 @@ Id Emitter::constantU64(uint64_t value) {
@@ -3949,18 +4829,22 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..a1ad7ae7837294f5cb8cf9e8e1b1a662
  			&& (_types.arrayElement(from.declared[i]) != InvalidId || isByteStorage(from.declared[i]) || isByteStorage(to.declared[i]))) {
  			member = convert(member, from.declared[i], to.declared[i]);
  		} else if (from.declared[i] != to.declared[i] && _types.structForm(from.declared[i], memberForm)) {
-@@ -430,10 +449,98 @@ void Emitter::refusePixel(Id type) {
+@@ -430,10 +449,116 @@ void Emitter::refusePixel(Id type) {
  	}
  }
  
 +const std::string* Emitter::convertibleStruct(Id type) const {
 +	const std::string* name = _hasConversions ? _types.structNameOf(type, nullptr) : nullptr;
-+	return name && !memberTemplatesOf(*name, kConversionOperator).empty() ? name : nullptr;
++	return name && hasConversion(*name) ? name : nullptr;
++}
++
++bool Emitter::hasConversion(const std::string& structName) const {
++	return _conversionOperators.count(structName) || !memberTemplatesOf(structName, kConversionOperator).empty();
 +}
 +
 +bool Emitter::convertsByOperator(const Expression& list) const {
 +	return _hasConversions && list.kind == ExpressionKind::InitList && list.constructType && !list.constructType->arrayLength
-+		&& !list.constructType->isPointer && !memberTemplatesOf(list.constructType->namedType, kConversionOperator).empty();
++		&& !list.constructType->isPointer && hasConversion(list.constructType->namedType);
 +}
 +
 +std::optional<Type> Emitter::valueTypeOf(Id type) const {
@@ -4001,11 +4885,23 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..a1ad7ae7837294f5cb8cf9e8e1b1a662
 +		return std::nullopt;
 +	}
 +	const std::vector<const FunctionTemplate*> operators = memberTemplatesOf(*name, kConversionOperator);
-+	if (!target || operators.size() != 1) {
++	const auto plain = _conversionOperators.find(*name);
++	if (plain != _conversionOperators.end()) {
++		// The operator's own type is what the value becomes; a scalar then converts on as any scalar does.
++		const Id result = declaredTypeOf(plain->second->returnType);
++		const bool scalar = _types.scalarKindOf(result).has_value();
++		if (!operators.empty()) {
++			throw CompileError("the conversion of a \"" + *name + "\", which has a conversion operator and a template of one, "
++				"is not lowered");
++		}
++		if (result != toType && !(scalar && (_types.scalarKindOf(toType) || _types.vectorWidth(toType) > 1))) {
++			throw CompileError("no viable conversion from \"" + *name + "\": its conversion operator gives another type");
++		}
++	} else if (!target || operators.size() != 1) {
 +		throw CompileError("the conversion of a \"" + *name + "\" by its templated conversion operator is not lowered here: "
 +			+ (target ? "it has several" : "the type it converts to is not one a value has"));
 +	}
-+	if (operators.front()->rvalueOnly && _placeValues.count(value)) {
++	if (!operators.empty() && operators.front()->rvalueOnly && _placeValues.count(value)) {
 +		throw CompileError("no viable conversion from \"" + *name + "\": its conversion operator has \"&&\" and takes a "
 +			"temporary only");
 +	}
@@ -4023,10 +4919,12 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..a1ad7ae7837294f5cb8cf9e8e1b1a662
 +	call->left->kind = ExpressionKind::Member;
 +	call->left->line = call->line;
 +	call->left->memberName = kConversionOperator;
-+	call->left->hasTemplateArguments = true;
-+	TemplateArgument argument;
-+	argument.type = *target;
-+	call->left->templateArguments.push_back(std::move(argument));
++	if (!operators.empty()) {
++		call->left->hasTemplateArguments = true;
++		TemplateArgument argument;
++		argument.type = *target;
++		call->left->templateArguments.push_back(std::move(argument));
++	}
 +	call->left->left = std::make_unique<Expression>();
 +	call->left->left->kind = ExpressionKind::Identifier;
 +	call->left->left->line = call->line;
@@ -4048,7 +4946,7 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..a1ad7ae7837294f5cb8cf9e8e1b1a662
  
  	// The bytes of an unaligned member and its value: a scalar is one slot, a vector an array of one per component.
  	if (_types.byteSlotBytes(fromType) != 0) {
-@@ -728,6 +835,11 @@ Id Emitter::emitIdentifier(const Expression& expression) {
+@@ -728,6 +853,11 @@ Id Emitter::emitIdentifier(const Expression& expression) {
  			"use atomic_load_explicit");
  	}
  
@@ -4061,7 +4959,7 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..a1ad7ae7837294f5cb8cf9e8e1b1a662
  		throw CompileError("the pointer \"" + expression.name + "\" is used as a value (a copy, a "
  			"comparison or an arithmetic result kept in a local); mslc does not lower pointer "
 diff --git a/src/sema/emitter.h b/src/sema/emitter.h
-index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebed658984f 100644
+index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..b302a1619e11c861910c109295e00f8c4ed25b4a 100644
 --- a/src/sema/emitter.h
 +++ b/src/sema/emitter.h
 @@ -39,6 +39,10 @@ class Emitter {
@@ -4147,7 +5045,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  		// For a parameter that is a reference to an argument buffer struct, what the caller names (null for any
  		// other): the helper is emitted once per list of descriptors, and takes the address if it needs it.
  		std::vector<std::shared_ptr<ArgumentReference>> argumentReferences;
-@@ -413,6 +451,7 @@ public:
+@@ -413,10 +451,18 @@ public:
  		for (const FunctionTemplate& declaration: unit.templates) {
  			_templateIndex.emplace(&declaration, _templateIndex.size());
  			_templatesByName[declaration.name].push_back(&declaration);
@@ -4155,7 +5053,18 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  			if (!declaration.memberOf.empty()) {
  				_memberTemplateNames.insert(declaration.name.substr(declaration.name.rfind("::") + 2));
  			}
-@@ -533,6 +572,22 @@ uint32_t descriptorSet() const {
+ 		}
++		for (const FunctionDecl& helper: unit.helpers) {
++			const size_t tail = helper.name.rfind("::");
++			if (tail != std::string::npos && helper.name.compare(tail + 2, std::string::npos, kConversionOperator) == 0) {
++				_conversionOperators[helper.name.substr(0, tail)] = &helper;
++				_hasConversions = true;
++			}
++		}
+ 	}
+ 
+ 	std::string run();
+@@ -533,6 +579,22 @@ uint32_t descriptorSet() const {
  	void markNonUniform(Id id);
  	bool hasResourceArrays() const;
  	Binding resourceArrayElement(const Expression& index, const Binding& array);
@@ -4178,7 +5087,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  
  	// Argument buffers (docs/argument-buffers.md): a descriptor per texture and sampler member, and the other
  	// members read from the buffer's memory.
-@@ -590,6 +645,10 @@ uint32_t descriptorSet() const {
+@@ -590,6 +652,10 @@ uint32_t descriptorSet() const {
  		const auto& table = fileScope ? _fileScopeBound : _bindings;
  		const auto own = table.find(name);
  		if (own != table.end()) return &own->second;
@@ -4189,7 +5098,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  		const auto fileScopeSampler = _fileScopeSamplerBindings.find(name);
  		if (fileScopeSampler == _fileScopeSamplerBindings.end()) return nullptr;
  		if (_helper && _helper->body && !_samplerDependent.count(_helper)) {
-@@ -644,6 +703,11 @@ uint32_t descriptorSet() const {
+@@ -644,6 +710,11 @@ uint32_t descriptorSet() const {
  	std::optional<ResolvedResource> resourceCall(const Expression& call, unsigned depth);
  	const StructDecl* resourceStructOf(const Type& type, unsigned depth = 0);
  	Binding* resourceAggregate(const Expression& expression);
@@ -4201,7 +5110,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	bool assignResourceField(const Expression& left, const Expression& right, bool compound);
  	void declareResourceStruct(const VariableDeclaration& declaration, const StructDecl& decl);
  	void resourceStructLeaves(const Binding& aggregate, const std::string& path, std::vector<Id>& ids,
-@@ -667,6 +731,7 @@ uint32_t descriptorSet() const {
+@@ -667,6 +738,7 @@ uint32_t descriptorSet() const {
  	Id constantOffset(const Expression& expression, uint32_t width);
  	Id texelOffset(const Expression& expression, uint32_t width, const std::string& callName);
  	Id emitClampedRead(const Expression& call, const Binding& texture, const Binding& sampler);
@@ -4209,7 +5118,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	Id emitTexelFetch(const Binding& texture, Id coordinate, Id lod);
  	Id offsetMipLevel(const Binding& sampler, Id image, Id combined, Id coordinate, Id lod, Id bias, Id minLod,
  		Id gradientX, Id gradientY, bool implicit, bool levelZero, uint32_t dimensions, bool arrayed);
-@@ -694,7 +759,8 @@ uint32_t descriptorSet() const {
+@@ -694,7 +766,8 @@ uint32_t descriptorSet() const {
  	void loadStageInputs();
  	Id readStageVariable(const StageVariable& input);
  	StageVariable declareFragmentInput(const Type& type, ParameterAttributes::Builtin builtin,
@@ -4219,7 +5128,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	Id pixelCentre(Id fragCoord);
  	StageVariable declareFramebufferFetch(const Type& type, uint32_t index, const std::string& name,
  		const std::string& what);
-@@ -721,6 +787,7 @@ uint32_t descriptorSet() const {
+@@ -721,6 +794,7 @@ uint32_t descriptorSet() const {
  	void emitSwizzleStore(const Expression& target, const Expression& valueExpression,
  		std::optional<BinaryOperator> compound);
  	void emitVariableDeclaration(const VariableDeclaration& declaration, bool storageOnly = false);
@@ -4227,7 +5136,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	void emitValueDeclaration(const VariableDeclaration& declaration, const Type& type, Id deduced,
  		bool storageOnly);
  	void emitAutoDeclaration(const VariableDeclaration& declaration);
-@@ -744,6 +811,7 @@ uint32_t descriptorSet() const {
+@@ -744,6 +818,7 @@ uint32_t descriptorSet() const {
  	// so it exists in a kernel and nowhere else, and it takes no initialiser.
  	// A scalar and an array share this, so the two cannot drift apart.
  	void checkThreadgroupLocal(const VariableDeclaration& declaration);
@@ -4235,7 +5144,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	void beginBlock(Id label);
  	void terminate(uint16_t opcode, std::vector<uint32_t> operands);
  	void branchUnlessTerminated(Id label);
-@@ -833,6 +901,9 @@ uint32_t descriptorSet() const {
+@@ -833,6 +908,9 @@ uint32_t descriptorSet() const {
  	};
  	std::map<const Expression*, std::unique_ptr<OperatorCall>> _operatorCalls;
  	std::optional<bool> _declaresOperators;
@@ -4245,7 +5154,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	std::set<const Expression*> _operatorCallNodes;
  	const Type* operatorReturnType(const Expression& call);
  	bool receiverIsStructCall(const Expression& expression);
-@@ -1131,11 +1202,14 @@ uint32_t descriptorSet() const {
+@@ -1131,11 +1209,14 @@ uint32_t descriptorSet() const {
  	}
  	void linkageAttributes(Id function, const std::string& name, uint32_t type);
  	Id helperParameterType(const Type& type);
@@ -4261,7 +5170,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	static bool isThreadMemberAddress(const Parameter& parameter, const Expression& argument);
  	// The pointer value a device or constant pointer argument passes: the whole
  	// buffer its name binds, checked against the parameter's address space.
-@@ -1183,7 +1257,7 @@ uint32_t descriptorSet() const {
+@@ -1183,7 +1264,7 @@ uint32_t descriptorSet() const {
  	Id referenceArgument(const Expression& argument, const Parameter& parameter,
  		const std::string& function, size_t position, std::vector<std::pair<Id, Id>>& copyOuts, Id preAddress = InvalidId);
  	Id resourceArgument(const Expression& argument, const Parameter& parameter,
@@ -4270,7 +5179,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	Id resourcePointee(const Type& type, bool atomic = false);
  	Id emitTextureAtomic(const Expression& call, const Binding& texture);
  	void emitHelper(const HelperFunction& helper);
-@@ -1293,6 +1367,7 @@ uint32_t descriptorSet() const {
+@@ -1293,6 +1374,7 @@ uint32_t descriptorSet() const {
  		std::shared_ptr<InitPlan> group;
  	};
  	struct InitPlan {
@@ -4278,7 +5187,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  		const StructDecl* decl = nullptr;
  		std::vector<InitSlot> slots;
  	};
-@@ -1303,6 +1378,9 @@ uint32_t descriptorSet() const {
+@@ -1303,6 +1385,9 @@ uint32_t descriptorSet() const {
  	void planStructElements(const StructDecl& decl, const std::vector<InitializerElement>& elements,
  		size_t& cursor, std::vector<std::optional<Id>>& values, bool elided, InitPlan& plan,
  		std::vector<DroppedInit>& dropped);
@@ -4288,7 +5197,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
  	Id emitInitSlot(const Type& field, const InitSlot& slot, std::vector<std::optional<Id>>& values);
  	Id emitInitPlan(const Type& target, const InitPlan& plan, std::vector<std::optional<Id>>& values);
  	Id emitStructElements(const Type& target, const StructDecl& decl, const std::vector<InitializerElement>& elements,
-@@ -1318,6 +1396,20 @@ uint32_t descriptorSet() const {
+@@ -1318,6 +1403,23 @@ uint32_t descriptorSet() const {
  	Id loadFrom(Id pointer, Id pointeeType);
  	Id promotedTo(uint32_t components) const;
  	Id convert(Id value, Id fromType, Id toType);
@@ -4301,6 +5210,9 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..40c62c92b30e5767859ddd191930bebe
 +	// The MSL type of a value's type. Nothing for a type that no value conversion gives.
 +	std::optional<Type> valueTypeOf(Id type) const;
 +	bool _hasConversions = false;
++	// The structs with a conversion operator that is no template, and that operator.
++	std::map<std::string, const FunctionDecl*, std::less<>> _conversionOperators;
++	bool hasConversion(const std::string& structName) const;
 +	// The line of the last such struct value.
 +	size_t _conversionLine = 0;
 +	// The struct values that were read from a named place, which an operator with "&&" does not take.
@@ -4402,10 +5314,28 @@ index bd31f5d4598988fe97464eddbac8efe8449e7f73..cf36595008fb55284f6576a79af8a096
  		throw CompileError("struct \"" + decl.name + "\" is initialised with "
  			+ std::to_string(initializer.elements.size()) + " values, and it has "
 diff --git a/src/sema/globals_expr.cpp b/src/sema/globals_expr.cpp
-index 59593b0cf42267ed50b3fcce572da91241b41e4b..df2256ab9264c376262bddad43734165ca3a054d 100644
+index 59593b0cf42267ed50b3fcce572da91241b41e4b..5d89565505c022d911b7922c06e9a8fe1dcdf0a5 100644
 --- a/src/sema/globals_expr.cpp
 +++ b/src/sema/globals_expr.cpp
-@@ -245,6 +245,12 @@ Id Emitter::emitExpression(const Expression& expression) {
+@@ -163,6 +163,17 @@ static bool hasIndex(const Expression& left) {
+ 	return false;
+ }
+ 
++// Whether every index in an assignment's left operand is a literal.
++static bool hasConstantIndices(const Expression& left) {
++	for (const Expression* part = &left; part; part = part->left.get()) {
++		if (part->kind == ExpressionKind::Index
++			&& !(part->arguments.size() == 1 && part->arguments[0]->kind == ExpressionKind::IntLiteral)) {
++			return false;
++		}
++	}
++	return true;
++}
++
+ Id Emitter::emitExpression(const Expression& expression) {
+ 	if (expression.constantValue) {
+ 		return emitExpression(*expression.constantValue);
+@@ -245,10 +256,22 @@ Id Emitter::emitExpression(const Expression& expression) {
  				throw CompileError("an assignment whose left operand has a call, an increment or an assignment "
  					"in it cannot be used as a value yet; assign first, then use the variable");
  			}
@@ -4418,7 +5348,17 @@ index 59593b0cf42267ed50b3fcce572da91241b41e4b..df2256ab9264c376262bddad43734165
  			// An element, as a[a[0]] or a[k] with k changed on the right: its address, taken where the store
  			// takes it, is the place stored to.
  			if (hasIndex(*expression.left)) {
-@@ -271,6 +277,12 @@ Id Emitter::emitExpression(const Expression& expression) {
+ 				if (expression.left->kind == ExpressionKind::Member && !structOf(*expression.left->left)) {
++					// The components are stored apart, so there is no one address: the operand is read again where
++					// its indices are constants, which the store cannot change.
++					if (hasConstantIndices(*expression.left)) {
++						emitAssignment(*expression.left, *expression.right, expression.compoundOperator);
++						return emitExpression(*expression.left);
++					}
+ 					throw CompileError("an assignment to a swizzle of an element cannot be used as a value yet; "
+ 						"assign first, then use the element");
+ 				}
+@@ -271,6 +294,12 @@ Id Emitter::emitExpression(const Expression& expression) {
  	// used it as a value, which MSL does not allow.
  	throw CompileError("this expression cannot be used as a value");
  	}();
@@ -4431,7 +5371,7 @@ index 59593b0cf42267ed50b3fcce572da91241b41e4b..df2256ab9264c376262bddad43734165
  	if (expression.requireInteger) {
  		const Id type = _builder.typeOf(result);
  		if (type != _boolType && (_types.vectorWidth(type) != 1 || _types.bitWidth(type) == 0 || _types.isFloat(type))) {
-@@ -310,6 +322,18 @@ Id Emitter::emitStep(const Expression& expression, bool wantValue) {
+@@ -310,6 +339,18 @@ Id Emitter::emitStep(const Expression& expression, bool wantValue) {
  		emitAssignment(*expression.left, one, op);
  		return InvalidId;
  	}
@@ -4451,7 +5391,7 @@ index 59593b0cf42267ed50b3fcce572da91241b41e4b..df2256ab9264c376262bddad43734165
  		throw CompileError("the value of ++ or -- on a pointer is not lowered; step it as a statement");
  	}
 diff --git a/src/sema/helpers_call.cpp b/src/sema/helpers_call.cpp
-index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d686c571c 100644
+index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..2f193bac5366c6a2e6a3ee76cd2fbdf6b86403d9 100644
 --- a/src/sema/helpers_call.cpp
 +++ b/src/sema/helpers_call.cpp
 @@ -104,7 +104,7 @@ Emitter::OverloadArgument Emitter::classifyArgument(const Expression& expression
@@ -4822,7 +5762,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  				const std::optional<Type> type = argument.kind == ExpressionKind::Index
  					|| argument.kind == ExpressionKind::Member ? sizeofExpressionType(argument) : std::nullopt;
  				if (type && !type->isStdArray && type->arrayLength == parameter.referencedLength) {
-@@ -2651,13 +2768,20 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
+@@ -2651,13 +2768,22 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
  		if (isThreadMemberAddress(parameter, argument)) {
  			continue;  // emitHelperCall copies it in once the other arguments are evaluated.
  		}
@@ -4832,8 +5772,11 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
 +		}
  		const Binding* binding = findBinding(argument);
  		if (threadgroupArray) {
- 			if (!binding || binding->storageClass != storage) {
+-			if (!binding || binding->storageClass != storage) {
 -				throw CompileError(what + " has to name a threadgroup local array, since parameter \""
++			// The function is made for that variable. A local reference to a part of one is a place of this function only.
++			if (!binding || binding->storageClass != storage
++				|| std::find(_interface.begin(), _interface.end(), binding->id) == _interface.end()) {
 +				throw CompileError(what + " has to name a threadgroup variable, since parameter \""
  					+ parameter.name + "\" is a threadgroup reference");
  			}
@@ -4845,7 +5788,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  				throw CompileError(what + " is not the type of parameter \"" + parameter.name + "\"");
  			}
  			if (binding->readOnly && !parameter.type.isConst) {
-@@ -2722,6 +2846,11 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
+@@ -2722,6 +2848,11 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
  
  		lengths[first + i] = binding->pointeeMsl.arrayLength.value_or(0);
  		arrays[first + i] = binding->id;
@@ -4857,7 +5800,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  		// A module-scope variable is named by the helper itself, not passed to it.
  		if (threadgroup || constantArray) {
  			variables[first + i] = binding->id;
-@@ -2744,6 +2873,9 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
+@@ -2744,6 +2875,9 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
  	if (anyAtomicImage) {
  		key.insert(key.end(), atomicImages.begin(), atomicImages.end());
  	}
@@ -4867,7 +5810,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  	const auto slot = _pointerSpecialisations.try_emplace(std::make_pair(generic.definition, key));
  	if (slot.second) {
  		// A function of its own: nothing of what the generic one was typed with carries over.
-@@ -2752,11 +2884,15 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
+@@ -2752,11 +2886,15 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
  		if (anyAtomicImage) {
  			slot.first->second.atomicImages = atomicImages;
  		}
@@ -4883,7 +5826,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  		slot.first->second.argumentReferences = argumentReferences;
  	}
  	return slot.first->second;
-@@ -2768,6 +2904,27 @@ bool Emitter::isThreadMemberAddress(const Parameter& parameter, const Expression
+@@ -2768,6 +2906,27 @@ bool Emitter::isThreadMemberAddress(const Parameter& parameter, const Expression
  		&& argument.unaryOperator == UnaryOperator::AddressOf && argument.left->kind == ExpressionKind::Member;
  }
  
@@ -4911,7 +5854,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  std::optional<Emitter::ReadPlace> Emitter::stablePlace(const Expression& operand) {
  	const Expression& root = storeRoot(operand);
  	if (root.kind == ExpressionKind::Conditional) {
-@@ -3236,6 +3393,71 @@ void Emitter::saveEffects(ExpressionPtr& node, std::vector<std::string>& saved)
+@@ -3236,6 +3395,71 @@ void Emitter::saveEffects(ExpressionPtr& node, std::vector<std::string>& saved)
  	}
  }
  
@@ -4983,7 +5926,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  // An element, a member, or a reference local bound to one is passed through a
  // temporary copied back after the call, so a second reference argument naming
  // the same storage would have its write overwritten by the stale copy. Two
-@@ -3269,11 +3491,14 @@ void Emitter::rejectAliasedReferenceArguments(const Expression& call, const Func
+@@ -3269,11 +3493,14 @@ void Emitter::rejectAliasedReferenceArguments(const Expression& call, const Func
  	if (first && receiver && definition.parameters[0].isMutableReference()) {
  		consider(*receiver);
  	}
@@ -4998,7 +5941,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  		}
  	}
  
-@@ -3558,7 +3783,8 @@ void Emitter::rejectAliasedReferenceArguments(const Expression& call, const Func
+@@ -3558,7 +3785,8 @@ void Emitter::rejectAliasedReferenceArguments(const Expression& call, const Func
  		};
  		for (size_t i = 0; i < call.arguments.size(); ++i) {
  			const Parameter& parameter = definition.parameters[first + i];
@@ -5008,7 +5951,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  				continue;
  			}
  			std::set<std::string> names;
-@@ -3624,7 +3850,15 @@ void Emitter::rejectAliasedReferenceArguments(const Expression& call, const Func
+@@ -3624,7 +3852,15 @@ void Emitter::rejectAliasedReferenceArguments(const Expression& call, const Func
  				&& passed[i].rootExpr->fileScope == passed[j].rootExpr->fileScope) || sameBinding;
  			const bool viaAddress = (passed[i].temporary || passed[j].temporary)
  				&& ((bi && bi->isAddress) || (bj && bj->isAddress));
@@ -5025,7 +5968,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  			if (!apart && ((sameRoot && (passed[i].temporary || passed[j].temporary)) || viaAddress)) {
  				throw CompileError("the call to \"" + definition.name + "\" passes the same variable "
  					"through two reference parameters, one of them as a member or element, and the two "
-@@ -3729,7 +3963,19 @@ void Emitter::assignPointerMember(const Expression& left, const Expression& righ
+@@ -3729,7 +3965,19 @@ void Emitter::assignPointerMember(const Expression& left, const Expression& righ
  	const Type type = *pointerMemberType(left);
  	const std::string quoted = "the pointer member \"" + left.memberName + "\"";
  	if (compound) {
@@ -5046,7 +5989,7 @@ index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..4e54aa8ae8e64a6e1611a5cf68b37c6d
  	}
  	if (type.isPointerConst) {
  		throw CompileError("cannot assign to " + quoted + ", which is const");
-@@ -3746,8 +3992,8 @@ void Emitter::assignPointerMember(const Expression& left, const Expression& righ
+@@ -3746,8 +3994,8 @@ void Emitter::assignPointerMember(const Expression& left, const Expression& righ
  	Id value = bufferPointerArgument(right, parameter, "the value assigned to " + quoted);
  	Id slotType = InvalidId;
  	const Id address = emitMemberAddress(left, slotType);
@@ -6902,10 +7845,10 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
 +
  } // namespace mslc
 diff --git a/src/sema/resources_samplers.cpp b/src/sema/resources_samplers.cpp
-index 458bdfc437712199dc584cf0413fbbb205c62422..9195304c1e3dee99aeec7e153041fadffa1e833d 100644
+index 458bdfc437712199dc584cf0413fbbb205c62422..539907b7e8be88b51f5d9653dce9dd04f3f44cb6 100644
 --- a/src/sema/resources_samplers.cpp
 +++ b/src/sema/resources_samplers.cpp
-@@ -373,13 +373,14 @@ void Emitter::reserveThreadgroupLocal(const VariableDeclaration& declaration) {
+@@ -373,13 +373,16 @@ void Emitter::reserveThreadgroupLocal(const VariableDeclaration& declaration) {
  	// threadgroup scalar does.
  	if (type.addressSpace != AddressSpace::Threadgroup || type.isAuto || type.isPointer
  		|| type.resource != ResourceKind::None || declaration.isReference
@@ -6917,12 +7860,14 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..9195304c1e3dee99aeec7e153041fadf
  	_threadgroupLocals[&declaration] = _builder.emitDeclTyped(spirv::OpVariable,
  		_types.pointer(spirv::StorageClass::Workgroup, typeId),
 -		{ static_cast<uint32_t>(spirv::StorageClass::Workgroup) });
-+		declaration.initializer ? std::vector<uint32_t> { static_cast<uint32_t>(spirv::StorageClass::Workgroup), _types.zero(typeId) }
++		// Vulkan takes no other initialiser here than OpConstantNull, for a scalar too.
++		declaration.initializer ? std::vector<uint32_t> { static_cast<uint32_t>(spirv::StorageClass::Workgroup),
++				_builder.emitDeclTyped(spirv::OpConstantNull, typeId, { }) }
 +			: std::vector<uint32_t> { static_cast<uint32_t>(spirv::StorageClass::Workgroup) });
  	_interface.push_back(_threadgroupLocals[&declaration]);
  }
  
-@@ -570,6 +571,7 @@ Binding Emitter::embeddedSamplerBinding(const VariableDeclaration& declaration)
+@@ -570,6 +573,7 @@ Binding Emitter::embeddedSamplerBinding(const VariableDeclaration& declaration)
  	bound.pointeeMsl = declaration.type;
  	bound.unnormalizedSampler = !declaration.sampler->normalizedCoordinates;
  	bound.samplerBias = declaration.sampler->bias;
@@ -6930,7 +7875,7 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..9195304c1e3dee99aeec7e153041fadf
  	bound.embeddedSampler = true;
  	return bound;
  }
-@@ -686,6 +688,9 @@ std::optional<Emitter::ResolvedResource> Emitter::resourceOf(const Expression& e
+@@ -686,6 +690,9 @@ std::optional<Emitter::ResolvedResource> Emitter::resourceOf(const Expression& e
  	if (depth > 16) {
  		throw CompileError("a texture or sampler is reached through calls nested more than 16 deep");
  	}
@@ -6940,7 +7885,7 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..9195304c1e3dee99aeec7e153041fadf
  	switch (expression.kind) {
  		case ExpressionKind::Identifier: {
  			const Binding* binding = findResourceBinding(expression.name, expression.fileScope);
-@@ -739,24 +744,25 @@ std::optional<Emitter::ResolvedResource> Emitter::resourceOf(const Expression& e
+@@ -739,24 +746,25 @@ std::optional<Emitter::ResolvedResource> Emitter::resourceOf(const Expression& e
  		case ExpressionKind::Member: {
  			// A member of a struct of texture and sampler pointers: the descriptor its assignment named.
  			const Binding* aggregate = expression.isArrow || !expression.left ? nullptr
@@ -6971,7 +7916,7 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..9195304c1e3dee99aeec7e153041fadf
  		}
  		default:
  			return std::nullopt;
-@@ -863,6 +869,24 @@ void Emitter::markNonUniform(Id id) {
+@@ -863,6 +871,24 @@ void Emitter::markNonUniform(Id id) {
  	}
  }
  
@@ -6996,7 +7941,7 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..9195304c1e3dee99aeec7e153041fadf
  // One element of an array of textures or samplers. A literal index names the element's pointer directly; any
  // other index is a descriptor index that can differ between invocations (MSL allows that unless the index is
  // uniform<T>, and a [[flat]] input is not dynamically uniform), so it, the pointer and what is loaded through
-@@ -893,21 +917,7 @@ Binding Emitter::resourceArrayElement(const Expression& indexExpression, const B
+@@ -893,21 +919,7 @@ Binding Emitter::resourceArrayElement(const Expression& indexExpression, const B
  		index = constantU32(static_cast<uint32_t>(*literal));
  	} else {
  		index = stepIndex(indexExpression, "descriptor array");
@@ -7591,7 +8536,7 @@ index ce8898f64f1ad0ff897338d62c2b3bac638d80be..09c47e8c058ab525b1c0e15097c5d722
  }
  
 diff --git a/src/sema/textures_sample_read.cpp b/src/sema/textures_sample_read.cpp
-index 497cacde468d059a656aee2f9a26eb00491789b4..4444f3a068520144735a534c6ceb00eea96dff26 100644
+index 497cacde468d059a656aee2f9a26eb00491789b4..990e618151be2fad211af51eb9ab82deec7aeea1 100644
 --- a/src/sema/textures_sample_read.cpp
 +++ b/src/sema/textures_sample_read.cpp
 @@ -1,3 +1,4 @@
@@ -7755,6 +8700,40 @@ index 497cacde468d059a656aee2f9a26eb00491789b4..4444f3a068520144735a534c6ceb00ee
  // The fetch of one texel at an integer coordinate. A storage image and a texel buffer take no lod.
  Id Emitter::emitTexelFetch(const Binding& texture, Id coordinate, Id lod) {
  	const Id texel = _types.vector(textureSampledKind(texture.pointeeMsl.scalar), 4);
+@@ -579,13 +666,15 @@ Id Emitter::emitTextureSize(const Expression& call, const Binding& texture, Size
+ 	const std::string& name = call.left->memberName;
+ 	const bool buffer = texture.pointeeMsl.resource == ResourceKind::TextureBuffer;
+ 	const bool storage = texture.pointeeMsl.isStorageTexture() || texture.pointeeMsl.isMultisampled || buffer;
++	bool zeroLevel = true;
+ 	if (storage && !call.arguments.empty()) {
+ 		if (buffer || texture.pointeeMsl.isMultisampled) {
+ 			throw CompileError(buffer ? name + " takes no arguments: a texture_buffer has no mip levels"
+ 				: name + " takes no arguments: a multisampled texture has no mip levels");
+ 		}
+ 		if (call.arguments.size() == 1 && texture.pointeeMsl.isStorageTexture()) {
+-			requireStorageLevelZero(*call.arguments[0], name, texture.pointeeMsl.textureAccess);
++			const Expression& level = *call.arguments[0];
++			zeroLevel = level.kind == ExpressionKind::IntLiteral && level.intValue == 0;
+ 		}
+ 	}
+ 	if (call.arguments.size() > 1) {
+@@ -620,7 +709,15 @@ Id Emitter::emitTextureSize(const Expression& call, const Binding& texture, Size
+ 	}
+ 	const uint32_t index = component == SizeComponent::ArraySize && texture.pointeeMsl.resource == ResourceKind::Texture1DArray
+ 		? 1u : static_cast<uint32_t>(component);
+-	return _builder.emitTyped(spirv::OpCompositeExtract, _uintType, { size, index });
++	const Id extent = _builder.emitTyped(spirv::OpCompositeExtract, _uintType, { size, index });
++	if (zeroLevel || component == SizeComponent::ArraySize) {
++		return extent;
++	}
++	// A storage image view is one level, the first, and its query takes no other: each level is half the size of the
++	// one before it, rounded down, and at least 1.
++	const Id halved = _builder.emitTyped(spirv::OpShiftRightLogical, _uintType, { extent, emitLod(*call.arguments[0], name) });
++	const Id none = _builder.emitTyped(spirv::OpIEqual, _types.scalar(ScalarKind::Bool), { halved, constantU32(0) });
++	return _builder.emitTyped(spirv::OpSelect, _uintType, { none, constantU32(1), halved });
+ }
+ 
+ // A mip level argument: any number, converted to the uint the instruction takes.
 diff --git a/src/sema/types_core.cpp b/src/sema/types_core.cpp
 index f7e4418f3629819188668e6c4de117df6a04441e..90cd7b0299ca63bc0814d2f21509894dd2f60970 100644
 --- a/src/sema/types_core.cpp
@@ -9126,6 +10105,97 @@ index 0000000000000000000000000000000000000000..23647e93765133a1bbaf71ccbe85d620
 +void separateHandles(TranslationUnit& unit);
 +
 +}
+diff --git a/tests/class_shaders_expected_test.py b/tests/class_shaders_expected_test.py
+new file mode 100755
+index 0000000000000000000000000000000000000000..0d10d88cf4c7a92ccbf67475f2acf0b64169a08f
+--- /dev/null
++++ b/tests/class_shaders_expected_test.py
+@@ -0,0 +1,85 @@
++#!/usr/bin/env python3
++"""The values of C++ that shader classes use: conversion operators, member initialisers with several arguments,
++chained assignments to swizzles of elements, array members given to pointers, overloads by address space
++and the size of a write texture at a level.
++
++Exits 77 (ctest SKIP) when no matching Vulkan ICD is available.
++
++usage: class_shaders_expected_test.py <mslc> <vkhost> [--any-icd]
++"""
++
++import os
++import struct
++import subprocess
++import sys
++import tempfile
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "diffcheck"))
++import hostenv  # noqa: E402
++
++mslc, vkhost = sys.argv[1:3]
++env = hostenv.vulkan_env()
++if env is None:
++    if "--any-icd" not in sys.argv[3:]:
++        print("SKIPPED: no lavapipe ICD found")
++        sys.exit(hostenv.SKIP)
++    env = dict(os.environ)
++
++SOURCE = """#include <metal_stdlib>
++using namespace metal;
++struct Size { uint3 xyz; Size() : xyz(8, 4, 2) {} operator uint3() const { return xyz; } };
++struct Number { float value; operator float() const { return value * 2.0f; } };
++struct Index {
++    packed_int3 ofs; uint id; float4 colour;
++    Index(float a) : ofs(-1, -2, -3), id(7), colour(float2(a, 1), 2, 3) {}
++};
++struct Table {
++    float weights[3];
++    static void scale(thread float* v, uint n) { for (uint i = 0; i < n; i++) v[i] *= float(i + 2); }
++    float run() { weights[0] = 1; weights[1] = 2; weights[2] = 3; scale(weights, 3);
++        return weights[0] * 100 + weights[1] * 10 + weights[2]; }
++};
++template <typename T> T both(threadgroup T& mem, T data) { mem += data; return T(1); }
++template <typename T> T both(device T& mem, T data) { mem += data; return T(2); }
++uint total(uint3 v) { return v.x * 100 + v.y * 10 + v.z; }
++kernel void k(device float *out [[buffer(0)]], texture2d<float, access::write> image [[texture(0)]], uint t [[thread_index_in_threadgroup]]) {
++    threadgroup float shared;
++    if (t != 0) return;
++    out[0] = float(total(Size()));
++    Number number { 2.75f };
++    int whole = number;
++    out[1] = number; out[2] = float(whole);
++    Index index { 9 };
++    out[3] = float(index.ofs.x * 100 + index.ofs.y * 10 + index.ofs.z); out[4] = float(index.id);
++    out[5] = index.colour.x * 1000 + index.colour.y * 100 + index.colour.z * 10 + index.colour.w;
++    float3 c[3] = {};
++    c[1].xy = c[0].yx = float2(3, 4);
++    c[2].z = c[1].z += 6.0f;
++    out[6] = c[0].x * 1000 + c[0].y * 100 + c[1].x * 10 + c[1].y; out[7] = c[2].z;
++    Table table; out[8] = table.run();
++    shared = 5; out[10] = 20;
++    out[9] = both(shared, 3.0f) * 10 + both(out[10], 4.0f); out[11] = shared;
++    uint level = uint(out[12]);
++    out[13] = image.get_width(level) * 100 + image.get_height(level);
++    out[14] = image.get_width(level + 2) * 100 + image.get_height(level + 2);
++    out[12] = image.get_width(level - 1) * 100 + image.get_height(level - 1);
++}
++"""
++WANTED = [842, 5.5, 5, -123, 7, 9123, 4334, 6, 272, 12, 24, 8, 1305, 602, 101]
++
++with tempfile.TemporaryDirectory() as d:
++    path = lambda name: os.path.join(d, name)
++    open(path("k.metal"), "w").write(SOURCE)
++    subprocess.run([mslc, "-V", "-o", path("k.spv"), path("k.metal")], check=True, stdout=subprocess.DEVNULL)
++    open(path("in"), "wb").write(struct.pack("<64f", *[1.0 if i == 12 else 0.0 for i in range(64)]))
++    open(path("texels"), "wb").write(bytes(13 * 5 * 16))
++    open(path("m.txt"), "w").write(f"spv {path('k.spv')}\nentry k\nset 0\nlocal 1 1 1\ngroups 1 1 1\n"
++        f"buffer 0 256 {path('in')} {path('out')}\n"
++        f"storagetexture 0 0 1 13 5 {path('texels')} float write {path('texels.out')}\n")
++    subprocess.run([vkhost, path("m.txt")], env=env, check=True, stdout=subprocess.DEVNULL)
++    got = struct.unpack("<15f", open(path("out"), "rb").read()[:60])
++for i, (value, wanted) in enumerate(zip(got, WANTED)):
++    if abs(value - wanted) > 1e-3:
++        print(f"FAIL out[{i}] is {value}, not {wanted}")
++print("got", got)
++sys.exit(any(abs(value - wanted) > 1e-3 for value, wanted in zip(got, WANTED)))
 diff --git a/tests/library_api.c b/tests/library_api.c
 index c3174b4125e10920c680505f71475cd1b5c7e718..2d33f6d824d084cfaf6288e3c8245c229e99b401 100644
 --- a/tests/library_api.c
@@ -9763,6 +10833,37 @@ index 0000000000000000000000000000000000000000..25b2488b8aa3e4326ac1184c6f293806
 +struct S { uint v[4]; };
 +static void put(threadgroup S& a, uint i) { a.v[i & 3] = i; }
 +kernel void k(device uint *o [[buffer(0)]], uint i [[thread_index_in_threadgroup]]) { threadgroup S a; put(a, i); threadgroup_barrier(mem_flags::mem_threadgroup); o[i] = a.v[i & 3]; }
+diff --git a/tests/probes/lvalue/assign_swizzle_of_element_chained.metal b/tests/probes/lvalue/assign_swizzle_of_element_chained.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb39c7004eb62dfc5187d9a5739b0ab78d63951f
+--- /dev/null
++++ b/tests/probes/lvalue/assign_swizzle_of_element_chained.metal
+@@ -0,0 +1,12 @@
++// EXPECT: valid
++// "a[1].xy = a[0].xy = v": the value of an assignment to a swizzle of an element.
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device float4* out [[buffer(0)]], device float2* in [[buffer(1)]]) {
++	float3 corners[4];
++	corners[1].xy = corners[0].xy = in[0];
++	corners[2].z = corners[1].z = corners[0].z = -1.0f;
++	corners[3] = float3(corners[1].yx = in[1], corners[2].z += 3.0f);
++	out[0] = float4(corners[3], corners[0].y + corners[1].x);
++	out[1].xy = out[2].zw = in[1];
++}
+diff --git a/tests/probes/lvalue/assign_swizzle_of_element_variable_index_rejected.metal b/tests/probes/lvalue/assign_swizzle_of_element_variable_index_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..8bb82b361d2c7404172f972962bc8ed2eeff0ff0
+--- /dev/null
++++ b/tests/probes/lvalue/assign_swizzle_of_element_variable_index_rejected.metal
+@@ -0,0 +1,7 @@
++// EXPECT: error an assignment to a swizzle of an element cannot be used as a value yet
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device float2* out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
++	float3 corners[4] = {};
++	out[0] = corners[i].xy = float2(1);
++}
 diff --git a/tests/probes/module/imageblock_skip_unsupported.metal b/tests/probes/module/imageblock_skip_unsupported.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..a42054cf25eb22508e47a43fca69994ab251cb1e
@@ -10894,15 +11995,55 @@ index 0000000000000000000000000000000000000000..ddf84b629420549ca77cfe1aa589ccc8
 +float g(S s) { return s.z ? s.v[1].x * s.q : 0.0; }
 +S make(constant float4* v) { S s = { v, 2.0 }; return s; }
 +kernel void f(device S* o [[buffer(1)]], constant float4* v [[buffer(2)]],uint i [[thread_position_in_grid]]) { T t; t.s = make(v + 1); t.w = 1; T a[2] = { t, {} }; a[1].s.z = &o[0].z[2]; if (a[1].s.z != nullptr) *a[1].s.z = 3; U u{v}; o[i].q = g(a[i & 1].s) + g(S{ .v = v }) + u.v[2].y; thread S& r = t.s; r.v += 1; o[0].v = r.v; }
-diff --git a/tests/probes/templates/conversion_operator_plain_rejected.metal b/tests/probes/templates/conversion_operator_plain_rejected.metal
+diff --git a/tests/probes/templates/conversion_operator_mutable_rejected.metal b/tests/probes/templates/conversion_operator_mutable_rejected.metal
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e10c967a7a5c2a5ab7a3b0f535fae7af6af1a3b
+index 0000000000000000000000000000000000000000..d5a8626d6389de926ce5736328ff4c04cd1ee7eb
 --- /dev/null
-+++ b/tests/probes/templates/conversion_operator_plain_rejected.metal
++++ b/tests/probes/templates/conversion_operator_mutable_rejected.metal
 @@ -0,0 +1,3 @@
-+// EXPECT: error a conversion operator that is not a template is not lowered
-+struct Def { float a; operator float() const { return a; } };
++// EXPECT: error a conversion operator that is not const is not lowered
++struct Def { float a; operator float() { return a++; } };
 +kernel void k(device float* out [[buffer(0)]]) { Def d { 1.0f }; out[0] = d; }
+diff --git a/tests/probes/templates/conversion_operator_plain.metal b/tests/probes/templates/conversion_operator_plain.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..79b1dd26e7ff7842721452431d56d89e141e3dad
+--- /dev/null
++++ b/tests/probes/templates/conversion_operator_plain.metal
+@@ -0,0 +1,23 @@
++// EXPECT: valid
++// "operator T() const" converts a value to T where T is expected, and on from a scalar T to another scalar.
++#include <metal_stdlib>
++using namespace metal;
++struct Def { float a; operator float() const { return a; } };
++struct Size {
++	uint3 xyz;
++	constexpr Size() : xyz(8, 4, 2) {}
++	constexpr inline operator uint3() const { return xyz; }
++};
++template <typename T> struct Box { T value; operator vec<T, 2>() const { return vec<T, 2>(value, value + T(1)); } };
++uint total(uint3 v) { return v.x + v.y + v.z; }
++kernel void k(device float* out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
++	Def d { 1.5f };
++	float f = d;
++	int whole = d;
++	out[0] = d;
++	uint3 size = Size();
++	Box<float> box { 3.0f };
++	float2 both = box;
++	out[1] = f + float(whole) + both.y + float(total(Size())) + float(size.y);
++	out[2] = float(Size().xyz.x);
++}
+diff --git a/tests/probes/templates/conversion_operator_plain_other_type_rejected.metal b/tests/probes/templates/conversion_operator_plain_other_type_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..88884561112a0f2089e2bc753d09b69c72ae8da1
+--- /dev/null
++++ b/tests/probes/templates/conversion_operator_plain_other_type_rejected.metal
+@@ -0,0 +1,5 @@
++// EXPECT: error no viable conversion from "Def": its conversion operator gives another type
++#include <metal_stdlib>
++using namespace metal;
++struct Def { float3 a; operator float3() const { return a; } };
++kernel void k(device float2* out [[buffer(0)]]) { Def d { float3(1) }; float2 v = d; out[0] = v; }
 diff --git a/tests/probes/templates/conversion_operator_template.metal b/tests/probes/templates/conversion_operator_template.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..c53372771fe2309e783ab3da3b8ba1d39d7119b8
@@ -11374,6 +12515,61 @@ index f30aba45adbdabbf05c5141332addad25c20bd22..6fc9d04caa8b9e8e132850ff1636fa8c
  #include <metal_stdlib>
  using namespace metal;
  struct Env { thread texture2d<float>* texture; thread sampler* sampler; };
+diff --git a/tests/probes/textures/texture_member_method_of_same_name.metal b/tests/probes/textures/texture_member_method_of_same_name.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5e0df30985d5b10d5a4b6630b95720dcebb2e15
+--- /dev/null
++++ b/tests/probes/textures/texture_member_method_of_same_name.metal
+@@ -0,0 +1,20 @@
++// EXPECT: valid
++// A struct with methods named as the texture methods they call through its texture pointer.
++#include <metal_stdlib>
++using namespace metal;
++struct Image {
++	thread texture2d<float, access::read_write>* texture;
++	void fence() { texture->fence(); }
++	void write(float4 v, uint2 at) { texture->write(v, at); }
++};
++template <typename T> void pass(T image) { return image.fence(); }
++struct Plain { uint n; void fence() { n += 1; } };
++kernel void k(texture2d<float, access::read_write> t [[texture(0)]], device uint* o [[buffer(0)]]) {
++	Image image; image.texture = &t;
++	image.write(float4(1), uint2(0));
++	image.fence();
++	pass(image);
++	Plain plain { 3 };
++	plain.fence();
++	o[0] = plain.n;
++}
+diff --git a/tests/probes/textures/texture_storage_mip_variable_size.metal b/tests/probes/textures/texture_storage_mip_variable_size.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0712f48b9fb8b4df012f14f2295bfa63a0cf845
+--- /dev/null
++++ b/tests/probes/textures/texture_storage_mip_variable_size.metal
+@@ -0,0 +1,11 @@
++// EXPECT: valid
++// A write texture's size at a level the shader computes: that of level 0 shifted by the level, and at least 1.
++// DISASM: OpShiftRightLogical
++// DISASM: OpSelect
++#include <metal_stdlib>
++using namespace metal;
++kernel void hit(texture2d<float, access::write> a [[texture(0)]], texture3d<float, access::read_write> b [[texture(1)]],
++	device uint* o [[buffer(0)]], uint t [[thread_position_in_grid]]) {
++	o[0] = a.get_width(t);
++	o[1] = a.get_height(t) + b.get_depth(t);
++}
+diff --git a/tests/probes/textures/texture_storage_mip_variable_size_rejected.metal b/tests/probes/textures/texture_storage_mip_variable_size_rejected.metal
+deleted file mode 100644
+index f6f07db27c3a0deb854ef8a8e1b781bfe5d238e0..0000000000000000000000000000000000000000
+--- a/tests/probes/textures/texture_storage_mip_variable_size_rejected.metal
++++ /dev/null
+@@ -1,6 +0,0 @@
+-// EXPECT: error the mip argument of get_width on an access::write texture has to be the literal 0
+-#include <metal_stdlib>
+-using namespace metal;
+-kernel void hit(texture2d<float, access::write> a [[texture(0)]], device uint* o [[buffer(0)]], uint t [[thread_position_in_grid]]) {
+-  o[0] = a.get_width(t);
+-}
 diff --git a/tests/probes/types/array_member_brace_init_elision.metal b/tests/probes/types/array_member_brace_init_elision.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..f70c5666a4a847b8f22a4cec535410116f17140e
@@ -11516,6 +12712,27 @@ index 0000000000000000000000000000000000000000..b56d9b8afb788ad022c7d4bdf60f6bc6
 +	Shader s;
 +	s.item = items[i];
 +	out[i] = s.run() + float(uint(Shader::Mode::On));
++}
+diff --git a/tests/probes/types/member_initialiser_vector_arguments.metal b/tests/probes/types/member_initialiser_vector_arguments.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..d387cd6eda9624d2cdcf48d5f0f219f91eed9467
+--- /dev/null
++++ b/tests/probes/types/member_initialiser_vector_arguments.metal
+@@ -0,0 +1,15 @@
++// EXPECT: valid
++// A vector or matrix member takes several values in the initialiser list, a packed one too.
++#include <metal_stdlib>
++using namespace metal;
++struct Index {
++	packed_int3 ofs;
++	uint id;
++	float4 colour;
++	float2x2 m;
++	Index(float a) : ofs(-1, -2, -3), id(-1), colour(float2(a, 1), 2, 3), m(float2(1, a), float2(0, 1)) {}
++};
++kernel void k(device float* out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
++	Index index { float(i) };
++	out[i] = float(index.ofs.z) + index.colour.x + index.m[0].y + float(index.id);
 +}
 diff --git a/tests/probes/types/nested_struct.metal b/tests/probes/types/nested_struct.metal
 new file mode 100644
@@ -11725,6 +12942,153 @@ index 59d3478c2b1366269824cd767ffe6b69354bb04f..8aaa34bd50d59f50c8bc09051a98d621
  struct S { threadgroup float *p; float q; };
  kernel void struct_pointer_member_threadgroup_rejected(device float *o [[buffer(0)]],
      uint i [[thread_position_in_grid]])
+diff --git a/tests/reference_members_expected_test.py b/tests/reference_members_expected_test.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..924528766be9aea96e2f6a2ec50573ac7d65c7dd
+--- /dev/null
++++ b/tests/reference_members_expected_test.py
+@@ -0,0 +1,141 @@
++#!/usr/bin/env python3
++"""Structs with members that are references: what they read and write through them, in each address space.
++
++Exits 77 (ctest SKIP) when no matching Vulkan ICD is available.
++
++usage: reference_members_expected_test.py <mslc> <vkhost> [--any-icd]
++"""
++
++import os
++import struct
++import subprocess
++import sys
++import tempfile
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "diffcheck"))
++import hostenv  # noqa: E402
++
++mslc, vkhost = sys.argv[1:3]
++env = hostenv.vulkan_env()
++if env is None:
++    if "--any-icd" not in sys.argv[3:]:
++        print("SKIPPED: no lavapipe ICD found")
++        sys.exit(hostenv.SKIP)
++    env = dict(os.environ)
++
++HEAD = """#include <metal_stdlib>
++using namespace metal;
++struct P { uint n; uint a[4]; };
++"""
++KERNEL = "kernel void k(device uint *out [[buffer(0)]], %sdevice P *q [[buffer(1)]], uint t [[thread_index_in_threadgroup]]) {"
++Q = KERNEL % ""
++
++# Of the 64 threads, each stores to out[t]. q[i] starts as { 100 + i, { 0, 0, 0, 0 } }.
++# name, source, what out[t] has to be
++CASES = [
++    ("constant, constructor and member function", """
++struct M { constant P &p; device uint *out; uint get(uint i) { return p.n * 2 + i; }
++    M(constant P &p, device uint *o, uint t) : p(p), out(o) { out[t] = get(t) + p.n; } };
++""" + KERNEL.replace("device P *q", "constant P *q") % "" + " M m(q[3], out, t); }", lambda t: 103 * 3 + t),
++    ("device, stores through it", """
++struct M { device P &p; void put(uint v) { p.n += v; p.a[1] = v; } uint get() { return p.n + p.a[1]; } M(device P &x) : p(x) {} };
++""" + Q + " M m(q[t]); m.put(5); m.p.a[2] = 7; out[t] = m.get() + q[t].a[1] + q[t].a[2]; }", lambda t: 100 + t + 5 + 5 + 5 + 7),
++    ("thread, seen by both names", """
++struct M { thread uint &n; thread P &p; void add(uint v) { n += v; p.a[v & 3] += n; } M(thread uint &a, thread P &b) : n(a), p(b) { n = 10; } };
++""" + Q + " uint n = 0; P p = { 1, { 2, 3, 4, 5 } }; M m(n, p); n += t; m.add(2); p.a[2] += 1; m.add(2); out[t] = n * 1000 + m.p.a[2]; }",
++     lambda t: (14 + t) * 1000 + 4 + 12 + t + 1 + 14 + t),
++    ("threadgroup, one value for all", """
++struct M { threadgroup P &s; uint t; uint read() { return s.n + s.a[t & 3]; }
++    M(threadgroup P &g, uint i) : s(g), t(i) { if (t == 9) { s.n = 50; } s.a[t & 3] = t & 3; } };
++""" + Q + " threadgroup P g; M m(g, t); threadgroup_barrier(mem_flags::mem_threadgroup); out[t] = m.read(); }", lambda t: 50 + (t & 3)),
++    ("threadgroup atomic", """
++struct M { threadgroup atomic_uint &c; void hit(uint v) { atomic_fetch_add_explicit(&c, v, memory_order_relaxed); } M(threadgroup atomic_uint &x) : c(x) {} };
++""" + Q + " threadgroup atomic_uint c; if (t == 0) atomic_store_explicit(&c, 1, memory_order_relaxed);"
++     " threadgroup_barrier(mem_flags::mem_threadgroup); M m(c); m.hit(2); threadgroup_barrier(mem_flags::mem_threadgroup);"
++     " out[t] = atomic_load_explicit(&c, memory_order_relaxed); }", lambda t: 129),
++    ("braced list, designators, copy and helper", """
++struct M { uint k; device P &p; const thread uint &n; };
++static uint f(thread M &m, uint x) { m.k += x; return m.k + m.p.n + m.n; }
++static uint g(M m) { return f(m, 1); }
++""" + Q + " uint n = t; M m = { 3, q[2], n }; M c = { .k = 4, .p = q[5], .n = n }; M d = m; n += 1;"
++     " out[t] = f(m, 10) * 1000000 + g(c) * 1000 + d.k + d.p.n + d.n; }",
++     lambda t: (13 + 102 + t + 1) * 1000000 + (5 + 105 + t + 1) * 1000 + 3 + 102 + t + 1),
++    ("the place is chosen once, where the object is made", """
++struct M { device uint &x; M(device uint &a) : x(a) {} };
++""" + Q + " uint i = 1; M m(q[t].a[i++]); m.x = 7; i = 3; m.x += i; out[t] = q[t].a[1] * 10 + q[t].a[3] + i * 1000; }", lambda t: 3100),
++    ("a name that is hidden where the member is used", """
++struct M { thread uint &v; uint get() { return v; } M(thread uint &a) : v(a) { { uint a = 9; v += a; } } };
++""" + Q + " uint v = t; M m(v); uint r = 0; { uint v = 1000; r = m.get() + m.v + v; } out[t] = r; }", lambda t: 2 * (t + 9) + 1000),
++    ("a member bound to another object's", """
++struct A { thread uint &v; A(thread uint &a) : v(a) {} };
++struct B { thread uint &w; void set(uint x) { w = x; } B(thread uint &a) : w(a) {} };
++""" + Q + " uint v = 0; A a(v); B b(a.v); b.set(t + 4); out[t] = v; }", lambda t: t + 4),
++    ("pointers to thread and threadgroup memory", """
++struct M { threadgroup uint *g; thread uint *l; threadgroup atomic_uint *c; uint t;
++    void fill() { g[t] = t * 3; l[1] = t; *l = 4; atomic_fetch_add_explicit(c, 1, memory_order_relaxed); }
++    uint get() { return g[(t + 1) & 63] + l[0] + l[1]; }
++    M(threadgroup uint *a, thread uint *b, threadgroup atomic_uint *c, uint t) : g(a), l(b), c(c), t(t) { fill(); } };
++""" + Q + " threadgroup uint g[64]; threadgroup atomic_uint c; uint l[2] = { 0, 0 };"
++     " if (t == 0) atomic_store_explicit(&c, 0, memory_order_relaxed); threadgroup_barrier(mem_flags::mem_threadgroup);"
++     " M m(g, l, &c, t); threadgroup_barrier(mem_flags::mem_threadgroup);"
++     " out[t] = m.get() * 100 + m.g[0] + l[1] + atomic_load_explicit(m.c, memory_order_relaxed); }",
++     lambda t: (((t + 1) & 63) * 3 + 4 + t) * 100 + t + 64),
++    ("references to arrays", """
++constant uint N = 32;
++struct M { threadgroup uint (&g)[2 * N]; thread uint2 (&l)[3]; thread uint (&n); uint t;
++    void fill() { g[t] = t * 3; l[2] = uint2(t, 1); n = 0; }
++    uint get() { return n + g[(t + 1) & 63] + l[2].x + sizeof(g) / sizeof(g[0]); }
++    M(threadgroup uint (&a)[64], thread uint2 (&b)[3], thread uint &c, uint t) : g(a), l(b), n(c), t(t) { fill(); } };
++""" + Q + " threadgroup uint g[64]; uint2 l[3] = { 0, 0, 0 }; uint n = 9; M m(g, l, n, t); threadgroup_barrier(mem_flags::mem_threadgroup);"
++     " m.l[2].y += 4; out[t] = m.get() * 100 + l[2].y + sizeof(m.l); }", lambda t: (((t + 1) & 63) * 3 + t + 64) * 100 + 5 + 24),
++    ("a pointer into an array", """
++struct M { thread uint *l; uint get(uint i) { return l[i]; } M(thread uint *a) : l(a) {} };
++""" + Q + " uint l[4] = { 1, 2, 3, t }; uint i = 1; M m(l + i); i = 0; out[t] = m.get(2) * 10 + m.l[0] + i; }", lambda t: t * 10 + 2),
++    ("a pointer local given to a member function", """
++struct M { uint k; uint get(thread uint *p, uint i) { p[0] += k; return p[i]; } };
++""" + Q + " uint l[4] = { 1, 2, 3, t }; thread uint *p = l + 1; M m = { 5 }; out[t] = m.get(p, 2) * 10 + l[1]; }", lambda t: t * 10 + 7),
++    ("a zeroed threadgroup scalar", Q + " threadgroup uint z = {}; out[t] = z + 1; }", lambda t: 1),
++]
++
++# These would need the reference at run time or bind something else than they say: each has to be refused.
++REFUSED = [
++    ("as a member", "struct M { thread uint &v; }; struct N { M m; };\n" + Q + " uint v = t; N n = { { v } }; out[t] = n.m.v; }"),
++    ("an array", "struct M { thread uint &v; };\n" + Q + " uint v = t; M m[1] = { { v } }; out[t] = m[0].v; }"),
++    ("returned", "struct M { device uint &v; };\nstatic M make(device uint &v) { M m = { v }; return m; }\n" + Q + " M m = make(out[t]); m.v = 1; }"),
++    ("assigned", "struct M { thread uint &v; };\n" + Q + " uint v = t, w = 0; M m = { v }; M n = { w }; m = n; out[t] = m.v; }"),
++    ("a pointer to one", "struct M { thread uint &v; };\n" + Q + " uint v = t, w = 0; M m = { v }; M n = { w }; thread M *p = &m; p = &n; out[t] = p->v; }"),
++    ("bound to a local of the constructor", "struct M { const thread uint &v; M(uint x) : v(x) {} };\n" + Q + " M m(t); out[t] = m.v; }"),
++    ("threadgroup element passed on", "struct M { threadgroup uint &v; void set() { v = 1; } };\n" + Q + " threadgroup uint g[4]; M m = { g[t & 3] }; m.set(); out[t] = m.v; }"),
++    ("an array inside a buffer", "struct M { device uint (&d)[4]; M(device uint (&a)[4]) : d(a) {} };\n" + Q + " M m(q[t].a); out[t] = m.d[0]; }"),
++    ("a pointer member changed", "struct M { thread uint *p; M(thread uint *a) : p(a) {} void next() { p++; } };\n" + Q
++     + " uint v[2] = { 1, t }; M m(v); m.next(); out[t] = *m.p; }"),
++    ("a pointer changed after it was given", "struct M { thread uint *p; M(thread uint *a) : p(a) {} };\n" + Q
++     + " uint v[2] = { 1, t }; thread uint *p = v; M m(p); p++; out[t] = *m.p; }"),
++    ("another type", "struct M { const thread float &v; };\n" + Q + " uint v = 7; M m = { v }; out[t] = uint(m.v / 2 * 2); }"),
++]
++
++failed = False
++with tempfile.TemporaryDirectory() as d:
++    path = lambda name: os.path.join(d, name)
++    open(path("zero"), "wb").write(bytes(256))
++    open(path("q"), "wb").write(b"".join(struct.pack("<5I", 100 + i, 0, 0, 0, 0) for i in range(64)))
++    for name, source, expected in CASES:
++        open(path("k.metal"), "w").write(HEAD + source)
++        made = subprocess.run([mslc, "-V", "-o", path("k.spv"), path("k.metal")], capture_output=True, text=True)
++        if made.returncode:
++            print("FAIL", name, "does not compile:", (made.stdout + made.stderr).strip().replace(d, ""))
++            failed = True
++            continue
++        open(path("m.txt"), "w").write(f"spv {path('k.spv')}\nentry k\nset 0\nlocal 64 1 1\ngroups 1 1 1\n"
++            f"buffer 0 256 {path('zero')} {path('out')}\nbuffer 1 1280 {path('q')} {path('q.out')}\n")
++        subprocess.run([vkhost, path("m.txt")], env=env, check=True, stdout=subprocess.DEVNULL)
++        got = struct.unpack("<64I", open(path("out"), "rb").read())
++        wrong = [t for t in range(64) if got[t] != expected(t) & 0xffffffff]
++        print("FAIL" if wrong else "ok", name, f"thread {wrong[0]}: {got[wrong[0]]}, not {expected(wrong[0])}" if wrong else "")
++        failed = failed or bool(wrong)
++    for name, source in REFUSED:
++        open(path("k.metal"), "w").write(HEAD + source)
++        made = subprocess.run([mslc, "-o", path("k.spv"), path("k.metal")], capture_output=True, text=True)
++        print("ok" if made.returncode == 1 else "FAIL", "refused:", name, "|", (made.stdout + made.stderr).strip().split(".metal: ")[-1][:150])
++        failed = failed or made.returncode != 1
++sys.exit(failed)
 diff --git a/tests/thread_pointer_cast_expected_test.py b/tests/thread_pointer_cast_expected_test.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..0b867cd446127ce41366e7fcb7a4e856179ab082
@@ -12004,10 +13368,10 @@ index 0000000000000000000000000000000000000000..c2bddcc58fdb924aa7fa842e41921aec
 +        failed = failed or wrong != 0
 +sys.exit(failed)
 diff --git a/tools/diffcheck/CMakeLists.txt b/tools/diffcheck/CMakeLists.txt
-index 61c4dd4c2f1bb6d1f886e2e26c585e67c8a5af18..0ce19bcbdb9a8b6f85889870788be3d92da78230 100644
+index 61c4dd4c2f1bb6d1f886e2e26c585e67c8a5af18..ac18bc17ab30f30f34d95f31a47ed24194fc0b3f 100644
 --- a/tools/diffcheck/CMakeLists.txt
 +++ b/tools/diffcheck/CMakeLists.txt
-@@ -24,6 +24,12 @@ if(DIFFCHECK_VULKAN_LIB AND DIFFCHECK_VULKAN_INCLUDE)
+@@ -24,6 +24,18 @@ if(DIFFCHECK_VULKAN_LIB AND DIFFCHECK_VULKAN_INCLUDE)
  	add_test(NAME diffcheck/half-fwidth-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/half_fwidth_expected_test.py
  		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
  	set_tests_properties(diffcheck/half-fwidth-expected PROPERTIES SKIP_RETURN_CODE 77)
@@ -12017,6 +13381,12 @@ index 61c4dd4c2f1bb6d1f886e2e26c585e67c8a5af18..0ce19bcbdb9a8b6f85889870788be3d9
 +	add_test(NAME diffcheck/threadgroup-neighbours-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/threadgroup_neighbours_expected_test.py
 +		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
 +	set_tests_properties(diffcheck/threadgroup-neighbours-expected PROPERTIES SKIP_RETURN_CODE 77)
++	add_test(NAME diffcheck/reference-members-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/reference_members_expected_test.py
++		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
++	set_tests_properties(diffcheck/reference-members-expected PROPERTIES SKIP_RETURN_CODE 77)
++	add_test(NAME diffcheck/class-shaders-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/class_shaders_expected_test.py
++		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
++	set_tests_properties(diffcheck/class-shaders-expected PROPERTIES SKIP_RETURN_CODE 77)
  else()
  	message(STATUS "diffcheck: no Vulkan loader or headers, the Vulkan host is not built")
  endif()
