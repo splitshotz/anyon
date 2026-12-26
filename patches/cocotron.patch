@@ -1,8 +1,435 @@
+diff --git a/AppKit/DarlingDisplay.m b/AppKit/DarlingDisplay.m
+index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..6c4f5b5c7ae2045729878e17a67ee5cef451add0 100644
+--- a/AppKit/DarlingDisplay.m
++++ b/AppKit/DarlingDisplay.m
+@@ -23,6 +23,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <CoreGraphics/CoreGraphicsPrivate.h>
+ #import <CoreFoundation/CFPreferences.h>
+ #import <AppKit/NSApplication.h>
++#import <AppKit/NSMenu.h>
++#import <AppKit/NSMenuItem.h>
+ #import <AppKit/NSGraphicsContext.h>
+ #import <AppKit/NSImage.h>
+ #import <AppKit/NSFontManager.h>
+@@ -60,46 +62,207 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+     return valid && value;
+ }
+ 
+++ (NSString *) nameForWindowWithTitle: (NSString *) title {
++    if ([title length] != 0)
++        return title;
++    NSBundle *program = [NSBundle mainBundle];
++    for (NSString *key in @[@"CFBundleDisplayName", @"CFBundleName"]) {
++        NSString *name = [program objectForInfoDictionaryKey: key];
++        if ([name isKindOfClass: [NSString class]] && [name length] != 0)
++            return name;
++    }
++    return [[NSProcessInfo processInfo] processName];
++}
++
+ - (id) init {
+     if ((self = [super init]) != nil) {
+         _buttonClickCounts = [NSMutableDictionary new];
+-        _controlActsAsCommand = [[self class] appKitPreference: CFSTR("ControlKeyActsAsCommand")];
++        Boolean set = false;
++        Boolean value = CFPreferencesGetAppBooleanValue(CFSTR("ControlKeyActsAsCommand"), CFSTR("org.darlinghq.AppKit"), &set);
++        _controlKeyUseIsSet = set;
++        _controlKeyUse = set && value ? DarlingControlKeyIsCommand : DarlingControlKeyIsControl;
+     }
+     return self;
+ }
+ 
+-// With ControlKeyActsAsCommand set, Control+C, V and X (without Command or
+-// Option; Shift is kept) are the copy, paste and cut shortcuts of macOS; every
+-// other Control chord is left alone.
++// The shortcuts of a Linux program are Control chords, those of a Mac program Command chords. So that the user's habits
++// work, Control stands in for Command, by the ControlKeyActsAsCommand preference (a boolean of org.darlinghq.AppKit) or,
++// when it is not set, by what the program is:
++//   - a program whose main menu pastes with Command+V is one that Control+V should paste in: Control is Command;
++//   - in a terminal Control chords belong to the program that runs in it, so Control+Shift is Command, as in the terminals
++//     of Linux. A terminal is a program that declares the Shell role for a document type (CFBundleTypeRole);
++//   - in any other program, such as a game, Control is a key like any other: a player who holds it and presses W must not
++//     close the window.
++static BOOL itemPastes(NSMenuItem *item) {
++    return ([item keyEquivalentModifierMask] & NSEventModifierFlagDeviceIndependentFlagsMask) == NSCommandKeyMask &&
++           [[item keyEquivalent] isEqualToString: @"v"];
++}
++
++// The first item under the menu for which the block is true.
++static NSMenuItem *findMenuItem(NSMenu *menu, int depth, BOOL (^test)(NSMenuItem *)) {
++    for (NSMenuItem *item in [menu itemArray]) {
++        if (test(item))
++            return item;
++        NSMenuItem *found = depth < 6 && [item hasSubmenu] ? findMenuItem([item submenu], depth + 1, test) : nil;
++        if (found != nil)
++            return found;
++    }
++    return nil;
++}
++
++static BOOL programIsTerminal(void) {
++    static BOOL result;
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        id types = [[NSBundle mainBundle] objectForInfoDictionaryKey: @"CFBundleDocumentTypes"];
++        if (![types isKindOfClass: [NSArray class]])
++            return;
++        for (NSDictionary *type in types)
++            if ([type isKindOfClass: [NSDictionary class]] && [[type objectForKey: @"CFBundleTypeRole"] isEqual: @"Shell"])
++                result = YES;
++    });
++    return result;
++}
++
++- (DarlingControlKeyUse) _controlKeyUse {
++    if (_controlKeyUseIsSet)
++        return _controlKeyUse;
++    // The menu is looked through again after a while, as programs build it bit by bit.
++    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
++    if (now - _controlKeyUseTime > 1 || now < _controlKeyUseTime) {
++        _controlKeyUseTime = now;
++        if (findMenuItem([NSApp mainMenu], 0, ^(NSMenuItem *item) { return itemPastes(item); }) == nil)
++            _controlKeyUse = DarlingControlKeyIsControl;
++        else
++            _controlKeyUse = programIsTerminal() ? DarlingControlShiftIsCommand : DarlingControlKeyIsCommand;
++    }
++    return _controlKeyUse;
++}
++
++// Whether the program's menu has the key with exactly these of Control, Option and Command; the action is given too.
++static BOOL menuHasKey(unichar key, NSEventModifierFlags modifiers, SEL *action) {
++    const NSEventModifierFlags all = NSControlKeyMask | NSAlternateKeyMask | NSCommandKeyMask;
++    NSString *string = [NSString stringWithCharacters: &key length: 1];
++    NSMenuItem *item = findMenuItem([NSApp mainMenu], 0, ^BOOL(NSMenuItem *candidate) {
++        return ([candidate keyEquivalentModifierMask] & all) == modifiers &&
++               [[candidate keyEquivalent] caseInsensitiveCompare: string] == NSOrderedSame;
++    });
++    if (action != NULL)
++        *action = [item action];
++    return item != nil;
++}
++
++// The key in lower case. Control with Tab, the space bar and Escape means the same on both systems and is left alone, and
++// so are the keys the program's own menu has with Control and not with Command. Command+H hides a program, which a user of
++// Control+H never means. Control with Alt is Command with Option only where the program's menu has just that.
+ - (BOOL) controlStandsInForCommand: (NSEventModifierFlags) flags
+                        keyEquivalent: (unichar) key
+ {
+-    return _controlActsAsCommand && (flags & NSControlKeyMask) &&
+-           !(flags & (NSCommandKeyMask | NSAlternateKeyMask)) &&
+-           (key == 'c' || key == 'v' || key == 'x');
++    if (!(flags & NSControlKeyMask) || (flags & NSCommandKeyMask))
++        return NO;
++    if (key != '\r' && (key <= ' ' || key == 0x7F || key >= 0x100))
++        return NO;
++
++    DarlingControlKeyUse use = [self _controlKeyUse];
++    if (use == DarlingControlShiftIsCommand)
++        return (flags & NSShiftKeyMask) != 0 && !(flags & NSAlternateKeyMask);
++    if (use != DarlingControlKeyIsCommand)
++        return NO;
++
++    if (flags & NSAlternateKeyMask)
++        return menuHasKey(key, NSCommandKeyMask | NSAlternateKeyMask, NULL) &&
++               !menuHasKey(key, NSControlKeyMask | NSAlternateKeyMask, NULL);
++
++    SEL action = NULL;
++    BOOL command = menuHasKey(key, NSCommandKeyMask, &action);
++    if (command && sel_isEqual(action, @selector(hide:)))
++        return NO;
++    return command || !menuHasKey(key, NSControlKeyMask, NULL);
++}
++
++- (BOOL) shortcutsShowKeyNames {
++    return [self _controlKeyUse] != DarlingControlKeyIsControl;
++}
++
++// The other direction of -applyControlActsAsCommandToKeyEvent:.
++- (NSEventModifierFlags) typedModifiersForShortcut: (NSEventModifierFlags) flags
++                                     keyEquivalent: (unichar) key
++{
++    // Control and Command together are two keys, so Control is not Command's stand-in.
++    if (!(flags & NSCommandKeyMask) || (flags & NSControlKeyMask))
++        return flags;
++    NSEventModifierFlags typed = (flags & ~NSCommandKeyMask) | NSControlKeyMask;
++    if ([self _controlKeyUse] == DarlingControlShiftIsCommand) {
++        if (flags & NSShiftKeyMask)
++            return flags;
++        typed |= NSShiftKeyMask;
++    }
++    return [self controlStandsInForCommand: typed keyEquivalent: key] ? typed : flags;
++}
++
++static NSEvent *keyEventWith(NSEvent *event, NSEventModifierFlags flags, NSString *letters, unsigned short keyCode) {
++    return [NSEvent keyEventWithType: [event type]
++                            location: [event locationInWindow]
++                       modifierFlags: flags
++                           timestamp: [event timestamp]
++                        windowNumber: [event windowNumber]
++                             context: nil
++                          characters: letters
++         charactersIgnoringModifiers: letters
++                           isARepeat: [event type] != NSFlagsChanged && [event isARepeat]
++                             keyCode: keyCode];
+ }
+ 
+ - (NSEvent *) applyControlActsAsCommandToKeyEvent: (NSEvent *) event {
+-    if (!_controlActsAsCommand || ([event type] != NSKeyDown && [event type] != NSKeyUp))
++    enum { keyZ = 6, keyDelete = 51, keyRightCommand = 54, keyCommand = 55, keyControl = 59, keyRightControl = 62,
++           keyForwardDelete = 117, keyLeft = 123, keyRight = 124 };
++    NSEventType type = [event type];
++    NSEventModifierFlags flags = [event modifierFlags];
++    unsigned short code = [event keyCode];
++
++    if (type == NSFlagsChanged) {
++        // The key itself, for programs that follow the modifiers rather than read them from the other events
++        if ((code != keyControl && code != keyRightControl) || (flags & NSCommandKeyMask) ||
++            [self _controlKeyUse] != DarlingControlKeyIsCommand)
++            return event;
++        if (flags & NSControlKeyMask)
++            flags = (flags & ~NSControlKeyMask) | NSCommandKeyMask;
++        return keyEventWith(event, flags, @"", code == keyControl ? keyCommand : keyRightCommand);
++    }
++    if ((type != NSKeyDown && type != NSKeyUp) || !(flags & NSControlKeyMask) || (flags & NSCommandKeyMask))
+         return event;
++
+     NSString *letters = [event charactersIgnoringModifiers];
+     if ([letters length] != 1)
+         return event;
++
++    // By words: Control on Linux, Option on a Mac
++    if (code == keyLeft || code == keyRight || code == keyDelete || code == keyForwardDelete) {
++        if ([self _controlKeyUse] != DarlingControlKeyIsCommand || (flags & NSAlternateKeyMask))
++            return event;
++        return keyEventWith(event, (flags & ~NSControlKeyMask) | NSAlternateKeyMask, letters, code);
++    }
++
+     unichar key = [letters characterAtIndex: 0];
+     unichar lower = (key >= 'A' && key <= 'Z') ? key + ('a' - 'A') : key;
+-    NSEventModifierFlags flags = [event modifierFlags];
+-    if (lower >= 0x100 || ![self controlStandsInForCommand: flags keyEquivalent: lower])
++    if (![self controlStandsInForCommand: flags keyEquivalent: lower])
+         return event;
+-    return [NSEvent keyEventWithType: [event type]
+-                            location: [event locationInWindow]
+-                       modifierFlags: (flags & ~NSControlKeyMask) | NSCommandKeyMask
+-                           timestamp: [event timestamp]
+-                        windowNumber: [event windowNumber]
+-                             context: nil
+-                          characters: letters
+-         charactersIgnoringModifiers: letters
+-                           isARepeat: [event isARepeat]
+-                             keyCode: [event keyCode]];
++    flags = (flags & ~NSControlKeyMask) | NSCommandKeyMask;
++
++    if ([self _controlKeyUse] == DarlingControlShiftIsCommand)
++        return keyEventWith(event, flags & ~NSShiftKeyMask, [NSString stringWithCharacters: &lower length: 1], code);
++    // Redo is Control+Y in many programs of Linux and Command+Shift+Z on a Mac
++    if (lower == 'y' && !(flags & (NSShiftKeyMask | NSAlternateKeyMask)) && !menuHasKey('y', NSCommandKeyMask, NULL))
++        return keyEventWith(event, flags | NSShiftKeyMask, @"Z", keyZ);
++    return keyEventWith(event, flags, letters, code);
++}
++
++// Control+click selects one more or opens in a new tab, which is Command+click on a Mac, where Control+click is the right
++// button.
++- (NSEventModifierFlags) modifierFlagsOfMouseEvent: (NSEventModifierFlags) flags {
++    if (!(flags & NSControlKeyMask) || (flags & NSCommandKeyMask) || [self _controlKeyUse] != DarlingControlKeyIsCommand)
++        return flags;
++    return (flags & ~NSControlKeyMask) | NSCommandKeyMask;
+ }
+ 
+ - (void) dealloc {
+@@ -170,7 +333,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+         return dynamicMenuColor(colorName, [NSColor colorWithSRGBRed: 246.0f / 255 green: 246.0f / 255 blue: 246.0f / 255 alpha: 1.0f],
+                                 [NSColor colorWithSRGBRed: 55.0f / 255 green: 55.0f / 255 blue: 55.0f / 255 alpha: 1.0f]);
+     if ([colorName isEqual: @"mainMenuBarColor"])
+-        return [NSColor colorWithSRGBRed: 251.0f / 255 green: 252.0f / 255 blue: 251.0f / 255 alpha: 1.0f];
++        // GUESS: the dark one is that of a window's background, as the bar is part of the window here.
++        return dynamicMenuColor(colorName, [NSColor colorWithSRGBRed: 251.0f / 255 green: 252.0f / 255 blue: 251.0f / 255 alpha: 1.0f],
++                                [NSColor colorWithSRGBRed: 50.0f / 255 green: 50.0f / 255 blue: 50.0f / 255 alpha: 1.0f]);
+     if ([colorName isEqual: @"controlShadowColor"])
+         return [NSColor darkGrayColor];
+     if ([colorName isEqual: @"controlLightHighlightColor"])
+diff --git a/AppKit/DarlingPortalFileChooser.m b/AppKit/DarlingPortalFileChooser.m
+index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..e44d6fbf2d90011bd6d98e6909e32a179122c3e5 100644
+--- a/AppKit/DarlingPortalFileChooser.m
++++ b/AppKit/DarlingPortalFileChooser.m
+@@ -81,12 +81,13 @@ static void DarlingPortalFileChooserEnabledInit(void) {
+     if (!valid)
+         flag = CFPreferencesGetAppBooleanValue(
+                 key, CFSTR("org.darlinghq.AppKit"), &valid);
+-    portalFileChooserEnabled = valid && flag;
++    portalFileChooserEnabled = !valid || flag;
+ }
+ 
+ // DesktopFileChooser: the application's own value wins; otherwise the user's
+ // org.darlinghq.AppKit domain decides, so that it can be set for all
+-// applications. NO when unset. Read once per process.
++// applications. YES when unset: the file dialog a user knows is the one of their desktop. Without a portal on the session
++// bus the panel is shown as before. Read once per process.
+ BOOL DarlingPortalFileChooserEnabled(void) {
+     pthread_once(&DarlingPortalFileChooserEnabledOnce, DarlingPortalFileChooserEnabledInit);
+     return portalFileChooserEnabled;
+diff --git a/AppKit/MacWorkspace.m b/AppKit/MacWorkspace.m
+index 43022895f15d705dc22bde03afe9def02b2c6535..b0be3a4e0601c4e35e96fe078bb53540c333fb8c 100644
+--- a/AppKit/MacWorkspace.m
++++ b/AppKit/MacWorkspace.m
+@@ -1695,6 +1695,17 @@ static NSError *errorForDefaultApplication(NSURL *applicationURL, NSString **bun
+     return nil;
+ }
+ 
++- (NSURL *) URLForApplicationToOpenContentType: (UTType *) contentType {
++    NSString *identifier = [contentType identifier];
++    if (identifier == nil)
++        return nil;
++    CFErrorRef error = NULL;
++    CFURLRef appURL = LSCopyDefaultApplicationURLForContentType((CFStringRef) identifier, kLSRolesAll, &error);
++    if (error != NULL)
++        CFRelease(error);
++    return [(NSURL *) appURL autorelease];
++}
++
+ - (NSURL *) URLForApplicationWithBundleIdentifier: (NSString *) bundleIdentifier
+ {
+     CFURLRef url;
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index e90a3f663c1644a3b96bde5d7be3225358448571..e9f968ed3351ab4d71cd98d96ebf62a7df1cf8a3 100644
+index e90a3f663c1644a3b96bde5d7be3225358448571..2003aa50e152f4fdf9cc33583d11a3c975e11414 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
-@@ -3272,6 +3272,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -2116,6 +2116,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+     return YES;
+ }
+ 
++// Whether the window goes away because the user closed it. A window without a
++// title bar or close button is not one that the user closes to leave the
++// application.
++static BOOL windowIsLeftByUser(NSWindow *window) {
++    return [window _isClosingByUser] && ([window styleMask] & NSTitledWindowMask) &&
++           ([window styleMask] & NSClosableWindowMask);
++}
++
+ - (void) _scheduleTerminateCheck {
+     // After the close or order-out has completed, on the next run-loop pass.
+     [self performSelector: @selector(_checkForTerminate)
+@@ -2129,11 +2137,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+     if (!windowCountsAsApplicationWindow(window))
+         return;
+     NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
+-    // A window without a title bar or close button is not one that the user
+-    // closes to leave the application.
+-    if ([window _isClosingByUser] &&
+-        ([window styleMask] & NSTitledWindowMask) &&
+-        ([window styleMask] & NSClosableWindowMask))
++    if (windowIsLeftByUser(window))
+         NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
+     [self _scheduleTerminateCheck];
+ }
+@@ -2147,15 +2151,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+ // also for the last of several windows ordered out one by one.
+ // Test: tests/appkit-terminate-after-last-window.sh, "delegate YES: quits when
+ // the last window is ordered out". It only concerns the delegate; the
+-// TerminateAfterLastWindowClosed setting acts on closes by the user.
++// TerminateAfterLastWindowClosed setting acts on windows that go away because
++// the user closed them, also when the application only hides them.
+ - (void) _windowWasOrderedOut: (NSWindow *) window {
+     if (!windowCountsAsApplicationWindow(window))
+         return;
+     NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
++    if (windowIsLeftByUser(window))
++        NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
+     [self _scheduleTerminateCheck];
+ }
+ 
+-// The Darling setting TerminateAfterLastWindowClosed (boolean, off by default).
++// The Darling setting TerminateAfterLastWindowClosed (boolean, on by default).
+ // The application's own value wins; otherwise the user's org.darlinghq.AppKit
+ // domain decides, so that it can be set for all applications.
+ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2167,7 +2174,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+     if (!valid)
+         flag = CFPreferencesGetAppBooleanValue(
+                 key, CFSTR("org.darlinghq.AppKit"), &valid);
+-    return valid && flag;
++    return !valid || flag;
++}
++
++- (BOOL) _hasOpenApplicationWindow {
++    for (NSWindow *window in _windows)
++        if (windowCountsAsApplicationWindow(window) && ([window isVisible] || [window _isHiddenForDeactivation]))
++            return YES;
++    return NO;
+ }
+ 
+ // Terminates the application once its last window has been closed, if the
+@@ -2180,10 +2194,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+ // deactivation and ordinary windows of any style still count as open.
+ //
+ // Darling has no Dock, so an application that stays running without a window
+-// looks stuck on Linux desktops. With TerminateAfterLastWindowClosed set, a
+-// regular application that does not implement the delegate method also calls
+-// -terminate: when the user closes its last window. An application that
+-// implements the method keeps its own decision, whichever way it answers.
++// is lost to the user of a Linux desktop. Unless TerminateAfterLastWindowClosed
++// is NO, a regular application therefore gets -terminate: when the user closes
++// its last window and no other one comes up within half a second, as after a
++// welcome window, also when the delegate says NO, which most say because it is
++// the custom of the Mac. It keeps running when it has a status item, where the
++// user finds it, or when it refuses in -applicationShouldTerminate:.
+ - (void) _checkForTerminate {
+     BOOL closed = NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck;
+     BOOL closedByUser = NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck;
+@@ -2196,22 +2212,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+     if (NS_EXTRA(NSApplication, self)->_terminateInProgress)
+         return;
+ 
+-    int count = [_windows count];
+-
+-    while (--count >= 0) {
+-        NSWindow *check = [_windows objectAtIndex: count];
+-
+-        if (!windowCountsAsApplicationWindow(check))
+-            continue;
+-        if ([check isVisible] || [check _isHiddenForDeactivation])
+-            return;
+-    }
++    if ([self _hasOpenApplicationWindow])
++        return;
+ 
+     if ([_delegate respondsToSelector: @selector
+                    (applicationShouldTerminateAfterLastWindowClosed:)]) {
+-        if ([_delegate applicationShouldTerminateAfterLastWindowClosed: self])
++        if ([_delegate applicationShouldTerminateAfterLastWindowClosed: self]) {
+             [self terminate: self];
+-        return;
++            return;
++        }
+     }
+ 
+     // (A program outside an application bundle is prohibited until it sets a policy, but has always
+@@ -2221,6 +2230,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+          (!NS_EXTRA(NSApplication, self)->_activationPolicySet &&
+           [[NSRunningApplication currentApplication] _isOutsideApplicationBundle])) &&
+         ![NSStatusBar _hasStatusItems])
++        [self performSelector: @selector(_terminateWithoutWindows) withObject: nil afterDelay: 0.5];
++}
++
++- (void) _terminateWithoutWindows {
++    if (!NS_EXTRA(NSApplication, self)->_terminateInProgress && ![self _hasOpenApplicationWindow] &&
++        [self modalWindow] == nil && ![NSStatusBar _hasStatusItems])
+         [self terminate: self];
+ }
+ 
+@@ -2654,6 +2669,9 @@ static BOOL responderChainContains(id start, id obj) {
+ 
+     target = [self targetForAction: action to: target from: sender];
+     if (target != nil) {
++        // The close button and the Close menu item; windows may have a -performClose: of their own.
++        if (sel_isEqual(action, @selector(performClose:)) && [target isKindOfClass: [NSWindow class]])
++            [target _userAsksToClose];
+         [target performSelector: action withObject: sender];
+         return YES;
+     }
+@@ -3272,6 +3290,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -13,6 +440,168 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..e9f968ed3351ab4d71cd98d96ebf62a7
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
+@@ -3720,7 +3742,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+     Class class = [bundle principalClass];
+     NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
+ 
+-    if (class == Nil)
++    // Without NSPrincipalClass, the principal class of a bundle is the first class of its executable, whatever that is.
++    if (![class respondsToSelector: @selector(sharedApplication)])
+         class = [NSApplication class];
+ 
+     [class sharedApplication];
+diff --git a/AppKit/NSColor.subproj/NSColor.m b/AppKit/NSColor.subproj/NSColor.m
+index 2b577bb512cd55cbff265121aae64b4f4c165450..954c995072e47ebaffb9cd7dafdd3604ae37c979 100644
+--- a/AppKit/NSColor.subproj/NSColor.m
++++ b/AppKit/NSColor.subproj/NSColor.m
+@@ -140,6 +140,19 @@ void NSColorInitializeDynamicSystemColors(void);
+     return NSColorTypeComponentBased;
+ }
+ 
+++ (NSColor *) colorWithCIColor: (CIColor *) color {
++    // CIColor keeps a color space and its components, as CGColor does
++    CGColorSpaceRef space = [(id) color colorSpace];
++    const CGFloat *components = [(id) color components];
++    if (space == NULL || components == NULL)
++        return nil;
++
++    CGColorRef cgColor = CGColorCreate(space, components);
++    NSColor *result = [self colorWithCGColor: cgColor];
++    CGColorRelease(cgColor);
++    return result;
++}
++
+ + (NSColor *) colorWithCGColor: (CGColorRef) color {
+     if (color == NULL)
+         return nil;
+diff --git a/AppKit/NSCursor.m b/AppKit/NSCursor.m
+index c1bdc70bc3d52e9f093e0e61c96222842250ca7c..60178935d68559fbaa395564abcf53b681ab26a1 100644
+--- a/AppKit/NSCursor.m
++++ b/AppKit/NSCursor.m
+@@ -257,6 +257,15 @@ static NSMutableArray *_cursorStack = nil;
+     return shared;
+ }
+ 
++// macOS 15 names for the borders between columns and between rows.
+++ (NSCursor *) columnResizeCursor {
++    return [self resizeLeftRightCursor];
++}
++
+++ (NSCursor *) rowResizeCursor {
++    return [self resizeUpDownCursor];
++}
++
+ + (NSCursor *) resizeUpDownCursor {
+     static NSCursor *shared = nil;
+ 
+diff --git a/AppKit/NSDBusMenu.m b/AppKit/NSDBusMenu.m
+index b3d2c54d234eb801560d1b61845d3c9a80bc66ac..9ed81a13bf40b0546d19c39c3d25f6d41fdb9fb7 100644
+--- a/AppKit/NSDBusMenu.m
++++ b/AppKit/NSDBusMenu.m
+@@ -208,24 +208,22 @@ static NSArray *shortcutForItem(NSMenuItem *item) {
+     if ([key length] == 0)
+         return nil;
+ 
+-    NSUInteger mask = [item keyEquivalentModifierMask];
++    NSEventModifierFlags mask = [item keyEquivalentModifierMask];
+     NSMutableArray *parts = [NSMutableArray array];
+-    BOOL commandIsControl = NO;
+ 
+-    if ((mask & NSCommandKeyMask) && !(mask & NSControlKeyMask) && [key length] == 1) {
+-        commandIsControl = [[NSDisplay currentDisplay]
+-                controlStandsInForCommand: (mask & ~NSCommandKeyMask) | NSControlKeyMask
+-                            keyEquivalent: [[key lowercaseString] characterAtIndex: 0]];
+-    }
++    if (![key isEqualToString: [key lowercaseString]])
++        mask |= NSShiftKeyMask;
++    if ([key length] == 1)
++        mask = [[NSDisplay currentDisplay] typedModifiersForShortcut: mask
++                                                       keyEquivalent: [[key lowercaseString] characterAtIndex: 0]];
+ 
+-    if ((mask & NSControlKeyMask) || commandIsControl)
++    if (mask & NSControlKeyMask)
+         [parts addObject: @"Control"];
+     if (mask & NSAlternateKeyMask)
+         [parts addObject: @"Alt"];
+-    if ((mask & NSShiftKeyMask) ||
+-        ![key isEqualToString: [key lowercaseString]])
++    if (mask & NSShiftKeyMask)
+         [parts addObject: @"Shift"];
+-    if ((mask & NSCommandKeyMask) && !commandIsControl)
++    if (mask & NSCommandKeyMask)
+         [parts addObject: @"Super"];
+     [parts addObject: shortcutKeyName(key)];
+     return [NSArray arrayWithObject: parts];
+diff --git a/AppKit/NSDisplay.m b/AppKit/NSDisplay.m
+index 41de75b110bb33c0488b24511dc4c9ef652cc0b3..c97e051cd71de8ce301b1c398f33b74451c8f5ab 100644
+--- a/AppKit/NSDisplay.m
++++ b/AppKit/NSDisplay.m
+@@ -663,6 +663,20 @@ static CGFloat CursorRenderScale(void) {
+     return NO;
+ }
+ 
++- (BOOL) shortcutsShowKeyNames {
++    return NO;
++}
++
++- (NSEventModifierFlags) typedModifiersForShortcut: (NSEventModifierFlags) flags
++                                     keyEquivalent: (unichar) key
++{
++    return flags;
++}
++
++- (NSEventModifierFlags) modifierFlagsOfMouseEvent: (NSEventModifierFlags) flags {
++    return flags;
++}
++
+ - (void) beep {
+     NSInvalidAbstractInvocation();
+ }
+diff --git a/AppKit/NSEventQueue.m b/AppKit/NSEventQueue.m
+index 618d8f211e25ffeac5cde86a35eac4ab0bfb21c2..9f92dd3479099cb002f390621f223345c2d951b2 100644
+--- a/AppKit/NSEventQueue.m
++++ b/AppKit/NSEventQueue.m
+@@ -505,6 +505,8 @@ NSEvent *_NSEventCreateFromCGEvent(CGEventRef cgEvent) {
+                                              hasLocation: &hasWindowLocation
+                                          forPointerEvent: cgEvent])
+                 windowNumber = nativeNumber;
++            if (type != kCGEventScrollWheel)
++                flags = [[NSDisplay currentDisplay] modifierFlagsOfMouseEvent: flags];
+         }
+         NSWindow *window = windowNumber != 0 ? [NSApp windowWithWindowNumber: windowNumber] : nil;
+         NSPoint location = screenLocation(cgEvent);
+diff --git a/AppKit/NSFont.m b/AppKit/NSFont.m
+index 22abb1371961d5d2febfb45844b1b2aa9d6dc22c..530412dbce07c4752c7ac99783a8085c6daafac9 100644
+--- a/AppKit/NSFont.m
++++ b/AppKit/NSFont.m
+@@ -722,8 +722,25 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
+                            size: (CGFloat) size
+                   textTransform: (NSAffineTransform *) transform
+ {
+-    NSUnimplementedMethod();
+-    return 0;
++    NSFont *font = [self fontWithDescriptor: descriptor size: size];
++    NSAffineTransformStruct t = {1, 0, 0, 1, 0, 0};
++
++    if (transform != nil)
++        t = [transform transformStruct];
++    if (font == nil || (t.m11 == 1 && t.m12 == 0 && t.m21 == 0 && t.m22 == 1 && t.tX == 0 && t.tY == 0))
++        return font;
++
++    // GUESS: the transform applies to the font at its size, which +fontWithName:matrix: takes as part of the matrix.
++    CGFloat scale = [font pointSize];
++    CGFloat matrix[6] = {t.m11 * scale, t.m12 * scale, t.m21 * scale, t.m22 * scale, t.tX, t.tY};
++    return [self fontWithName: [font fontName] matrix: matrix];
++}
++
++// The size is that of the descriptor.
+++ (NSFont *) fontWithDescriptor: (NSFontDescriptor *) descriptor
++                  textTransform: (NSAffineTransform *) transform
++{
++    return [self fontWithDescriptor: descriptor size: 0 textTransform: transform];
+ }
+ 
+ - (NSFont *) fontWithSize: (CGFloat) fontSize {
 diff --git a/AppKit/NSGridView.m b/AppKit/NSGridView.m
 index d6a6de7e41cf14e4a9ac214980ee207dfbbf1136..2e99eaf6074b4ef3d6e48080d1bce51d0aa50c4e 100644
 --- a/AppKit/NSGridView.m
@@ -1057,8 +1646,27 @@ index d6a6de7e41cf14e4a9ac214980ee207dfbbf1136..2e99eaf6074b4ef3d6e48080d1bce51d
  }
  
  @end
+diff --git a/AppKit/NSMenu.subproj/NSMainMenuView.m b/AppKit/NSMenu.subproj/NSMainMenuView.m
+index a5bea00a9e28b3a0aaa16c78043f5109c2786891..d0b5676de144700d17896cbb9fc01266bcaea624 100644
+--- a/AppKit/NSMenu.subproj/NSMainMenuView.m
++++ b/AppKit/NSMenu.subproj/NSMainMenuView.m
+@@ -47,12 +47,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     return [NSFont menuBarFontOfSize: 0];
+ }
+ 
+-// The menu bar is part of the system's look and follows no menu's or application's appearance; only the light
+-// appearance of the bar was measured (macOS 10.14.4, black-box), so it is always drawn in it.
+-- (NSAppearance *) effectiveAppearance {
+-    return [NSAppearance appearanceNamed: NSAppearanceNameAqua];
+-}
+-
++// The strip is a part of its window, and the bar along the top of the screen of the application, so they have the appearance of
++// those (-[NSView effectiveAppearance]), as the menu bars of other Linux programs do. On a Mac the bar follows the system's.
+ // The menu bar is 22 points high on macOS 10.14.4 (-[NSMenu menuBarHeight], the thickness of the status bar and
+ // the window of the screen's menu bar, black-box, tier 2).
+ + (CGFloat) menuHeight {
 diff --git a/AppKit/NSMenu.subproj/NSMenu.m b/AppKit/NSMenu.subproj/NSMenu.m
-index 4e67c39b966e300b6e8223477a83570d70737a07..23813e5f7ea1709442008c64297fb753feee6b20 100644
+index 4e67c39b966e300b6e8223477a83570d70737a07..45a03ca23e6e3ab20ff70b411495be130c2cdc8d 100644
 --- a/AppKit/NSMenu.subproj/NSMenu.m
 +++ b/AppKit/NSMenu.subproj/NSMenu.m
 @@ -154,6 +154,7 @@ static const NSMenuProperties NSMenuAllProperties =
@@ -1069,6 +1677,163 @@ index 4e67c39b966e300b6e8223477a83570d70737a07..23813e5f7ea1709442008c64297fb753
  NS_EXTRA_SYNTHESIZE_ASSIGN(NSMenu, showsStateColumn, _showsStateColumn, BOOL, showsStateColumn, setShowsStateColumn:)
  NS_EXTRA_SYNTHESIZE_ASSIGN(NSMenu, allowsContextMenuPlugIns, _allowsContextMenuPlugIns, BOOL, allowsContextMenuPlugIns, setAllowsContextMenuPlugIns:)
  NS_EXTRA_SYNTHESIZE_ASSIGN(NSMenu, automaticallyInsertsWritingToolsItems, _automaticallyInsertsWritingToolsItems, BOOL, automaticallyInsertsWritingToolsItems, setAutomaticallyInsertsWritingToolsItems:)
+@@ -1036,8 +1037,15 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
+     BOOL fromCGEvent = [event _storedCGEvent] != NULL;
+ 
+     for (NSMenuItem *item in items) {
+-        BOOL matches = fromCGEvent ? NSKeyEquivalentMatchesCGEvent([item keyEquivalent], [item keyEquivalentModifierMask], event)
+-                                   : NSKeyEquivalentMatchesEvent([item keyEquivalent], [item keyEquivalentModifierMask], event);
++        // The key that the user assigned to the item replaces its own.
++        NSString *key = [item userKeyEquivalent];
++        NSUInteger mask = [item userKeyEquivalentModifierMask];
++        if ([key length] == 0) {
++            key = [item keyEquivalent];
++            mask = [item keyEquivalentModifierMask];
++        }
++        BOOL matches = fromCGEvent ? NSKeyEquivalentMatchesCGEvent(key, mask, event)
++                                   : NSKeyEquivalentMatchesEvent(key, mask, event);
+ 
+         if (matches) {
+             // With automatic enabling the validation above brought isEnabled in line with it. Without it only
+@@ -1064,7 +1072,7 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
+             // keys were not probed and keep consuming).
+             // Test: appkit-menu-key-equivalents.m (disabled_matching_item_consumes_the_key),
+             // appkit-menu-key-equivalent-cgevents.m
+-            if (enabled || !(fromCGEvent && NSKeyEquivalentIsLetter([item keyEquivalent])))
++            if (enabled || !(fromCGEvent && NSKeyEquivalentIsLetter(key)))
+                 return YES;
+         }
+ 
+diff --git a/AppKit/NSMenu.subproj/NSMenuItem.m b/AppKit/NSMenu.subproj/NSMenuItem.m
+index d7b2e15eb2347d0f332d71a2f96f1d2de4de189a..f2c951472957f4dff261ac691c3dc1bb731d3903 100644
+--- a/AppKit/NSMenu.subproj/NSMenuItem.m
++++ b/AppKit/NSMenu.subproj/NSMenuItem.m
+@@ -379,6 +379,57 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
+     return NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask;
+ }
+ 
++static BOOL usesUserKeyEquivalents = YES;
++
+++ (BOOL) usesUserKeyEquivalents {
++    return usesUserKeyEquivalents;
++}
++
+++ (void) setUsesUserKeyEquivalents: (BOOL) flag {
++    usesUserKeyEquivalents = flag;
++}
++
++// The key that the user assigned to the title in the NSUserKeyEquivalents default, such as "@$k": @ is Command, $ Shift, ~ Option
++// and ^ Control. A key that is one of these characters itself comes last.
++- (NSString *) _userKeyEquivalentWithModifierMask: (NSUInteger *) mask {
++    *mask = 0;
++    if (!usesUserKeyEquivalents)
++        return @"";
++
++    NSDictionary *assigned = [[NSUserDefaults standardUserDefaults] dictionaryForKey: @"NSUserKeyEquivalents"];
++    NSString *string = [assigned objectForKey: [self title]];
++    if (![string isKindOfClass: [NSString class]])
++        return @"";
++
++    NSUInteger i = 0;
++    for (; i + 1 < [string length]; i++) {
++        unichar c = [string characterAtIndex: i];
++        if (c == '@')
++            *mask |= NSEventModifierFlagCommand;
++        else if (c == '$')
++            *mask |= NSEventModifierFlagShift;
++        else if (c == '~')
++            *mask |= NSEventModifierFlagOption;
++        else if (c == '^')
++            *mask |= NSEventModifierFlagControl;
++        else
++            break;
++    }
++    return [string substringFromIndex: i];
++}
++
++// GUESS: without the modifiers, like -keyEquivalent; the documentation does not say.
++- (NSString *) userKeyEquivalent {
++    NSUInteger mask;
++    return [self _userKeyEquivalentWithModifierMask: &mask];
++}
++
++- (NSEventModifierFlags) userKeyEquivalentModifierMask {
++    NSUInteger mask;
++    [self _userKeyEquivalentWithModifierMask: &mask];
++    return mask;
++}
++
+ - (NSImage *) image {
+     return NS_EXTRA(NSMenuItem, self)->_image;
+ }
+@@ -577,7 +628,8 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
+                 @"Enter", @"\x03", @"Esc", @"\x1b", @"Backspace", @"\x08",
+                 @"Backspace", @"\x7f", @"Delete", DARLING_USTR("\uF728"), @"Home", DARLING_USTR("\uF729"),
+                 @"End", DARLING_USTR("\uF72B"), @"PgUp", DARLING_USTR("\uF72C"), @"PgDn", DARLING_USTR("\uF72D"),
+-                @"Space", @" ", nil];
++                @"Up", DARLING_USTR("\uF700"), @"Down", DARLING_USTR("\uF701"), @"Left", DARLING_USTR("\uF702"),
++                @"Right", DARLING_USTR("\uF703"), @"Space", @" ", nil];
+     }
+ 
+     NSString *name = symbols ? [glyphs objectForKey: key] : [names objectForKey: key];
+@@ -597,36 +649,38 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
+ // The shortcut as the user types it on this system. The modifiers shown are the
+ // ones the input side delivers for those keys: Command is the Super key and is
+ // shown as the Command symbol, unless the display delivers Control as Command
+-// for the key (-controlStandsInForCommand:keyEquivalent:), when the shortcut is
+-// written with names and Command shows as Ctrl. Option is Alt, Shift and
+-// Control are themselves. The symbols are in the macOS order.
++// for the key (-typedModifiersForShortcut:keyEquivalent:), when Command shows as
++// Ctrl. Option is Alt, Shift and Control are themselves. A display whose Control
++// key does that has every shortcut written with the names on the keys
++// (-shortcutsShowKeyNames), with Command as Super where Control doesn't stand in
++// for it. The symbols are in the macOS order.
+ - (NSString *) _keyEquivalentDescription {
+     NSString *key = NS_EXTRA(NSMenuItem, self)->_keyEquivalent;
+ 
+     if ([key length] == 0)
+         return @"";
+ 
+-    NSUInteger mask = NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask;
+-    BOOL command = (mask & NSCommandKeyMask) != 0;
+-    BOOL control = (mask & NSControlKeyMask) != 0;
+-    BOOL alt = (mask & NSAlternateKeyMask) != 0;
++    NSEventModifierFlags mask = NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask;
+     // an upper-case key equivalent implies Shift
+-    BOOL shift = (mask & NSShiftKeyMask) != 0 || ![key isEqualToString: [key lowercaseString]];
+-    BOOL controlIsCommand = NO;
+-
+-    // Control and Command together are two keys, so Control is not Command's stand-in.
+-    if (command && !control && [key length] == 1) {
+-        NSEventModifierFlags chord = (mask & ~NSCommandKeyMask) | NSControlKeyMask;
+-        unichar lower = [[key lowercaseString] characterAtIndex: 0];
++    if (![key isEqualToString: [key lowercaseString]])
++        mask |= NSShiftKeyMask;
+ 
+-        controlIsCommand = [[NSDisplay currentDisplay] controlStandsInForCommand: chord
+-                                                                    keyEquivalent: lower];
+-    }
++    NSDisplay *display = [NSDisplay currentDisplay];
++    BOOL names = [display shortcutsShowKeyNames];
++    if (names && [key length] == 1)
++        mask = [display typedModifiersForShortcut: mask keyEquivalent: [[key lowercaseString] characterAtIndex: 0]];
+ 
++    BOOL command = (mask & NSCommandKeyMask) != 0;
++    BOOL control = (mask & NSControlKeyMask) != 0;
++    BOOL alt = (mask & NSAlternateKeyMask) != 0;
++    BOOL shift = (mask & NSShiftKeyMask) != 0;
+     NSMutableString *result = [NSMutableString string];
+ 
+-    if (controlIsCommand) {
+-        [result appendString: @"Ctrl+"];
++    if (names) {
++        if (command)
++            [result appendString: @"Super+"];
++        if (control)
++            [result appendString: @"Ctrl+"];
+         if (alt)
+             [result appendString: @"Alt+"];
+         if (shift)
 diff --git a/AppKit/NSMenu.subproj/NSSubmenuView.m b/AppKit/NSMenu.subproj/NSSubmenuView.m
 index 343c0679d01a9dd79657b19c1e3758803f463066..0df61ae1a07520b8e9519109419e43cce7387301 100644
 --- a/AppKit/NSMenu.subproj/NSSubmenuView.m
@@ -1082,11 +1847,149 @@ index 343c0679d01a9dd79657b19c1e3758803f463066..0df61ae1a07520b8e9519109419e43cc
      result.height = totalHeight + WINDOW_VERTICAL_PADDING * 2;
      return result;
  }
+diff --git a/AppKit/NSMenuBarController.m b/AppKit/NSMenuBarController.m
+index 6608275469fa405e80cb5618d2f67b6555884539..c252294088a6151e5f26f8e1551840b4f1850c30 100644
+--- a/AppKit/NSMenuBarController.m
++++ b/AppKit/NSMenuBarController.m
+@@ -31,6 +31,10 @@
+ #include <unistd.h>
+ #import "NSNotifyRunLoop.h"
+ 
++@interface NSMenu (NSMenuBarControllerOffers)
++- (BOOL) _offersMoreThanTheDesktop;
++@end
++
+ @interface NSWindow (NSMenuBarControllerStrip)
+ - (BOOL) hasMainMenu;
+ + (void) _updateMainWindowMenuStrips;
+@@ -220,6 +224,16 @@ static NSString *applicationName(void) {
+     [self update];
+ }
+ 
++// Whether the window is in full screen mode or, as games do it, has no title bar and covers its whole screen.
++static BOOL windowTakesScreen(NSWindow *window) {
++    if (window == nil)
++        return NO;
++    if ([window styleMask] & NSWindowStyleMaskFullScreen)
++        return YES;
++    return !([window styleMask] & NSWindowStyleMaskTitled) && [window screen] != nil &&
++           NSContainsRect([window frame], [[window screen] frame]);
++}
++
+ // Whether the application asks for the menu bar to be out of the way: through
+ // its presentation options, or because a window of it is in full screen mode
+ // (it has the full screen style), where the menu bar is hidden as well.
+@@ -230,8 +244,7 @@ static BOOL menuBarHiddenByApplication(void) {
+                    NSApplicationPresentationAutoHideMenuBar))
+         return YES;
+ 
+-    return ([[NSApp keyWindow] styleMask] & NSWindowStyleMaskFullScreen) != 0 ||
+-           ([[NSApp mainWindow] styleMask] & NSWindowStyleMaskFullScreen) != 0;
++    return windowTakesScreen([NSApp keyWindow]) || windowTakesScreen([NSApp mainWindow]);
+ }
+ 
+ // Whether a visible window of the application carries the menu strip, so the
+@@ -278,7 +291,7 @@ static const NSTimeInterval barHideDelay = 0.5;
+ // Whether the bar would be wanted if the application were active.
+ - (BOOL) barWantedWhileActive {
+     // A menu bar window of the Menu Manager of a Carbon application in the same process is the process's bar already
+-    return _menu != nil && NSApp != nil &&
++    return _menu != nil && NSApp != nil && [_menu _offersMoreThanTheDesktop] &&
+            ![_delegate menuBarControllerDesktopShowsMenu: self] &&
+            !visibleWindowCarriesMenuStrip() && !menuBarHiddenByApplication() &&
+            !_CGSMenuBarWindowShownByOthers(self);
+@@ -399,3 +412,56 @@ static void ownershipNotified(void *controller) {
+     [(NSMenuBarController *) controller update];
+ }
+ #endif
++
++// Darling: whether the menu, the main menu of the program, is worth a place on the screen. Programs without menus of their own,
++// games above all, still have the few that every Mac program is given: the application menu to quit and hide it, and Window to close
++// and minimize. The desktop has all of that in the window's title bar, so a bar with nothing else is not shown; the shortcuts of the
++// items work all the same.
++@implementation NSMenu (NSMenuBarControllerOffers)
++
++static BOOL menuHasOwnItem(NSMenu *menu, int depth) {
++    static NSSet *standard;
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        standard = [[NSSet alloc] initWithObjects:
++            @"orderFrontStandardAboutPanel:", @"orderFrontStandardAboutPanelWithOptions:", @"hide:", @"hideOtherApplications:",
++            @"unhideAllApplications:", @"terminate:", @"performClose:", @"performMiniaturize:", @"miniaturizeAll:", @"performZoom:",
++            @"zoomAll:", @"toggleFullScreen:", @"arrangeInFront:", @"makeKeyAndOrderFront:", @"submenuAction:", nil];
++    });
++    for (NSMenuItem *item in [menu itemArray]) {
++        if ([item isSeparatorItem] || [item isHidden])
++            continue;
++        NSMenu *submenu = [item submenu];
++        if (submenu != nil) {
++            if (submenu == [NSApp servicesMenu])
++                continue;
++            // A menu of the bar that is still empty may be filled when it is opened.
++            if (depth == 0 && [submenu numberOfItems] == 0 && submenu != [NSApp windowsMenu] && submenu != [NSApp helpMenu])
++                return YES;
++            if (depth < 6 && menuHasOwnItem(submenu, depth + 1))
++                return YES;
++        } else if (depth == 0 && [[item title] length] > 0) {
++            return YES;
++        } else if ([item action] != NULL && ![standard containsObject: NSStringFromSelector([item action])])
++            return YES;
++    }
++    return NO;
++}
++
++- (BOOL) _offersMoreThanTheDesktop {
++    // In a game any menu that is not one of those counts for little: only its own menus next to them are worth a bar.
++    NSString *category = [[NSBundle mainBundle] objectForInfoDictionaryKey: @"LSApplicationCategoryType"];
++    if ([category isKindOfClass: [NSString class]] && [category hasSuffix: @"games"]) {
++        NSUInteger own = 0, index = 0;
++        for (NSMenuItem *item in [self itemArray]) {
++            NSMenu *submenu = [item submenu];
++            if (index++ > 0 && ![item isHidden] && submenu != nil && submenu != [NSApp windowsMenu] && submenu != [NSApp helpMenu] &&
++                ![[submenu title] isEqualToString: @"Window"] && ![[submenu title] isEqualToString: @"Help"])
++                own++;
++        }
++        return own > 0;
++    }
++    return menuHasOwnItem(self, 0);
++}
++
++@end
+diff --git a/AppKit/NSModalSessionX.m b/AppKit/NSModalSessionX.m
+index 424b1ffe0d9046935a87bd796aa8d0cc92caea6a..a777ce1015a3cb8c0439e6a13f3f18344883b260 100644
+--- a/AppKit/NSModalSessionX.m
++++ b/AppKit/NSModalSessionX.m
+@@ -60,3 +60,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ }
+ 
+ @end
++
++@implementation NSApplication (NSModalSessionX)
++
++// Not documented; Firefox, which is open source, calls it to find out whether a window is modal for the whole application.
++- (BOOL) _isRunningAppModal {
++    return [self modalWindow] != nil;
++}
++
++@end
 diff --git a/AppKit/NSScreen.m b/AppKit/NSScreen.m
-index 8d1d386c4d9a25bfcfb27846e411429c308aaa12..89891b8ee75dbd72b0fb11a293eac8296ac85003 100644
+index 8d1d386c4d9a25bfcfb27846e411429c308aaa12..4335e12dc0bd84a85ad044e8e2773562fd3d65e9 100644
 --- a/AppKit/NSScreen.m
 +++ b/AppKit/NSScreen.m
-@@ -396,6 +396,17 @@ static NSString *monitorNameFromEDID(NSData *edid) {
+@@ -236,6 +236,12 @@ static NSString *monitorNameFromEDID(NSData *edid) {
+     return NS_EXTRA(NSScreen, self)->_depth;
+ }
+ 
++// The zero-terminated list NSAvailableWindowDepths() gives: windows can have
++// those depths on every screen.
++- (const NSWindowDepth *) supportedWindowDepths {
++    return NSAvailableWindowDepths();
++}
++
+ - (NSRect) frame {
+     return NS_EXTRA(NSScreen, self)->_frame;
+ }
+@@ -396,6 +402,17 @@ static NSString *monitorNameFromEDID(NSData *edid) {
      return (NSInteger) lround(1.0 / [self minimumRefreshInterval]);
  }
  
@@ -1173,6 +2076,397 @@ index e0a1f7a465ff7c7f4e457dd55d244efefa0df1b6..5d81f0f1b51b7c405980d36359a23f5b
  - initWithFrame: (NSRect) frame {
      if ((self = [super initWithFrame: frame]) == nil)
          return nil;
+diff --git a/AppKit/NSStateRestoration.m b/AppKit/NSStateRestoration.m
+index af918dfe96552a435bbea17e441160d6e5f06d98..a47eb60cb3929483bdbaf2d4628374504cd1db21 100644
+--- a/AppKit/NSStateRestoration.m
++++ b/AppKit/NSStateRestoration.m
+@@ -247,6 +247,12 @@ static BOOL WindowIsSaved(NSWindow *window) {
+            [delegate applicationSupportsSecureRestorableState: self];
+ }
+ 
++// Not documented; iTerm2, which is open source, asks it whether to bring its windows back.
++// GUESS: the answer is that of -_saveRestorableStateForTermination below.
++- (BOOL) shouldRestoreStateOnNextLaunch {
++    return DefaultsFlag(@"NSQuitAlwaysKeepsWindows") && !DefaultsFlag(@"ApplePersistenceIgnoreState");
++}
++
+ // Called when the application starts to terminate, before the delegate is asked whether it
+ // may. NSQuitAlwaysKeepsWindows decides whether the windows are kept.
+ // QUIRK: when it is not set, the saved state of the application is deleted at quit instead of
+diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
+index 477bdb8b57be30289ba925cdda8a1374f4144da9..0bd1067e0665e96790c377664a29039be3528e25 100644
+--- a/AppKit/NSTextInput.m
++++ b/AppKit/NSTextInput.m
+@@ -90,10 +90,10 @@ static BOOL hidesCursorAccessories;
+     [self notifyDisplayOfCandidateRectChange];
+ }
+ 
+-// Without an input method, the only marked text is the client's own.
++// The client says that it ended the composition itself, so it is not told in turn: Firefox calls this from its unmarkText.
++// An input method of the window system is not told either, there is no call for it.
+ - (void) discardMarkedText {
+-    if ([_client respondsToSelector: @selector(unmarkText)])
+-        [_client unmarkText];
++    [self setCompositionSelection: NSMakeRange(0, 0)];
+ }
+ 
+ static BOOL isInsertableText(NSString *text) {
+diff --git a/AppKit/NSTextView.subproj/NSTextView.m b/AppKit/NSTextView.subproj/NSTextView.m
+index ded55c9cb50b2edf90478fa3282a7a3af305fffb..0a6c5ce8cce5d14734adaf380d7ca7eba9b15316 100644
+--- a/AppKit/NSTextView.subproj/NSTextView.m
++++ b/AppKit/NSTextView.subproj/NSTextView.m
+@@ -742,7 +742,16 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+ }
+ 
+ - (NSDictionary *) linkTextAttributes {
+-    return NS_EXTRA(NSTextView, self)->_linkTextAttributes;
++    NSDictionary *attributes = NS_EXTRA(NSTextView, self)->_linkTextAttributes;
++
++    // The documented default: the link color, an underline and a pointing hand.
++    if (attributes == nil)
++        return @{
++            NSForegroundColorAttributeName : [NSColor linkColor],
++            NSUnderlineStyleAttributeName : @(NSUnderlineStyleSingle),
++            NSCursorAttributeName : [NSCursor pointingHandCursor],
++        };
++    return attributes;
+ }
+ 
+ - (NSDictionary *) markedTextAttributes {
+diff --git a/AppKit/NSTrackingArea.m b/AppKit/NSTrackingArea.m
+index f022c1df55f663f053904886060ab791f61ea859..3939a93cfbdbf4b9b88cbf3a057e27d72fd7f620 100644
+--- a/AppKit/NSTrackingArea.m
++++ b/AppKit/NSTrackingArea.m
+@@ -73,7 +73,9 @@ static NSInteger lastTag;
+         NS_EXTRA(NSTrackingArea, self)->_rectInWindow = NSZeroRect;
+         NS_EXTRA(NSTrackingArea, self)->_isToolTip = isToolTip;
+         NS_EXTRA(NSTrackingArea, self)->_legacy = legacy;
+-        NS_EXTRA(NSTrackingArea, self)->_tag = __sync_add_and_fetch(&lastTag, 1);
++        // The tag of a tool tip rectangle is the area itself: SWT, which is open source, gets the area from it. Other tags are
++        // numbers that are not used again, so that a stale one never names a new area.
++        NS_EXTRA(NSTrackingArea, self)->_tag = isToolTip ? (NSInteger) self : __sync_add_and_fetch(&lastTag, 1);
+     }
+     return self;
+ }
+diff --git a/AppKit/NSView.m b/AppKit/NSView.m
+index 82488a0001994634168f782697fc12f22bfe7ffd..d5cd3fc10771d3b53529de2580aa65e87f013c67 100644
+--- a/AppKit/NSView.m
++++ b/AppKit/NSView.m
+@@ -3563,34 +3563,40 @@ static inline void clearOwnedBackingLayerDelegate(NSView *self) {
+ // a window are composited in one layer tree: a label over a view that only sets its layer's background
+ // color, for one. The view stays layer-backed without wanting a layer. Its subviews have to follow, as
+ // the ones left without a layer would draw into the backing store again, under the sibling's window.
+-// A view is changed once; later displays only look at the views still without a layer, and at nothing
+-// when no subview has one.
+-// Test: tests/appkit-layer-backed-sibling-overlap.m
++// The layer may also be further down in the sibling: the view a program draws in with Metal, inside a plain content view, under
++// the window's close button.
++// A view is changed once; later displays only look at the views still without a layer.
++// Tests: tests/appkit-layer-backed-sibling-overlap.m, tests/appkit-window-buttons-over-nested-layer.m
++static BOOL showsLayerInRect(NSView *view, NSView *ancestor, NSRect rect) {
++    if ([view isHidden])
++        return NO;
++    if (view->_layer != nil)
++        return NSIntersectsRect([view convertRect: [view bounds] toView: ancestor], rect);
++    for (NSView *subview in view->_subviews) {
++        if (showsLayerInRect(subview, ancestor, rect))
++            return YES;
++    }
++    return NO;
++}
++
+ - (void) _layerBackSubviewsOverLayerBackedSiblings {
+     if (_layer != nil || _window == nil || !NSViewLayersEnabled)
+         return;
+ 
+-    NSRect *layerFrames = NULL;
+-    NSUInteger layerCount = 0;
+-    for (NSView *view in _subviews) {
+-        if ([view isHidden])
++    NSUInteger count = [_subviews count];
++    for (NSUInteger i = 1; i < count; i++) {
++        NSView *view = [_subviews objectAtIndex: i];
++        if (view->_layer != nil || [view isHidden])
+             continue;
+-        if (view->_layer == nil) {
+-            for (NSUInteger below = 0; below < layerCount; ++below) {
+-                if (NSIntersectsRect(layerFrames[below], view->_frame)) {
+-                    [view _createLayersInTreeIfNeeded];
+-                    [view setNeedsDisplay: YES];
+-                    break;
+-                }
++        for (NSUInteger below = 0; below < i; below++) {
++            NSView *sibling = [_subviews objectAtIndex: below];
++            if (NSIntersectsRect(sibling->_frame, view->_frame) && showsLayerInRect(sibling, self, view->_frame)) {
++                [view _createLayersInTreeIfNeeded];
++                [view setNeedsDisplay: YES];
++                break;
+             }
+         }
+-        if (view->_layer != nil) {
+-            if (layerFrames == NULL)
+-                layerFrames = malloc(sizeof(NSRect) * [_subviews count]);
+-            layerFrames[layerCount++] = view->_frame;
+-        }
+     }
+-    free(layerFrames);
+ }
+ 
+ - (void) setWantsLayer: (BOOL) value {
+diff --git a/AppKit/NSWindow-Private.h b/AppKit/NSWindow-Private.h
+index c88db47de3b967fa1d192923c6cec062b86ee507..d7ef170efba653bbfce73d7f67e04465ecb9cf86 100644
+--- a/AppKit/NSWindow-Private.h
++++ b/AppKit/NSWindow-Private.h
+@@ -67,6 +67,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ - (BOOL) _isHiddenForDeactivation;
+ // Whether the window is being closed on behalf of the user (see
+ // -_closeOnBehalfOfUser) at this moment.
++- (void) _userAsksToClose;
+ - (BOOL) _isClosingByUser;
+ - (void) _closeOnBehalfOfUser;
+ - (void) _setVisible: (BOOL) visible;
+diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
+index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..3a3ca852c0c33a46ea7c93fce294d5a23397c4f0 100644
+--- a/AppKit/NSWindow.m
++++ b/AppKit/NSWindow.m
+@@ -193,6 +193,10 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
+ - (void) layoutFrameSizeWithWidth: (CGFloat) width;
+ @end
+ 
++@interface NSMenu (NSWindowOffers)
++- (BOOL) _offersMoreThanTheDesktop;
++@end
++
+ @interface NSWindow ()
+ 
+ - (NSRect) zoomedFrame;
+@@ -543,27 +547,35 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
+     _kind = kind;
+ }
+ 
++// A window that shows its title bar has the buttons of the desktop. These are in the windows whose program draws the header
++// itself and leaves room for them, so they look like the header buttons of Linux programs: a mark in the color of the text on a
++// faint disc, instead of the red, yellow and green of a Mac.
+ - (void) drawWithFrame: (NSRect) frame inView: (NSView *) view {
+-    NSColor *fill;
+-    if (![self isEnabled])
+-        fill = [NSColor colorWithCalibratedWhite: 0.82 alpha: 1];
+-    else if (_kind == NSWindowCloseButton)
+-        fill = [NSColor colorWithCalibratedRed: 1.0 green: 0.37 blue: 0.34 alpha: 1];
+-    else if (_kind == NSWindowMiniaturizeButton)
+-        fill = [NSColor colorWithCalibratedRed: 1.0 green: 0.74 blue: 0.18 alpha: 1];
+-    else
+-        fill = [NSColor colorWithCalibratedRed: 0.16 green: 0.78 blue: 0.25 alpha: 1];
+-
+-    NSBezierPath *disc = [NSBezierPath bezierPathWithOvalInRect: NSMakeRect(NSMidX(frame) - 6, NSMidY(frame) - 6, 12, 12)];
+-    [fill setFill];
+-    [disc fill];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.15] setStroke];
+-    [disc setLineWidth: 0.5];
+-    [disc stroke];
+-    if ([self isHighlighted]) {
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.25] setFill];
+-        [disc fill];
++    BOOL enabled = [self isEnabled];
++    CGFloat x = NSMidX(frame), y = NSMidY(frame);
++    NSColor *text = [NSColor labelColor];
++
++    [[text colorWithAlphaComponent: [self isHighlighted] ? 0.3 : enabled ? 0.12 : 0.05] setFill];
++    [[NSBezierPath bezierPathWithOvalInRect: NSMakeRect(x - 7, y - 7, 14, 14)] fill];
++
++    NSBezierPath *mark = [NSBezierPath bezierPath];
++    const CGFloat r = 2.75;
++    if (_kind == NSWindowCloseButton) {
++        [mark moveToPoint: NSMakePoint(x - r, y - r)];
++        [mark lineToPoint: NSMakePoint(x + r, y + r)];
++        [mark moveToPoint: NSMakePoint(x - r, y + r)];
++        [mark lineToPoint: NSMakePoint(x + r, y - r)];
++    } else if (_kind == NSWindowMiniaturizeButton) {
++        // low in the button, whichever way the view is flipped
++        CGFloat low = [view isFlipped] ? y + 2.5 : y - 2.5;
++        [mark moveToPoint: NSMakePoint(x - 3, low)];
++        [mark lineToPoint: NSMakePoint(x + 3, low)];
++    } else {
++        [mark appendBezierPathWithRect: NSMakeRect(x - 2.5, y - 2.5, 5, 5)];
+     }
++    [mark setLineWidth: 1.2];
++    [[text colorWithAlphaComponent: enabled ? 0.85 : 0.3] setStroke];
++    [mark stroke];
+ }
+ 
+ @end
+@@ -938,7 +950,7 @@ static BOOL menuStripMainTouched;
+ - (BOOL) _hasMenuItemsToShow {
+     NSMenu *menu = NS_EXTRA(NSWindow, self)->_menuView != nil ? NS_EXTRA(NSWindow, self)->_menu : [NSApp mainMenu];
+ 
+-    return [menu numberOfItems] > 0;
++    return [menu numberOfItems] > 0 && [menu _offersMoreThanTheDesktop];
+ }
+ 
+ // Whether the window's style leaves room for the strip, with or without a menu to put in it.
+@@ -963,7 +975,7 @@ static BOOL menuStripMainTouched;
+ // window only, a window starts without it (it is not the main window yet) and grows when it gets it.
+ + (BOOL) _reservesMenuStripForStyleMask: (NSWindowStyleMask) styleMask {
+     return ![NSWindow _menuStripOnMainWindowOnly] && [self hasMainMenuForStyleMask: styleMask] &&
+-           [[NSApp mainMenu] numberOfItems] > 0;
++           [[NSApp mainMenu] numberOfItems] > 0 && [[NSApp mainMenu] _offersMoreThanTheDesktop];
+ }
+ 
+ + (NSRect) frameRectForContentRect: (NSRect) contentRect
+@@ -5098,8 +5110,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+     NS_EXTRA(NSWindow, self)->_closingByUser = NO;
+ }
+ 
++- (void) _userAsksToClose {
++    NS_EXTRA(NSWindow, self)->_userAskedToClose = YES;
++}
++
++// Whether the window that is going away does so because of the user. The answer is for this time only.
+ - (BOOL) _isClosingByUser {
+-    return NS_EXTRA(NSWindow, self)->_closingByUser;
++    BOOL asked = NS_EXTRA(NSWindow, self)->_userAskedToClose;
++    NS_EXTRA(NSWindow, self)->_userAskedToClose = NO;
++    return asked || NS_EXTRA(NSWindow, self)->_closingByUser;
+ }
+ 
+ - (void) performMiniaturize: (id) sender {
+@@ -6124,6 +6143,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+ }
+ 
+ - (void) platformWindowWillClose: (CGWindow *) window {
++    [self _userAsksToClose];
+     [self performClose: nil];
+ }
+ 
+diff --git a/AppKit/NSWindowScripting.h b/AppKit/NSWindowScripting.h
+index 5fbce51425f6f7d2c36d01a9f6f9fdf995af6b77..465db4319d066accf263c044b903de0fa603d2b3 100644
+--- a/AppKit/NSWindowScripting.h
++++ b/AppKit/NSWindowScripting.h
+@@ -4,5 +4,11 @@
+ 
+ - (NSInteger) orderedIndex;
+ - (BOOL) hasCloseBox;
++- (BOOL) hasTitleBar;
++- (BOOL) isFloatingPanel;
++- (BOOL) isMiniaturizable;
++- (BOOL) isModalPanel;
++- (BOOL) isResizable;
++- (BOOL) isZoomable;
+ 
+ @end
+diff --git a/AppKit/NSWindowScripting.m b/AppKit/NSWindowScripting.m
+index 68eeaeef752329375ee3919e0b874da4bbc61ad1..6aaf1bd383f16fba84774feb20f06df49b7c1859 100644
+--- a/AppKit/NSWindowScripting.m
++++ b/AppKit/NSWindowScripting.m
+@@ -20,4 +20,30 @@
+     return ([self styleMask] & NSWindowStyleMaskClosable) != 0;
+ }
+ 
++- (BOOL) hasTitleBar {
++    return ([self styleMask] & NSWindowStyleMaskTitled) != 0;
++}
++
++// NSPanel answers for itself.
++- (BOOL) isFloatingPanel {
++    return NO;
++}
++
++- (BOOL) isMiniaturizable {
++    return ([self styleMask] & NSWindowStyleMaskMiniaturizable) != 0;
++}
++
++- (BOOL) isModalPanel {
++    return [NSApp modalWindow] == self;
++}
++
++- (BOOL) isResizable {
++    return ([self styleMask] & NSWindowStyleMaskResizable) != 0;
++}
++
++// GUESS: a window that can be resized is one that can be zoomed.
++- (BOOL) isZoomable {
++    return [self isResizable];
++}
++
+ @end
+diff --git a/AppKit/Wayland.backend/WaylandSubWindow.m b/AppKit/Wayland.backend/WaylandSubWindow.m
+index 21d10beb013d3042f934d2141eed7f58f66d6493..d90d1722faa204f0f7fad300287aafe1de2fe188 100644
+--- a/AppKit/Wayland.backend/WaylandSubWindow.m
++++ b/AppKit/Wayland.backend/WaylandSubWindow.m
+@@ -114,6 +114,8 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
+     CAMetalLayer *layer; // not retained
+     CGRect frame;
+     NSUInteger sequence; // creation order, for layers that are not in one tree
++    // where the subsurface was last put in the parent
++    int32_t x, y;
+ }
+ @end
+ @implementation WaylandMetalSurface
+@@ -301,6 +303,7 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
+     // An empty frame hides the content until the next nonempty one.
+     if (!validFrameOrEmpty(frame)) return;
+     _frame = frame; [self updateGeometry];
++    [self placeMovedMetalSurfaces];
+ }
+ - (void) setClipRect: (CGRect) clip {
+     if (CGRectEqualToRect(clip, _clipRect)) return;
+@@ -535,17 +538,39 @@ static CGColorSpaceRef ExtendedSpaceForEDR(CGColorSpaceRef space, BOOL wantsEDR)
+     return CGSizeMake(width, height);
+ }
+ 
++- (void) getMetalPositionX: (int32_t *) x y: (int32_t *) y forFrame: (CGRect) frame {
++    NSPoint offset = [_parent contentOffset];
++    CGRect inParent = CGRectOffset(frame, _frame.origin.x, _frame.origin.y);
++    *x = (int32_t) floor(inParent.origin.x + offset.x);
++    *y = (int32_t) floor([_parent frame].size.height - CGRectGetMaxY(inParent) + offset.y);
++}
++
++// A layer's subsurface has its place in the parent window, so it moves with this window and with the parent's height, also when
++// the layer's own frame stays the same and it tells nothing.
++- (void) placeMovedMetalSurfaces {
++    NSArray *list = nil;
++    @synchronized(self) {
++        list = [[_metalSurfaces objectEnumerator] allObjects];
++    }
++    for (WaylandMetalSurface *metal in list) {
++        int32_t x, y;
++        [self getMetalPositionX: &x y: &y forFrame: metal->frame];
++        if (metal->subsurface && (x != metal->x || y != metal->y))
++            [self placeMetalSurface: metal frame: metal->frame];
++    }
++}
++
+ - (void) placeMetalSurface: (WaylandMetalSurface *) metal frame: (CGRect) frame {
+     metal->frame = frame;
+     if ([_parent isInvalidated])
+         return;
+     if (metal->subsurface) {
+-        NSPoint offset = [_parent contentOffset];
+-        CGRect inParent = CGRectOffset(frame, _frame.origin.x, _frame.origin.y);
+-        int32_t x = (int32_t) floor(inParent.origin.x + offset.x);
+-        int32_t y = (int32_t) floor([_parent frame].size.height - CGRectGetMaxY(inParent) + offset.y);
++        int32_t x, y;
++        [self getMetalPositionX: &x y: &y forFrame: frame];
+         union wl_argument position[] = {{.i = x}, {.i = y}};
+         WaylandMarshal(metal->subsurface, WP_SUBSURFACE_SET_POSITION, NULL, 0, position);
++        metal->x = x;
++        metal->y = y;
+     }
+ 
+     WaylandDisplay *display = [_parent waylandDisplay];
+diff --git a/AppKit/Wayland.backend/WaylandWindow.m b/AppKit/Wayland.backend/WaylandWindow.m
+index 4f87d9b42f710b883744060d6b2c6acd3d3d6851..057f53a26a4a33538e0fc8d7a6213b3b4568e60f 100644
+--- a/AppKit/Wayland.backend/WaylandWindow.m
++++ b/AppKit/Wayland.backend/WaylandWindow.m
+@@ -1388,7 +1388,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+ }
+ 
+ - (void) updateTitle {
+-    [_cgsWindow setProperty: kCGSWindowTitle value: (CFTypeRef) _title];
++    [_cgsWindow setProperty: kCGSWindowTitle value: (CFTypeRef) [DarlingDisplay nameForWindowWithTitle: _title]];
+     if (_toplevel == NULL)
+         return;
+     [self updateToplevelTags];
 diff --git a/AppKit/X11.backend/X11Display.m b/AppKit/X11.backend/X11Display.m
 index ecf991805a88f56314969fda75c2c61ebe87bc9b..e8c56e732b290a2ae38f2b1b0de3456d50f2d456 100644
 --- a/AppKit/X11.backend/X11Display.m
@@ -1208,6 +2502,235 @@ index ecf991805a88f56314969fda75c2c61ebe87bc9b..e8c56e732b290a2ae38f2b1b0de3456d
      }
  
      XkbRF_VarDefsRec vd;
+diff --git a/AppKit/X11.backend/X11SubWindow.h b/AppKit/X11.backend/X11SubWindow.h
+index 05247cb18dc7a9c9a65feff4a230b01b383b983c..8a5aee45b33c6ec7de0bba8a2e94183f87701546 100644
+--- a/AppKit/X11.backend/X11SubWindow.h
++++ b/AppKit/X11.backend/X11SubWindow.h
+@@ -21,6 +21,10 @@
+     // All live X11 child Windows created for Metal layers, including detached ones
+     // awaiting deferred destruction after swapchain/VkSurfaceKHR teardown.
+     NSMutableSet *_ownedMetalWindows;
++    // The frame of each of them, by its window: where it is in this window depends on the height of this one
++    NSMutableDictionary *_metalFrames;
++    // Whether _backdropPixels are what a Metal layer presented, which this window's own drawable does not have
++    BOOL _backdropPixelsAreMetal;
+     // What the owner last drew in its -backdropCaptureRect, and where (pixels of the drawable, origin at the top left).
+     NSData *_backdropPixels;
+     size_t _backdropBytesPerRow;
+diff --git a/AppKit/X11.backend/X11SubWindow.m b/AppKit/X11.backend/X11SubWindow.m
+index 1c736be9325cb9129c43fe29ebcbde8085a179af..a9ca3e0d698fc09daf909a028b07c02e648e9314 100644
+--- a/AppKit/X11.backend/X11SubWindow.m
++++ b/AppKit/X11.backend/X11SubWindow.m
+@@ -142,6 +142,7 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+     for (X11SubWindow *other in below) {
+         CGRect overlap = CGRectIntersection(mine, [other shownDeviceFrame]);
+         CGRect otherFrame = [other deviceFrame];
++        [other captureMetalPixels];
+         NSData *pixels = other->_backdropPixels;
+         CGRect drawn = CGRectOffset(other->_backdropPixelsRect, CGRectGetMinX(otherFrame), CGRectGetMinY(otherFrame));
+         if (pixels == nil || !CGRectContainsRect(drawn, overlap))
+@@ -187,9 +188,48 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+     return CGRectIntersection(wanted, CGRectMake(0, 0, size.width, size.height));
+ }
+ 
+-// The subwindows above that cover what changed draw again over the new pixels.
++// Has the Metal layer that shows in this window hand over what it presents in the part that the subwindows above cover.
++- (void) captureMetalPixels {
++    CGRect wanted = [self backdropCaptureRect];
++    @synchronized(self) {
++        for (CAMetalLayer *layer in [[_metalWindows keyEnumerator] allObjects]) {
++            NSValue *frame = [_metalFrames objectForKey: [_metalWindows objectForKey: layer]];
++            CGRect shown = NSRectToCGRect([self metalDeviceRectForFrame: NSRectToCGRect([frame rectValue])]);
++            CGRect part = CGRectIntersection(wanted, shown);
++            BOOL covered = !CGRectIsNull(part) && !CGRectIsEmpty(part);
++            [(id<CAMetalLayerPixelCapture>) layer setCapturedPixelRect: covered ? CGRectOffset(part, -shown.origin.x, -shown.origin.y) : CGRectZero];
++        }
++    }
++}
++
++- (void) metalLayer: (CAMetalLayer *) layer
++    presentedPixels: (NSData *) pixels
++        bytesPerRow: (size_t) bytesPerRow
++             inRect: (CGRect) rect {
++    NSValue *frame = nil;
++    @synchronized(self) {
++        NSNumber *handle = [_metalWindows objectForKey: layer];
++        if (handle != nil)
++            frame = [[[_metalFrames objectForKey: handle] retain] autorelease];
++    }
++    if (frame == nil)
++        return;
++    O2Rect shown = [self metalDeviceRectForFrame: NSRectToCGRect([frame rectValue])];
++    _backdropPixelsAreMetal = YES;
++    [self takeBackdropPixels: pixels bytesPerRow: bytesPerRow inRect: CGRectOffset(rect, shown.origin.x, shown.origin.y)];
++}
++
+ - (void) setBackdropPixels: (const void *) pixels bytesPerRow: (size_t) bytesPerRow inRect: (CGRect) rect {
+-    NSData *data = [NSData dataWithBytes: pixels length: bytesPerRow * (size_t) rect.size.height];
++    if (_backdropPixelsAreMetal && [_metalWindows count] != 0)
++        return;
++    _backdropPixelsAreMetal = NO;
++    [self takeBackdropPixels: [NSData dataWithBytes: pixels length: bytesPerRow * (size_t) rect.size.height]
++                 bytesPerRow: bytesPerRow
++                      inRect: rect];
++}
++
++// The subwindows above that cover what changed draw again over the new pixels.
++- (void) takeBackdropPixels: (NSData *) data bytesPerRow: (size_t) bytesPerRow inRect: (CGRect) rect {
+     if (CGRectEqualToRect(rect, _backdropPixelsRect) && [data isEqualToData: _backdropPixels])
+         return;
+     [_backdropPixels release];
+@@ -208,6 +248,7 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+ - (void) dealloc {
+     // the child windows go with this one
+     [_ownedMetalWindows release];
++    [_metalFrames release];
+     [_metalWindows release];
+     [[NSNotificationCenter defaultCenter] removeObserver: self];
+     if (_usingParentDrawable)
+@@ -309,6 +350,7 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+         return;
+     _frame = frame;
+     frame = [self convertFrame: frame];
++    BOOL heightChanges = frame.size.height != _drawableFrame.size.height;
+     _drawableFrame = frame;
+ 
+     O2Rect device = [_parent deviceRect: frame];
+@@ -317,10 +359,24 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+ 
+     XMoveResizeWindow(_display, _window, device.origin.x, device.origin.y,
+                       device.size.width, device.size.height);
++    if (heightChanges)
++        [self placeMetalWindows];
+     [self updateClipShape];
+     [self tellParentOfChange];
+ }
+ 
++// A layer's frame counts from the bottom of this window and an X window's position from the top, so the layers' windows move
++// when the height changes; a layer whose own frame stays the same tells nothing. (A window that gets its menu strip after the
++// layer took its new size had the picture a strip too low.)
++- (void) placeMetalWindows {
++    @synchronized(self) {
++        for (NSNumber *handle in _metalFrames) {
++            O2Rect device = [self metalDeviceRectForFrame: NSRectToCGRect([[_metalFrames objectForKey: handle] rectValue])];
++            XMoveWindow(_display, [handle unsignedLongValue], device.origin.x, device.origin.y);
++        }
++    }
++}
++
+ // What the owner clips the frame to (a clip view above the view) is cut out of the child window with the shape
+ // extension, which the window system applies to what the window draws and to input alike; a child window is
+ // otherwise cropped only by its parent. The rect is in the coordinates of the frame, origin at the bottom left.
+@@ -430,6 +486,9 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+     @synchronized(self) {
+         [_metalWindows setObject: handle forKey: layer];
+         [_ownedMetalWindows addObject: handle];
++        if (_metalFrames == nil)
++            _metalFrames = [[NSMutableDictionary alloc] init];
++        [_metalFrames setObject: [NSValue valueWithRect: NSRectFromCGRect(frame)] forKey: handle];
+     }
+     [self updateMapping];
+ 
+@@ -457,6 +516,9 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+     }
+ 
+     Window window = [handle unsignedLongValue];
++    @synchronized(self) {
++        [_metalFrames setObject: [NSValue valueWithRect: NSRectFromCGRect(frame)] forKey: handle];
++    }
+     [handle release];
+     O2Rect device = [self metalDeviceRectForFrame: frame];
+     XMoveResizeWindow(_display, window, device.origin.x, device.origin.y,
+@@ -478,8 +540,10 @@ static BOOL rectsOverlap(CGRect a, CGRect b) {
+     @synchronized(self) {
+         if (![_ownedMetalWindows containsObject: handle])
+             return;
+-        if (destroyWindow)
++        if (destroyWindow) {
+             [_ownedMetalWindows removeObject: handle];
++            [_metalFrames removeObjectForKey: handle];
++        }
+         if ([_metalWindows count] > 0) {
+             for (CAMetalLayer *layer in [[_metalWindows keyEnumerator] allObjects]) {
+                 if ([[_metalWindows objectForKey: layer] unsignedLongValue] == surface.window)
+diff --git a/AppKit/X11.backend/X11Window.m b/AppKit/X11.backend/X11Window.m
+index 5c28302c2a5abbfa8f4765cb202cb8d28d1c9945..8963d6a313538bb1918736f92b8bcab664c1ebe0 100644
+--- a/AppKit/X11.backend/X11Window.m
++++ b/AppKit/X11.backend/X11Window.m
+@@ -765,9 +765,7 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+     if (_appliedAlpha < 1.0)
+         [self setAlphaValue: _appliedAlpha];
+ 
+-    NSString *title = [_delegate title];
+-    if (title != nil)
+-        [self setTitle: title];
++    [self setTitle: [_delegate title]];
+     [self updateLayerPresentationHints];
+ }
+ 
+@@ -1004,8 +1002,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+ 
+ - (void) setTitle: (NSString *) title {
+     // The title is the window's _NET_WM_NAME (UTF8_STRING, as EWMH has it) and WM_NAME for a window manager
+-    // predating EWMH; -setTitle: nil is undefined, but gives an empty title.
+-    [_cgsWindow setProperty: kCGSWindowTitle value: (CFTypeRef) title];
++    // predating EWMH.
++    [_cgsWindow setProperty: kCGSWindowTitle value: (CFTypeRef) [DarlingDisplay nameForWindowWithTitle: title]];
+ }
+ 
+ - (void) setFrame: (O2Rect) frame {
+diff --git a/AppKit/include/AppKit/NSColor.h b/AppKit/include/AppKit/NSColor.h
+index fe09bc04dbdc1085d1382179740c3726a15eff29..0882c1b732b0ad695c8c87ecb197f0ee857e4d44 100644
+--- a/AppKit/include/AppKit/NSColor.h
++++ b/AppKit/include/AppKit/NSColor.h
+@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, NSColorType) {
+     NSColorTypeCatalog = 2,
+ };
+ 
++@class CIColor;
+ @class NSImage;
+ @class NSPasteboard;
+ @class NSColorSpace;
+@@ -71,6 +72,7 @@ typedef NS_ENUM(NSInteger, NSColorSystemEffect) {
+ }
+ 
+ + (NSColor *) colorWithCGColor: (CGColorRef) color;
+++ (NSColor *) colorWithCIColor: (CIColor *) color;
+ + (NSColor *) colorWithColorSpace: (NSColorSpace *) space
+                        components: (const CGFloat *) components
+                             count: (NSInteger) count;
+diff --git a/AppKit/include/AppKit/NSDisplay.h b/AppKit/include/AppKit/NSDisplay.h
+index b8a19784410e93563b8347a9e013c2c0e625fe2f..ab7bae112d761197d381ac5a8579e940bb2e73ba 100644
+--- a/AppKit/include/AppKit/NSDisplay.h
++++ b/AppKit/include/AppKit/NSDisplay.h
+@@ -141,6 +141,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ // NO unless the backend maps Control.
+ - (BOOL) controlStandsInForCommand: (NSEventModifierFlags) flags
+                        keyEquivalent: (unichar) key;
++// Whether shortcuts are written with the names on the keys of this system's keyboards (Ctrl+Alt+F) and not with the
++// symbols of a Mac's. NO unless the backend maps Control.
++- (BOOL) shortcutsShowKeyNames;
++// The modifiers to hold on this system's keyboard for a shortcut with these modifiers and this key (in lower case).
++- (NSEventModifierFlags) typedModifiersForShortcut: (NSEventModifierFlags) flags
++                                     keyEquivalent: (unichar) key;
++// The modifiers a mouse event of the window system has for the program.
++- (NSEventModifierFlags) modifierFlagsOfMouseEvent: (NSEventModifierFlags) flags;
+ 
+ - (void) beep;
+ 
+diff --git a/AppKit/include/AppKit/NSFont.h b/AppKit/include/AppKit/NSFont.h
+index dd21e4815ad8d8fc64e7cf2c4ac85c04415ba1b5..14326ebe3dccb56dc1418374d7b72151fcafe9ec 100644
+--- a/AppKit/include/AppKit/NSFont.h
++++ b/AppKit/include/AppKit/NSFont.h
+@@ -123,6 +123,8 @@ typedef enum {
+ + (null_unspecified NSFont *) fontWithDescriptor: (null_unspecified NSFontDescriptor *) descriptor
+                            size: (CGFloat) size
+                   textTransform: (null_unspecified NSAffineTransform *) transform;
+++ (nullable NSFont *) fontWithDescriptor: (NSFontDescriptor *) descriptor
++                  textTransform: (nullable NSAffineTransform *) transform;
+ 
+ + (null_unspecified NSArray *) preferredFontNames;
+ + (void) setPreferredFontNames: (null_unspecified NSArray *) fontNames;
 diff --git a/AppKit/include/AppKit/NSGridView.h b/AppKit/include/AppKit/NSGridView.h
 index 238d9284c992a1cc3a5a265c755bae3ea7446e43..8a530bc4cad353d86364281b520d7799d88fb2e9 100644
 --- a/AppKit/include/AppKit/NSGridView.h
@@ -1408,6 +2931,39 @@ index 83f730be5f34bd303289364d958d9990cec7afa4..5a95cefb0fa08920c611e9cd3101e0b0
  @property (null_resettable, strong) NSFont *font;
  @property BOOL allowsContextMenuPlugIns;
  @property BOOL automaticallyInsertsWritingToolsItems;
+diff --git a/AppKit/include/AppKit/NSMenuItem.h b/AppKit/include/AppKit/NSMenuItem.h
+index 7365cc6a240d4f1b8d7cc63cb88e7cdc593d4aeb..ddbed8f97da1790f8db40b6a18fd128f8df37298 100644
+--- a/AppKit/include/AppKit/NSMenuItem.h
++++ b/AppKit/include/AppKit/NSMenuItem.h
+@@ -98,6 +98,8 @@ NS_ASSUME_NONNULL_BEGIN
+ @property(nonatomic) NSControlStateValue state;
+ @property(nonatomic, copy) NSString *keyEquivalent;
+ @property(nonatomic) unsigned keyEquivalentModifierMask;
++@property(class, nonatomic) BOOL usesUserKeyEquivalents;
++@property(nonatomic, readonly, copy) NSString *userKeyEquivalent;
+ @property(nullable, nonatomic, retain) NSImage *image;
+ @property(null_resettable, nonatomic, retain) NSImage *onStateImage;
+ @property(nullable, nonatomic, retain) NSImage *offStateImage;
+@@ -117,6 +119,7 @@ NS_ASSUME_NONNULL_BEGIN
+ - (void) setRepresentedObject: (nullable id) object;
+ 
+ - (null_unspecified NSString *) _keyEquivalentDescription;
++- (NSEventModifierFlags) userKeyEquivalentModifierMask;
+ 
+ - (null_unspecified NSString *) _mainMenuTitle;
+ 
+diff --git a/AppKit/include/AppKit/NSScreen.h b/AppKit/include/AppKit/NSScreen.h
+index a02214c38bd2d5a95f9b15678589006db9dd7f16..db91eeef0480ed178f1e2794d08074e6f3d698b9 100644
+--- a/AppKit/include/AppKit/NSScreen.h
++++ b/AppKit/include/AppKit/NSScreen.h
+@@ -69,6 +69,7 @@ typedef NSString *NSDeviceDescriptionKey;
+ @property(nonatomic, readonly) NSTimeInterval maximumRefreshInterval;
+ @property(nonatomic, readonly) NSInteger maximumFramesPerSecond;
+ 
++@property(readonly) const NSWindowDepth *supportedWindowDepths;
+ @property(readonly) NSEdgeInsets safeAreaInsets;
+ @property(readonly) NSRect auxiliaryTopLeftArea;
+ @property(readonly) NSRect auxiliaryTopRightArea;
 diff --git a/AppKit/include/AppKit/NSSegmentedControl.h b/AppKit/include/AppKit/NSSegmentedControl.h
 index 9f2dc0cd1db75debad4751e2997ebb14b6555e36..64ee8d381e86f35307f6b2ac0a7d4b2c401076b0 100644
 --- a/AppKit/include/AppKit/NSSegmentedControl.h
@@ -1440,6 +2996,310 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..eb5cca1912d47a5128eaab0e2ff5b737
  + (instancetype) sliderWithValue: (double) value minValue: (double) minValue maxValue: (double) maxValue target: (nullable id) target action: (nullable SEL) action API_AVAILABLE(macos(10.12));
  
  @property(nonatomic) double minValue;
+diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
+index e80748121ffc722e5cf267e50541ce64481d728a..60339269ccae56ddea3f6822925c1af266e75818 100644
+--- a/AppKit/include/AppKit/NSWindow.h
++++ b/AppKit/include/AppKit/NSWindow.h
+@@ -336,6 +336,9 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
+         BOOL _isClosed;
+         // YES while performClose: is closing the window on behalf of the user.
+         BOOL _closingByUser;
++        // YES from when the user asks for the window to be closed until it is gone, which may be later: a program
++        // can refuse, look after its documents and close or hide the window itself.
++        BOOL _userAskedToClose;
+         BOOL _hidesOnDeactivate;
+         BOOL _hiddenForDeactivate;
+         BOOL _isActive;
+diff --git a/AppKit/include/AppKit/NSWorkspace.h b/AppKit/include/AppKit/NSWorkspace.h
+index 94c727f513f003135c984ddf573fc3ae928a6c38..0eab4a3115d1b7fcc62e8c8f7eb44fff20e6c2cc 100644
+--- a/AppKit/include/AppKit/NSWorkspace.h
++++ b/AppKit/include/AppKit/NSWorkspace.h
+@@ -212,6 +212,7 @@ typedef NS_ENUM(NSInteger, NSWorkspaceAuthorizationType) {
+          options: (NSWorkspaceIconCreationOptions) options;
+ - (void) activateFileViewerSelectingURLs: (NSArray<NSURL *> *) fileURLs;
+ - (nullable NSURL *) URLForApplicationToOpenURL: (NSURL *) url;
++- (nullable NSURL *) URLForApplicationToOpenContentType: (UTType *) contentType;
+ - (nullable NSURL *) URLForApplicationWithBundleIdentifier:
+         (NSString *) bundleIdentifier;
+ - (nullable NSString *) fullPathForApplication: (NSString *) appName;
+diff --git a/AppKit/private-include/AppKit/DarlingDisplay.h b/AppKit/private-include/AppKit/DarlingDisplay.h
+index 048bc1f0edfb2ac0384ca7f8ea82b024037b82f2..d884bfd53152e6208379cee4dce76860b3094989 100644
+--- a/AppKit/private-include/AppKit/DarlingDisplay.h
++++ b/AppKit/private-include/AppKit/DarlingDisplay.h
+@@ -25,6 +25,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ // so neither has to be built on the other. A backend subclass connects to its
+ // own server in -init (after calling this class's) and overrides everything
+ // that needs the connection.
++typedef enum {
++    DarlingControlKeyIsControl,
++    DarlingControlKeyIsCommand,
++    DarlingControlShiftIsCommand,
++} DarlingControlKeyUse;
++
+ @interface DarlingDisplay : NSDisplay {
+     // Per button, so the state of one button cannot make the next click of
+     // another look like a double click.
+@@ -32,15 +38,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     NSInteger _clickCount;
+     // The application icon rendered at the sizes asked for so far, by edge length.
+     NSMutableDictionary *_applicationIconPixels;
+-    // ControlKeyActsAsCommand (org.darlinghq.AppKit): Control+C, V and X
+-    // arrive as their Command shortcuts.
+-    BOOL _controlActsAsCommand;
++    // What the Control key does, by the ControlKeyActsAsCommand preference (org.darlinghq.AppKit) if it is set and else by
++    // what the program is, which was last looked at at that time.
++    DarlingControlKeyUse _controlKeyUse;
++    BOOL _controlKeyUseIsSet;
++    CFAbsoluteTime _controlKeyUseTime;
+ }
+ // Reads a boolean preference of the user's org.darlinghq.AppKit domain, NO when unset.
+ + (BOOL) appKitPreference: (CFStringRef) key;
+ - (BOOL) controlStandsInForCommand: (NSEventModifierFlags) flags
+                        keyEquivalent: (unichar) key;
+-// Rewrites Control+C/V/X (without Command or Option) to Command+C/V/X when ControlKeyActsAsCommand is enabled.
++// What taskbars and window lists show for a window with this title: a window without one goes by the name of the program.
+++ (NSString *) nameForWindowWithTitle: (NSString *) title;
++// Gives the chord of a Linux program its meaning on a Mac, such as Command+C for Control+C.
+ - (NSEvent *) applyControlActsAsCommandToKeyEvent: (NSEvent *) event;
+ // The application icon (-[NSApplication applicationIconImage]) drawn into a square of side x side pixels:
+ // premultiplied alpha, 32 bits per pixel, blue in the lowest byte (the wl_shm ARGB8888 layout). nil when the
+diff --git a/CoreGraphics/CGEventSource.m b/CoreGraphics/CGEventSource.m
+index f0d5f0bd8f4714febd38a179de8d9ced406b5597..e39762ac9ca4c7ad1a2bb56ef49513ba060621ec 100644
+--- a/CoreGraphics/CGEventSource.m
++++ b/CoreGraphics/CGEventSource.m
+@@ -419,8 +419,32 @@ CGError CGSetLocalEventsSuppressionInterval(CFTimeInterval seconds) {
+     return kCGErrorSuccess;
+ }
+ 
++// What still gets through during a suppression, for the whole session. GUESS: by default all but the mouse events, whose motion
++// is what a warp suppresses here.
++static CGEventFilterMask gLocalEventsFilters[kCGNumberOfEventSuppressionStates] = {
++    kCGEventFilterMaskPermitLocalKeyboardEvents | kCGEventFilterMaskPermitSystemDefinedEvents,
++    kCGEventFilterMaskPermitLocalKeyboardEvents | kCGEventFilterMaskPermitSystemDefinedEvents
++};
++
++// Deprecated since 10.6 in favour of the functions with an event source; Java's AWT still calls both of these.
++CGError CGSetLocalEventsFilterDuringSuppressionState(CGEventFilterMask filter, CGEventSuppressionState state) {
++    if (state >= kCGNumberOfEventSuppressionStates)
++        return kCGErrorRangeCheck;
++    __atomic_store_n(&gLocalEventsFilters[state], filter, __ATOMIC_RELAXED);
++    return kCGErrorSuccess;
++}
++
++// Whether a posted event takes over the modifiers and buttons that are held. The state here is always combined, so only the
++// default, true, has its effect.
++CGError CGEnableEventStateCombining(boolean_t combineState) {
++    return combineState ? kCGErrorSuccess : kCGErrorNotImplemented;
++}
++
+ double _CGSLocalEventsSuppressionInterval(void) {
+     double seconds;
++    if (__atomic_load_n(&gLocalEventsFilters[kCGEventSuppressionStateSuppressionInterval], __ATOMIC_RELAXED) &
++        kCGEventFilterMaskPermitLocalMouseEvents)
++        return 0;
+     __atomic_load(&gLocalEventsSuppressionInterval, &seconds, __ATOMIC_RELAXED);
+     return seconds;
+ }
+diff --git a/CoreGraphics/CGSSpaceSPI.c b/CoreGraphics/CGSSpaceSPI.c
+index 2ed7c4c2680a9bb9c3c1af8715676a13357ac49d..c708929026e335916f9dc080eaad7e92643c2c6c 100644
+--- a/CoreGraphics/CGSSpaceSPI.c
++++ b/CoreGraphics/CGSSpaceSPI.c
+@@ -1,3 +1,6 @@
++#include <CoreFoundation/CoreFoundation.h>
++#include <CoreGraphics/CGSServerSPI.h>
++#include <CoreGraphics/CGWindow.h>
+ #include <CoreGraphics/CoreGraphicsExport.h>
+ #include <stdio.h>
+ 
+@@ -16,3 +19,163 @@ COREGRAPHICS_EXPORT int CGSAddWindowsToSpaces(void)
+     }
+     return 0;
+ }
++
++// Spaces and window lists of the window server, as window managers read them. The prototypes and the layout
++// of the space dictionaries are those that open source programs publish (AltTab's SkyLight.framework.swift,
++// yabai, CGSInternal). There is one space, an ordinary desktop, and every window is on it. Like the public window
++// list, the lists have the windows of this process.
++typedef uint64_t CGSSpaceID;
++enum { onlySpace = 1, spaceTypeUser = 0 };
++
++static CFNumberRef createNumber(int64_t value)
++{
++    return CFNumberCreate(NULL, kCFNumberSInt64Type, &value);
++}
++
++// The one display entry: with a space on each display it has the display's UUID, and without, as here, "Main".
++static const CFStringRef mainDisplay = CFSTR("Main");
++
++COREGRAPHICS_EXPORT CGSConnectionID CGSDefaultConnectionForThread(void)
++{
++    // GUESS: threads share the process's connection, as CGSMainConnectionID's callers on any thread do.
++    return CGSMainConnectionID();
++}
++
++COREGRAPHICS_EXPORT CGSSpaceID CGSGetActiveSpace(CGSConnectionID cid)
++{
++    return onlySpace;
++}
++
++COREGRAPHICS_EXPORT int CGSSpaceGetType(CGSConnectionID cid, CGSSpaceID space)
++{
++    return spaceTypeUser;
++}
++
++COREGRAPHICS_EXPORT CGSSpaceID CGSManagedDisplayGetCurrentSpace(CGSConnectionID cid, CFStringRef display)
++{
++    return onlySpace;
++}
++
++COREGRAPHICS_EXPORT CFStringRef CGSCopyActiveMenuBarDisplayIdentifier(CGSConnectionID cid)
++{
++    return CFRetain(mainDisplay);
++}
++
++COREGRAPHICS_EXPORT CFArrayRef CGSCopyManagedDisplaySpaces(CGSConnectionID cid)
++{
++    CFNumberRef identifier = createNumber(onlySpace);
++    CFNumberRef type = createNumber(spaceTypeUser);
++    const void *spaceKeys[] = {CFSTR("id64"), CFSTR("ManagedSpaceID"), CFSTR("type"), CFSTR("uuid")};
++    const void *spaceValues[] = {identifier, identifier, type, CFSTR("")};
++    CFDictionaryRef space = CFDictionaryCreate(NULL, spaceKeys, spaceValues, 4, &kCFTypeDictionaryKeyCallBacks,
++                                               &kCFTypeDictionaryValueCallBacks);
++    CFArrayRef spaces = CFArrayCreate(NULL, (const void **) &space, 1, &kCFTypeArrayCallBacks);
++    const void *displayKeys[] = {CFSTR("Display Identifier"), CFSTR("Current Space"), CFSTR("Spaces")};
++    const void *displayValues[] = {mainDisplay, space, spaces};
++    CFDictionaryRef display = CFDictionaryCreate(NULL, displayKeys, displayValues, 3, &kCFTypeDictionaryKeyCallBacks,
++                                                 &kCFTypeDictionaryValueCallBacks);
++    CFArrayRef result = CFArrayCreate(NULL, (const void **) &display, 1, &kCFTypeArrayCallBacks);
++
++    CFRelease(display);
++    CFRelease(spaces);
++    CFRelease(space);
++    CFRelease(type);
++    CFRelease(identifier);
++    return result;
++}
++
++COREGRAPHICS_EXPORT CFArrayRef CGSCopySpacesForWindows(CGSConnectionID cid, int mask, CFArrayRef windows)
++{
++    CFNumberRef identifier = createNumber(onlySpace);
++    CFArrayRef result = CFArrayCreate(NULL, (const void **) &identifier,
++                                      windows != NULL && CFArrayGetCount(windows) > 0 ? 1 : 0, &kCFTypeArrayCallBacks);
++    CFRelease(identifier);
++    return result;
++}
++
++// The windows as CFNumbers. The tags are not kept here, so none are asked for or reported.
++COREGRAPHICS_EXPORT CFArrayRef CGSCopyWindowsWithOptionsAndTags(CGSConnectionID cid, int owner, CFArrayRef spaces,
++                                                                int options, uint64_t *setTags, uint64_t *clearTags)
++{
++    CFArrayRef windows = CGWindowListCreate(kCGWindowListOptionAll, kCGNullWindowID);
++    CFMutableArrayRef result = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
++    for (CFIndex i = 0; windows != NULL && i < CFArrayGetCount(windows); i++) {
++        CFNumberRef number = createNumber((int64_t) (uintptr_t) CFArrayGetValueAtIndex(windows, i));
++        CFArrayAppendValue(result, number);
++        CFRelease(number);
++    }
++    if (windows != NULL)
++        CFRelease(windows);
++    return result;
++}
++
++static CGError getWindows(CGWindowListOption option, int count, CGSWindowID *list, int *outCount)
++{
++    if (outCount == NULL || (count > 0 && list == NULL))
++        return kCGErrorIllegalArgument;
++    CFArrayRef windows = CGWindowListCreate(option, kCGNullWindowID);
++    CFIndex available = windows != NULL ? CFArrayGetCount(windows) : 0;
++    if (list != NULL) {
++        if (available > count)
++            available = count > 0 ? count : 0;
++        for (CFIndex i = 0; i < available; i++)
++            list[i] = (CGSWindowID) (uintptr_t) CFArrayGetValueAtIndex(windows, i);
++    }
++    *outCount = (int) available;
++    if (windows != NULL)
++        CFRelease(windows);
++    return kCGErrorSuccess;
++}
++
++COREGRAPHICS_EXPORT CGError CGSGetWindowCount(CGSConnectionID cid, CGSConnectionID target, int *outCount)
++{
++    return getWindows(kCGWindowListOptionAll, 0, NULL, outCount);
++}
++
++COREGRAPHICS_EXPORT CGError CGSGetWindowList(CGSConnectionID cid, CGSConnectionID target, int count, CGSWindowID *list,
++                                             int *outCount)
++{
++    return getWindows(kCGWindowListOptionAll, count, list, outCount);
++}
++
++COREGRAPHICS_EXPORT CGError CGSGetOnScreenWindowCount(CGSConnectionID cid, CGSConnectionID target, int *outCount)
++{
++    return getWindows(kCGWindowListOptionOnScreenOnly, 0, NULL, outCount);
++}
++
++COREGRAPHICS_EXPORT CGError CGSGetOnScreenWindowList(CGSConnectionID cid, CGSConnectionID target, int count,
++                                                     CGSWindowID *list, int *outCount)
++{
++    return getWindows(kCGWindowListOptionOnScreenOnly, count, list, outCount);
++}
++
++// The windows of the menu bar's items. Other programs' items are in the panel of the Linux desktop, not in windows.
++COREGRAPHICS_EXPORT CGError CGSGetProcessMenuBarWindowList(CGSConnectionID cid, CGSConnectionID target, int count,
++                                                           CGSWindowID *list, int *outCount)
++{
++    if (outCount == NULL)
++        return kCGErrorIllegalArgument;
++    *outCount = 0;
++    return kCGErrorSuccess;
++}
++
++// The title is the one property that is known here.
++COREGRAPHICS_EXPORT CGError CGSCopyWindowProperty(CGSConnectionID cid, CGSWindowID window, CFStringRef key,
++                                                  CFTypeRef *value)
++{
++    if (value == NULL)
++        return kCGErrorIllegalArgument;
++    *value = NULL;
++    const void *number = (const void *) (uintptr_t) window;
++    CFArrayRef windows = CFArrayCreate(NULL, &number, 1, NULL);
++    CFArrayRef descriptions = CGWindowListCreateDescriptionFromArray(windows);
++    if (descriptions != NULL && CFArrayGetCount(descriptions) > 0 && key != NULL && CFEqual(key, CFSTR("kCGSWindowTitle"))) {
++        CFTypeRef title = CFDictionaryGetValue(CFArrayGetValueAtIndex(descriptions, 0), kCGWindowName);
++        if (title != NULL)
++            *value = CFRetain(title);
++    }
++    if (descriptions != NULL)
++        CFRelease(descriptions);
++    CFRelease(windows);
++    return *value != NULL ? kCGErrorSuccess : kCGErrorNoneAvailable;
++}
+diff --git a/CoreGraphics/CGUnimplemented.c b/CoreGraphics/CGUnimplemented.c
+index 25a00afc0bdca573589dbf1365a50925772deda7..785b5ac9bd4a368682450dc978791f1d2363a492 100644
+--- a/CoreGraphics/CGUnimplemented.c
++++ b/CoreGraphics/CGUnimplemented.c
+@@ -43,8 +43,6 @@ CGColorSpaceRef CGColorSpaceCreateWithColorSyncProfile(CFTypeRef profile, CFDict
+ }
+ 
+ CG_FAIL_LOUD(CGColorSpaceCreateWithID)
+-CG_FAIL_LOUD(CGSGetOnScreenWindowCount)
+-CG_FAIL_LOUD(CGSGetOnScreenWindowList)
+ CG_FAIL_LOUD(CGImageWriteToFile)
+ CG_FAIL_LOUD(CGSDisplayStatusQuery)
+ CG_FAIL_LOUD(CGSCopyDisplayInfoDictionary)
+diff --git a/CoreGraphics/CGWindow.m b/CoreGraphics/CGWindow.m
+index 94bfb1f3fafaa48a8bc3bafbe328dfe7fc3be2e5..0e8a6145fa317b062c3ec7962781ff7d4184a99d 100644
+--- a/CoreGraphics/CGWindow.m
++++ b/CoreGraphics/CGWindow.m
+@@ -32,6 +32,7 @@ const CFStringRef kCGWindowIsOnscreen = CFSTR("kCGWindowIsOnscreen");
+ const CFStringRef kCGWindowStoreType = CFSTR("kCGWindowStoreType");
+ const CFStringRef kCGWindowSharingState = CFSTR("kCGWindowSharingState");
+ const CFStringRef kCGWindowMemoryUsage = CFSTR("kCGWindowMemoryUsage");
++const CFStringRef kCGWindowBackingLocationVideoMemory = CFSTR("kCGWindowBackingLocationVideoMemory");
+ 
+ @implementation CGWindow
+ 
 diff --git a/CoreGraphics/X11.backend/CGSConnectionX11.m b/CoreGraphics/X11.backend/CGSConnectionX11.m
 index 567de5de059047386fdc5dac794cb560be836076..a6149896e63f246570dc17b07cc81c11ebe13dc2 100644
 --- a/CoreGraphics/X11.backend/CGSConnectionX11.m
@@ -1491,10 +3351,77 @@ index 567de5de059047386fdc5dac794cb560be836076..a6149896e63f246570dc17b07cc81c11
  }
  
  static CGFloat backingScaleFactor(void);
+diff --git a/CoreGraphics/src/CPS.c b/CoreGraphics/src/CPS.c
+index ff51d385df01ced3e033c6ddede0c7ce765a6a16..8684cda6a297727c7e1194b79373df292968c76c 100644
+--- a/CoreGraphics/src/CPS.c
++++ b/CoreGraphics/src/CPS.c
+@@ -20,6 +20,8 @@
+ #include <CoreGraphics/CoreGraphicsPrivate.h>
+ #include <errno.h>
+ #include <limits.h>
++#include <objc/message.h>
++#include <objc/runtime.h>
+ #include <signal.h>
+ #include <unistd.h>
+ 
+@@ -119,3 +121,26 @@ int CPSSetFrontProcess(CPSProcessSerNum* psn)
+ 		return kCGErrorSuccess;
+ 	return _CGSRequestFrontApplication(pid, 0);
+ }
++
++// The name of an application without a bundle, such as a Java program, in the menu bar and the Dock (the declaration is that of
++// SWT, which is open source). AppKit takes the name from the process, so that is what changes; only for the calling process.
++int CPSSetProcessName(CPSProcessSerNum* psn, const char* name)
++{
++	pid_t pid = 0;
++	Boolean system;
++
++	if (psn == NULL || name == NULL)
++		return kCPSInvalidArgument;
++	if (resolveSerialNumber(psn, &pid, &system) != kCGErrorSuccess || system)
++		return kCGErrorNoneAvailable;
++	if (pid != getpid())
++		return kCGErrorCannotComplete;
++
++	CFStringRef string = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
++	if (string == NULL)
++		return kCPSInvalidArgument;
++	id info = ((id (*)(id, SEL)) objc_msgSend)((id) objc_getClass("NSProcessInfo"), sel_registerName("processInfo"));
++	((void (*)(id, SEL, CFStringRef)) objc_msgSend)(info, sel_registerName("setProcessName:"), string);
++	CFRelease(string);
++	return kCGErrorSuccess;
++}
 diff --git a/CoreText/CTFont.m b/CoreText/CTFont.m
-index c083598a00a6f160380789008ed1cdbdc7871cf4..0cf1c1f5275da7654bfef598e3026574a44e9dbd 100644
+index c083598a00a6f160380789008ed1cdbdc7871cf4..859eee3043fa30a54ffaa4b9800f2db30a311529 100644
 --- a/CoreText/CTFont.m
 +++ b/CoreText/CTFont.m
+@@ -346,7 +346,7 @@ static CTFontRef copyFontInFamilyWithStyleName(CFStringRef family, CFStringRef s
+ 
+ static BOOL descriptorRequestsBold(CTFontDescriptorRef descriptor)
+ {
+-    CFDictionaryRef traits = CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute);
++    CFDictionaryRef traits = KTFontDescriptorCopyRequestedTraits(descriptor);
+     if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
+         CFRelease(traits);
+         traits = NULL;
+@@ -459,7 +459,7 @@ static CTFontRef copyFontMatchingDescriptorTraits(CTFontRef base, CTFontDescript
+     if (base == NULL || descriptor == NULL)
+         return base != NULL ? (CTFontRef) CFRetain(base) : NULL;
+ 
+-    CFDictionaryRef traits = CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute);
++    CFDictionaryRef traits = KTFontDescriptorCopyRequestedTraits(descriptor);
+     if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
+         CFRelease(traits);
+         traits = NULL;
+@@ -707,7 +707,7 @@ static CFStringRef copyUIFontDesign(CFDictionaryRef traits)
+ static CTFontRef fontOfNamelessDescriptor(CTFontDescriptorRef descriptor, CGFloat size,
+                                           const CGAffineTransform *matrix, BOOL regularUsage)
+ {
+-    CFDictionaryRef traits = CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute);
++    CFDictionaryRef traits = KTFontDescriptorCopyRequestedTraits(descriptor);
+     if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
+         CFRelease(traits);
+         traits = NULL;
 @@ -1850,7 +1850,7 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
      printf("STUB %s\n", __PRETTY_FUNCTION__);
  }
@@ -1533,6 +3460,63 @@ index c083598a00a6f160380789008ed1cdbdc7871cf4..0cf1c1f5275da7654bfef598e3026574
  CFDictionaryRef CTFontCopyVariation(CTFontRef font)
  {
      O2Font_freetype *freeType = copyFreeTypeFont(font);
+diff --git a/CoreText/CTFontDescriptor.m b/CoreText/CTFontDescriptor.m
+index 13ceb4de7d63dac42ae6235e6f5b268ce0c4eb33..08b719c1502f6e28dfc24a7bdbd4e6005b9c54f4 100644
+--- a/CoreText/CTFontDescriptor.m
++++ b/CoreText/CTFontDescriptor.m
+@@ -322,6 +322,34 @@ static id attributeOrAlias(NSDictionary *attributes, CFStringRef attribute)
+     return value;
+ }
+ 
++CFDictionaryRef KTFontDescriptorCopyRequestedTraits(CTFontDescriptorRef descriptor)
++{
++    if (descriptor == NULL)
++        return NULL;
++    return (CFDictionaryRef) [[[descriptorObject(descriptor) attributes] objectForKey: (NSString *) kCTFontTraitsAttribute] retain];
++}
++
++// The traits of the font that the descriptor names or holds, if it does not carry any itself; Qt decides with them which of the
++// fonts it loaded are bold or italic. Nil if no font has the name.
++static id traitsOfFont(CTFontDescriptorRef descriptor)
++{
++    KTFontDescriptor *object = descriptorObject(descriptor);
++    if ([object fontData] == nil) {
++        NSString *name = attributeOrAlias([object attributes], kCTFontNameAttribute);
++        if (![name isKindOfClass: [NSString class]])
++            return nil;
++        NSArray *faces = [O2FontCopyInstalledFaces(nil, name, nil, nil) autorelease];
++        if ([faces count] == 0)
++            return nil;
++    }
++    CTFontRef font = CTFontCreateWithFontDescriptor(descriptor, 0, NULL);
++    if (font == NULL)
++        return nil;
++    id traits = [(id) CTFontCopyTraits(font) autorelease];
++    CFRelease(font);
++    return traits;
++}
++
+ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute)
+ {
+     if (descriptor == NULL || attribute == NULL)
+@@ -330,6 +358,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
+     id value = attributeOrAlias([object attributes], attribute);
+     if (value == nil)
+         value = installedFaceAttribute(object, attribute);
++    if (value == nil && CFEqual(attribute, kCTFontTraitsAttribute))
++        value = traitsOfFont(descriptor);
+     CFStringRef alias = aliasOfAttribute(attribute);
+     if (value == nil && alias != NULL)
+         value = installedFaceAttribute(object, alias);
+@@ -836,7 +866,7 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
+     if (descriptor == NULL)
+         return NULL;
+     if (weight != kCTFontWeightRegular) {
+-        NSDictionary *oldTraits = (NSDictionary *) CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute);
++        NSDictionary *oldTraits = (NSDictionary *) KTFontDescriptorCopyRequestedTraits(descriptor);
+         NSMutableDictionary *traits = oldTraits != nil ? [oldTraits mutableCopy] : [[NSMutableDictionary alloc] init];
+         [oldTraits release];
+         [traits setObject: [NSNumber numberWithDouble: weight] forKey: (NSString *) kCTFontWeightTrait];
 diff --git a/CoreText/CTNotImplemented.c b/CoreText/CTNotImplemented.c
 index 9224e98297f4ebd2fd83896c813962ba89115592..74267603ac42619e3c5c376725de2e1653d2c7d9 100644
 --- a/CoreText/CTNotImplemented.c
@@ -1545,6 +3529,45 @@ index 9224e98297f4ebd2fd83896c813962ba89115592..74267603ac42619e3c5c376725de2e16
  NOT_IMPLEMENTED(CTFontCreateCopyForKnownUrduSequences)
  NOT_IMPLEMENTED(CTFontCreateEmojiFontForFont)
  NOT_IMPLEMENTED(CTFontCreateForCharacterRange)
+diff --git a/CoreText/KTFontDescriptor.h b/CoreText/KTFontDescriptor.h
+index dcde5a1dd736e2d59d62d62b04979ccbf91a139d..90e8c63f34dfbd37593e957f5ff4eb23a64fd2f4 100644
+--- a/CoreText/KTFontDescriptor.h
++++ b/CoreText/KTFontDescriptor.h
+@@ -69,6 +69,11 @@ int KTFontDescriptorGetFaceIndex(CTFontDescriptorRef descriptor);
+ __attribute__((visibility("hidden")))
+ CFDataRef KTFontDescriptorGetFontData(CTFontDescriptorRef descriptor);
+ 
++// The traits that the descriptor asks for, NULL if it does not. kCTFontTraitsAttribute also gives those of the font it names or
++// holds, which is not what a search for a font wants.
++__attribute__((visibility("hidden")))
++CFDictionaryRef KTFontDescriptorCopyRequestedTraits(CTFontDescriptorRef descriptor);
++
+ // Descriptor attribute (a CFBoolean) that CTFontCopyFontDescriptor() sets for the
+ // descriptor of a system UI font; read by CTFontDescriptorIsSystemUIFont().
+ __attribute__((visibility("hidden")))
+diff --git a/Onyx2D/O2Context_builtin.m b/Onyx2D/O2Context_builtin.m
+index e264b3b827800f74e5df25fb8a7510919abfa5b4..7ec47e061e22eb42114cf910a56f86115961ba1a 100644
+--- a/Onyx2D/O2Context_builtin.m
++++ b/Onyx2D/O2Context_builtin.m
+@@ -626,6 +626,18 @@ ONYX2D_STATIC O2Paint *paintFromColor(O2Context_builtin *self, O2ColorRef color,
+     if (pattern != NULL) {
+         O2GState *gState = O2ContextCurrentGState(self);
+         O2Size size = [pattern bounds].size;
++
++        // A cell without an area, such as that of an image without a size, paints nothing.
++        if (!(size.width > 0 && size.height > 0))
++            return [[O2Paint_color alloc] initWithRed: 0
++                                                green: 0
++                                                 blue: 0
++                                                alpha: 0
++                              surfaceToPaintTransform: surfaceToPaintMatrix];
++        // GUESS: a cell smaller than a pixel fills the pixel.
++        size.width = MAX(size.width, 1);
++        size.height = MAX(size.height, 1);
++
+         O2Surface *surface = [self createSurfaceWithWidth: size.width
+                                                    height: size.height];
+         O2BitmapContext *context =
 diff --git a/Onyx2D/O2Image.m b/Onyx2D/O2Image.m
 index 8abf69ddcbe6b079eda3f378cd24537347fba6f5..1aad5226a8a4df92b19db9a14a94cdfcaeb2c1aa 100644
 --- a/Onyx2D/O2Image.m
@@ -1590,7 +3613,7 @@ index 8675f9f942f4c5a4264210799003c95099a29a33..b534a94e31e381bf724cbf08b50abd51
  
  static inline void updateHasAnimationsLocked(CALayer *self) {
 diff --git a/QuartzCore/CAMetalDrawable.mm b/QuartzCore/CAMetalDrawable.mm
-index 88aa0c74c81e5d50e7e74e3501a7702e41707632..3cffa27d7832b5479ed650d26ae6212a166638ce 100644
+index 88aa0c74c81e5d50e7e74e3501a7702e41707632..737dfc44e95b6fddf43334c5cc7276c07e019751 100644
 --- a/QuartzCore/CAMetalDrawable.mm
 +++ b/QuartzCore/CAMetalDrawable.mm
 @@ -31,6 +31,7 @@
@@ -1760,6 +3783,18 @@ index 88aa0c74c81e5d50e7e74e3501a7702e41707632..3cffa27d7832b5479ed650d26ae6212a
  		}
  
  		// an error that an earlier call left pending is not this import's
+@@ -1328,6 +1341,11 @@ void CAMetalSwapchainDrawable::present() {
+ 		}
+ 	});
+ 
++	@autoreleasepool {
++		CAMetalLayerInternal* layer = objc_loadWeak(&_layer);
++		[layer capturePixelsOfTexture: _drawable->texture()];
++	}
++
+ 	_drawable->present();
+ };
+ 
 diff --git a/QuartzCore/CAMetalDrawableInternal.h b/QuartzCore/CAMetalDrawableInternal.h
 index da13421cd7917cd77ddfd18256edcfdbe518d0be..38223e928a6ae273bf1cb8f7a4996abd8b45066b 100644
 --- a/QuartzCore/CAMetalDrawableInternal.h
@@ -1773,7 +3808,7 @@ index da13421cd7917cd77ddfd18256edcfdbe518d0be..38223e928a6ae273bf1cb8f7a4996abd
  public:
  	CAMetalDrawableTexture(CGSize size, Indium::PixelFormat pixelFormat, bool linearLight, bool framebufferOnly, bool exportsSemaphore, std::shared_ptr<Indium::PrivateDevice> privateDevice);
 diff --git a/QuartzCore/CAMetalLayer.mm b/QuartzCore/CAMetalLayer.mm
-index 04f846b44972432dd0fed302385feb10a5975bbd..7091db365a4a84e3f698a40c91ba29848c8fc061 100644
+index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba089c704a7 100644
 --- a/QuartzCore/CAMetalLayer.mm
 +++ b/QuartzCore/CAMetalLayer.mm
 @@ -858,6 +858,16 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
@@ -1819,10 +3854,13 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..7091db365a4a84e3f698a40c91ba2984
  	std::shared_ptr<CAMetalDrawableActual> drawable = nullptr;
  
  	[_drawableCondition lock];
-@@ -980,7 +1002,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
- 		if (isMainThread) {
- 			_mainThreadWaitingForDrawable = YES;
- 		}
+@@ -977,17 +999,31 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 		// after the check above is rendered here too: the main thread cannot run the block that would do it.
+ 		BOOL isMainThread = [NSThread isMainThread];
+ 		BOOL timedOut = NO;
+-		if (isMainThread) {
+-			_mainThreadWaitingForDrawable = YES;
+-		}
 -		if (_allowsNextDrawableTimeout) {
 +		// On a Mac a queued frame is shown without the application's main thread. Here a render pass on that thread takes
 +		// it, and the thread may itself be waiting for this one: Qt Quick blocks its main thread until the render thread has
@@ -1838,6 +3876,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..7091db365a4a84e3f698a40c91ba2984
 +				std::shared_ptr<CAMetalDrawableActual> superseded = _drawables[_queuedDrawables[0]];
 +				--_queuedDrawableCount;
 +				std::copy(_queuedDrawables.begin() + 1, _queuedDrawables.end(), _queuedDrawables.begin());
++				_timerIsLate = YES;
 +				[_drawableCondition unlock];
 +				superseded->didDrop();
 +				[_drawableCondition lock];
@@ -1847,7 +3886,14 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..7091db365a4a84e3f698a40c91ba2984
  			timedOut = ![_drawableCondition waitUntilDate: endTime];
  		} else {
  			[_drawableCondition wait];
-@@ -995,7 +1036,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 		}
+-		if (isMainThread) {
+-			_mainThreadWaitingForDrawable = NO;
+-		}
+ 		if (timedOut) {
+ 			break;
+ 		}
+@@ -995,7 +1031,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	if (_usableDrawablesBitmap == 0) {
  		// timeout reached
@@ -1858,6 +3904,487 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..7091db365a4a84e3f698a40c91ba2984
  		return nil;
  	}
  
+@@ -1280,7 +1319,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 
+ 	swapchain->setFramebufferSize(surface.pixelSize.width, surface.pixelSize.height);
+ 	swapchain->setImageCount(_maximumDrawableCount);
+-	swapchain->setFramebufferOnly(_framebufferOnly);
++	swapchain->setFramebufferOnly(_framebufferOnly && CGRectIsEmpty(_capturedPixelRect));
+ 	// Where an in-order present can block for ever (see metalSurfacePresentsCanStall) the swapchain replaces the
+ 	// queued frame instead, and -nextDrawable keeps to the display's rate.
+ 	const BOOL stalls = [subwindow respondsToSelector: @selector(metalSurfacePresentsCanStall)] &&
+@@ -1372,6 +1411,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 	return [[[CAMetalDrawableInternal alloc] initWithLayer: self drawable: wrapped] autorelease];
+ }
+ 
++- (void)setCapturedPixelRect: (CGRect)rect
++{
++	std::shared_ptr<IndiumKit::Layer> swapchain;
++	@synchronized(self) {
++		if (CGRectEqualToRect(rect, _capturedPixelRect)) {
++			return;
++		}
++		_capturedPixelRect = rect;
++		swapchain = _swapchainLayer;
++	}
++	// the images are only copied from when they are made for it
++	if (swapchain) {
++		swapchain->setFramebufferOnly(_framebufferOnly && CGRectIsEmpty(rect));
++	}
++}
++
++- (void)capturePixelsOfTexture: (std::shared_ptr<Indium::Texture>)texture
++{
++	CGRect rect;
++	id<CAMetalLayerSurfaceProvider> provider = nil;
++	std::shared_ptr<Indium::CommandQueue> queue;
++	auto device = ((MTLDeviceInternal*)_device).device;
++
++	@synchronized(self) {
++		if (CGRectIsEmpty(_capturedPixelRect) || !texture || !device) {
++			return;
++		}
++		if (!_captureQueue) {
++			_captureQueue = device->newCommandQueue();
++		}
++		queue = _captureQueue;
++		rect = _capturedPixelRect;
++		provider = [[_surfaceProvider retain] autorelease];
++	}
++
++	bool swap;
++	switch (texture->pixelFormat()) {
++		case Indium::PixelFormat::BGRA8Unorm:
++		case Indium::PixelFormat::BGRA8Unorm_sRGB:
++			swap = true;
++			break;
++		case Indium::PixelFormat::RGBA8Unorm:
++		case Indium::PixelFormat::RGBA8Unorm_sRGB:
++			swap = false;
++			break;
++		default:
++			return;
++	}
++
++	rect = CGRectIntersection(rect, CGRectMake(0, 0, texture->width(), texture->height()));
++	// A swapchain made before the rect was set has images that cannot be copied from; the next one has not.
++	if (!queue || CGRectIsEmpty(rect) || texture->framebufferOnly() || ![provider respondsToSelector: @selector(metalLayer:presentedPixels:bytesPerRow:inRect:)]) {
++		return;
++	}
++
++	const size_t width = rect.size.width, height = rect.size.height, bytesPerRow = width * 4;
++	auto buffer = device->newBuffer(bytesPerRow * height, Indium::ResourceOptions::StorageModeShared);
++	auto commands = queue->commandBuffer();
++	if (!buffer || !commands) {
++		return;
++	}
++	auto blit = commands->blitCommandEncoder();
++	blit->copy(texture, 0, 0, Indium::Origin { (size_t)rect.origin.x, (size_t)rect.origin.y, 0 }, Indium::Size { width, height, 1 },
++	           buffer, 0, bytesPerRow, bytesPerRow * height);
++	blit->endEncoding();
++
++	CAMetalLayer* layer = [self retain];
++	id receiver = [provider retain];
++	commands->addCompletedHandler([buffer, swap, rect, bytesPerRow, height, layer, receiver](std::shared_ptr<Indium::CommandBuffer>) {
++		@autoreleasepool {
++			NSMutableData* pixels = [[NSMutableData alloc] initWithBytes: buffer->contents() length: bytesPerRow * height];
++			if (swap) {
++				uint8_t* bytes = (uint8_t*)[pixels mutableBytes];
++				for (size_t i = 0; i < bytesPerRow * height; i += 4) {
++					std::swap(bytes[i], bytes[i + 2]);
++				}
++			}
++			CAMetalLayer* theLayer = layer;
++			id theReceiver = receiver;
++			dispatch_async(dispatch_get_main_queue(), ^{
++				[theReceiver metalLayer: theLayer presentedPixels: pixels bytesPerRow: bytesPerRow inRect: rect];
++				[pixels release];
++				[theReceiver release];
++				[theLayer release];
++			});
++		}
++	});
++	commands->commit();
++}
++
+ - (void)releaseSwapchainDrawable
+ {
+ 	[_drawableCondition lock];
+@@ -1382,6 +1511,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 	[_drawableCondition unlock];
+ }
+ 
++// The context's timer composites the queued presents. A main thread that always has a block to run does not get to its timers:
++// Qt Quick's asks for an update with every refresh and waits in it until the render thread has a drawable, which is then only
++// to be had by superseding a present, so nothing it draws is shown and none of its other events are handled. Once a
++// present was superseded they are therefore composited here, until the timer does it again.
++// Test: tests/quartzcore-metal-present-busy-main-thread.m
++- (void)showQueuedPresents
++{
++	[self _startContextTimer];
++
++	[_drawableCondition lock];
++	const BOOL late = _timerIsLate && _queuedDrawableCount > 0;
++	[_drawableCondition unlock];
++	if (late) {
++		CALayerContext* context = [[NS_EXTRA(CALayer, self)->_context retain] autorelease];
++		_compositesInPlace = YES;
++		[context renderPendingPresents];
++		_compositesInPlace = NO;
++	}
++}
++
+ - (void)queuePresent: (NSUInteger)drawableID
+ {
+ 	std::shared_ptr<CAMetalDrawableActual> overflowed;
+@@ -1395,10 +1544,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 	if (_queuedDrawableCount < _drawables.size()) {
+ 		_queuedDrawables[_queuedDrawableCount] = drawableID;
+ 		++_queuedDrawableCount;
+-		if (_mainThreadWaitingForDrawable) {
+-			// Broadcast, because other threads may wait on the same condition.
+-			[_drawableCondition broadcast];
+-		}
++		// Every thread that waits for a drawable looks again: the main thread renders the present itself, another one
++		// may supersede it when the main thread does not take it. One that began to wait while nothing was queued yet (a
++		// frame is only queued when its commands are done) would otherwise wait for a main thread that waits for it.
++		[_drawableCondition broadcast];
+ 	} else {
+ 		overflowed = _drawables[drawableID];
+ 	}
+@@ -1413,7 +1562,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 
+ 	// Get the presented drawable composited. Not through -display: presenting
+ 	// does not ask the delegate to display the layer again.
+-	[self _startContextTimer];
++	if ([NSThread isMainThread]) {
++		[self _startContextTimer];
++	} else {
++		[self performSelectorOnMainThread: @selector(showQueuedPresents)
++		                       withObject: nil
++		                    waitUntilDone: NO
++		                            modes: [NSArray arrayWithObjects: NSDefaultRunLoopMode, NSRunLoopCommonModes, @"NSModalPanelRunLoopMode", nil]];
++	}
+ }
+ 
+ // Reports the drawable shown by the last composited present as presented, which
+@@ -1611,6 +1767,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 		drawable = _drawables[_queuedDrawables[0]];
+ 		--_queuedDrawableCount;
+ 		++_takenPresentCount;
++		if (!_compositesInPlace) {
++			_timerIsLate = NO;
++		}
+ 		std::copy(_queuedDrawables.begin() + 1, _queuedDrawables.end(), _queuedDrawables.begin());
+ 	}
+ 	[_drawableCondition unlock];
+diff --git a/QuartzCore/CAMetalLayerInternal.h b/QuartzCore/CAMetalLayerInternal.h
+index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..6950b307dc305ef71376be54d0c9de68934fb0f3 100644
+--- a/QuartzCore/CAMetalLayerInternal.h
++++ b/QuartzCore/CAMetalLayerInternal.h
+@@ -33,7 +33,12 @@ namespace IndiumKit {
+ 	class Layer;
+ };
+ 
+-@interface CAMetalLayerInternal : CAMetalLayer {
++namespace Indium {
++	class CommandQueue;
++	class Texture;
++};
++
++@interface CAMetalLayerInternal : CAMetalLayer <CAMetalLayerPixelCapture> {
+ 	id<MTLDevice> _device;
+ 	MTLPixelFormat _pixelFormat;
+ 	CGColorSpaceRef _colorspace;
+@@ -55,10 +60,12 @@ namespace IndiumKit {
+ 	NSUInteger _queuedDrawableCount;
+ 	// how many queued presents the render passes have taken, under _drawableCondition
+ 	NSUInteger _takenPresentCount;
++	// Whether a present was superseded since the context's timer last took one, under _drawableCondition
++	BOOL _timerIsLate;
++	// Whether -showQueuedPresents runs a render pass; main thread only
++	BOOL _compositesInPlace;
+ 	uint8_t _usableDrawablesBitmap;
+ 	NSCondition* _drawableCondition;
+-	// YES while the main thread waits for a drawable in -nextDrawable; guarded by _drawableCondition.
+-	BOOL _mainThreadWaitingForDrawable;
+ 	std::shared_ptr<CAMetalDrawableActual> _lastPresentedDrawable;
+ 
+ 	GLuint _tex;
+@@ -92,6 +99,9 @@ namespace IndiumKit {
+ 	id<CAMetalLayerSurfaceProvider> _surfaceProvider;
+ 	CANativeSurface _nativeSurface;
+ 	CGRect _surfaceFrame;
++	// The part of each frame the provider wants the pixels of (see -setCapturedPixelRect:), and the queue that copies it
++	CGRect _capturedPixelRect;
++	std::shared_ptr<Indium::CommandQueue> _captureQueue;
+ 	// Drawables handed out and not presented yet, and the next drawable ID; guarded by _drawableCondition.
+ 	NSUInteger _swapchainOutstanding;
+ 	NSUInteger _nextSwapchainDrawableID;
+@@ -113,6 +123,8 @@ namespace IndiumKit {
+ - (void)releaseDisplayedDrawable;
+ // A drawable from the swapchain is no longer in use.
+ - (void)releaseSwapchainDrawable;
++// Copies the part of the frame that the provider wants, before the frame is presented.
++- (void)capturePixelsOfTexture: (std::shared_ptr<Indium::Texture>)texture;
+ // Whether the layer presents through a swapchain on a native window.
+ - (BOOL)presentsThroughSwapchain;
+ 
+diff --git a/QuartzCore/include/QuartzCore/CAMetalLayerSurface.h b/QuartzCore/include/QuartzCore/CAMetalLayerSurface.h
+index 5f744caa4681728fb317b90bb52b6a37b0536905..c726e7eb8678db5ca8157b0cbf1c39d4aff41668 100644
+--- a/QuartzCore/include/QuartzCore/CAMetalLayerSurface.h
++++ b/QuartzCore/include/QuartzCore/CAMetalLayerSurface.h
+@@ -98,6 +98,20 @@ typedef struct CANativeSurface {
+ // The layer then presents without waiting and paces -nextDrawable itself. NO when not implemented.
+ - (BOOL) metalSurfacePresentsCanStall;
+ 
++// What the layer presented in the rect it was last given with -setCapturedPixelRect:, after each frame: RGBA, 8 bits each, the
++// top row first. Called on the main thread.
++- (void) metalLayer: (CAMetalLayer *) layer
++    presentedPixels: (NSData *) pixels
++        bytesPerRow: (size_t) bytesPerRow
++             inRect: (CGRect) rect;
++
++@end
++
++// For a window system that cannot blend a child window with the ones beneath it (X11): the layer hands the provider a part of
++// each frame it presents, for the child windows in front of the layer to draw over.
++@protocol CAMetalLayerPixelCapture
++// In the pixels of the layer's surface, the origin at the top left; an empty rect ends it. Any thread.
++- (void) setCapturedPixelRect: (CGRect) rect;
+ @end
+ 
+ #endif
+diff --git a/tests/appkit-application-is-running-modal.m b/tests/appkit-application-is-running-modal.m
+index 766a69349e62653985a9d66f5f94dcb690cf45e3..db458707f05996d01e264b100ea6c5caa3ac60eb 100644
+--- a/tests/appkit-application-is-running-modal.m
++++ b/tests/appkit-application-is-running-modal.m
+@@ -29,7 +29,9 @@ int main(void) {
+         BOOL responds = [NSApp respondsToSelector: selector];
+         expect("respondsToSelector:", responds, YES);
+         if (responds) {
++            SEL appModal = NSSelectorFromString(@"_isRunningAppModal");
+             expect("outside a modal session", isRunningModal(selector), NO);
++            expect("app modal, outside", isRunningModal(appModal), NO);
+             NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(-10000, -10000, 100, 100)
+                                                            styleMask: NSWindowStyleMaskBorderless
+                                                              backing: NSBackingStoreBuffered
+@@ -38,6 +40,7 @@ int main(void) {
+             [window setReleasedWhenClosed: NO];
+             NSModalSession session = [NSApp beginModalSessionForWindow: window];
+             expect("after beginModalSessionForWindow:", isRunningModal(selector), YES);
++            expect("app modal, in a session", isRunningModal(appModal), YES);
+             [NSApp runModalSession: session];
+             expect("after runModalSession:", isRunningModal(selector), YES);
+             [NSApp endModalSession: session];
+diff --git a/tests/appkit-cicolor.m b/tests/appkit-cicolor.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..158e54a5bf56d6f433f5af4bc2daca650c7f93aa
+--- /dev/null
++++ b/tests/appkit-cicolor.m
+@@ -0,0 +1,24 @@
++// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework QuartzCore
++// -[CIColor initWithColor:] and +[NSColor colorWithCIColor:]. iTerm2 reads the components of the first.
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++#include <math.h>
++#include <stdio.h>
++
++@interface CIColor (AppKitAdditions)
++- (instancetype) initWithColor: (NSColor *) color;
++@end
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        CIColor *ci = [[CIColor alloc] initWithColor: [NSColor colorWithDeviceRed: 0.25 green: 0.5 blue: 0.75 alpha: 0.5]];
++        const CGFloat *c = [ci components];
++        BOOL ok = [ci numberOfComponents] == 4 && c != NULL && fabs(c[0] - 0.25) < 0.01 && fabs(c[2] - 0.75) < 0.01 && fabs([ci alpha] - 0.5) < 0.01;
++        NSColor *back = [[NSColor colorWithCIColor: ci] colorUsingColorSpaceName: NSDeviceRGBColorSpace];
++        ok = ok && fabs([back redComponent] - 0.25) < 0.01 && fabs([back greenComponent] - 0.5) < 0.01 && fabs([back alphaComponent] - 0.5) < 0.01;
++        ok = ok && [[CIColor alloc] initWithColor: nil] == nil;
++        puts(ok ? "PASS" : "FAIL");
++        return !ok;
++    }
++}
+diff --git a/tests/appkit-control-acts-as-command-wayland.sh b/tests/appkit-control-acts-as-command-wayland.sh
+index 94d6a12c590d6834f76e0f56ce1b171794e1821a..b05d78d96b4314ad6dfc2da7360d5f18350bf4ac 100755
+--- a/tests/appkit-control-acts-as-command-wayland.sh
++++ b/tests/appkit-control-acts-as-command-wayland.sh
+@@ -2,8 +2,8 @@
+ # SPDX-License-Identifier: MIT
+ # Copyright (C) 2026 Lubos Dolezel
+ #
+-# Driver of appkit-control-acts-as-command on a headless sway: types Ctrl+C, Ctrl+V and Ctrl+A with a virtual keyboard
+-# (wtype) into the window "control-acts-as-command". $WAYLAND_DISPLAY, $XDG_RUNTIME_DIR and $SWAYSOCK must name the
++# Driver of appkit-control-acts-as-command on a headless sway: types Ctrl+C, V, A, Y, H, G, Left and Ctrl+Alt+F with a virtual
++# keyboard (wtype) into the window "control-acts-as-command". $WAYLAND_DISPLAY, $XDG_RUNTIME_DIR and $SWAYSOCK must name the
+ # compositor, whose windows float. Usage:
+ #   appkit-control-acts-as-command-wayland.sh <command that runs appkit-control-acts-as-command [ctrl]>
+ set -u
+@@ -18,11 +18,9 @@ sleep 2
+ swaymsg -q '[title="control-acts-as-command"] focus'
+ sleep 0.5
+ # every wtype run is a new virtual keyboard: pause so that the client binds it before the keys
+-wtype -s 300 -M ctrl c -m ctrl
+-sleep 0.3
+-wtype -s 300 -M ctrl v -m ctrl
+-sleep 0.3
+-wtype -s 300 -M ctrl a -m ctrl
++for key in c v a y h g; do wtype -s 300 -M ctrl $key -m ctrl; sleep 0.3; done
++wtype -s 300 -M ctrl -k Left -m ctrl
++wtype -s 300 -M ctrl -M alt f -m alt -m ctrl
+ for _ in $(seq 300); do grep -q -E '^(PASS|FAIL)' "$out" && break; sleep 0.1; done
+ wait $pid
+ status=$?
+diff --git a/tests/appkit-control-acts-as-command-x11.sh b/tests/appkit-control-acts-as-command-x11.sh
+index 3bd348251fe6877639f0f096e63fa0aa254a6cb8..7b888ba011ca202f95f41c4c36d97ea24dce30cc 100755
+--- a/tests/appkit-control-acts-as-command-x11.sh
++++ b/tests/appkit-control-acts-as-command-x11.sh
+@@ -2,8 +2,8 @@
+ # SPDX-License-Identifier: MIT
+ # Copyright (C) 2026 Lubos Dolezel
+ #
+-# Driver of appkit-control-acts-as-command on $DISPLAY (which must have a window manager): types Ctrl+C, Ctrl+V and
+-# Ctrl+A into the window "control-acts-as-command" with xdotool. Usage:
++# Driver of appkit-control-acts-as-command on $DISPLAY (which must have a window manager): types Ctrl+C, V, A, Y, H, G,
++# Left and Ctrl+Alt+F into the window "control-acts-as-command" with xdotool. Usage:
+ #   appkit-control-acts-as-command-x11.sh <command that runs appkit-control-acts-as-command [ctrl]>
+ set -u
+ work=$(mktemp -d)
+@@ -19,11 +19,8 @@ win=$(xdotool search --name '^control-acts-as-command$' | head -1)
+ xdotool windowactivate --sync "$win" 2>/dev/null
+ xdotool windowfocus --sync "$win" 2>/dev/null
+ sleep 0.5
+-xdotool key --delay 200 ctrl+c
+-sleep 0.3
+-xdotool key --delay 200 ctrl+v
+-sleep 0.3
+-xdotool key --delay 200 ctrl+a
++for key in c v a y h g Left; do xdotool key --delay 200 "ctrl+$key"; sleep 0.3; done
++xdotool key --delay 200 ctrl+alt+f; sleep 0.3
+ for _ in $(seq 300); do grep -q -E '^(PASS|FAIL)' "$out" && break; sleep 0.1; done
+ wait $pid
+ status=$?
+diff --git a/tests/appkit-control-acts-as-command.m b/tests/appkit-control-acts-as-command.m
+index 043c071df0eb200247d9fdcc7f04d34226de118c..151443780ea68adb3ae2e38c057484affbbf4d31 100644
+--- a/tests/appkit-control-acts-as-command.m
++++ b/tests/appkit-control-acts-as-command.m
+@@ -1,11 +1,14 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// ControlKeyActsAsCommand (a boolean of org.darlinghq.AppKit, off by default): Control+C, V and X without Command or
+-// Option arrive as Command+C, V and X; every other Control chord is unchanged. Run with the argument "ctrl" to set the
+-// preference. Prints READY, then "KEY <charactersIgnoringModifiers> <control> <command>" for each key down of the
+-// window "control-acts-as-command". A driver (tests/appkit-control-acts-as-command-wayland.sh, -x11.sh) types
+-// Ctrl+C, Ctrl+V, Ctrl+A; the program ends after 12 seconds and checks them.
++// Control stands in for Command in a program whose main menu has Command+V, so that the shortcuts of Linux programs work: Control
++// chords arrive as Command chords, Control+Y as Command+Shift+Z (redo), Control+Left as Option+Left (a word). A Control chord
++// that the menu has itself stays, and so does Control+H when Command+H hides the program. In a program without Command+V, such as
++// a game, Control stays Control. ControlKeyActsAsCommand (a boolean of org.darlinghq.AppKit) decides instead when it is set.
++// Run with "paste" for a program with such a menu, "ctrl" to set the preference to true, "off" for the menu and false, and
++// without an argument for a program without a menu. Prints READY, then "KEY <key> <modifiers>" for each key down of the window
++// "control-acts-as-command". A driver (tests/appkit-control-acts-as-command-wayland.sh, -x11.sh) types Ctrl+C, V, A, Y, H, G,
++// Left and Ctrl+Alt+F, which is Command+Option+F where the menu has that; the program ends after 12 seconds and checks them.
+ #import <AppKit/AppKit.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -20,8 +23,10 @@ static NSMutableArray *keys;
+ - (BOOL) performKeyEquivalent: (NSEvent *) event { return NO; }
+ - (void) keyDown: (NSEvent *) event {
+     NSEventModifierFlags f = [event modifierFlags];
+-    NSString *line = [NSString stringWithFormat: @"%@ %d %d", [event charactersIgnoringModifiers],
+-                      (f & NSEventModifierFlagControl) != 0, (f & NSEventModifierFlagCommand) != 0];
++    NSString *key = [event keyCode] == 123 ? @"Left" : [event charactersIgnoringModifiers];
++    NSString *line = [NSString stringWithFormat: @"%@ %@%@%@%@", key, f & NSEventModifierFlagControl ? @"^" : @"",
++                      f & NSEventModifierFlagOption ? @"~" : @"", f & NSEventModifierFlagShift ? @"$" : @"",
++                      f & NSEventModifierFlagCommand ? @"@" : @""];
+     [keys addObject: line];
+     printf("KEY %s\n", [line UTF8String]);
+     fflush(stdout);
+@@ -30,14 +35,27 @@ static NSMutableArray *keys;
+ 
+ int main(int argc, char **argv) {
+     @autoreleasepool {
+-        BOOL ctrlMode = argc > 1 && strcmp(argv[1], "ctrl") == 0;
++        const char *mode = argc > 1 ? argv[1] : "";
++        BOOL ctrlMode = strcmp(mode, "ctrl") == 0, offMode = strcmp(mode, "off") == 0, pasteMode = strcmp(mode, "paste") == 0;
+         // The preference lives in the user's defaults, so the plain mode clears what an earlier run left.
+-        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), ctrlMode ? kCFBooleanTrue : NULL,
++        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), ctrlMode ? kCFBooleanTrue : offMode ? kCFBooleanFalse : NULL,
+                                  CFSTR("org.darlinghq.AppKit"));
+         CFPreferencesAppSynchronize(CFSTR("org.darlinghq.AppKit"));
+         keys = [[NSMutableArray alloc] init];
+         NSApplication *app = [NSApplication sharedApplication];
+         [app setActivationPolicy: NSApplicationActivationPolicyRegular];
++        if (offMode || pasteMode) {
++            NSMenu *menu = [[[NSMenu alloc] initWithTitle: @""] autorelease], *edit = [[[NSMenu alloc] initWithTitle: @"Edit"] autorelease];
++            // Without a target that has them the items are disabled, so the keys go on to the view.
++            [edit addItemWithTitle: @"Paste" action: @selector(testPaste:) keyEquivalent: @"v"];
++            [edit addItemWithTitle: @"Hide" action: @selector(hide:) keyEquivalent: @"h"];
++            NSMenuItem *go = [edit addItemWithTitle: @"Go to Line" action: @selector(testGo:) keyEquivalent: @"g"];
++            [go setKeyEquivalentModifierMask: NSEventModifierFlagControl];
++            NSMenuItem *replace = [edit addItemWithTitle: @"Replace" action: @selector(testReplace:) keyEquivalent: @"f"];
++            [replace setKeyEquivalentModifierMask: NSEventModifierFlagCommand | NSEventModifierFlagOption];
++            [[menu addItemWithTitle: @"Edit" action: NULL keyEquivalent: @""] setSubmenu: edit];
++            [app setMainMenu: menu];
++        }
+         NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 300, 200)
+                                                        styleMask: NSWindowStyleMaskTitled
+                                                          backing: NSBackingStoreBuffered
+@@ -59,9 +77,11 @@ int main(int argc, char **argv) {
+             if (event != nil)
+                 [app sendEvent: event];
+         }
+-        // The driver typed Ctrl+C, Ctrl+V, Ctrl+A, in this order.
++        // What the driver typed, in this order
+         int failures = 0;
+-        NSArray *expected = ctrlMode ? @[@"c 0 1", @"v 0 1", @"a 1 0"] : @[@"c 1 0", @"v 1 0", @"a 1 0"];
++        NSArray *expected = ctrlMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h @", @"g @", @"Left ~", @"f ^~"]
++                          : pasteMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h ^", @"g ^", @"Left ~", @"f ~@"]
++                                      : @[@"c ^", @"v ^", @"a ^", @"y ^", @"h ^", @"g ^", @"Left ^", @"f ^~"];
+         if (![keys isEqualToArray: expected]) {
+             printf("FAIL: got %s, expected %s\n", [[keys description] UTF8String], [[expected description] UTF8String]);
+             failures++;
+@@ -69,7 +89,7 @@ int main(int argc, char **argv) {
+         CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), NULL, CFSTR("org.darlinghq.AppKit"));
+         CFPreferencesAppSynchronize(CFSTR("org.darlinghq.AppKit"));
+         if (failures == 0)
+-            printf("PASS: control %s\n", ctrlMode ? "acts as command" : "stays control");
++            printf("PASS: control %s\n", ctrlMode || pasteMode ? "acts as command" : "stays control");
+         return failures != 0;
+     }
+ }
+diff --git a/tests/appkit-font-descriptor-text-transform.m b/tests/appkit-font-descriptor-text-transform.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe3e7acc7b81204baee53877d0ee610f8e787f28
+--- /dev/null
++++ b/tests/appkit-font-descriptor-text-transform.m
+@@ -0,0 +1,23 @@
++// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit
++// +[NSFont fontWithDescriptor:textTransform:] (iTerm2 makes its fonts with it): the descriptor's font and size, and the transform.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSFontDescriptor *descriptor = [[NSFont userFixedPitchFontOfSize: 17] fontDescriptor];
++        NSFont *plain = [NSFont fontWithDescriptor: descriptor size: 0];
++        NSFont *same = [NSFont fontWithDescriptor: descriptor textTransform: nil];
++        NSFont *identity = [NSFont fontWithDescriptor: descriptor textTransform: [NSAffineTransform transform]];
++        NSAffineTransform *slant = [NSAffineTransform transform];
++        [slant setTransformStruct: (NSAffineTransformStruct){1, 0, 0.5, 1, 0, 0}];
++        NSFont *slanted = [NSFont fontWithDescriptor: descriptor textTransform: slant];
++        BOOL ok = [[same fontName] isEqual: [plain fontName]] && [same pointSize] == 17 && [identity pointSize] == 17 &&
++                  [[slanted fontName] isEqual: [plain fontName]] && [slanted matrix][0] == 17 && [slanted matrix][2] == 8.5;
++        if (!ok)
++            NSLog(@"plain %@ same %@ identity %@ slanted %@ %g %g", plain, same, identity, slanted, [slanted matrix][0], [slanted matrix][2]);
++        puts(ok ? "PASS" : "FAIL");
++        return !ok;
++    }
++}
 diff --git a/tests/appkit-grid-view-layout.m b/tests/appkit-grid-view-layout.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..6a4d7f4d1bafdcb9f6aa807f1393212c161698ca
@@ -2054,6 +4581,298 @@ index 0000000000000000000000000000000000000000..6a4d7f4d1bafdcb9f6aa807f1393212c
 +        printf("PASS: appkit-grid-view-layout\n");
 +    return failures ? 1 : 0;
 +}
+diff --git a/tests/appkit-menu-dark.m b/tests/appkit-menu-dark.m
+index 7d30f34fb2561dd664d827a17ef26a6d8448c2a3..58b5f45896b61e43f1ee7dbc57f418fc5c0e2f75 100644
+--- a/tests/appkit-menu-dark.m
++++ b/tests/appkit-menu-dark.m
+@@ -164,14 +164,34 @@ static void testPopUp(void) {
+     CHECK(maxText > 190, "dark pop-up: text is at most %d, expected light", maxText);
+ }
+ 
+-// The menu bar stays in the light look whatever the application's appearance is.
++// The menu bar has the look of the application or the window it is in, text and background.
+ static void testBar(void) {
+     Class cls = NSClassFromString(@"NSMainMenuView");
+     if (cls == Nil) { printf("SKIP menu bar view\n"); return; }
+     [NSApp setAppearance: dark()];
+     NSView *v = [[cls alloc] initWithFrame: NSMakeRect(0, 0, 200, 22)];
+     NSAppearance *a = [v effectiveAppearance];
+-    CHECK([[a name] isEqualToString: NSAppearanceNameAqua], "the menu bar's appearance is %s under a dark application", [[a name] UTF8String]);
++    CHECK([[a name] isEqualToString: NSAppearanceNameDarkAqua], "the menu bar's appearance is %s under a dark application", [[a name] UTF8String]);
++
++    for (int isDark = 0; isDark < 2; isDark++) {
++        [NSApp setAppearance: isDark ? dark() : [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++        NSMenu *bar = [[NSMenu alloc] init];
++        [[bar addItemWithTitle: @"File" action: nil keyEquivalent: @""] setSubmenu: makeMenu()];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 200, 60) styleMask: NSWindowStyleMaskBorderless
++                                                         backing: NSBackingStoreBuffered defer: YES];
++        NSView *strip = ((id (*)(id, SEL, NSRect, id))objc_msgSend)([cls alloc], @selector(initWithFrame:menu:), NSMakeRect(0, 0, 200, 22), bar);
++        [[window contentView] addSubview: strip];
++        NSBitmapImageRep *rep = [strip bitmapImageRepForCachingDisplayInRect: [strip bounds]];
++        [strip cacheDisplayInRect: [strip bounds] toBitmapImageRep: rep];
++        int least = 255, most = 0, ground = px(rep, 195, 11).r;
++        for (int y = 3; y < 19; y++)
++            for (int x = 5; x < 80; x++) {
++                least = MIN(least, px(rep, x, y).r);
++                most = MAX(most, px(rep, x, y).r);
++            }
++        CHECK(isDark ? ground < 80 && most > 190 : ground > 240 && least < 80, "%s menu bar: background %d, text from %d to %d",
++              isDark ? "dark" : "light", ground, least, most);
++    }
+     [NSApp setAppearance: nil];
+ }
+ 
+diff --git a/tests/appkit-menu-key-equivalent-display.m b/tests/appkit-menu-key-equivalent-display.m
+index 72cd31503c90ba1e638adf8e73772905b6cd1026..1086a31f697ef004a8d50ffd3f159aca415eb810 100644
+--- a/tests/appkit-menu-key-equivalent-display.m
++++ b/tests/appkit-menu-key-equivalent-display.m
+@@ -3,9 +3,9 @@
+ // The key equivalent a menu item shows is written the way it is typed on this system. Command arrives from the Super
+ // key, so it shows as the Command symbol; modifiers use the macOS symbols in the macOS order (Control, Option, Shift,
+ // Command); the keys that have no printable character (Tab, Return, Escape, Delete, arrows, Home, End, Page Up and
+-// Down, function keys) show with the symbols macOS uses. With ControlKeyActsAsCommand set (org.darlinghq.AppKit,
+-// X11 backend), Control+C, V and X are the Command shortcuts, so those show as Ctrl+C, Ctrl+V and Ctrl+X, and
+-// every other shortcut is unchanged. Run with the argument "ctrl" for the second mode.
++// Down, function keys) show with the symbols macOS uses. With ControlKeyActsAsCommand set (org.darlinghq.AppKit),
++// where Control stands in for Command, every shortcut is written with the names on the keys: Ctrl+C, Ctrl+Alt+F. Run with
++// the argument "ctrl" for the second mode.
+ #import <AppKit/AppKit.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -96,55 +96,58 @@ int main(int argc, char **argv)
+                                      CFSTR("org.darlinghq.AppKit"));
+         [NSApplication sharedApplication];
+ 
+-        // Command is shown as the Command symbol.
+-        checkShown(@"o", CMD, @"⌘O");
+-        checkShown(@"w", CMD, @"⌘W");
+-        checkShown(@"o", CMD | OPT, @"⌥⌘O");
+-        checkShown(@"a", CTRL | OPT | SHIFT | CMD, @"⌃⌥⇧⌘A");
+-        checkShown(@"A", CMD, @"⇧⌘A");   // an upper-case key implies Shift
+-        checkShown(@"s", CMD | SHIFT, @"⇧⌘S");
+-        checkShown(@"a", CTRL, @"⌃A");
+-        checkShown(@"a", OPT, @"⌥A");
+-        checkShown(@"a", 0, @"A");
+-        checkShown(@"1", CMD, @"⌘1");
++        if (!ctrlMode) {
++            // Command is shown as the Command symbol.
++            checkShown(@"o", CMD, @"⌘O");
++            checkShown(@"w", CMD, @"⌘W");
++            checkShown(@"o", CMD | OPT, @"⌥⌘O");
++            checkShown(@"a", CTRL | OPT | SHIFT | CMD, @"⌃⌥⇧⌘A");
++            checkShown(@"A", CMD, @"⇧⌘A");   // an upper-case key implies Shift
++            checkShown(@"s", CMD | SHIFT, @"⇧⌘S");
++            checkShown(@"a", CTRL, @"⌃A");
++            checkShown(@"a", OPT, @"⌥A");
++            checkShown(@"a", 0, @"A");
++            checkShown(@"1", CMD, @"⌘1");
+ 
+-        // keys without a printable character
+-        checkShown(ch('\t'), CMD, @"⌘⇥");
+-        checkShown(ch('\r'), CMD, @"⌘↩");
+-        checkShown(ch(0x1b), CMD, @"⌘⎋");
+-        checkShown(ch(0x7f), CMD, @"⌘⌫");
+-        checkShown(ch(0x08), CMD, @"⌘⌫");
+-        checkShown(ch(NSDeleteFunctionKey), CMD, @"⌘⌦");
+-        checkShown(ch(NSUpArrowFunctionKey), CMD, @"⌘↑");
+-        checkShown(ch(NSDownArrowFunctionKey), CMD, @"⌘↓");
+-        checkShown(ch(NSLeftArrowFunctionKey), CMD | SHIFT, @"⇧⌘←");
+-        checkShown(ch(NSRightArrowFunctionKey), CMD, @"⌘→");
+-        checkShown(ch(NSHomeFunctionKey), 0, @"↖");
+-        checkShown(ch(NSEndFunctionKey), 0, @"↘");
+-        checkShown(ch(NSPageUpFunctionKey), 0, @"⇞");
+-        checkShown(ch(NSPageDownFunctionKey), 0, @"⇟");
+-        checkShown(ch(NSF5FunctionKey), 0, @"F5");
+-        checkShown(@" ", CMD, @"⌘Space");
+-        checkShown(@"", CMD, @"");
+-
+-        checkShownShortcutsFire();
+-
+-        id display = [NSClassFromString(@"NSDisplay") performSelector: NSSelectorFromString(@"currentDisplay")];
+-        BOOL x11 = [NSStringFromClass([display class]) hasPrefix: @"X11"];
+-        if (!ctrlMode || x11) {
+-            checkShown(@"c", CMD, ctrlMode ? @"Ctrl+C" : @"\u2318C");
+-            checkShown(@"v", CMD, ctrlMode ? @"Ctrl+V" : @"\u2318V");
+-            checkShown(@"x", CMD, ctrlMode ? @"Ctrl+X" : @"\u2318X");
+-            checkShown(@"C", CMD, ctrlMode ? @"Ctrl+Shift+C" : @"\u21E7\u2318C");
+-            checkShown(@"c", CMD | SHIFT, ctrlMode ? @"Ctrl+Shift+C" : @"\u21E7\u2318C");
+-            // others are unchanged: another key, Option, a real Control
+-            checkShown(@"o", CMD, @"\u2318O");
+-            checkShown(@"c", CMD | OPT, @"\u2325\u2318C");
+-            checkShown(@"c", CMD | CTRL, @"\u2303\u2318C");
+-            checkShown(@"c", CTRL, @"\u2303C");
++            // keys without a printable character
++            checkShown(ch('\t'), CMD, @"⌘⇥");
++            checkShown(ch('\r'), CMD, @"⌘↩");
++            checkShown(ch(0x1b), CMD, @"⌘⎋");
++            checkShown(ch(0x7f), CMD, @"⌘⌫");
++            checkShown(ch(0x08), CMD, @"⌘⌫");
++            checkShown(ch(NSDeleteFunctionKey), CMD, @"⌘⌦");
++            checkShown(ch(NSUpArrowFunctionKey), CMD, @"⌘↑");
++            checkShown(ch(NSDownArrowFunctionKey), CMD, @"⌘↓");
++            checkShown(ch(NSLeftArrowFunctionKey), CMD | SHIFT, @"⇧⌘←");
++            checkShown(ch(NSRightArrowFunctionKey), CMD, @"⌘→");
++            checkShown(ch(NSHomeFunctionKey), 0, @"↖");
++            checkShown(ch(NSEndFunctionKey), 0, @"↘");
++            checkShown(ch(NSPageUpFunctionKey), 0, @"⇞");
++            checkShown(ch(NSPageDownFunctionKey), 0, @"⇟");
++            checkShown(ch(NSF5FunctionKey), 0, @"F5");
++            checkShown(@" ", CMD, @"⌘Space");
++            checkShown(@"", CMD, @"");
+         } else {
+-            printf("SKIP ctrl mode: the display is not X11\n");
++            checkShown(@"c", CMD, @"Ctrl+C");
++            checkShown(@"o", CMD, @"Ctrl+O");
++            checkShown(@"C", CMD, @"Ctrl+Shift+C");   // an upper-case key implies Shift
++            checkShown(@"c", CMD | SHIFT, @"Ctrl+Shift+C");
++            checkShown(@"c", CTRL, @"Ctrl+C");
++            checkShown(@"c", OPT, @"Alt+C");
++            checkShown(ch(NSF5FunctionKey), 0, @"F5");
++            // Control is not Command for these: both keys, a key that is no character, Option without such an item in the menu
++            checkShown(@"c", CMD | CTRL, @"Super+Ctrl+C");
++            checkShown(ch(NSUpArrowFunctionKey), CMD, @"Super+Up");
++            checkShown(@"f", CMD | OPT, @"Super+Alt+F");
++            NSMenu *bar = [NSMenu new], *edit = [[NSMenu alloc] initWithTitle: @"Edit"];
++            [[edit addItemWithTitle: @"Replace" action: NULL keyEquivalent: @"f"] setKeyEquivalentModifierMask: CMD | OPT];
++            [[bar addItemWithTitle: @"Edit" action: NULL keyEquivalent: @""] setSubmenu: edit];
++            [NSApp setMainMenu: bar];
++            checkShown(@"f", CMD | OPT, @"Ctrl+Alt+F");
++            [NSApp setMainMenu: nil];
+         }
++
++        checkShownShortcutsFire();
+     }
+     CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), NULL, CFSTR("org.darlinghq.AppKit"));
+     if (failures)
+diff --git a/tests/appkit-menuitem-user-key-equivalent.m b/tests/appkit-menuitem-user-key-equivalent.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fbaefcba4777edc6939ece26432f30d656882cb
+--- /dev/null
++++ b/tests/appkit-menuitem-user-key-equivalent.m
+@@ -0,0 +1,47 @@
++// CFLAGS: -framework AppKit
++// The keys that the user assigned to menu titles (NSUserKeyEquivalents).
++#import <AppKit/AppKit.h>
++
++@interface NSMenuItem (Test)
++- (NSString *) userKeyEquivalent;
+++ (void) setUsesUserKeyEquivalents: (BOOL) flag;
++@end
++
++@interface Target : NSObject
++@property int calls;
++@end
++@implementation Target
++- (void) act: (id) sender { self.calls++; }
++@end
++
++static NSEvent *key(NSString *k, NSUInteger flags)
++{
++    return [NSEvent keyEventWithType: NSEventTypeKeyDown location: NSZeroPoint modifierFlags: flags timestamp: 0 windowNumber: 0
++                             context: nil characters: k charactersIgnoringModifiers: k isARepeat: NO keyCode: 0];
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [[NSUserDefaults standardUserDefaults] registerDefaults: @{ @"NSUserKeyEquivalents" : @{ @"Frob" : @"@~k", @"At" : @"@@" } }];
++        Target *target = [Target new];
++        NSMenu *menu = [[NSMenu alloc] initWithTitle: @""];
++        menu.autoenablesItems = NO;
++        NSMenuItem *frob = [menu addItemWithTitle: @"Frob" action: @selector(act:) keyEquivalent: @"f"];
++        NSMenuItem *at = [menu addItemWithTitle: @"At" action: @selector(act:) keyEquivalent: @""];
++        NSMenuItem *other = [menu addItemWithTitle: @"Other" action: @selector(act:) keyEquivalent: @"o"];
++        frob.target = at.target = other.target = target;
++
++        int ok = [frob.userKeyEquivalent isEqual: @"k"] && [at.userKeyEquivalent isEqual: @"@"] && [other.userKeyEquivalent isEqual: @""];
++        ok &= [frob.keyEquivalent isEqual: @"f"];
++        ok &= [menu performKeyEquivalent: key(@"k", NSEventModifierFlagCommand | NSEventModifierFlagOption)] && target.calls == 1;
++        ok &= ![menu performKeyEquivalent: key(@"f", NSEventModifierFlagCommand)] && target.calls == 1;
++        ok &= [menu performKeyEquivalent: key(@"o", NSEventModifierFlagCommand)] && target.calls == 2;
++        [NSMenuItem setUsesUserKeyEquivalents: NO];
++        ok &= [frob.userKeyEquivalent isEqual: @""];
++        ok &= [menu performKeyEquivalent: key(@"f", NSEventModifierFlagCommand)] && target.calls == 3;
++        puts(ok ? "PASS" : "FAIL");
++        return !ok;
++    }
++}
+diff --git a/tests/appkit-pattern-color-empty-image.m b/tests/appkit-pattern-color-empty-image.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..384d9a14add8e2ae75b1431e370e02bb91fc9725
+--- /dev/null
++++ b/tests/appkit-pattern-color-empty-image.m
+@@ -0,0 +1,24 @@
++// CFLAGS: -framework AppKit
++// A pattern color of an image without a size paints nothing (Eclipse makes one), one smaller than a pixel does not crash either.
++#import <AppKit/AppKit.h>
++
++int main(void)
++{
++    @autoreleasepool {
++        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL pixelsWide: 8 pixelsHigh: 8
++            bitsPerSample: 8 samplesPerPixel: 4 hasAlpha: YES isPlanar: NO colorSpaceName: NSCalibratedRGBColorSpace
++            bytesPerRow: 32 bitsPerPixel: 32];
++        [NSGraphicsContext setCurrentContext: [NSGraphicsContext graphicsContextWithBitmapImageRep: rep]];
++        [[NSColor redColor] set];
++        NSRectFill(NSMakeRect(0, 0, 8, 8));
++        NSSize sizes[] = { { 0, 0 }, { 0, 4 }, { 4, 0 }, { 0.5, 0.5 } };
++        for (int i = 0; i < 4; i++) {
++            [[NSColor colorWithPatternImage: [[NSImage alloc] initWithSize: sizes[i]]] set];
++            [NSBezierPath fillRect: NSMakeRect(0, 0, 8, 8)];
++        }
++        unsigned char *p = [rep bitmapData];
++        int ok = p[0] > 200 && p[1] < 64 && p[2] < 64 && p[3] == 255;
++        printf("%s: %d %d %d %d\n", ok ? "PASS" : "FAIL", p[0], p[1], p[2], p[3]);
++        return !ok;
++    }
++}
+diff --git a/tests/appkit-portal-file-chooser.m b/tests/appkit-portal-file-chooser.m
+index 876879b4e5ca3ffeb1ef72e3a81378af31a74366..c34be428fa76d739e91c145c18be5439f1e21b5e 100644
+--- a/tests/appkit-portal-file-chooser.m
++++ b/tests/appkit-portal-file-chooser.m
+@@ -21,7 +21,7 @@
+ // SETTING says where the DesktopFileChooser preference is set, in this process only (the values are removed
+ // again before exit): "domain" (default) sets it in the org.darlinghq.AppKit domain, "app" in the
+ // application's own domain, "app-off" sets it in the domain but NO in the application's domain (the
+-// application's value wins: built-in panel), "off" sets nothing (built-in panel).
++// application's value wins: built-in panel), "off" sets nothing (the portal is used).
+ //
+ // A built-in panel is cancelled by this program once it is up. Each run prints
+ // "RESULT <response> <path>|<path>..." and "DONE".
+diff --git a/tests/appkit-portal-file-chooser/run.py b/tests/appkit-portal-file-chooser/run.py
+index fb8457abaed5a78b5db56c033fc67a1afdd3e207..176209e984c8b4b82517d168c3a0f5310dc955b2 100755
+--- a/tests/appkit-portal-file-chooser/run.py
++++ b/tests/appkit-portal-file-chooser/run.py
+@@ -276,10 +276,9 @@ check(result(out) == (1, ["/Volumes/SystemRoot/tmp/out.rtf"]),
+       "the choice made in the dialog decides the extension: %r" % (result(out),))
+ s.close()
+ 
+-s = Scenario("off", URIS)
+-out = s.run("plain", "off")
+-check("CALL" not in s.calls(), "preference unset: the portal is not called")
+-check(result(out) == (0, []) and "DONE" in out, "preference unset: the built-in panel is used")
++s = Scenario("off", ["0", "file:///tmp/a.txt"])
++out = s.run("single", "off")
++check("CALL OpenFile" in s.calls(), "preference unset: the portal is called")
+ s.close()
+ 
+ s = Scenario("app", ["0", "file:///tmp/a.txt"])
+diff --git a/tests/appkit-screen-depth.m b/tests/appkit-screen-depth.m
+index abc8891a57daff01177fdcdac831d162e30414b0..f53a1bcc5df971607c5bcc2b71d5f697044b8779 100644
+--- a/tests/appkit-screen-depth.m
++++ b/tests/appkit-screen-depth.m
+@@ -34,6 +34,10 @@ int main(void) {
+         for (NSScreen *screen in screens) {
+             NSWindowDepth depth = [screen depth];
+             expect(depth != 0, "the depth is set");
++            BOOL supported = NO;
++            for (const NSWindowDepth *d = [screen supportedWindowDepths]; *d != 0; d++)
++                supported = supported || *d == depth;
++            expect(supported, "the depth is one of the screen's supported depths");
+             expect(isAvailableDepth(depth), "the depth is one of NSAvailableWindowDepths()");
+             expect(NSBitsPerPixelFromDepth(depth) >= 24, "the depth has at least 24 bits per pixel");
+             expect(NSNumberOfColorComponents(NSColorSpaceFromDepth(depth)) == 3, "the depth is RGB");
 diff --git a/tests/appkit-segmented-control-constructors.m b/tests/appkit-segmented-control-constructors.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..4fda024ed95f5e86630cc0a14801e5e45bfd31a5
@@ -2109,6 +4928,529 @@ index 0000000000000000000000000000000000000000..4fda024ed95f5e86630cc0a14801e5e4
 +        return 0;
 +    }
 +    return 1;
++}
+diff --git a/tests/appkit-terminate-after-last-window.m b/tests/appkit-terminate-after-last-window.m
+index 0fec6e5711730b824421c83d2022da704c894923..b6ed0d17ac56ea5a3e73022b0a5b421fc1e81120 100644
+--- a/tests/appkit-terminate-after-last-window.m
++++ b/tests/appkit-terminate-after-last-window.m
+@@ -11,7 +11,8 @@
+ //   appkit-terminate-after-last-window -script "new a; new p panel; performClose a" [options]
+ //
+ // Actions (windows are named; the kind is titled (default), panel, utility, borderless, floating or
+-// noclose): new NAME [KIND], hidden NAME [KIND], show NAME, close NAME, performClose NAME, orderOut NAME,
++// noclose): new NAME [KIND], hidden NAME [KIND], show NAME, close NAME, performClose NAME, button NAME (a click on its
++// close button), orderOut NAME,
+ // miniaturize NAME, deminiaturize NAME, hide, unhide, sheet NAME, endsheet NAME, status (an item in the
+ // status bar), policy accessory|prohibited.
+ // Options (NSUserDefaults style, -Key value): -delegate yes|no|none (what the application delegate
+@@ -104,6 +105,7 @@ static void step(NSString *cmd) {
+     else if ([op isEqual:@"show"]) [w orderFront:nil];
+     else if ([op isEqual:@"close"]) [w close];
+     else if ([op isEqual:@"performClose"]) [w performClose:nil];
++    else if ([op isEqual:@"button"]) [[w standardWindowButton:NSWindowCloseButton] performClick:nil];
+     else if ([op isEqual:@"orderOut"]) [w orderOut:nil];
+     else if ([op isEqual:@"miniaturize"]) [w miniaturize:nil];
+     else if ([op isEqual:@"deminiaturize"]) [w deminiaturize:nil];
+diff --git a/tests/appkit-terminate-after-last-window.sh b/tests/appkit-terminate-after-last-window.sh
+index 76b7646760c04ffd1f657d83844ce120fbaf5945..11d78fd780f355f70a762b3a08af1692691fe8c3 100755
+--- a/tests/appkit-terminate-after-last-window.sh
++++ b/tests/appkit-terminate-after-last-window.sh
+@@ -38,8 +38,8 @@ check() {
+ 
+ Q=0 R=77   # quit, kept running
+ 
+-# The setting is off by default: an application without the delegate method keeps running.
+-check "off: keeps running" $R "windowWillClose a" -delegate none -script "new a; performClose a"
++# The setting is on by default: an application without the delegate method quits.
++check "unset: quits" $Q "windowWillClose a|applicationShouldTerminate" -delegate none -script "new a; performClose a"
+ # On: quits after the user closes the last window, after windowWillClose, through terminate.
+ check "on (domain): quits" $Q "windowWillClose a|applicationShouldTerminate|applicationWillTerminate" \
+     -delegate none -setting domain -script "new a; performClose a"
+@@ -77,7 +77,7 @@ check "on: status item present" $R "windowWillClose a" -delegate none -setting d
+     -script "status; new a; performClose a"
+ check "on: accessory application" $R "windowWillClose a" -delegate none -setting domain \
+     -script "policy accessory; new a; performClose a"
+-# The delegate decides when it implements the method.
++# The delegate's YES always counts, its NO when the application closes its windows itself or the setting is off.
+ check "delegate YES quits with the setting off" $Q \
+     "windowWillClose a|ShouldTerminateAfterLastWindowClosed -> 1|applicationShouldTerminate|applicationWillTerminate" \
+     -delegate yes -script "new a; performClose a"
+@@ -94,11 +94,19 @@ check "delegate YES: borderless window left over" $R "windowWillClose a" -delega
+     -script "new a; new b borderless; close a"
+ check "delegate YES: window without a close button left over" $R "windowWillClose a" -delegate yes \
+     -script "new a; new n noclose; close a"
+-check "delegate NO is asked and wins over the setting" $R "windowWillClose a|ShouldTerminateAfterLastWindowClosed -> 0" \
+-    -delegate no -setting domain -script "new a; performClose a"
++check "delegate NO is asked, but the user left" $Q "windowWillClose a|ShouldTerminateAfterLastWindowClosed -> 0|applicationShouldTerminate" \
++    -delegate no -script "new a; performClose a"
++check "delegate NO: close by the application" $R "windowWillClose a|ShouldTerminateAfterLastWindowClosed -> 0" \
++    -delegate no -script "new a; close a"
++check "delegate NO: another window comes up in time" $R "windowWillClose a|step new b" -delegate no -step 0.2 \
++    -script "new a; performClose a; new b"
++check "refused, then closed by the application" $Q "windowShouldClose|windowWillClose a|applicationShouldTerminate" -delegate no \
++    -shouldclose no -script "new a; button a; close a"
++check "refused, then hidden by the application" $Q "windowShouldClose|step orderOut a|applicationShouldTerminate" -delegate no \
++    -shouldclose no -script "new a; button a; orderOut a"
+ check "delegate NO asked again for each last close" $R \
+     "windowWillClose a|ShouldTerminateAfterLastWindowClosed -> 0|step show a|windowWillClose a|ShouldTerminateAfterLastWindowClosed -> 0" \
+-    -delegate no -script "new a; performClose a; show a; performClose a"
++    -delegate no -setting app-off -script "new a; performClose a; show a; performClose a"
+ # Termination can be cancelled and the application runs on.
+ check "on: applicationShouldTerminate cancels" $R "windowWillClose a|applicationShouldTerminate" \
+     -delegate none -setting domain -terminate cancel -script "new a; performClose a"
+diff --git a/tests/appkit-text-input-context-discard.m b/tests/appkit-text-input-context-discard.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..4126a12b873bb903d7dddb15b326fd55d33635fa
+--- /dev/null
++++ b/tests/appkit-text-input-context-discard.m
+@@ -0,0 +1,40 @@
++// CFLAGS: -framework AppKit
++// -[NSTextInputContext discardMarkedText] is what a client calls when it ends the marked text itself, so the client is not
++// asked to do it again: Firefox calls it from its own unmarkText.
++#import <AppKit/AppKit.h>
++
++@interface Client : NSView <NSTextInputClient>
++@property int unmarked;
++@property(strong) NSTextInputContext *context;
++@end
++
++@implementation Client
++- (void) insertText: (id) string replacementRange: (NSRange) range {}
++- (void) doCommandBySelector: (SEL) selector {}
++- (void) setMarkedText: (id) string selectedRange: (NSRange) selected replacementRange: (NSRange) replacement {}
++- (void) unmarkText {
++    if (++self.unmarked < 100)
++        [self.context discardMarkedText];
++}
++- (NSRange) selectedRange { return NSMakeRange(0, 0); }
++- (NSRange) markedRange { return NSMakeRange(0, 1); }
++- (BOOL) hasMarkedText { return YES; }
++- (NSAttributedString *) attributedSubstringForProposedRange: (NSRange) range actualRange: (NSRangePointer) actual { return nil; }
++- (NSArray *) validAttributesForMarkedText { return @[]; }
++- (NSRect) firstRectForCharacterRange: (NSRange) range actualRange: (NSRangePointer) actual { return NSZeroRect; }
++- (NSUInteger) characterIndexForPoint: (NSPoint) point { return 0; }
++@end
++
++int main(void)
++{
++    @autoreleasepool {
++        Client *client = [[Client alloc] initWithFrame: NSMakeRect(0, 0, 10, 10)];
++        client.context = [[NSTextInputContext alloc] initWithClient: client];
++        [client.context discardMarkedText];
++        int ok = client.unmarked == 0;
++        [client unmarkText];
++        ok &= client.unmarked == 1;
++        printf("%s: %d\n", ok ? "PASS" : "FAIL", client.unmarked);
++        return !ok;
++    }
++}
+diff --git a/tests/appkit-textview-api-defaults.m b/tests/appkit-textview-api-defaults.m
+index 305e2d6ad49550608d002c23e1a58785069598ec..dd2fa1150eb25edf6d48c223aa03be5f10d70a78 100644
+--- a/tests/appkit-textview-api-defaults.m
++++ b/tests/appkit-textview-api-defaults.m
+@@ -58,6 +58,10 @@ static void testFreshDefaults(void)
+     expect(![view isAutomaticDataDetectionEnabled], "data detection is off");
+     expect(![view isContinuousSpellCheckingEnabled], "continuous spell checking is off");
+     expect([view displaysLinkToolTips], "link tool tips are on");
++    expect([[[view linkTextAttributes] objectForKey: NSForegroundColorAttributeName] isKindOfClass: [NSColor class]],
++           "links have a color");
++    expect([[[view linkTextAttributes] objectForKey: NSUnderlineStyleAttributeName] integerValue] == NSUnderlineStyleSingle,
++           "links are underlined");
+     expect(![view allowsImageEditing], "image editing is off");
+     expect([view usesRolloverButtonForSelection], "the rollover button is on");
+     expect(![view usesFindPanel], "uses find panel is off");
+diff --git a/tests/appkit-tracking-rect-tags.m b/tests/appkit-tracking-rect-tags.m
+index dbc3a3b3f3420745c387845e7fe7417dcd859aac..9bb5d7802f50409be29f6ab5f25ce91863fda065 100644
+--- a/tests/appkit-tracking-rect-tags.m
++++ b/tests/appkit-tracking-rect-tags.m
+@@ -71,6 +71,10 @@ int main(void) {
+         NSInteger tip = (NSInteger)[view addToolTipRect: NSMakeRect(0, 200, 100, 100) owner: @"tip" userData: NULL];
+         expect(a != b && a != tip && b != tip, "tags of different rectangles are distinct");
+ 
++        // SWT gets the tracking area of a tool tip from its tag.
++        expect([[view trackingAreas] indexOfObjectIdenticalTo: (id)tip] != NSNotFound && [[(NSTrackingArea *)tip owner] isEqual: @"tip"],
++               "the tag of a tool tip is its area");
++
+         // Stale tags are ignored (this crashed when a tag was a pointer to the rectangle).
+         [view removeTrackingRect: (NSTrackingRectTag)a];
+         [view removeTrackingRect: (NSTrackingRectTag)a];
+diff --git a/tests/appkit-typesetter-baseline-offset.m b/tests/appkit-typesetter-baseline-offset.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c12ff17b588e96aa47f52860402a7323449f5b9
+--- /dev/null
++++ b/tests/appkit-typesetter-baseline-offset.m
+@@ -0,0 +1,27 @@
++// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit
++// -[NSTypesetter baselineOffsetInLayoutManager:glyphIndex:] is the distance from the bottom of the line fragment to the
++// baseline of the glyph. iTerm2 finds the place of underlines with it.
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSFont *font = [NSFont fontWithName: @"Helvetica" size: 40];
++        NSTextStorage *storage = [[NSTextStorage alloc] initWithString: @"M\nM" attributes: @{ NSFontAttributeName : font }];
++        NSLayoutManager *manager = [NSLayoutManager new];
++        NSTextContainer *container = [[NSTextContainer alloc] initWithContainerSize: NSMakeSize(500, 500)];
++        [manager addTextContainer: container];
++        [storage addLayoutManager: manager];
++        [manager glyphRangeForTextContainer: container];
++
++        CGFloat first = [[manager typesetter] baselineOffsetInLayoutManager: manager glyphIndex: 0];
++        CGFloat second = [[manager typesetter] baselineOffsetInLayoutManager: manager glyphIndex: 2];
++        BOOL ok = fabs(first + [font descender]) < 2 && fabs(first - second) < 0.01;
++        if (!ok)
++            printf("offsets %g %g, descender %g\n", first, second, [font descender]);
++        puts(ok ? "PASS" : "FAIL");
++        return !ok;
++    }
++}
+diff --git a/tests/appkit-window-buttons-over-nested-layer.m b/tests/appkit-window-buttons-over-nested-layer.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fb593cd39261e8607c384cbd2c52c7e56ff303d
+--- /dev/null
++++ b/tests/appkit-window-buttons-over-nested-layer.m
+@@ -0,0 +1,43 @@
++/*
++ Copyright (C) 2026 The Anyon contributors
++
++ Licensed under the MIT license, the same as the rest of this project.
++*/
++// A window whose content fills the title bar area shows its close, miniaturize and zoom buttons over it, also when the content
++// is a plain view and only a view inside it has a layer (as in programs that draw their whole window with Metal). That layer has
++// a native window of its own, so the buttons need layers to be above it. A button away from every layer needs none.
++// Prints PASS or FAIL lines. Needs a display.
++// CFLAGS: -framework AppKit -framework QuartzCore
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(ok, what) do { printf("%s %s\n", (ok) ? "PASS" : "FAIL", what); if (!(ok)) failures++; } while (0)
++
++static NSWindow *makeWindow(NSRect layerFrame) {
++    NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 300, 200)
++                                                   styleMask: NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
++                                                              NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
++                                                     backing: NSBackingStoreBuffered defer: NO];
++    [window setTitlebarAppearsTransparent: YES];
++    NSView *inner = [[NSView alloc] initWithFrame: layerFrame];
++    [inner setWantsLayer: YES];
++    [[window contentView] addSubview: inner];
++    [window orderFront: nil];
++    [window display];
++    [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.5]];
++    return window;
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSWindow *covered = makeWindow(NSMakeRect(0, 0, 300, 200));
++        CHECK([[covered contentView] layer] == nil, "the content view has no layer");
++        CHECK([[covered standardWindowButton: NSWindowCloseButton] layer] != nil, "the close button over the layer has one");
++        CHECK([[covered standardWindowButton: NSWindowZoomButton] layer] != nil, "the zoom button over the layer has one");
++        NSWindow *apart = makeWindow(NSMakeRect(0, 0, 300, 100));
++        CHECK([[apart standardWindowButton: NSWindowCloseButton] layer] == nil, "a button beside the layer has none");
++    }
++    return failures != 0;
++}
+diff --git a/tests/appkit-window-scripting-properties.m b/tests/appkit-window-scripting-properties.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab83d4018e89280eb774f7309a6851da051a395c
+--- /dev/null
++++ b/tests/appkit-window-scripting-properties.m
+@@ -0,0 +1,53 @@
++// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit
++// The properties of NSWindow in NSWindowScripting.h follow the style mask (Tauri's windows ask -isResizable), and
++// -[NSApplication shouldRestoreStateOnNextLaunch], which iTerm2 calls, follows the setting for keeping windows.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++@interface NSWindow (ScriptingProperties)
++- (BOOL) hasTitleBar;
++- (BOOL) isFloatingPanel;
++- (BOOL) isMiniaturizable;
++- (BOOL) isModalPanel;
++- (BOOL) isResizable;
++- (BOOL) isZoomable;
++@end
++@interface NSApplication (StateOnNextLaunch)
++- (BOOL) shouldRestoreStateOnNextLaunch;
++@end
++
++static int failures;
++static void expect(BOOL condition, const char *what) {
++    if (!condition) {
++        printf("FAIL: %s\n", what);
++        failures++;
++    }
++}
++
++static NSWindow *make(NSUInteger mask) {
++    return [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 100) styleMask: mask backing: NSBackingStoreBuffered defer: YES];
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSWindow *full = make(NSWindowStyleMaskTitled | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable);
++        NSWindow *plain = make(NSWindowStyleMaskBorderless);
++        expect([full hasTitleBar] && [full isMiniaturizable] && [full isResizable] && [full isZoomable], "what the style mask allows");
++        expect(![plain hasTitleBar] && ![plain isMiniaturizable] && ![plain isResizable] && ![plain isZoomable], "a borderless window");
++        expect(![full isFloatingPanel] && ![full isModalPanel], "neither floating nor modal");
++
++        NSPanel *panel = [[NSPanel alloc] initWithContentRect: NSMakeRect(0, 0, 100, 100) styleMask: NSWindowStyleMaskTitled
++                                                      backing: NSBackingStoreBuffered defer: YES];
++        [panel setFloatingPanel: YES];
++        expect([panel isFloatingPanel], "a floating panel");
++
++        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
++        [defaults setVolatileDomain: @{ @"NSQuitAlwaysKeepsWindows" : @YES } forName: NSArgumentDomain];
++        expect([NSApp shouldRestoreStateOnNextLaunch], "windows are kept");
++        [defaults setVolatileDomain: @{ @"NSQuitAlwaysKeepsWindows" : @NO } forName: NSArgumentDomain];
++        expect(![NSApp shouldRestoreStateOnNextLaunch], "windows are not kept");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
+diff --git a/tests/appkit-window-standard-buttons.m b/tests/appkit-window-standard-buttons.m
+index bcf412974b9eb3240c7e111277dcef78c3546524..d2d88cc001f43a63ccd0240f05f1b233381335b9 100644
+--- a/tests/appkit-window-standard-buttons.m
++++ b/tests/appkit-window-standard-buttons.m
+@@ -13,7 +13,7 @@
+ //     47 points from the left and 3 below the top, as on Mac OS X 10.14.4);
+ //   - their target is the window; each is enabled when the style mask has the
+ //     matching bit (closable, miniaturizable, resizable);
+-//   - they draw (a coloured disc), and a hidden one does not;
++//   - they draw (a mark on a faint disc), and a hidden one does not;
+ //   - clicking them closes, miniaturizes or zooms the window (checked by the
+ //     -x11.sh and -wayland.sh harnesses, which click them for real).
+ // A window that keeps the window manager's title bar does not show them
+@@ -148,7 +148,8 @@ static void checkButtons(NSWindow *window, NSUInteger mask, BOOL closeHidden) {
+         CHECK(hidden ? hit != button : hit == button, "%s %s: %s clicks", name, kinds[kind],
+               hidden ? "hidden, does not take" : "in front of the content, takes");
+         NSColor *c = pixel(frameView, centre);
+-        BOOL blue = [c blueComponent] > 0.8 && [c redComponent] < 0.2 && [c greenComponent] < 0.2;
++        // the disc only tints the content
++        BOOL blue = [c blueComponent] > 0.99 && [c redComponent] < 0.01 && [c greenComponent] < 0.01;
+         CHECK(hidden ? blue : !blue, "%s %s: %s (pixel %.2f %.2f %.2f)", name, kinds[kind],
+               hidden ? "not drawn" : "drawn over the content", [c redComponent], [c greenComponent],
+               [c blueComponent]);
+@@ -185,7 +186,7 @@ int main(int argc, char **argv) {
+         [close setContentView: [[FillView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200)]];
+         checkButtons(close, fullSize, NO);
+         for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++)
+-            CHECK([[titled standardWindowButton: kind] superview] == nil,
++            CHECK([[titled standardWindowButton: kind] isHiddenOrHasHiddenAncestor],
+                   "btn-titled: button %d left to the window manager's title bar", (int) kind);
+ 
+         printf("READY %d\n", failures);
+diff --git a/tests/appkit-workspace-launch-and-handlers.m b/tests/appkit-workspace-launch-and-handlers.m
+index 636ec06b2fdc29352a3a2369ca493c251bdc35ce..e1acae7d267e4f8ed259fdc9068bbc169785a17c 100644
+--- a/tests/appkit-workspace-launch-and-handlers.m
++++ b/tests/appkit-workspace-launch-and-handlers.m
+@@ -99,7 +99,8 @@ int main(int argc, char **argv) {
+             @"LSUIElement" : @YES,
+             @"CFBundleURLTypes" : @[ @{@"CFBundleURLName" : identifier, @"CFBundleURLSchemes" : @[ scheme ]} ],
+             @"CFBundleDocumentTypes" :
+-                @[ @{@"CFBundleTypeName" : @"Test", @"CFBundleTypeRole" : @"Editor", @"CFBundleTypeExtensions" : @[ extension ]} ],
++                @[ @{@"CFBundleTypeName" : @"Test", @"CFBundleTypeRole" : @"Editor", @"CFBundleTypeExtensions" : @[ extension ]},
++                   @{@"CFBundleTypeName" : @"Declared", @"CFBundleTypeRole" : @"Viewer", @"LSItemContentTypes" : @[ identifier ]} ],
+         } writeToFile: [bundle stringByAppendingPathComponent: @"Contents/Info.plist"] atomically: YES];
+         NSURL *bundleURL = [NSURL fileURLWithPath: bundle isDirectory: YES];
+         NSURL *missing = [NSURL fileURLWithPath: @"/nonexistent/Nope.app" isDirectory: YES];
+@@ -124,6 +125,11 @@ int main(int argc, char **argv) {
+         expect([[workspace URLsForApplicationsToOpenURL: [NSURL URLWithString: @"darlingnosuchscheme://x"]] count] == 0,
+                "an unregistered scheme has no applications");
+ 
++        expect([[[workspace URLForApplicationToOpenContentType: [UTType importedTypeWithIdentifier: identifier]] path]
++                       hasSuffix: [bundle lastPathComponent]], "the helper opens its content type");
++        expect([workspace URLForApplicationToOpenContentType: [UTType importedTypeWithIdentifier: @"org.darlinghq.test.nosuch"]] == nil,
++               "no application opens an unknown content type");
++
+         // Default applications.
+         dispatch_semaphore_t done = dispatch_semaphore_create(0);
+         __block NSError *result = nil;
+diff --git a/tests/coregraphics-cgs-spaces.m b/tests/coregraphics-cgs-spaces.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9a1751ce0b79f49b15881d3cb8f257c15e1ed64
+--- /dev/null
++++ b/tests/coregraphics-cgs-spaces.m
+@@ -0,0 +1,85 @@
++/*
++ Copyright (C) 2026 Lubos Dolezel
++
++ Licensed under the MIT license, the same as the rest of this project.
++*/
++// CFLAGS: -framework AppKit -framework CoreGraphics
++// The private space and window-list functions that window managers read: one display entry with one space, which
++// is the active one, and a window of this process in the lists with its title. Prints PASS on success.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++extern uint32_t CGSMainConnectionID(void);
++extern uint32_t CGSDefaultConnectionForThread(void);
++extern uint64_t CGSGetActiveSpace(uint32_t cid);
++extern int CGSSpaceGetType(uint32_t cid, uint64_t space);
++extern uint64_t CGSManagedDisplayGetCurrentSpace(uint32_t cid, CFStringRef display);
++extern CFStringRef CGSCopyActiveMenuBarDisplayIdentifier(uint32_t cid);
++extern CFArrayRef CGSCopyManagedDisplaySpaces(uint32_t cid);
++extern CFArrayRef CGSCopySpacesForWindows(uint32_t cid, int mask, CFArrayRef windows);
++extern CFArrayRef CGSCopyWindowsWithOptionsAndTags(uint32_t cid, int owner, CFArrayRef spaces, int options,
++                                                   uint64_t *setTags, uint64_t *clearTags);
++extern CGError CGSGetWindowCount(uint32_t cid, uint32_t target, int *outCount);
++extern CGError CGSGetWindowList(uint32_t cid, uint32_t target, int count, uint32_t *list, int *outCount);
++extern CGError CGSCopyWindowProperty(uint32_t cid, uint32_t window, CFStringRef key, CFTypeRef *value);
++
++static int failures;
++
++static void expect(BOOL condition, const char *what) {
++    if (!condition) {
++        fprintf(stderr, "FAIL: %s\n", what);
++        failures++;
++    }
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        uint32_t cid = CGSMainConnectionID();
++        expect(cid != 0 && CGSDefaultConnectionForThread() == cid, "the thread has the process's connection");
++
++        NSArray *displays = [(NSArray *) CGSCopyManagedDisplaySpaces(cid) autorelease];
++        expect([displays count] == 1, "one display entry");
++        NSDictionary *display = [displays firstObject];
++        NSDictionary *space = [[display objectForKey: @"Spaces"] firstObject];
++        uint64_t active = CGSGetActiveSpace(cid);
++        expect([[space objectForKey: @"id64"] unsignedLongLongValue] == active, "the active space is listed");
++        expect([[display objectForKey: @"Current Space"] isEqual: space], "it is the display's current space");
++        expect(CGSSpaceGetType(cid, active) == 0, "it is an ordinary desktop");
++        NSString *name = [(NSString *) CGSCopyActiveMenuBarDisplayIdentifier(cid) autorelease];
++        expect([name isEqual: [display objectForKey: @"Display Identifier"]], "the menu bar's display is listed");
++        expect(CGSManagedDisplayGetCurrentSpace(cid, (CFStringRef) name) == active, "its current space is the active one");
++
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 200, 100)
++                                                       styleMask: NSWindowStyleMaskTitled
++                                                         backing: NSBackingStoreBuffered
++                                                           defer: NO];
++        [window setTitle: @"spaces"];
++        [window orderFront: nil];
++        NSNumber *number = [NSNumber numberWithInteger: [window windowNumber]];
++
++        uint64_t set = 0, clear = 0;
++        NSArray *windows = [(NSArray *) CGSCopyWindowsWithOptionsAndTags(cid, 0, NULL, 2, &set, &clear) autorelease];
++        expect([windows containsObject: number], "the window is in the list of a space");
++        NSArray *spaces = [(NSArray *) CGSCopySpacesForWindows(cid, 7, (CFArrayRef) [NSArray arrayWithObject: number]) autorelease];
++        expect([spaces isEqual: [NSArray arrayWithObject: [space objectForKey: @"id64"]]], "the window is on the space");
++
++        int count = 0, copied = 0;
++        expect(CGSGetWindowCount(cid, 0, &count) == kCGErrorSuccess && count >= 1, "the windows are counted");
++        uint32_t list[64];
++        expect(CGSGetWindowList(cid, 0, 64, list, &copied) == kCGErrorSuccess && copied == count, "the list has that many");
++        BOOL found = NO;
++        for (int i = 0; i < copied; i++)
++            found = found || list[i] == [number unsignedIntValue];
++        expect(found, "the window is in it");
++
++        CFTypeRef title = NULL;
++        expect(CGSCopyWindowProperty(cid, [number unsignedIntValue], CFSTR("kCGSWindowTitle"), &title) == kCGErrorSuccess
++                   && [(NSString *) title isEqual: @"spaces"], "the title is a property of the window");
++        CFTypeRef other = NULL;
++        expect(CGSCopyWindowProperty(cid, [number unsignedIntValue], CFSTR("noSuchProperty"), &other) != kCGErrorSuccess
++                   && other == NULL, "an unknown property is an error");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures ? 1 : 0;
++}
+diff --git a/tests/coregraphics-legacy-process-events.m b/tests/coregraphics-legacy-process-events.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2f41f71d43573d362743571f279315900c2f5e1
+--- /dev/null
++++ b/tests/coregraphics-legacy-process-events.m
+@@ -0,0 +1,28 @@
++// CFLAGS: -framework CoreGraphics -framework ApplicationServices
++// Old calls that Java programs still make: CPSSetProcessName (SWT), and CGEnableEventStateCombining and
++// CGSetLocalEventsFilterDuringSuppressionState (AWT).
++#import <CoreGraphics/CoreGraphics.h>
++#import <Foundation/Foundation.h>
++
++typedef struct { uint32_t hi, lo; } PSN;
++extern int CPSGetCurrentProcess(PSN *);
++extern int CPSSetProcessName(PSN *, const char *);
++extern CGError CGEnableEventStateCombining(boolean_t);
++extern CGError CGSetLocalEventsFilterDuringSuppressionState(CGEventFilterMask, CGEventSuppressionState);
++
++int main(void)
++{
++	@autoreleasepool {
++		int ok = 1;
++		PSN psn, none = { 0, 0x7ffffff0 };
++		ok &= CPSGetCurrentProcess(&psn) == 0 && CPSSetProcessName(&psn, "Caf\u00e9") == 0;
++		ok &= [NSProcessInfo.processInfo.processName isEqualToString: @"Caf\u00e9"];
++		ok &= CPSSetProcessName(NULL, "x") != 0 && CPSSetProcessName(&none, "x") != 0;
++		ok &= [NSProcessInfo.processInfo.processName isEqualToString: @"Caf\u00e9"];
++		ok &= CGEnableEventStateCombining(true) == kCGErrorSuccess && CGEnableEventStateCombining(false) != kCGErrorSuccess;
++		ok &= CGSetLocalEventsFilterDuringSuppressionState(7, kCGEventSuppressionStateSuppressionInterval) == kCGErrorSuccess;
++		ok &= CGSetLocalEventsFilterDuringSuppressionState(7, kCGNumberOfEventSuppressionStates) != kCGErrorSuccess;
++		puts(ok ? "PASS" : "FAIL");
++		return !ok;
++	}
++}
+diff --git a/tests/coretext-font-descriptor-traits-of-font.m b/tests/coretext-font-descriptor-traits-of-font.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..35c8b6953b542ce9436c41c2d8286e182b550f3c
+--- /dev/null
++++ b/tests/coretext-font-descriptor-traits-of-font.m
+@@ -0,0 +1,48 @@
++// CFLAGS: -framework CoreText -framework Foundation
++// kCTFontTraitsAttribute of a descriptor made from font data, or with a name alone, gives the traits of the font. Qt decides
++// with them which of the fonts that an application brings are bold or italic.
++#import <CoreText/CoreText.h>
++#import <Foundation/Foundation.h>
++
++int main(void)
++{
++    @autoreleasepool {
++        int checked = 0, italic = 0, bold = 0, failures = 0;
++        NSArray *all = (NSArray *) CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionCreateFromAvailableFonts(NULL));
++        for (id installed in all) {
++            if (checked >= 40 && italic && bold)
++                break;
++            NSURL *url = (NSURL *) CTFontDescriptorCopyAttribute((CTFontDescriptorRef) installed, kCTFontURLAttribute);
++            if (![[url pathExtension] isEqualToString: @"ttf"])
++                continue;
++            for (id made in (NSArray *) CTFontManagerCreateFontDescriptorsFromData((CFDataRef) [NSData dataWithContentsOfURL: url])) {
++                CTFontDescriptorRef d = (CTFontDescriptorRef) made;
++                NSDictionary *traits = (NSDictionary *) CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute);
++                CTFontRef font = CTFontCreateWithFontDescriptor(d, 12, NULL);
++                NSDictionary *expected = (NSDictionary *) CTFontCopyTraits(font);
++                unsigned symbolic = [[traits objectForKey: (id) kCTFontSymbolicTrait] unsignedIntValue];
++                checked++;
++                italic += (symbolic & kCTFontTraitItalic) != 0;
++                bold += (symbolic & kCTFontTraitBold) != 0;
++                if (traits == nil || ![traits isEqual: expected]) {
++                    failures++;
++                    if (failures < 4)
++                        printf("FAIL: %s: %s\n", [[url lastPathComponent] UTF8String], [[traits description] UTF8String]);
++                }
++            }
++        }
++        NSString *name = @"Helvetica-Bold";
++        CTFontDescriptorRef named = CTFontDescriptorCreateWithNameAndSize((CFStringRef) name, 12);
++        CTFontRef font = CTFontCreateWithFontDescriptor(named, 0, NULL);
++        // Helvetica need not be installed here; the traits are then unknown rather than those of another font.
++        NSDictionary *traits = (NSDictionary *) CTFontDescriptorCopyAttribute(named, kCTFontTraitsAttribute);
++        if (traits != nil && ![traits isEqual: (NSDictionary *) CTFontCopyTraits(font)])
++            failures++;
++        CTFontDescriptorRef empty = CTFontDescriptorCreateWithAttributes((CFDictionaryRef) @{});
++        if (CTFontDescriptorCopyAttribute(empty, kCTFontTraitsAttribute) != NULL)
++            failures++;
++        printf("%d faces, %d italic, %d bold\n", checked, italic, bold);
++        puts(failures == 0 && checked > 0 && italic > 0 && bold > 0 ? "PASS" : "FAIL");
++        return failures != 0 || !italic || !bold;
++    }
 +}
 diff --git a/tests/onyx2d-alpha-only-with-color-space.m b/tests/onyx2d-alpha-only-with-color-space.m
 new file mode 100644
@@ -2212,15 +5554,17 @@ index 0000000000000000000000000000000000000000..dda86eb9dfdb798d603394326750621a
 +}
 diff --git a/tests/quartzcore-metal-drawable-blocked-main-thread.m b/tests/quartzcore-metal-drawable-blocked-main-thread.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..58976fb61f86547c3027467600e0b15fe5066440
+index 0000000000000000000000000000000000000000..fc0ba7739d2b5f3ac8912de81f53b43e42d93ab2
 --- /dev/null
 +++ b/tests/quartzcore-metal-drawable-blocked-main-thread.m
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,94 @@
 +/*
 + * CAMetalLayer: a render thread keeps getting drawables while the main thread is blocked. On a Mac queued drawables are
 + * shown without the application's main thread, and Qt Quick relies on it: its main thread waits for the render thread, which
 + * waits in -nextDrawable. Twelve frames (more than the layer has drawables) are drawn from a second thread while the main
 + * thread waits for them; none may be refused, and the lot may not take a second per frame.
++ * Then the same with a frame that is presented late: a thread that has every drawable waits for another one (without a time
++ * limit, as Qt does) before any is presented, and has to get one when another thread presents.
 + *
 + * Needs a display (Xvfb is enough) and a Metal device (any Vulkan driver, e.g. lavapipe). Prints SKIP without a device.
 + */
@@ -2283,7 +5627,120 @@ index 0000000000000000000000000000000000000000..58976fb61f86547c3027467600e0b15f
 +			fprintf(stderr, "FAIL: %d refused, %.2f s\n", refused, took);
 +			return 1;
 +		}
++
++		layer.allowsNextDrawableTimeout = NO;
++		dispatch_semaphore_t got = dispatch_semaphore_create(0);
++		[NSThread detachNewThreadWithBlock: ^{
++			@autoreleasepool {
++				NSMutableArray *held = [NSMutableArray array];
++				for (NSUInteger i = 0; i < layer.maximumDrawableCount; i++)
++					[held addObject: [layer nextDrawable]];
++				[NSThread detachNewThreadWithBlock: ^{
++					[NSThread sleepForTimeInterval: 0.3];
++					for (id<CAMetalDrawable> drawable in held)
++						[drawable present];
++				}];
++				if ([layer nextDrawable] != nil)
++					dispatch_semaphore_signal(got);
++			}
++		}];
++		if (dispatch_semaphore_wait(got, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
++			fprintf(stderr, "FAIL: a late present did not wake the thread that waits for a drawable\n");
++			return 1;
++		}
 +		printf("PASS (%.2f s)\n", took);
 +	}
 +	return 0;
++}
+diff --git a/tests/quartzcore-metal-present-busy-main-thread.m b/tests/quartzcore-metal-present-busy-main-thread.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..60dc0246b8b9e24ed3f5c5954654274c08827df4
+--- /dev/null
++++ b/tests/quartzcore-metal-present-busy-main-thread.m
+@@ -0,0 +1,86 @@
++/*
++ * CAMetalLayer: frames are shown while the main thread is kept busy by its dispatch queue. As in Qt Quick's threaded render
++ * loop, each block on the main queue asks a render thread for a frame, waits until that thread has a drawable, and another
++ * block follows at once, so the run loop's timers hardly run. The presents have to be shown all the same (a dropped one
++ * reports 0 as its presentedTime), and a drawable may not take the time of several refreshes to come.
++ *
++ * Needs a display (Xvfb is enough) and a Metal device (any Vulkan driver, e.g. lavapipe). Prints SKIP without a device.
++ */
++#import <AppKit/AppKit.h>
++#import <Metal/Metal.h>
++#import <QuartzCore/CAMetalLayer.h>
++#import <QuartzCore/CABase.h>
++#include <stdio.h>
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (device == nil) {
++			printf("SKIP: no Metal device\n");
++			return 0;
++		}
++		// The drawables that the main thread recycles are the compositor's; a swapchain has none.
++		CFPreferencesSetAppValue(CFSTR("CAMetalLayerForceOpenGL"), kCFBooleanTrue, kCFPreferencesCurrentApplication);
++		[NSApplication sharedApplication];
++		NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 64, 48)
++			styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO];
++		NSView *host = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 64, 48)];
++		CAMetalLayer *layer = [CAMetalLayer layer];
++		layer.device = device;
++		layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
++		layer.drawableSize = CGSizeMake(64, 48);
++		[host setLayer: layer];
++		[host setWantsLayer: YES];
++		[window setContentView: host];
++		[window orderFront: nil];
++		[[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.3]];
++
++		id<MTLCommandQueue> queue = [device newCommandQueue];
++		dispatch_semaphore_t wanted = dispatch_semaphore_create(0), taken = dispatch_semaphore_create(0);
++		__block int shown = 0, dropped = 0;
++		[NSThread detachNewThreadWithBlock: ^{
++			for (;;) {
++				dispatch_semaphore_wait(wanted, DISPATCH_TIME_FOREVER);
++				@autoreleasepool {
++					id<CAMetalDrawable> drawable = [layer nextDrawable];
++					dispatch_semaphore_signal(taken);
++					MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
++					pass.colorAttachments[0].texture = drawable.texture;
++					pass.colorAttachments[0].loadAction = MTLLoadActionClear;
++					pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++					id<MTLCommandBuffer> buffer = [queue commandBuffer];
++					[[buffer renderCommandEncoderWithDescriptor: pass] endEncoding];
++					[drawable addPresentedHandler: ^(id<MTLDrawable> d) {
++						@synchronized (queue) {
++							if (d.presentedTime > 0) shown++; else dropped++;
++						}
++					}];
++					[buffer presentDrawable: drawable];
++					[buffer commit];
++				}
++			}
++		}];
++
++		const int frames = 60;
++		__block int left = frames;
++		__block void (^frame)(void) = ^{
++			dispatch_semaphore_signal(wanted);
++			dispatch_semaphore_wait(taken, DISPATCH_TIME_FOREVER);
++			if (--left > 0)
++				dispatch_async(dispatch_get_main_queue(), frame);
++		};
++		CFTimeInterval start = CACurrentMediaTime();
++		dispatch_async(dispatch_get_main_queue(), frame);
++		while (left > 0 && CACurrentMediaTime() - start < 20)
++			[[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode beforeDate: [NSDate dateWithTimeIntervalSinceNow: 0.1]];
++		CFTimeInterval took = CACurrentMediaTime() - start;
++		int s, d;
++		@synchronized (queue) {
++			s = shown;
++			d = dropped;
++		}
++		BOOL ok = left == 0 && took < 2.3 && s >= frames / 4;
++		printf("%s: %d frames in %.2f s, %d shown, %d dropped\n", ok ? "PASS" : "FAIL", frames - left, took, s, d);
++		return !ok;
++	}
 +}

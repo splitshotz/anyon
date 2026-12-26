@@ -1,0 +1,61 @@
+diff --git a/src/ImageLoader.cpp b/src/ImageLoader.cpp
+index 76670b7a498ecdf71387bb8f7dfa0cb789bf7871..ebd396bcd5ba5ff392e87c288965ae709bd3a9f5 100644
+--- a/src/ImageLoader.cpp
++++ b/src/ImageLoader.cpp
+@@ -1021,6 +1021,17 @@ bool ImageLoader::EqualCString::equal(const char* s1, const char* s2) {
+     return strcmp(s1, s2) == 0;
+ }
+ 
++// Darling: for a weak symbol that no other image has. Newer linkers leave 0 in the pointers to a weak definition of the image
++// itself, as dyld4 always binds them. Only the images of the cache are known to hold the right address already.
++static void bindOwnWeakDefinition(ImageLoader::CoalIterator& it, const ImageLoader::LinkContext& context)
++{
++	if ( it.image->inSharedCache() )
++		return;
++	uintptr_t address = it.image->getAddressCoalIterator(it, context);
++	if ( address != 0 )
++		it.image->updateUsesCoalIterator(it, address, it.image, (unsigned)it.imageIndex, context);
++}
++
+ void ImageLoader::weakBind(const LinkContext& context)
+ {
+ 
+@@ -1158,7 +1169,9 @@ void ImageLoader::weakBind(const LinkContext& context)
+ 						}
+ 					}
+ 				}
+-				if ( (targetAddr != 0) && (coalIterator.image != targetImage) ) {
++				// Darling: newer linkers leave 0 in the pointers to a weak definition of the image itself, as dyld4 always
++				// binds them. Only an image of the cache is known to hold the right address already.
++				if ( (targetAddr != 0) && ((coalIterator.image != targetImage) || !imageBeingFixedUpInCache) ) {
+ 					if ( coalIterator.image->inSharedCache() )
+ 						patcher.makeWriteable();
+ 					coalIterator.image->updateUsesCoalIterator(coalIterator, targetAddr, (ImageLoader*)targetImage, 0, context);
+@@ -1221,6 +1234,8 @@ void ImageLoader::weakBind(const LinkContext& context)
+ 				if ( result < 0 )
+ 					break;
+ 			}
++			if ( !sortedIts[0]->symbolMatches && !sortedIts[0]->done && !sortedIts[0]->image->weakSymbolsBound((unsigned)sortedIts[0]->imageIndex) )
++				bindOwnWeakDefinition(*sortedIts[0], context);
+ 			// process all matching symbols just before incrementing the lowest one that matches
+ 			if ( sortedIts[0]->symbolMatches && !sortedIts[0]->done ) {
+ 				const char* nameToCoalesce = sortedIts[0]->symbolName;
+@@ -1407,7 +1422,8 @@ void ImageLoader::weakBindOld(const LinkContext& context)
+ 						}
+ 					}
+ 				}
+-				if ( (targetAddr != 0) && (coalIterator.image != targetImage) ) {
++				// an image's own definition: see bindOwnWeakDefinition()
++				if ( (targetAddr != 0) && ((coalIterator.image != targetImage) || !imageBeingFixedUpInCache) ) {
+ 					if ( coalIterator.image->inSharedCache() )
+ 						patcher.makeWriteable();
+ 					coalIterator.image->updateUsesCoalIterator(coalIterator, targetAddr, (ImageLoader*)targetImage, 0, context);
+@@ -1455,6 +1471,8 @@ void ImageLoader::weakBindOld(const LinkContext& context)
+ 				if ( result < 0 )
+ 					break;
+ 			}
++			if ( !sortedIts[0]->symbolMatches && !sortedIts[0]->done && !sortedIts[0]->image->weakSymbolsBound((unsigned)sortedIts[0]->imageIndex) )
++				bindOwnWeakDefinition(*sortedIts[0], context);
+ 			// process all matching symbols just before incrementing the lowest one that matches
+ 			if ( sortedIts[0]->symbolMatches && !sortedIts[0]->done ) {
+ 				const char* nameToCoalesce = sortedIts[0]->symbolName;

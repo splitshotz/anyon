@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 /// What the user's desktop session needs to pass to an app. Nothing else (tokens, keys, proxies) reaches it.
 const ENV_ALLOWED: &[&str] = &[
     "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "PATH", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
-    "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER",
+    "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER",
     "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "MANGOHUD", "XMODIFIERS",
 ];
 
@@ -315,9 +315,20 @@ impl Anyon {
                 .context("cannot create the app's environment")?;
         }
         write_identity(&prefix, profile.hide_nvidia && has_nvidia())?;
+        follow_theme(&prefix, desktop_is_dark())?;
+        let bundle = self.app_dir(&app.id).join(&app.bundle);
         let mut c = self.engine_command(&app.id)?;
-        c.envs(&profile.env).arg("exec").arg(self.app_dir(&app.id).join(&app.bundle).join(&app.executable));
+        // The app finds itself in /Applications, as on a Mac: apps that run from anywhere else ask to be moved there.
+        c.env("DARLING_APPLICATION", &bundle);
+        // Its notifications carry the app's icon and belong to its menu entry.
+        c.env("DARLING_DESKTOP_ENTRY", desktop::stem(&app.id));
+        if let Some(icon) = self.icon(app) { c.env("DARLING_DESKTOP_ICON", icon); }
+        c.envs(&profile.env).arg("exec").arg(bundle.join(&app.executable));
         c.args(&profile.args).args(extra);
+        // For development: a library to load into the app (tools/viewtree.sh)
+        if let Some(library) = std::env::var_os("ANYON_INSERT_LIBRARY") {
+            c.env("DYLD_INSERT_LIBRARIES", library);
+        }
         Ok(c)
     }
 }
@@ -333,6 +344,37 @@ pub fn join_args(args: &[String]) -> String {
 }
 pub fn split_args(line: &str) -> Result<Vec<String>> {
     shlex::split(line).context("A quotation mark is missing in the launch options.")
+}
+
+/// Whether the desktop is set to a dark theme, as the desktop portal says. No answer is light, like a new Mac.
+fn desktop_is_dark() -> bool {
+    let ask = |method: &str| {
+        let out = Command::new("busctl").args(["--user", "--timeout=2", "--json=short", "call", "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", method, "ss", "org.freedesktop.appearance", "color-scheme"])
+            .stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success())?;
+        number_in(&serde_json::from_slice(&out.stdout).ok()?)
+    };
+    ask("ReadOne").or_else(|| ask("Read")) == Some(1) // Read is the older name and wraps its answer twice
+}
+
+fn number_in(v: &serde_json::Value) -> Option<i64> {
+    match v {
+        serde_json::Value::Number(n) => n.as_i64(),
+        serde_json::Value::Array(a) => a.iter().find_map(number_in),
+        serde_json::Value::Object(o) => o.get("data").and_then(number_in),
+        _ => None,
+    }
+}
+
+/// Dark mode for the app's environment, as the desktop has it now.
+fn follow_theme(prefix: &Path, dark: bool) -> Result<()> {
+    let Some(user) = std::env::var_os("USER") else { return Ok(()) };
+    let file = prefix.join("Users").join(user).join("Library/Preferences/.GlobalPreferences.plist");
+    let mut d = plist::Value::from_file(&file).ok().and_then(|v| v.into_dictionary()).unwrap_or_default();
+    if d.get("AppleInterfaceStyle").is_some() == dark { return Ok(()) }
+    if dark { d.insert("AppleInterfaceStyle".into(), "Dark".into()); } else { d.remove("AppleInterfaceStyle"); }
+    fs::create_dir_all(file.parent().unwrap())?;
+    plist::Value::Dictionary(d).to_file_binary(&file).context("cannot write the theme setting")
 }
 
 /// Tells the engine's Metal which GPU to report (see GPUVendorID in our Metal layer).

@@ -8,7 +8,7 @@ const SIZES: [u32; 5] = [512, 256, 128, 64, 32];
 
 /// The app's id as a file name that menus accept. Characters outside the plain set become "_", with a checksum so that two
 /// different ids never share a file.
-fn stem(id: &str) -> String {
+pub fn stem(id: &str) -> String {
     let plain: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect();
     if plain == id { return format!("anyon-{id}") }
     format!("anyon-{plain}-{:016x}", crate::checksum(id))

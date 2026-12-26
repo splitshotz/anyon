@@ -7,6 +7,13 @@ Priorities, in order:
 2. MODERN apps and games work; aim for nearly everything, as Proton does for Steam.
 3. Third-party apps first (Logic and Safari are not headline features).
 4. Our own open-source fork.
+5. Seamless: an app feels like any other Linux program, and people can forget it was made for a Mac.
+
+What seamless means
+- Shortcuts, window buttons, full screen, file dialogs, links, notifications, tray, clipboard and drag and drop work as the desktop's own do.
+- The app follows the desktop: dark or light, scale, fonts, language, default browser, the person's real folders.
+- Nothing asks for something only a Mac has (move to Applications, System Settings, permissions that have no meaning here).
+- No Mac menu bar where it has nothing to offer, above all over games. Starting an app shows the app, never Anyon.
 
 Rules for everyone working here
 - "Works" means seen working: a screenshot, a passing test or a measurement. Say what was not checked.

@@ -687955,6 +687955,701 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      fn("U", &z, &r1, NULL, &r1, NULL, NULL, &r1, work, &lwork, &info); CHECK(info == 0);
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
+diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
+index 39e02ec25bf47ccdcffb2d4ade78119b859c784d..d5debbddfc2f24a19e02f7fcb53319b81a0ec1c5 100644
+--- a/src/frameworks/AppIntents/CMakeLists.txt
++++ b/src/frameworks/AppIntents/CMakeLists.txt
+@@ -11,6 +11,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+ 		FRAMEWORK
+ 		SOURCES
+ 			src/AppIntents.swift
++			src/Summaries.swift
++			src/Values.swift
+ 		MODULES
+ 			Foundation
+ 			ObjectiveC
+diff --git a/src/frameworks/AppIntents/src/AppIntents.swift b/src/frameworks/AppIntents/src/AppIntents.swift
+index 1236d1be9f37897b2e6ae351f531baebda1af6a8..2a224d19f555588404caf0b4f7c413b4a9cf432e 100644
+--- a/src/frameworks/AppIntents/src/AppIntents.swift
++++ b/src/frameworks/AppIntents/src/AppIntents.swift
+@@ -41,16 +41,22 @@ public protocol IntentResult {
+ 
+ /// The summary that describes an intent's parameters.
+ public protocol ParameterSummary {
++    associatedtype Intent: AppIntent
+ }
+ 
+ // The summary of an intent that does not describe its parameters.
+-struct EmptyParameterSummary: ParameterSummary {
++struct EmptyParameterSummary<Intent>: ParameterSummary where Intent: AppIntent {
+ }
+ 
+ /// The result an intent returns. The generic parameters are the returned value, the intent opened afterwards,
+ /// the snippet view and the dialog; Never stands for one that is absent.
+-public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: IntentResult {
+-    init() {}
++public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: ReturnsValue
++    where Value: _IntentValue, OpensIntent: AppIntent {
++    public let value: Value?
++
++    init(value: Value? = nil) {
++        self.value = value
++    }
+ }
+ 
+ extension IntentResult {
+@@ -130,7 +136,7 @@ extension AppIntent {
+     // before modes existed, which the empty set stands for here.
+     public static var supportedModes: IntentModes { [] }
+ 
+-    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary() }
++    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary<Self>() }
+ 
+     public static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
+ 
+@@ -174,6 +180,12 @@ public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Senda
+                 text += "${applicationName}"
+             }
+         }
++
++        /// A parameter of the intent, whose suggested values make a phrase each.
++        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
++            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {
++            text += "${parameter}"
++        }
+     }
+ 
+     let text: String
+diff --git a/src/frameworks/AppIntents/src/Summaries.swift b/src/frameworks/AppIntents/src/Summaries.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ddfa06dd667d84ae7eb74af221facf9021dae2a6
+--- /dev/null
++++ b/src/frameworks/AppIntents/src/Summaries.swift
+@@ -0,0 +1,196 @@
++//
++// This file is part of Darling.
++//
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Darling is free software: you can redistribute it and/or modify
++// it under the terms of the GNU General Public License as published by
++// the Free Software Foundation, either version 3 of the License, or
++// (at your option) any later version.
++//
++// Darling is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++//
++// You should have received a copy of the GNU General Public License
++// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++
++import Foundation
++
++// The summaries that describe the parameters of an intent in the Shortcuts app, which Darling does not have, and the parts of
++// an intent that need a system to run it.
++
++/// The text of a summary, with the parameters in it.
++public struct ParameterSummaryString<Intent>: ExpressibleByStringInterpolation where Intent: AppIntent {
++    public struct StringInterpolation: StringInterpolationProtocol {
++        var text = ""
++        var parameters: [PartialKeyPath<Intent>] = []
++
++        public init(literalCapacity: Int, interpolationCount: Int) {
++            text.reserveCapacity(literalCapacity)
++            parameters.reserveCapacity(interpolationCount)
++        }
++
++        public mutating func appendLiteral(_ literal: String) {
++            text += literal
++        }
++
++        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
++            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {
++            text += "${\(parameters.count)}"
++            parameters.append(keyPath)
++        }
++    }
++
++    let text: String
++    let parameters: [PartialKeyPath<Intent>]
++
++    public init(stringLiteral value: String) {
++        text = value
++        parameters = []
++    }
++
++    public init(stringInterpolation: StringInterpolation) {
++        text = stringInterpolation.text
++        parameters = stringInterpolation.parameters
++    }
++}
++
++/// A sentence with the parameters of an intent, and the parameters that are listed below it.
++public struct IntentParameterSummary<Intent>: ParameterSummary where Intent: AppIntent {
++    /// Builds the list of the parameters that are not in the sentence.
++    @resultBuilder
++    public enum ParameterKeyPathsBuilder {
++        public static func buildExpression<Value>(_ expression: KeyPath<Intent, IntentParameter<Value>>) -> PartialKeyPath<Intent>
++            where Value: _IntentValue, Value: Sendable {
++            return expression
++        }
++
++        public static func buildBlock(_ components: PartialKeyPath<Intent>...) -> [PartialKeyPath<Intent>] {
++            return components
++        }
++    }
++
++    let string: ParameterSummaryString<Intent>?
++    let table: String?
++    let others: [PartialKeyPath<Intent>]
++
++    public init(_ string: ParameterSummaryString<Intent>, table: String? = nil) {
++        self.string = string
++        self.table = table
++        others = []
++    }
++
++    public init(_ string: ParameterSummaryString<Intent>, table: String? = nil,
++                @ParameterKeyPathsBuilder _ parameters: () -> [PartialKeyPath<Intent>]) {
++        self.string = string
++        self.table = table
++        others = parameters()
++    }
++
++    public init(@ParameterKeyPathsBuilder _ parameters: () -> [PartialKeyPath<Intent>]) {
++        string = nil
++        table = nil
++        others = parameters()
++    }
++}
++
++/// Builds the summary of an intent.
++@resultBuilder
++public enum ParameterSummaryBuilder<Intent> where Intent: AppIntent {
++    public static func buildExpression<Content>(_ expression: Content) -> Content
++        where Content: ParameterSummary, Intent == Content.Intent {
++        return expression
++    }
++
++    public static func buildBlock<Content>(_ content: Content) -> Content
++        where Content: ParameterSummary, Intent == Content.Intent {
++        return content
++    }
++}
++
++public enum EquatableComparisonOperator: Sendable {
++    case equalTo
++    case notEqualTo
++}
++
++/// One of two summaries, by the value of a parameter.
++public struct ParameterSummaryWhenCondition<Intent, WhenTrue, Otherwise>: ParameterSummary
++    where Intent: AppIntent, WhenTrue: ParameterSummary, Otherwise: ParameterSummary {
++    let whenTrue: WhenTrue
++    let otherwise: Otherwise
++
++    public init<Value, Parameter>(_ keyPath: KeyPath<Intent, Parameter>, _ comparison: EquatableComparisonOperator, _ value: Value,
++                                  @ParameterSummaryBuilder<Intent> _ whenTrue: () -> WhenTrue,
++                                  @ParameterSummaryBuilder<Intent> otherwise: () -> Otherwise)
++        where Value: Equatable, Value == Parameter.Value, Parameter: AnyIntentValue {
++        self.whenTrue = whenTrue()
++        self.otherwise = otherwise()
++    }
++}
++
++extension AppIntent {
++    public typealias Parameter<Value> = IntentParameter<Value> where Value: _IntentValue, Value: Sendable
++    public typealias Summary = IntentParameterSummary<Self>
++    public typealias When<WhenTrue, Otherwise> = ParameterSummaryWhenCondition<Self, WhenTrue, Otherwise>
++        where WhenTrue: ParameterSummary, Otherwise: ParameterSummary
++
++    /// Asks the person whether the intent may go on. There is no system interface to ask with, so it does not go on.
++    public func requestConfirmation() async throws {
++        throw CocoaError(.featureUnsupported)
++    }
++}
++
++// The absent intent of a result.
++extension Never: AppIntent {
++    public static var title: LocalizedStringResource { fatalError("Never is not an intent") }
++
++    public init() {
++        fatalError("Never is not an intent")
++    }
++
++    public func perform() async throws -> IntentResultContainer<Never, Never, Never, Never> {
++        switch self {}
++    }
++}
++
++/// A result that has a value.
++public protocol ReturnsValue<Value>: IntentResult {
++    associatedtype Value: _IntentValue
++
++    var value: Value? { get }
++}
++
++extension IntentResult {
++    /// A result with a value, no intent to open, no snippet and no dialog.
++    public static func result<Value>(value: Value) -> IntentResultContainer<Value, Never, Never, Never>
++        where Value: _IntentValue, Self == IntentResultContainer<Value, Never, Never, Never> {
++        return IntentResultContainer(value: value)
++    }
++}
++
++/// An intent that takes the place of one from an Intents extension.
++public protocol CustomIntentMigratedAppIntent: AppIntent {
++    static var intentClassName: String { get }
++}
++
++extension CustomIntentMigratedAppIntent {
++    public static var persistentIdentifier: String { intentClassName }
++}
++
++/// Names a donated intent.
++public struct IntentDonationIdentifier: Sendable, Hashable {
++    let id: String
++}
++
++/// Tells the system about the actions that a person did in the application.
++public struct IntentDonationManager: Sendable {
++    public static var shared: IntentDonationManager { IntentDonationManager() }
++
++    /// Nothing receives the intent, so this throws.
++    @discardableResult
++    public func donate<Intent>(intent: Intent) async throws -> IntentDonationIdentifier where Intent: AppIntent {
++        throw CocoaError(.featureUnsupported)
++    }
++}
+diff --git a/src/frameworks/AppIntents/src/Values.swift b/src/frameworks/AppIntents/src/Values.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..52c6afe08309ba3a76b7c52b81ed9930660e67e7
+--- /dev/null
++++ b/src/frameworks/AppIntents/src/Values.swift
+@@ -0,0 +1,422 @@
++//
++// This file is part of Darling.
++//
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Darling is free software: you can redistribute it and/or modify
++// it under the terms of the GNU General Public License as published by
++// the Free Software Foundation, either version 3 of the License, or
++// (at your option) any later version.
++//
++// Darling is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++//
++// You should have received a copy of the GNU General Public License
++// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++
++import Foundation
++
++// The values, entities and queries that an application declares for its intents (macOS 13). As for the intents themselves,
++// nothing in Darling asks for them: there is no Shortcuts app, no Spotlight and no Siri. The declarations follow the public
++// documentation; protocols that it leaves out but that applications refer to have the requirements that those refer to.
++
++/// Describes how the system turns what a person says or types into a value.
++public protocol ResolverSpecification {
++}
++
++/// The specification of a value that needs no resolver.
++public struct EmptyResolverSpecification<Value>: ResolverSpecification {
++    public init() {}
++}
++
++/// A type that a parameter of an intent can have.
++public protocol _IntentValue {
++    associatedtype ValueType: _IntentValue = Self
++    associatedtype UnwrappedType: _IntentValue = Self
++    associatedtype Specification: ResolverSpecification
++
++    static var defaultResolverSpecification: Specification { get }
++}
++
++extension Never: _IntentValue {
++    public typealias ValueType = Never
++    public typealias UnwrappedType = Never
++    public static var defaultResolverSpecification: EmptyResolverSpecification<Never> { .init() }
++}
++
++extension String: _IntentValue {
++    public typealias ValueType = String
++    public typealias UnwrappedType = String
++    public static var defaultResolverSpecification: EmptyResolverSpecification<String> { .init() }
++}
++
++extension Bool: _IntentValue {
++    public typealias ValueType = Bool
++    public typealias UnwrappedType = Bool
++    public static var defaultResolverSpecification: EmptyResolverSpecification<Bool> { .init() }
++}
++
++extension Int: _IntentValue {
++    public typealias ValueType = Int
++    public typealias UnwrappedType = Int
++    public static var defaultResolverSpecification: EmptyResolverSpecification<Int> { .init() }
++}
++
++extension Double: _IntentValue {
++    public typealias ValueType = Double
++    public typealias UnwrappedType = Double
++    public static var defaultResolverSpecification: EmptyResolverSpecification<Double> { .init() }
++}
++
++extension URL: _IntentValue {
++    public typealias ValueType = URL
++    public typealias UnwrappedType = URL
++    public static var defaultResolverSpecification: EmptyResolverSpecification<URL> { .init() }
++}
++
++extension Date: _IntentValue {
++    public typealias ValueType = Date
++    public typealias UnwrappedType = Date
++    public static var defaultResolverSpecification: EmptyResolverSpecification<Date> { .init() }
++}
++
++extension Optional: _IntentValue where Wrapped: _IntentValue {
++    public typealias ValueType = Wrapped.ValueType
++    public typealias UnwrappedType = Wrapped
++    public static var defaultResolverSpecification: Wrapped.Specification { Wrapped.defaultResolverSpecification }
++}
++
++extension Array: _IntentValue where Element: _IntentValue {
++    public typealias ValueType = Element.ValueType
++    public typealias UnwrappedType = [Element]
++    public static var defaultResolverSpecification: Element.Specification { Element.defaultResolverSpecification }
++}
++
++/// What a query or an options provider returns.
++public protocol ResultsCollection {
++}
++
++extension Array: ResultsCollection where Element: _IntentValue {
++}
++
++/// The name of a type, and of a number of its values.
++public struct TypeDisplayRepresentation: Sendable, ExpressibleByStringInterpolation {
++    public var name: LocalizedStringResource
++    public var numericFormat: LocalizedStringResource?
++
++    public init(name: LocalizedStringResource, numericFormat: LocalizedStringResource? = nil) {
++        self.name = name
++        self.numericFormat = numericFormat
++    }
++
++    public init(stringLiteral value: String) {
++        self.init(name: LocalizedStringResource(stringLiteral: value))
++    }
++}
++
++/// How the system shows a value.
++public struct DisplayRepresentation: Sendable, ExpressibleByStringInterpolation {
++    public struct Image: Sendable {
++        let systemName: String?
++
++        public init(systemName: String) {
++            self.systemName = systemName
++        }
++    }
++
++    public var title: LocalizedStringResource
++    public var subtitle: LocalizedStringResource?
++    public var image: Image?
++    public var synonyms: [LocalizedStringResource]
++
++    public init(title: LocalizedStringResource, subtitle: LocalizedStringResource? = nil, image: Image? = nil) {
++        self.init(title: title, subtitle: subtitle, image: image, synonyms: [])
++    }
++
++    public init(title: LocalizedStringResource, subtitle: LocalizedStringResource? = nil, image: Image? = nil,
++                synonyms: [LocalizedStringResource]) {
++        self.title = title
++        self.subtitle = subtitle
++        self.image = image
++        self.synonyms = synonyms
++    }
++
++    public init(stringLiteral value: String) {
++        self.init(title: LocalizedStringResource(stringLiteral: value))
++    }
++}
++
++/// A type that has a name to show.
++public protocol TypeDisplayRepresentable {
++    static var typeDisplayRepresentation: TypeDisplayRepresentation { get }
++}
++
++/// A type whose values have something to show.
++public protocol InstanceDisplayRepresentable: CustomLocalizedStringResourceConvertible {
++    var displayRepresentation: DisplayRepresentation { get }
++}
++
++extension InstanceDisplayRepresentable {
++    public var localizedStringResource: LocalizedStringResource { displayRepresentation.title }
++}
++
++public protocol DisplayRepresentable: TypeDisplayRepresentable, InstanceDisplayRepresentable {
++}
++
++extension PersistentlyIdentifiable {
++    // GUESS: the documentation only says the identifier is stable; the type's name is.
++    public static var persistentIdentifier: String { String(describing: Self.self) }
++}
++
++/// A value of the application's own: an entity or an enumeration.
++public protocol AppValue: _IntentValue, PersistentlyIdentifiable, TypeDisplayRepresentable {
++}
++
++/// An identifier that can be written as a string and read back.
++public protocol EntityIdentifierConvertible {
++    var entityIdentifierString: String { get }
++    static func entityIdentifier(for entityIdentifierString: String) -> Self?
++}
++
++extension String: EntityIdentifierConvertible {
++    public var entityIdentifierString: String { self }
++    public static func entityIdentifier(for entityIdentifierString: String) -> String? { entityIdentifierString }
++}
++
++extension Int: EntityIdentifierConvertible {
++    public var entityIdentifierString: String { String(self) }
++    public static func entityIdentifier(for entityIdentifierString: String) -> Int? { Int(entityIdentifierString) }
++}
++
++extension UUID: EntityIdentifierConvertible {
++    public var entityIdentifierString: String { uuidString }
++    public static func entityIdentifier(for entityIdentifierString: String) -> UUID? { UUID(uuidString: entityIdentifierString) }
++}
++
++/// An object of the application that its intents work with.
++public protocol AppEntity: AppValue, DisplayRepresentable, Identifiable where ID: EntityIdentifierConvertible {
++    associatedtype DefaultQuery: EntityQuery
++
++    static var defaultQuery: DefaultQuery { get }
++}
++
++extension AppEntity {
++    public typealias Property<Value> = EntityProperty<Value> where Value: _IntentValue, Value: Sendable
++
++    public static var defaultResolverSpecification: EmptyResolverSpecification<Self> { .init() }
++}
++
++/// Offers the values of a parameter.
++public protocol DynamicOptionsProvider: _SupportsAppDependencies {
++    associatedtype DefaultValue: _IntentValue = Never
++    associatedtype Result: ResultsCollection
++
++    func results() async throws -> Result
++    func defaultResult() async -> DefaultValue?
++}
++
++extension DynamicOptionsProvider {
++    public func defaultResult() async -> DefaultValue? { nil }
++}
++
++/// Finds entities.
++public protocol EntityQuery: DynamicOptionsProvider, PersistentlyIdentifiable {
++    associatedtype Entity: AppEntity
++
++    init()
++    func entities(for identifiers: [Entity.ID]) async throws -> [Entity]
++    func suggestedEntities() async throws -> Result
++}
++
++extension EntityQuery {
++    public func results() async throws -> Result { try await suggestedEntities() }
++}
++
++extension EntityQuery where Result == [Entity] {
++    public func suggestedEntities() async throws -> [Entity] { [] }
++}
++
++/// Finds entities by a text.
++public protocol EntityStringQuery: EntityQuery {
++    func entities(matching string: String) async throws -> Result
++}
++
++/// An entity that only lives as long as an intent uses it, such as the result of one.
++public protocol TransientAppEntity: AppEntity {
++    init()
++}
++
++extension TransientAppEntity {
++    // GUESS: a new identifier each time; no query finds the entity by it.
++    public var id: UUID { UUID() }
++
++    public static var defaultQuery: _TransientAppEntityQuery<Self> { .init() }
++}
++
++/// The query of transient entities, which finds none.
++public struct _TransientAppEntityQuery<Entity>: EntityQuery where Entity: TransientAppEntity {
++    public typealias DefaultValue = Entity
++    public typealias Result = [Entity]
++
++    public init() {}
++
++    public func entities(for identifiers: [Entity.ID]) async throws -> [Entity] { [] }
++    public func suggestedEntities() async throws -> [Entity] { [] }
++}
++
++/// What the system says or shows for an intent.
++public struct IntentDialog: Sendable, ExpressibleByStringInterpolation {
++    let full: LocalizedStringResource
++
++    public init(_ full: LocalizedStringResource) {
++        self.full = full
++    }
++
++    public init(stringLiteral value: String) {
++        self.init(LocalizedStringResource(stringLiteral: value))
++    }
++}
++
++/// Whether the Shortcuts app gives the result of the previous action to a parameter.
++public enum InputConnectionBehavior: Sendable {
++    case `default`
++    case never
++    case connectToPreviousIntentResult
++}
++
++extension Bool {
++    /// The words for the two values of a parameter.
++    public struct IntentDisplayName: Sendable {
++        let `true`: LocalizedStringResource
++        let `false`: LocalizedStringResource
++
++        public init(true: LocalizedStringResource, false: LocalizedStringResource) {
++            self.`true` = `true`
++            self.`false` = `false`
++        }
++    }
++}
++
++// The value that a property has before anything is assigned to it, if its type has one.
++private protocol HasNil {
++    static var nilValue: Self { get }
++}
++
++extension Optional: HasNil {
++    static var nilValue: Self { nil }
++}
++
++// The storage behind the property wrappers.
++private struct ValueBox<Value>: @unchecked Sendable {
++    let lock = NSLock()
++    var value: Value?
++
++    // `value` has the type inside the optional, for an optional property.
++    init(_ value: Any?) {
++        self.value = value.flatMap { $0 as? Value } ?? (Value.self as? HasNil.Type).map { $0.nilValue as! Value }
++    }
++
++    func get(_ what: String) -> Value {
++        lock.lock()
++        defer { lock.unlock() }
++        guard let value else { fatalError("\(what) was read before it had a value") }
++        return value
++    }
++
++    mutating func set(_ new: Value) {
++        lock.lock()
++        value = new
++        lock.unlock()
++    }
++}
++
++/// A property wrapper with a value that a condition of a summary can compare.
++public protocol AnyIntentValue {
++    associatedtype Value: _IntentValue
++}
++
++/// A parameter of an intent.
++@propertyWrapper
++public final class IntentParameter<Value>: AnyIntentValue, @unchecked Sendable where Value: _IntentValue, Value: Sendable {
++    /// How the Shortcuts app lets a person choose a whole number.
++    public enum IntControlStyle: Sendable {
++        case field
++        case stepper
++    }
++
++    let title: LocalizedStringResource
++    let parameterDescription: LocalizedStringResource?
++    let requestValueDialog: IntentDialog?
++    private var box: ValueBox<Value>
++
++    init(title: LocalizedStringResource, description: LocalizedStringResource?, value: Any?, dialog: IntentDialog?) {
++        self.title = title
++        parameterDescription = description
++        requestValueDialog = dialog
++        box = ValueBox(value)
++    }
++
++    public var wrappedValue: Value {
++        get { box.get("The parameter \"\(title.key)\"") }
++        set { box.set(newValue) }
++    }
++
++    public var projectedValue: IntentParameter<Value> { self }
++}
++
++extension IntentParameter where Value.ValueType: AppEntity {
++    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
++                            default defaultValue: _const Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
++                            requestDisambiguationDialog: IntentDialog? = nil,
++                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
++        self.init(title: title, description: description, value: defaultValue, dialog: requestValueDialog)
++    }
++}
++
++extension IntentParameter where Value.ValueType == Bool {
++    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
++                            default defaultValue: _const Value.UnwrappedType? = nil, displayName: Bool.IntentDisplayName? = nil,
++                            requestValueDialog: IntentDialog? = nil,
++                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
++        self.init(title: title, description: description, value: defaultValue, dialog: requestValueDialog)
++    }
++}
++
++extension IntentParameter where Value.ValueType == Int {
++    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
++                            default defaultValue: _const Value.UnwrappedType? = nil, controlStyle: _const IntControlStyle = .field,
++                            inclusiveRange: _const (lowerBound: Int, upperBound: Int)? = nil,
++                            requestValueDialog: IntentDialog? = nil,
++                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
++        self.init(title: title, description: description, value: defaultValue, dialog: requestValueDialog)
++    }
++}
++
++/// A property of an entity that the system can read.
++@propertyWrapper
++public final class EntityProperty<Value>: @unchecked Sendable where Value: _IntentValue, Value: Sendable {
++    let title: LocalizedStringResource
++    private var box: ValueBox<Value>
++
++    init(_ title: LocalizedStringResource) {
++        self.title = title
++        box = ValueBox(nil)
++    }
++
++    public var wrappedValue: Value {
++        get { box.get("The property \"\(title.key)\"") }
++        set { box.set(newValue) }
++    }
++
++    public var projectedValue: EntityProperty<Value> { self }
++}
++
++extension EntityProperty where Value.ValueType == String {
++    public convenience init(title: LocalizedStringResource) { self.init(title) }
++}
++
++extension EntityProperty where Value.ValueType == URL {
++    public convenience init(title: LocalizedStringResource) { self.init(title) }
++}
 diff --git a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h b/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
 index 9eba0797fb53d389d7645f51b25293a5bd74349f..8534cc7244b27caee8c984e60acd6dba1070dcdc 100644
 --- a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
@@ -688072,6 +688767,53 @@ index 84cde16501fcca884c36f857607632333357690e..4b15640420ff467b6ed4ab989bb5a5f7
 +	setNumber(info, CFSTR("DisplayVerticalImageSize"), (uint32_t)(size.height + 0.5));
 +	return info;
 +}
+diff --git a/src/frameworks/CoreImage/include/CoreImage/CIColor.h b/src/frameworks/CoreImage/include/CoreImage/CIColor.h
+index 5bc379fb9c58eccbca0489cee600b90f1ae04af8..1b79ce395cde7ab194e723a6abd5002259e93913 100644
+--- a/src/frameworks/CoreImage/include/CoreImage/CIColor.h
++++ b/src/frameworks/CoreImage/include/CoreImage/CIColor.h
+@@ -38,6 +38,7 @@
+                      alpha: (CGFloat) alpha;
+ 
+ - initWithCGColor: (CGColorRef) cgColor;
++- initWithColor: (id) color; // an NSColor; AppKit declares it
+ 
+ - (size_t) numberOfComponents;
+ - (CGColorSpaceRef) colorSpace;
+diff --git a/src/frameworks/CoreImage/src/CIColor.m b/src/frameworks/CoreImage/src/CIColor.m
+index 58bd900475d47666f295dfaeeebe06be4eacb914..d79c3a3a6123fb0c830ec74241e9d7e85ebafcd0 100644
+--- a/src/frameworks/CoreImage/src/CIColor.m
++++ b/src/frameworks/CoreImage/src/CIColor.m
+@@ -20,6 +20,10 @@
+ #import <CoreImage/CIColor.h>
+ #import <darling-stub-forwarding.h>
+ 
++@interface NSObject (NSColorCGColor)
++- (CGColorRef) CGColor;
++@end
++
+ @implementation CIColor
+ 
+ + (CIColor *) colorWithCGColor: (CGColorRef) cgColor {
+@@ -99,6 +103,19 @@
+     return self;
+ }
+ 
++// AppKit's addition (NSColor.h). It is here because AppKit does not link this framework.
++// GUESS: no color, or a pattern, which has no components, gives nil.
++- (instancetype) initWithColor: (id) color {
++    CGColorRef cgColor = [color CGColor];
++    CGColorSpaceRef space = cgColor ? CGColorGetColorSpace(cgColor) : NULL;
++
++    if (!cgColor || (space && CGColorSpaceGetModel(space) == kCGColorSpaceModelPattern)) {
++        [self release];
++        return nil;
++    }
++    return [self initWithCGColor: cgColor];
++}
++
+ - (void) dealloc {
+     CGColorRelease(_cgColor);
+     [super dealloc];
 diff --git a/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c b/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c
 index 53b3fc36570f3746c8f3c4018048b3696d8a8302..e9484215eb41bb2e5da09a4f9a7106cb1afd0bb7 100644
 --- a/src/frameworks/CoreServices/src/CarbonCore/BackupCore.c
@@ -689777,6 +690519,203 @@ index 0000000000000000000000000000000000000000..4589100f09d6636fb1e0bb707d23cf65
 +}
 +
 +@end
+diff --git a/src/private-frameworks/UIFoundation/src/NSTypesetter.m b/src/private-frameworks/UIFoundation/src/NSTypesetter.m
+index f62457106f03c53047db85081c7969b230e9c399..4729e11d4d48ba1bfbf4465c44fa84f71e2db7b7 100644
+--- a/src/private-frameworks/UIFoundation/src/NSTypesetter.m
++++ b/src/private-frameworks/UIFoundation/src/NSTypesetter.m
+@@ -399,8 +399,10 @@
+ - (CGFloat) baselineOffsetInLayoutManager: (NSLayoutManager *) layoutManager
+                                glyphIndex: (NSUInteger) glyphIndex
+ {
+-    NSInvalidAbstractInvocation();
+-    return 0;
++    // From the bottom of the line fragment up to the baseline. This layout manager gives locations in the container, not in
++    // the line fragment as macOS does.
++    NSRect fragment = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
++    return NSMaxY(fragment) - [layoutManager locationForGlyphAtIndex: glyphIndex].y;
+ }
+ 
+ - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location
+diff --git a/src/startup/darling.c b/src/startup/darling.c
+index 8ba85df8f93597c3ba70137df12e9e377bbac43f..22737e98ef22f23b704db53bd709b25382895661 100644
+--- a/src/startup/darling.c
++++ b/src/startup/darling.c
+@@ -439,6 +439,7 @@ int main(int argc, char ** argv)
+ 	}
+ 	unsetenv("DPREFIX");
+ 	unsetenv("DARLING_PROFILE");
++	setenv("DARLING_HOST_PREFIX", prefix, 1);
+ 	getcwd(g_workingDirectory, sizeof(g_workingDirectory));
+ 
+ 	// Before anything looks at the prefix: it is usually gone already
+@@ -1061,6 +1062,16 @@ static bool resolveProgramArgument(int argc, char** argv)
+ 		return false;
+ 	}
+ 
++	if (g_mode == LAUNCHER_MODE_ROOTLESS)
++	{
++		char* installedPath = launcherApplicationPath(fullPath, getenv("DARLING_APPLICATION"));
++		if (installedPath != NULL)
++		{
++			free(fullPath);
++			fullPath = installedPath;
++		}
++	}
++
+ 	argv[argvIndex] = fullPath;
+ 	resolved = true;
+ 	return true;
+diff --git a/src/startup/launcher-env.c b/src/startup/launcher-env.c
+index bd70ee337e2b11b7c2c81bee0e5298ea713b4f3e..2f3db53c9fb6906e4384b79f251b1dc2eae920da 100644
+--- a/src/startup/launcher-env.c
++++ b/src/startup/launcher-env.c
+@@ -63,6 +63,12 @@ static const char* const serverEnvAllowlist[] = {
+ 	// itself never reads it. Without it, a daemon can only guess the usual
+ 	// $XDG_RUNTIME_DIR/bus, which fails when the session bus lives elsewhere.
+ 	"DBUS_SESSION_BUS_ADDRESS",
++	// How the desktop knows the program that runs in this prefix: its menu entry (the file's name without
++	// ".desktop") and its icon, for usernoted. The prefix's own place, for the paths of pictures that
++	// usernoted gives to the desktop.
++	"DARLING_DESKTOP_ENTRY",
++	"DARLING_DESKTOP_ICON",
++	"DARLING_HOST_PREFIX",
+ 	// The host's PulseAudio server and cookie, as the user chose them or as the launcher found them for
+ 	// a host without XDG_RUNTIME_DIR. Like the display variables they are paths and addresses that the
+ 	// container's own processes use with the user's ids; darlingserver never reads them.
+diff --git a/src/startup/launcher-path.c b/src/startup/launcher-path.c
+index 12f26cb47fdad9b8ce60cdac14429ead48760a73..6761c1a67110bc26da0206ed4c9e5e03bb749346 100644
+--- a/src/startup/launcher-path.c
++++ b/src/startup/launcher-path.c
+@@ -48,3 +48,19 @@ char* launcherGuestPath(const char* hostPath, const char* workingDirectory)
+ 	free(real);
+ 	return guest;
+ }
++
++char* launcherApplicationPath(const char* guestPath, const char* application)
++{
++	char* root;
++	char* result = NULL;
++	size_t length;
++
++	if (application == NULL || application[0] != '/' || (root = launcherGuestPath(application, "/")) == NULL)
++		return NULL;
++	length = strlen(root);
++	if (strncmp(guestPath, root, length) == 0 && guestPath[length] == '/'
++		&& asprintf(&result, "/Applications%s%s", strrchr(root, '/'), guestPath + length) < 0)
++		result = NULL;
++	free(root);
++	return result;
++}
+diff --git a/src/startup/launcher-path.h b/src/startup/launcher-path.h
+index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d43b2d14b6 100644
+--- a/src/startup/launcher-path.h
++++ b/src/startup/launcher-path.h
+@@ -28,4 +28,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ // to the namespace's root.
+ char* launcherGuestPath(const char* hostPath, const char* workingDirectory);
+ 
++// The path in the guest's /Applications of a program of the application (the host path of its bundle, DARLING_APPLICATION),
++// where darlingserver mounts it (see mountApplication() there), or NULL if guestPath, as launcherGuestPath() gives it, is not in
++// it. An application that sees itself under /Volumes takes that for a disk image and asks to be moved.
++char* launcherApplicationPath(const char* guestPath, const char* application);
++
+ #endif
+diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
+index 907f3d653b5d217aa9a9cd8b7200c24614119315..50f5cb9f94997c6300f94a1026ed8c93c9425d72 100644
+--- a/src/startup/mldr/CMakeLists.txt
++++ b/src/startup/mldr/CMakeLists.txt
+@@ -32,6 +32,7 @@ set(mldr_sources
+ 	tsd_rewrite.c
+ 	elfcalls/elfcalls.c
+ 	elfcalls/dlopen_host.c
++	host_uid.c
+ 	elfcalls/native_fork.c
+ 	elfcalls/threads.c
+ 	elfcalls/thread_stack.c
+diff --git a/src/startup/mldr/host_uid.c b/src/startup/mldr/host_uid.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..25ee5b38fd40e8c11a5796eec80cc5add661fabc
+--- /dev/null
++++ b/src/startup/mldr/host_uid.c
+@@ -0,0 +1,78 @@
++/*
++This file is part of Darling.
++
++Copyright (C) 2026 The Anyon contributors
++
++Darling is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Darling is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++/*
++ * The user ID that the host's libdbus tells the message bus.
++ *
++ * Without root rights a prefix runs in a user namespace of its own, in which the user is user 0 (enterRootlessNamespaces()
++ * in ../darling.c). libdbus introduces itself to the bus with geteuid(), and the bus, outside of the namespace, sees the
++ * user's own ID on the socket and hangs up on one that claims another: no link opened, no notification or file dialog of the
++ * desktop came up. So libdbus gets the ID outside of the namespace. Only libdbus: other libraries compare the ID with the
++ * owner of files, which is given as the namespace sees it.
++ *
++ * mldr is the program these libraries are loaded into, so its functions come before the C library's.
++ */
++
++#include <dlfcn.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/syscall.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++static pthread_once_t once = PTHREAD_ONCE_INIT;
++static bool mapped;
++static unsigned int inside, outside;
++
++static void read_map(void)
++{
++	unsigned int length;
++	FILE* map = fopen("/proc/self/uid_map", "re");
++
++	if (map == NULL)
++		return;
++	// a namespace made without root rights has a single line for a single user
++	mapped = fscanf(map, "%u %u %u", &inside, &outside, &length) == 3 && length == 1 && inside != outside;
++	fclose(map);
++}
++
++static uid_t id_for(uid_t id, const void* caller)
++{
++	Dl_info info;
++	const char* name;
++
++	pthread_once(&once, read_map);
++	if (!mapped || id != inside || dladdr(caller, &info) == 0 || info.dli_fname == NULL)
++		return id;
++	name = strrchr(info.dli_fname, '/');
++	name = name != NULL ? name + 1 : info.dli_fname;
++	return strncmp(name, "libdbus-1.so", 12) == 0 ? outside : id;
++}
++
++uid_t getuid(void)
++{
++	return id_for((uid_t) syscall(SYS_getuid), __builtin_return_address(0));
++}
++
++uid_t geteuid(void)
++{
++	return id_for((uid_t) syscall(SYS_geteuid), __builtin_return_address(0));
++}
 diff --git a/src/startup/mldr/loader.h b/src/startup/mldr/loader.h
 index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95e64473a1 100644
 --- a/src/startup/mldr/loader.h
@@ -689791,7 +690730,7 @@ index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95
  	unsigned long stack_map_size;
  	char* socket_path;
 diff --git a/src/startup/mldr/mldr.c b/src/startup/mldr/mldr.c
-index cb36934864d84f5431724da8f93ef1cb1f652d95..2e4b08f943694b0f2550fc8175b4a1d6a6f11d24 100644
+index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bce58a4056 100644
 --- a/src/startup/mldr/mldr.c
 +++ b/src/startup/mldr/mldr.c
 @@ -414,7 +414,8 @@ int main(int argc, char** argv, char** envp)
@@ -689804,7 +690743,36 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..2e4b08f943694b0f2550fc8175b4a1d6
  
  	start_thread(&mldr_load_results);
  
-@@ -1184,6 +1185,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1120,11 +1121,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
+ static void setup_space(struct load_results* lr, bool is_64_bit) {
+ 	struct rlimit limit;
+ 	getrlimit(RLIMIT_STACK, &limit);
+-	// allocate a few pages 16 pages if it's less than the limit; otherwise, allocate the limit
+-	unsigned long size = PAGE_SIZE * 16;
++	// XNU maps the whole stack at once, and programs count on it: the Java VM protects pages at its low end before anything
++	// touched them. The pages are only taken when they are used. Past 8 MB (the usual limit) the mapping grows as needed.
++	unsigned long size = 8UL * 1024 * 1024;
+ 	if (limit.rlim_cur != RLIM_INFINITY && limit.rlim_cur < size) {
+-		size = limit.rlim_cur;
++		size = PAGE_ALIGN(limit.rlim_cur);
+ 	}
++#if DARLING_EMU_GUEST32
++	if (mldr_emulated32(lr) && size > PAGE_SIZE * 16)
++		size = PAGE_SIZE * 16;
++#endif
+ 
+ #if DARLING_EMU_GUEST_ARM64
+ 	if (lr->emulated_arm64) {
+@@ -1172,7 +1178,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+ 	mldr_apply_exec_policy(lr, false, 0);
+ 
+ 	lr->stack_map_size = size;
+-	if (compatible_mmap((void*)(lr->stack_top - size), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_GROWSDOWN, -1, 0) == MAP_FAILED) {
++	if (compatible_mmap((void*)(lr->stack_top - size), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE | MAP_GROWSDOWN, -1, 0) == MAP_FAILED) {
+ 		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
+ 		exit(1);
+ 	}
+@@ -1184,6 +1190,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	}
  #endif
  
@@ -689813,6 +690781,94 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..2e4b08f943694b0f2550fc8175b4a1d6
  	unset_special_env();
  
  	lr->kernfd = __mldr_create_rpc_socket();
+diff --git a/src/usernoted/usernoted.m b/src/usernoted/usernoted.m
+index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..17b6b6aaf14f209ec802f1a75ea4d179993d267b 100644
+--- a/src/usernoted/usernoted.m
++++ b/src/usernoted/usernoted.m
+@@ -167,6 +167,35 @@ static void setup_dbus(void)
+ #endif
+ }
+ 
++/* The name a user knows the program by. */
++static NSString* program_name(UNRecord* r)
++{
++	NSString* name = nil;
++	if ([[r.bundlePath pathExtension] isEqualToString:@"app"])
++	{
++		NSBundle* bundle = [NSBundle bundleWithPath:r.bundlePath];
++		name = [bundle objectForInfoDictionaryKey:@"CFBundleDisplayName"];
++		if (![name isKindOfClass:[NSString class]] || [name length] == 0)
++			name = [[r.bundlePath lastPathComponent] stringByDeletingPathExtension];
++	}
++	return name ? name : r.bundleID;
++}
++
++/* The path of a file of the prefix as the desktop sees it; nil when it can't. */
++static NSString* host_path(NSString* path)
++{
++	NSString* const host_root = @"/Volumes/SystemRoot/";
++	char resolved[PATH_MAX];
++	const char* prefix = getenv("DARLING_HOST_PREFIX");
++
++	if (path == nil || realpath([path fileSystemRepresentation], resolved) == NULL)
++		return nil;
++	path = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
++	if ([path hasPrefix:host_root])
++		return [path substringFromIndex:[host_root length] - 1];
++	return prefix != NULL ? [[NSString stringWithUTF8String:prefix] stringByAppendingString:path] : nil;
++}
++
+ static void launch_app(const char* bundle_path, const char* exec_path, const char* bundle_id)
+ {
+ 	pid_t pid;
+@@ -324,16 +353,19 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
+ 	}
+ 
+ 	uint32_t host_id = 0;
++	/* The program's icon as a file or an icon name of the desktop, as the one who started the prefix gives it. */
++	const char* icon = r.appIcon ? [r.appIcon UTF8String] : getenv("DARLING_DESKTOP_ICON");
++	NSString* image = host_path(r.imagePath);
+ 	if (s_dbus_ready && s_dbus_conn != NULL)
+ 	{
+ 		host_id = _UNHostDBusNotify(&s_dbus_api, s_dbus_conn,
+-			[r.bundleID UTF8String],
++			[program_name(r) UTF8String],
+ 			r.hostID,
+-			r.appIcon ? [r.appIcon UTF8String] : NULL,
++			icon,
+ 			[summary UTF8String],
+ 			r.body ? [r.body UTF8String] : "",
+ 			actions_c, action_count,
+-			r.imagePath ? [r.imagePath UTF8String] : NULL,
++			[image fileSystemRepresentation],
+ 			(with_sound && r.soundFile) ? [r.soundFile UTF8String] : NULL,
+ 			r.urgency, -1);
+ 
+@@ -530,7 +562,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+ 		UNRecord* r = [[UNRecord alloc] init];
+ 		r.identifier = ident ? [NSString stringWithUTF8String:ident] : [[NSUUID UUID] UUIDString];
+ 		r.bundleID = bundle_id ? [NSString stringWithUTF8String:bundle_id] : @"";
+-		r.bundlePath = bundle_path ? [NSString stringWithUTF8String:bundle_path] : nil;
++		r.bundlePath = bundle_path ? [NSString stringWithUTF8String:bundle_path] : session_for_bundle(r.bundleID).bundlePath;
+ 		r.execPath = exec_path ? [NSString stringWithUTF8String:exec_path] : nil;
+ 		r.title = title ? [NSString stringWithUTF8String:title] : nil;
+ 		r.subtitle = subtitle ? [NSString stringWithUTF8String:subtitle] : nil;
+diff --git a/src/usernoted/usernoted_dbus.c b/src/usernoted/usernoted_dbus.c
+index 02b2857b2c442f3347e2b280944b18b89bbb3f68..f4e428a875f701e250d2b10a1349ac52dd8bc710 100644
+--- a/src/usernoted/usernoted_dbus.c
++++ b/src/usernoted/usernoted_dbus.c
+@@ -247,6 +247,11 @@ uint32_t _UNHostDBusNotify(const struct usernoted_dbus* api,
+ 		append_hint_byte(api, &hints_iter, "urgency", (unsigned char) urgency);
+ 	}
+ 
++	/* The desktop's menu entry of the program (without ".desktop"), from which the desktop takes its name and icon. */
++	const char* entry = api->getenv("DARLING_DESKTOP_ENTRY");
++	if (entry != NULL && entry[0] != '\0')
++		append_hint_string(api, &hints_iter, "desktop-entry", entry);
++
+ 	/* Image hint */
+ 	if (image_path != NULL && image_path[0] != '\0')
+ 	{
 diff --git a/tests/src/accelerate_blas_lapack.c b/tests/src/accelerate_blas_lapack.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..1bff76a57aba9d2a0d5c3e362975c0eebe0050fc
@@ -690031,6 +691087,69 @@ index 0000000000000000000000000000000000000000..d843c89155d147dc1c46d1e571b6d425
 +		return failures != 0;
 +	}
 +}
+diff --git a/tests/src/dyld_weak_bind_own_definition.c b/tests/src/dyld_weak_bind_own_definition.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..4dd287d7e965ed5c6f42e1f72e6fce4502070602
+--- /dev/null
++++ b/tests/src/dyld_weak_bind_own_definition.c
+@@ -0,0 +1,57 @@
++// A pointer to a weak definition of the same image gets its address even when the file has 0 in its place, as the linkers of
++// newer Xcodes leave it (Blender's libraries). The program makes a copy of itself with such a 0 and starts it.
++#include <mach-o/dyld.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++__attribute__((weak, visibility("default"))) int weak_number = 42;
++#define MARK "weak bind marker"
++static struct {
++	char mark[16];
++	int *pointer;
++} slot = { MARK, &weak_number };
++
++int main(int argc, char **argv)
++{
++	struct { char mark[16]; int *pointer; } volatile *use = (void *)&slot;
++	if (argc > 1) {
++		int ok = use->pointer == &weak_number && *use->pointer == 42;
++		puts(ok ? "PASS" : "FAIL the pointer to the weak definition was not bound");
++		return !ok;
++	}
++
++	char path[4096], copy[] = "/tmp/weak_bind_XXXXXX";
++	uint32_t size = sizeof path;
++	struct stat info;
++	_NSGetExecutablePath(path, &size);
++	FILE *in = fopen(path, "rb");
++	if (!in || fstat(fileno(in), &info))
++		return puts("FAIL cannot read the program"), 1;
++	char *data = malloc(info.st_size);
++	fread(data, 1, info.st_size, in);
++	int patched = 0;
++	for (long i = 0; i + 24 <= info.st_size; i += 8)
++		if (!memcmp(data + i, slot.mark, 16)) {
++			memset(data + i + 16, 0, 8);
++			patched++;
++		}
++	int out = mkstemp(copy);
++	if (patched < 1 || write(out, data, info.st_size) != info.st_size || fchmod(out, 0755) || close(out))
++		return puts("FAIL cannot write the copy"), 1;
++	if (fork() == 0) {
++		execl(copy, copy, "check", NULL);
++		_exit(2);
++	}
++	extern int wait(int *);
++	int status = -1;
++	wait(&status);
++	unlink(copy);
++	if (status > 255)
++		return 1;
++	if (status)
++		puts("FAIL the copy crashed");
++	return status != 0;
++}
 diff --git a/tests/src/fsevents_exclusion_paths.c b/tests/src/fsevents_exclusion_paths.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..11de6966e878026bebd643c332c9586767fa1a14
@@ -690123,10 +691242,10 @@ index 0000000000000000000000000000000000000000..11de6966e878026bebd643c332c95867
 +}
 diff --git a/tests/src/main_thread_stack_alignment.c b/tests/src/main_thread_stack_alignment.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..053b30db0299fea873b187dc8d95159db9ea8332
+index 0000000000000000000000000000000000000000..54b1cab698daeec8b55a68e5d1739edc7ae5e131
 --- /dev/null
 +++ b/tests/src/main_thread_stack_alignment.c
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,50 @@
 +/*
 + Copyright (C) 2026 Lubos Dolezel
 +
@@ -690169,6 +691288,7 @@ index 0000000000000000000000000000000000000000..053b30db0299fea873b187dc8d95159d
 +	      "kern.usrstack64 is on a page boundary");
 +
 +	void *guard = (void *) (top - size);
++	check(mprotect(guard, 4 * page, PROT_NONE) == 0, "pages at the low end that nothing has used can be protected");
 +	check(mmap(guard, 4 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == guard,
 +	      "guard pages can be mapped at the low end");
 +	check(mprotect(guard, 4 * page, PROT_NONE) == 0, "guard pages can be protected");

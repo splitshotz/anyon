@@ -1,0 +1,46 @@
+diff --git a/Sources/OpenCombine/Publishers/GENERATED-Publishers.Encode.swift b/Sources/OpenCombine/Publishers/GENERATED-Publishers.Encode.swift
+index d0faf948fdfdb28f872cb1c9bb83464b4a018941..5271a7be8125877c3541d7509dccfab0903fcfeb 100644
+--- a/Sources/OpenCombine/Publishers/GENERATED-Publishers.Encode.swift
++++ b/Sources/OpenCombine/Publishers/GENERATED-Publishers.Encode.swift
+@@ -11,7 +11,7 @@
+ //  Created by Joseph Spadafora on 6/22/19.
+ //
+ 
+-extension Publisher {
++extension Publisher where Output: Encodable {
+ 
+     /// Encodes the output from upstream using a specified encoder.
+     ///
+@@ -63,6 +63,9 @@ extension Publisher {
+     ) -> Publishers.Encode<Self, Coder> {
+         return .init(upstream: self, encoder: encoder)
+     }
++}
++
++extension Publisher {
+ 
+     /// Decodes the output from the upstream using a specified decoder.
+     ///
+diff --git a/Sources/OpenCombine/Publishers/Publishers.Encode.swift.gyb b/Sources/OpenCombine/Publishers/Publishers.Encode.swift.gyb
+index d0b216047e9987501238df8c9fb0bd8146db5c85..f5af1433cd6765b8bb2ed3e7374f31746de8bef6 100644
+--- a/Sources/OpenCombine/Publishers/Publishers.Encode.swift.gyb
++++ b/Sources/OpenCombine/Publishers/Publishers.Encode.swift.gyb
+@@ -9,7 +9,7 @@ ${template_header}
+ %{
+ instantiations = ['Encode', 'Decode']
+ }%
+-extension Publisher {
++extension Publisher where Output: Encodable {
+ 
+     /// Encodes the output from upstream using a specified encoder.
+     ///
+@@ -61,6 +61,9 @@ extension Publisher {
+     ) -> Publishers.Encode<Self, Coder> {
+         return .init(upstream: self, encoder: encoder)
+     }
++}
++
++extension Publisher {
+ 
+     /// Decodes the output from the upstream using a specified decoder.
+     ///

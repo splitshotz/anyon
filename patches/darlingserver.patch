@@ -1,0 +1,56 @@
+diff --git a/src/darlingserver.cpp b/src/darlingserver.cpp
+index 42cf54b41efc3efcde10015407f26f0fed312912..13581f1b9ededd962a2ef1aff294e04161465724 100644
+--- a/src/darlingserver.cpp
++++ b/src/darlingserver.cpp
+@@ -947,6 +947,40 @@ static int moveOntoPrefix(const std::string& mountPoint, int prefixFd) {
+ 	return mergedFd;
+ };
+ 
++// Mounts the application that DARLING_APPLICATION names (the host path of its bundle) in the guest's /Applications, so that it
++// finds itself installed as on a Mac: one that runs from anywhere else asks to be moved, or does not update itself. The
++// launcher starts its programs by that path (launcherApplicationPath()). Only where the mount is within the user's own namespace.
++static bool mountApplication(int mergedFd) {
++	const char* application = getenv("DARLING_APPLICATION");
++	if (application == NULL || application[0] != '/') {
++		return true;
++	}
++	char* real = realpath(application, NULL);
++	if (real == NULL) {
++		fprintf(stderr, "Cannot find the application %s: %s\n", application, strerror(errno));
++		return false;
++	}
++	std::string path = real;
++	free(real);
++	std::string point = "Applications" + path.substr(path.rfind('/'));
++
++	mkdirat(mergedFd, "Applications", 0755);
++	if (mkdirat(mergedFd, point.c_str(), 0755) != 0 && errno != EEXIST) {
++		fprintf(stderr, "Cannot create %s in the prefix: %s\n", point.c_str(), strerror(errno));
++		return false;
++	}
++	int pointFd = openat(mergedFd, point.c_str(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++	if (pointFd < 0 || mount(path.c_str(), procFdPath(pointFd).c_str(), NULL, MS_BIND | MS_REC, NULL) != 0) {
++		fprintf(stderr, "Cannot mount %s in the prefix: %s\n", path.c_str(), strerror(errno));
++		if (pointFd >= 0) {
++			close(pointFd);
++		}
++		return false;
++	}
++	close(pointFd);
++	return true;
++}
++
+ // How the prefix is assembled on top of the read-only system image.
+ enum class FsMode {
+ 	Overlayfs,
+@@ -1544,6 +1578,10 @@ int main(int argc, char** argv) {
+ 		}
+ 	}
+ 
++	if (runMode == DarlingServer::RunMode::Mode::Rootless && !mountApplication(mergedFd)) {
++		exit(1);
++	}
++
+ 	// temporarily drop privileges and do some prefix work
+ 	temp_drop_privileges(originalUID, originalGID);
+ 	darlingPreInit(mergedFd);

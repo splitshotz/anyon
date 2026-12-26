@@ -1,3 +1,62 @@
+diff --git a/overlays/AppKit/NSScreen.swift b/overlays/AppKit/NSScreen.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..37f0fa2345404cf6332ee21808d4b2c8b3feb187
+--- /dev/null
++++ b/overlays/AppKit/NSScreen.swift
+@@ -0,0 +1,18 @@
++// The optional-typed areas of NSScreen, written for Darling from Apple's public AppKit documentation.
++
++@_exported import AppKit
++import Foundation
++
++extension NSScreen {
++    /// The usable area left of the camera housing, or nil when nothing hides a part of the top edge.
++    public var auxiliaryTopLeftArea: NSRect? {
++        let area = __auxiliaryTopLeftArea
++        return area.isEmpty ? nil : area
++    }
++
++    /// The usable area right of the camera housing, or nil when nothing hides a part of the top edge.
++    public var auxiliaryTopRightArea: NSRect? {
++        let area = __auxiliaryTopRightArea
++        return area.isEmpty ? nil : area
++    }
++}
+diff --git a/overlays/Darwin/Platform.swift b/overlays/Darwin/Platform.swift
+index 9128f81e5025006b0fe086e82dfddeeb14a7051d..067130b6a57a5580d4a4871fcfb470f245b5ab91 100644
+--- a/overlays/Darwin/Platform.swift
++++ b/overlays/Darwin/Platform.swift
+@@ -287,6 +287,14 @@ public func sem_open(
+ // Misc.
+ //===----------------------------------------------------------------------===//
+ 
++// Darling: a macOS SDK has no declaration of environ that Swift imports; the overlay gives the variable of the program.
++@_silgen_name("_NSGetEnviron")
++private func programEnvironment() -> UnsafeMutablePointer<UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>>
++
++public var environ: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?> {
++  return programEnvironment().pointee
++}
++
+ // Some platforms don't have `extern char** environ` imported from C.
+ #if SWIFT_STDLIB_HAS_ENVIRON
+ #if os(macOS) || os(iOS) || os(watchOS) || os(tvOS) || os(visionOS) || os(FreeBSD) || os(OpenBSD) || os(PS4)
+diff --git a/overlays/Foundation/URLResourceValues.swift b/overlays/Foundation/URLResourceValues.swift
+index 328fc16d9ef141bf4cbc0b7485defa3c18687d2f..fe23f29dd4239e55a94bbf9d6b4b8631dcea12cd 100644
+--- a/overlays/Foundation/URLResourceValues.swift
++++ b/overlays/Foundation/URLResourceValues.swift
+@@ -96,6 +96,11 @@ public struct URLResourceValues {
+     /// Localized or extension-hidden name as displayed to users.
+     public var localizedName: String? { return _get(.localizedNameKey) }
+     
++    /// The type of the file system object.
++    public var fileResourceType: URLFileResourceType? {
++        return (_values[.fileResourceTypeKey] as? String).map(URLFileResourceType.init(rawValue:))
++    }
++
+     /// True for regular files.
+     public var isRegularFile: Bool? { return _get(.isRegularFileKey) }
+     
 diff --git a/overlays/Network/NWConnection.swift b/overlays/Network/NWConnection.swift
 index 666bda0ec94758d63df3fdd8c66f7a8f6f1ee267..97d7f1be043a84bdf792c272812c05d035ee46a0 100644
 --- a/overlays/Network/NWConnection.swift
@@ -279,6 +338,121 @@ index 0000000000000000000000000000000000000000..dfe058839dc2e6db1d82ed98e25375f7
 +		}
 +	}
 +}
+diff --git a/overlays/WebKit/WebKit.swift b/overlays/WebKit/WebKit.swift
+index f914224839d088f3946c466830037b825515a821..31e34238705294989e10a208caa09559d94dce02 100644
+--- a/overlays/WebKit/WebKit.swift
++++ b/overlays/WebKit/WebKit.swift
+@@ -18,6 +18,20 @@ extension WKWebView {
+         }
+     }
+ 
++    @MainActor
++    public func evaluateJavaScript(_ javaScript: String, in frame: WKFrameInfo? = nil,
++                                   contentWorld: WKContentWorld) async throws -> Any? {
++        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
++            evaluateJavaScript(javaScript) { value, error in
++                if let error = error {
++                    continuation.resume(throwing: error)
++                } else {
++                    continuation.resume(returning: value)
++                }
++            }
++        }
++    }
++
+     public func callAsyncJavaScript(_ functionBody: String, arguments: [String: Any] = [:], in frame: WKFrameInfo? = nil,
+                                     in contentWorld: WKContentWorld,
+                                     completionHandler: ((Result<Any, Error>) -> Void)? = nil) {
+diff --git a/overlays/tests/appintents_values.swift b/overlays/tests/appintents_values.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..714543e3825c12f1c683b8f1c65ab1cba46a846c
+--- /dev/null
++++ b/overlays/tests/appintents_values.swift
+@@ -0,0 +1,84 @@
++// Entities, parameters, queries and summaries of AppIntents, declared as applications do (RetroArch, Maccy).
++import AppIntents
++import Foundation
++
++var failures = 0
++func expect(_ ok: Bool, _ what: String) {
++    print(ok ? "ok: \(what)" : "FAIL: \(what)")
++    if !ok { failures += 1 }
++}
++
++struct Game: AppEntity {
++    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Game" }
++    static var defaultQuery = GameQuery()
++    let id: String
++    let name: String
++    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)", subtitle: "game") }
++}
++
++struct GameQuery: EntityStringQuery {
++    typealias Result = [Game]
++    let games = [Game(id: "a", name: "Alpha"), Game(id: "b", name: "Beta")]
++    func entities(for identifiers: [String]) async throws -> [Game] { games.filter { identifiers.contains($0.id) } }
++    func entities(matching string: String) async throws -> [Game] { games.filter { $0.name.contains(string) } }
++    func suggestedEntities() async throws -> [Game] { games }
++}
++
++struct Outcome: TransientAppEntity {
++    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Outcome" }
++    @Property(title: "Text") var text: String?
++    var displayRepresentation: DisplayRepresentation { "\(text ?? "none")" }
++}
++
++struct Play: AppIntent {
++    static var title: LocalizedStringResource { "Play" }
++    @Parameter(title: "Game", requestValueDialog: "Which one?") var game: Game
++    @Parameter(title: "Loud", default: true) var loud: Bool
++    @Parameter(title: "Times", default: 3, controlStyle: .stepper, inclusiveRange: (1, 9)) var times: Int
++    @Parameter(title: "Limit") var limit: Int?
++
++    static var parameterSummary: some ParameterSummary {
++        When(\.$loud, .equalTo, true) {
++            Summary("Play \(\.$game)") { \.$times }
++        } otherwise: {
++            Summary("Play \(\.$game) quietly")
++        }
++    }
++
++    func perform() async throws -> some IntentResult & ReturnsValue<String> {
++        .result(value: "\(game.name) \(times)")
++    }
++}
++
++struct Shortcuts: AppShortcutsProvider {
++    static var appShortcuts: [AppShortcut] {
++        AppShortcut(intent: Play(), phrases: ["Play \(\.$game) in \(.applicationName)"], shortTitle: "Play", systemImageName: "gamecontroller")
++    }
++}
++
++func names<Q: EntityQuery>(_ query: Q) async throws -> [Q.Entity.ID] where Q.Result == [Q.Entity] {
++    try await query.results().map(\.id)
++}
++
++var play = Play()
++expect(play.loud && play.times == 3 && play.limit == nil, "the default values of parameters")
++play.game = Game.defaultQuery.games[1]
++play.limit = 4
++expect(play.game.id == "b" && play.$game.wrappedValue.name == "Beta" && play.limit == 4, "parameters keep their value")
++let result = try await play.perform()
++expect(result.value == "Beta 3", "the value of a result")
++expect(try await names(GameQuery()) == ["a", "b"], "the results of a query are the suggested entities")
++expect(await GameQuery().defaultResult() == nil, "a query has no default result")
++expect(String(localized: Game.defaultQuery.games[0].localizedStringResource) == "Alpha", "an entity is shown by its title")
++expect(Shortcuts.appShortcuts.count == 1, "a phrase with a parameter")
++var outcome = Outcome()
++expect(outcome.text == nil, "an optional property starts without a value")
++outcome.text = "x"
++expect(outcome.text == "x", "a property keeps its value")
++_ = Play.parameterSummary
++do {
++    try await IntentDonationManager.shared.donate(intent: play)
++    expect(false, "a donation fails, as nothing receives it")
++} catch { expect(true, "a donation fails, as nothing receives it") }
++print(failures == 0 ? "PASS" : "FAILED")
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/network_websocket.swift b/overlays/tests/network_websocket.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..507a96d0278de55cd2e386df0c7f7e4b0e6d0794
@@ -335,6 +509,219 @@ index 0000000000000000000000000000000000000000..507a96d0278de55cd2e386df0c7f7e4b
 +
 +if failures == 0 { print("PASS: network_websocket") }
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/overlay_app_members.swift b/overlays/tests/overlay_app_members.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..caa885935f66156042c7ed8b17c8c1a9fb9f0178
+--- /dev/null
++++ b/overlays/tests/overlay_app_members.swift
+@@ -0,0 +1,40 @@
++// Members of the overlays that apps link to: Darwin.environ, URLResourceValues.fileResourceType, NSScreen's auxiliary areas and
++// Combine's encode(encoder:). Built and run by hand like the other tests here.
++import AppKit
++import Combine
++import Darwin
++import Foundation
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++
++setenv("OVERLAY_TEST", "yes", 1)
++var found = false
++var entry = environ
++while let variable = entry.pointee {
++    if String(cString: variable) == "OVERLAY_TEST=yes" { found = true }
++    entry += 1
++}
++check(found, "environ is the environment of the process")
++
++let folder = URL(fileURLWithPath: "/usr")
++check((try? folder.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType == .directory, "a directory's resource type")
++let shell = URL(fileURLWithPath: "/bin/bash").resolvingSymlinksInPath()
++check((try? shell.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType == .regular, "a file's resource type")
++
++if let screen = NSScreen.main {
++    check(screen.auxiliaryTopLeftArea == nil && screen.auxiliaryTopRightArea == nil, "a screen without a notch has no areas beside it")
++}
++
++struct Point: Codable, Equatable { var x: Int, y: Int }
++var encoded: Data?
++var finished = false
++let subscription = Just(Point(x: 1, y: 2)).encode(encoder: JSONEncoder())
++    .sink(receiveCompletion: { if case .finished = $0 { finished = true } }, receiveValue: { encoded = $0 })
++check(encoded.flatMap { try? JSONDecoder().decode(Point.self, from: $0) } == Point(x: 1, y: 2) && finished, "encode(encoder:)")
++
++print(failures == 0 ? "PASS" : "FAIL")
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_app_scenes.swift b/overlays/tests/swiftui_gui_app_scenes.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..73070386caa6cf17baa5b69ce18fefc00b16ca70
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_app_scenes.swift
+@@ -0,0 +1,161 @@
++// The macOS app lifecycle: the windows of WindowGroup, Window and Settings scenes and how the environment's actions open and
++// close them, the main menu with the commands of the scenes, and native menu items made from buttons, toggles, pickers,
++// sections and menus. Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui). Written
++// from Apple's documentation and not run on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++
++struct Actions {
++    var openWindow: OpenWindowAction
++    var dismissWindow: DismissWindowAction
++    var openSettings: OpenSettingsAction
++}
++var actions: Actions?
++var events: [String] = []
++final class Model: ObservableObject {
++    @Published var isOn = false
++    @Published var choice = 2
++}
++let model = Model()
++
++struct MainView: View {
++    @Environment(\.openWindow) private var openWindow
++    @Environment(\.dismissWindow) private var dismissWindow
++    @Environment(\.openSettings) private var openSettings
++
++    var body: some View {
++        Text("Main").onAppear {
++            actions = Actions(openWindow: openWindow, dismissWindow: dismissWindow, openSettings: openSettings)
++        }
++    }
++}
++
++struct ToolsView: View {
++    @EnvironmentObject private var model: Model
++
++    var body: some View {
++        Text("Tools").onAppear { events.append("choice \(model.choice)") }
++    }
++}
++
++struct ExtraItems: View {
++    @ObservedObject var model: Model
++
++    var body: some View {
++        Button("Go") { events.append("go") }.keyboardShortcut("g", modifiers: [.command, .shift])
++        Button("Never") {}.disabled(true)
++        Divider()
++        Toggle("Lamp", isOn: $model.isOn)
++        Menu("More") {
++            Picker("Size", selection: $model.choice) {
++                Text("Small").tag(1)
++                Text("Large").tag(2)
++            }
++        }
++        Text("Only text")
++    }
++}
++
++final class Delegate: NSObject, NSApplicationDelegate {
++    func applicationWillFinishLaunching(_ notification: Notification) { events.append("will finish") }
++    func applicationDidFinishLaunching(_ notification: Notification) { events.append("did finish") }
++}
++
++struct ScenesApp: App {
++    @NSApplicationDelegateAdaptor(Delegate.self) var delegate
++
++    var body: some Scene {
++        WindowGroup("Documents") { MainView().frame(minWidth: 100, minHeight: 50) }
++            .defaultSize(width: 500, height: 300)
++            .commands {
++                CommandGroup(replacing: .newItem) {
++                    Button("Make") { events.append("make") }.keyboardShortcut("n")
++                }
++                CommandGroup(after: .saveItem) { Button("Save All") {} }
++                CommandMenu("Extras") { ExtraItems(model: model) }
++            }
++        Window("Tools", id: "tools") { ToolsView().frame(width: 200, height: 120) }
++            .windowResizability(.contentSize)
++            .windowStyle(.hiddenTitleBar)
++            .environmentObject(model)
++        WindowGroup("Item", id: "item", for: Int.self) { $number in Text("Item \(number ?? -1)") }
++        Settings { Text("Settings").frame(width: 320, height: 180) }
++    }
++}
++
++func windows(_ title: String) -> [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.title == title } }
++func near(_ a: CGFloat?, _ b: CGFloat) -> Bool { a.map { abs($0 - b) <= 1 } ?? false }
++
++func run() {
++    check(events == ["will finish", "did finish"], "the app delegate gets both launch notifications: \(events)")
++    let main = windows("Documents")
++    check(main.count == 1, "the first scene has a window")
++    let size = main.first?.contentView?.frame.size
++    check(near(size?.width, 500) && near(size?.height, 300), "it has the default size: \(String(describing: size))")
++    check(windows("Tools").isEmpty && windows("Item").isEmpty, "the other scenes have none yet")
++
++    guard let menu = NSApp.mainMenu else { return check(false, "there is a main menu") }
++    let titles = menu.items.dropFirst().map(\.title)
++    check(titles == ["File", "Edit", "View", "Extras", "Window", "Help"], "the menus: \(titles)")
++    func items(_ title: String) -> [NSMenuItem] { menu.items.first { $0.title == title }?.submenu?.items ?? [] }
++    let app = menu.items.first?.submenu?.items.map(\.title) ?? []
++    check(app.contains("Settings…") && app.contains { $0.hasPrefix("Quit") }, "the app menu has Settings and Quit: \(app)")
++    let file = items("File").map(\.title)
++    check(file.contains("Make") && !file.contains("New Window"), "a command group replaced the new item: \(file)")
++    check(file.firstIndex(of: "Save All") == file.firstIndex(of: "Close").map { $0 + 1 }, "another one follows Close")
++
++    let extras = items("Extras")
++    check(extras.map(\.title) == ["Go", "Never", "", "Lamp", "More", "Only text"], "the command menu: \(extras.map(\.title))")
++    guard extras.count == 6 else { return }
++    check(extras[0].keyEquivalent == "g" && extras[2].isSeparatorItem, "a shortcut and a separator")
++    check(!extras[1].isEnabled && !extras[5].isEnabled, "a disabled button and a text cannot be chosen")
++    check(extras[3].state == .off, "the toggle is off")
++    let sizes = extras[4].submenu?.items.first?.submenu?.items ?? []
++    check(sizes.map(\.title) == ["Small", "Large"] && sizes.map(\.state) == [.off, .on], "the picker is a submenu with a check mark")
++
++    func choose(_ item: NSMenuItem) { _ = item.target?.perform(item.action, with: item) }
++    choose(extras[0])
++    check(events.last == "go", "choosing an item runs the button's action")
++    choose(extras[3])
++    if let small = sizes.first { choose(small) }
++    check(model.isOn && model.choice == 1, "the toggle and the picker set their bindings")
++    if let submenu = menu.items.first(where: { $0.title == "Extras" })?.submenu { submenu.delegate?.menuNeedsUpdate?(submenu) }
++    check(items("Extras").count == 6 && items("Extras")[3].state == .on, "an opening menu shows the new state")
++
++    guard let actions else { return check(false, "the main view appeared") }
++    actions.openWindow(id: "tools")
++    actions.openWindow(id: "tools")
++    spin(0.5)
++    let tools = windows("Tools")
++    check(tools.count == 1, "a Window scene has one window: \(tools.count)")
++    check(events.contains("choice 1"), "its views have the environment object of the scene")
++    check(near(tools.first?.contentView?.frame.width, 200), "as large as its content")
++    check(tools.first?.styleMask.contains(.resizable) == false, "which cannot be resized")
++    actions.openWindow(id: "item", value: 1)
++    actions.openWindow(id: "item", value: 2)
++    actions.openWindow(value: 2)
++    spin(0.5)
++    check(windows("Item").count == 2, "a window group has a window for each value: \(windows("Item").count)")
++    actions.dismissWindow(id: "item", value: 2)
++    actions.dismissWindow(id: "tools")
++    spin(0.5)
++    check(windows("Item").count == 1 && windows("Tools").isEmpty, "the windows are dismissed")
++    actions.openSettings()
++    spin(0.5)
++    let settings = NSApp.windows.filter { $0.isVisible && $0.title.hasSuffix("Settings") }
++    check(settings.count == 1 && near(settings.first?.contentView?.frame.width, 320), "the settings window opens")
++}
++
++DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
++    run()
++    print(failures == 0 ? "PASS" : "FAIL")
++    exit(failures == 0 ? 0 : 1)
++}
++ScenesApp.main()
 diff --git a/overlays/tests/swiftui_gui_scroll_view_reader.swift b/overlays/tests/swiftui_gui_scroll_view_reader.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..9ea212612a92b457e42f939ea1931929a3cece92

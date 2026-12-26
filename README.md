@@ -12,7 +12,7 @@ translates macOS system calls and frameworks. Metal is translated to Vulkan. No 
 
 [![progress map](progress/progress.svg)](progress/progress.svg)
 
-Measured 2026-12-25. What the numbers mean:
+Measured 2026-12-26. What the numbers mean:
 - **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.
 - **Apps that draw**: the app opened and showed the right picture. It was not used at length.
 - **macOS functions**: of the public system functions and classes that 44 real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.
@@ -38,6 +38,20 @@ Measured 2026-12-25. What the numbers mean:
 - [ ] Chromium's sandbox works
 - [ ] 50 of the 100 most popular Intel apps open
 
+**Feels native**: 8 of 11
+
+- [x] Follows the dark or light theme
+- [x] Ctrl+C and Ctrl+V as in any Linux program
+- [x] Linux-style window buttons and menu bar
+- [x] Apps find themselves installed in /Applications
+- [ ] Theme changes while an app is open
+- [x] Links and notifications go to the desktop
+- [x] Closing the last window quits the app
+- [x] The desktop's own file dialogs
+- [x] Shortcuts in menus are written as on the keyboard
+- [ ] Tray icons
+- [ ] No Mac-only permission prompts
+
 **Metal games**: 4 of 11
 
 - [x] Metal draws through Vulkan
@@ -62,7 +76,7 @@ Measured 2026-12-25. What the numbers mean:
 
 - [x] App menu entries and icons
 - [ ] Sound checked in real apps
-- [ ] Clipboard, drag and drop, file dialogs
+- [ ] Clipboard, drag and drop
 - [ ] Native Wayland and sharp scaling
 
 **Professional audio**: 0 of 3
@@ -85,12 +99,12 @@ Measured 2026-12-25. What the numbers mean:
 | osu! lazer | Draws | first-run screen |
 | Taisei | Draws | story scene |
 | Ruffle | Draws | no Flash file tried |
-| Factorio demo | Draws | main menu with its animated scene |
+| Factorio demo | Draws | first three objectives of the tutorial played |
 | Dolphin | Draws | its window, no game tried |
 | PCSX2 | Draws | its window, no game tried |
 | DuckStation | Draws | its window, no game tried |
 | Cemu | Draws | its window, no game tried |
-| Thrive | Draws | main menu |
+| Thrive | Draws | main menu and new game setup, then stays at loading shaders |
 | GZDoom | Partly | start screen draws |
 | YARG (Unity 6) | Draws | main menu |
 | GravityMark | Partly | opens, then an initialisation error |

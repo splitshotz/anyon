@@ -1,0 +1,13 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d815031972ab4e2c7e136e0503725a8a6aa631a6..40af7b6969e18fc9f5eb48506f5f35589cf2eea5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -90,6 +90,8 @@ add_darling_library(iconv SHARED ${iconv_SRCS})
+ make_fat(iconv)
+ # citrus_iconv.c calls locale_charset() (libcharset)
+ target_link_libraries(iconv PRIVATE charset system)
++# its functions are libiconv's too: programs look for locale_charset() there (Unity's Mono)
++target_link_options(iconv PRIVATE "-Wl,-reexport_library,${CMAKE_CURRENT_BINARY_DIR}/libcharset.1.dylib")
+ target_compile_definitions(iconv PRIVATE BUILDING_LIBICONV ${ICONV_DEFS})
+ set_target_properties(iconv PROPERTIES OUTPUT_NAME "iconv.2")
+ InstallSymlink("libiconv.2.dylib" "${CMAKE_INSTALL_PREFIX}/libexec/darling/usr/lib/libiconv.dylib")

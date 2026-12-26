@@ -1,5 +1,5 @@
 {
- "date": "2026-12-25",
+ "date": "2026-12-26",
  "programs": 44,
  "libraries": {
   "AVFAudio": [
@@ -23,12 +23,12 @@
    4
   ],
   "AppIntents": [
-   53,
+   188,
    188
   ],
   "AppKit": [
-   916,
-   925
+   933,
+   942
   ],
   "ApplicationServices": [
    144,
@@ -95,12 +95,12 @@
    1
   ],
   "CoreFoundation": [
-   687,
-   687
+   688,
+   688
   ],
   "CoreGraphics": [
-   485,
-   486
+   490,
+   491
   ],
   "CoreHaptics": [
    9,
@@ -131,8 +131,8 @@
    5
   ],
   "CoreServices": [
-   167,
-   167
+   168,
+   168
   ],
   "CoreText": [
    167,
@@ -207,8 +207,8 @@
    29
   ],
   "JavaScriptCore": [
-   4,
-   4
+   7,
+   7
   ],
   "Kerberos": [
    38,
@@ -455,8 +455,8 @@
    173
   ],
   "libobjc.A.dylib": [
-   130,
-   130
+   133,
+   133
   ],
   "libpanel.5.4.dylib": [
    14,

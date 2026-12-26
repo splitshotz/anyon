@@ -450,6 +450,72 @@ index 4c19043e02d7fbe874a512ec134bd88f7e4d2201..22f3e42ccad964047c9a12284f43dfb4
 +nw_protocol_metadata_t nw_ip_create_metadata(void) {
 +	return darling_nw_protocol_metadata_create(DARLING_NW_PROTOCOL_IP);
 +}
+diff --git a/src/nw/log.m b/src/nw/log.m
+index 558f182d74a88c8a6a7aed9ac9f0b10a8e4aaf5d..db31921513f4a205a3ac136ea15c8c04b9a3af44 100644
+--- a/src/nw/log.m
++++ b/src/nw/log.m
+@@ -19,6 +19,53 @@
+ 
+ #include <nw/log.h>
+ #include <nw/internal/stubs.h>
++#include <dns_sd.h>
++// The name of the error in <dns_sd.h> without its prefix, as macOS shows it ("-65554: NoSuchRecord").
++const char *nwlog_get_string_for_dns_service_error(int32_t err)
++{
++	switch (err) {
++#define NAME(name) case kDNSServiceErr_##name: return #name
++		NAME(NoError);
++		NAME(Unknown);
++		NAME(NoSuchName);
++		NAME(NoMemory);
++		NAME(BadParam);
++		NAME(BadReference);
++		NAME(BadState);
++		NAME(BadFlags);
++		NAME(Unsupported);
++		NAME(NotInitialized);
++		NAME(AlreadyRegistered);
++		NAME(NameConflict);
++		NAME(Invalid);
++		NAME(Firewall);
++		NAME(Incompatible);
++		NAME(BadInterfaceIndex);
++		NAME(Refused);
++		NAME(NoSuchRecord);
++		NAME(NoAuth);
++		NAME(NoSuchKey);
++		NAME(NATTraversal);
++		NAME(DoubleNAT);
++		NAME(BadTime);
++		NAME(BadSig);
++		NAME(BadKey);
++		NAME(Transient);
++		NAME(ServiceNotRunning);
++		NAME(NATPortMappingUnsupported);
++		NAME(NATPortMappingDisabled);
++		NAME(NoRouter);
++		NAME(PollingMode);
++		NAME(Timeout);
++		NAME(DefunctConnection);
++		NAME(PolicyDenied);
++		NAME(NotPermitted);
++		NAME(StaleData);
++#undef NAME
++		default: return "Unknown"; // GUESS: what macOS says for a code that is not in the header
++	}
++}
++
+ DARLING_NW_STUB(nw_log_delta_to_ms);
+ DARLING_NW_STUB(nw_log_ms_to_delta);
+ DARLING_NW_STUB(nw_log_ring_append);
+@@ -26,7 +73,6 @@ DARLING_NW_STUB(nw_log_ring_copyout);
+ DARLING_NW_STUB(nw_log_ring_parse);
+ DARLING_NW_STUB(nw_log_ring_parse_count);
+ DARLING_NW_STUB(nwlog_get_private_redacted);
+-DARLING_NW_STUB_FUNCTION(const char * NW_NON_NULL, nwlog_get_string_for_dns_service_error, (int32_t err));
+ DARLING_NW_STUB(nwlog_send_copy_to_fd);
+ DARLING_NW_STUB(__nwlog_create_hash_from_private_string);
+ DARLING_NW_STUB(__nwlog_disable_simulate_crash_block);
 diff --git a/src/nw/parameters.m b/src/nw/parameters.m
 index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..db863d72ceff27d8c60087e6ddc4b0a21af0f5ba 100644
 --- a/src/nw/parameters.m
@@ -872,6 +938,30 @@ index bd8dff1aefac8e8701002da01ffe467088cf9dba..741e32cec25bffda29c1872d3dcbed0a
 +nw_ws_close_code_t nw_ws_metadata_get_close_code(nw_protocol_metadata_t metadata) {
 +	NWConcrete_nw_protocol_metadata *ws = ws_metadata(metadata);
 +	return ws != nil ? (nw_ws_close_code_t)ws->wsCloseCode : nw_ws_close_code_no_status_received;
++}
+diff --git a/tests/nw-dns-error-string.c b/tests/nw-dns-error-string.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f452bef4818615a0394c4f37d16cd2052a030c2
+--- /dev/null
++++ b/tests/nw-dns-error-string.c
+@@ -0,0 +1,18 @@
++// nwlog_get_string_for_dns_service_error() never returns NULL: Swift's NWError makes its description of the string.
++#include <dns_sd.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++
++extern const char *nwlog_get_string_for_dns_service_error(int32_t err);
++
++int main(void)
++{
++	const char *record = nwlog_get_string_for_dns_service_error(kDNSServiceErr_NoSuchRecord);
++	const char *denied = nwlog_get_string_for_dns_service_error(kDNSServiceErr_PolicyDenied);
++	int ok = record != NULL && strcmp(record, "NoSuchRecord") == 0 && denied != NULL && strcmp(denied, "PolicyDenied") == 0
++		&& nwlog_get_string_for_dns_service_error(12345) != NULL;
++
++	puts(ok ? "PASS" : "FAIL");
++	return !ok;
 +}
 diff --git a/tests/nw-protocol-stack.m b/tests/nw-protocol-stack.m
 new file mode 100644

@@ -1,7 +1,7 @@
 """segv.py <app> [args]: run a test app off-screen as our own descendant, trace its threads, and print a symbolised
 guest backtrace for every fatal-looking signal. Needs no debugger privileges (we are the subreaper, so Yama allows it)."""
 import ctypes as C,os,sys,time,glob,signal,struct,subprocess as sp,plistlib,re,bisect,functools
-A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',A+'/engines/dev'); D=ENG+'/bin/darling'; LIM=int(os.environ.get('ANYON_WAIT',25)); MAXH=int(os.environ.get('ANYON_HITS',6))
+A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',A+'/engines/dev'); D=ENG+'/bin/darling'; NM=next((x for x in ('/usr/bin/llvm-nm',) if os.path.exists(x)),'llvm-nm'); LIM=int(os.environ.get('ANYON_WAIT',25)); MAXH=int(os.environ.get('ANYON_HITS',6))
 lc=C.CDLL(None,use_errno=True); lc.ptrace.argtypes=[C.c_long,C.c_long,C.c_void_p,C.c_void_p]; lc.ptrace.restype=C.c_long
 CONT,GETREGS,SEIZE,GETSIG,LISTEN=7,12,0x4206,0x4202,0x4208; WALL=0x40000000
 R='r15 r14 r13 r12 rbp rbx r11 r10 r9 r8 rax rcx rdx rsi rdi orig_rax rip cs eflags rsp ss fs_base gs_base ds es fs gs'.split()
@@ -32,7 +32,7 @@ def macho(path):
         if c==0x19: seg.append(struct.unpack('<4Q',lc_[q+24:q+56])[:4])
         q+=s
     sy=[]
-    for l in sp.run(['llvm-nm','--arch=x86_64','--defined-only','-n',path],capture_output=True,text=True,errors='replace').stdout.splitlines():
+    for l in sp.run([NM,'--arch=x86_64','--defined-only','-n',path],capture_output=True,text=True,errors='replace').stdout.splitlines():
         p=l.split(None,2)
         if len(p)==3 and p[1] in 'tTsS': sy.append((int(p[0],16),p[2]))
     return off,seg,sy
@@ -40,8 +40,9 @@ def sym(ms,a):
     for lo,hi,pr,fo,p in ms:
         if lo<=a<hi:
             if not p.startswith('/'): return f'[{p or "anon"} {pr}]+{a-lo:#x}'
+            p=re.sub(r'^/.*?/prefixes/[^/]+(?=/)','',p) if not os.path.exists(p) else p
             m=macho(p) or macho(next((x for x in (ENG+'/libexec/darling'+p,) if os.path.exists(x)),p)); b=os.path.basename(p)
-            if not m: return f'{b}+{a-lo+fo:#x} (file)'
+            if not m: return f'{p}+{a-lo+fo:#x} (file)'
             x=a-lo+fo-m[0]
             for va,vs,o,fs in m[1]:
                 if o<=x<o+fs: 

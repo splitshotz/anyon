@@ -4,7 +4,11 @@
 # play.sh -k <folder> <app id> <step>...: the same, but keep it running (15 minutes at most) for
 # play.sh -c <folder> <step>...: more steps, and
 # play.sh -q <folder>: the end.
+# No message bus is there for the app, so nothing reaches the desktop, unless ANYON_TEST_BUS is the address of another one: only one made with
+# dbus-run-session --config-file=tools/testbus.conf, see there.
 # The input goes to that display's own X server, never to the desktop. The home is ANYON_TEST_HOME, the engine ANYON_ENGINE.
+. "$(dirname "$(realpath "$0")")/testenv.sh"
+trap "" PIPE # a reader that stops early must not leave the app running
 cd "$(dirname "$0")/.."; A=~/.local/share/anyon; export ANYON_HOME=${ANYON_TEST_HOME:-$A/testhome} ANYON_ENGINE=${ANYON_ENGINE:-$A/engines/dev}
 case $1 in -k|-c|-q) m=$1; shift;; *) m=;; esac
 o=$(realpath -m "$1"); shift
@@ -16,7 +20,7 @@ if [ "$m" = -c ] || [ "$m" = -q ]; then
 else
 	id=$1; shift; mkdir -p "$o"; d=$(mktemp)
 	# The outer shell holds the engine lock as long as the app runs; the app's own processes do not get it.
-	PULSE_SERVER=unix:/nonexistent setsid bash -c 'exec 9>"$1"; flock -s 9; d=$2; shift 2
+	setsid bash -c 'exec 9>"$1"; flock -s 9; d=$2; shift 2
 		timeout 900 gamescope --backend headless -W 1280 -H 800 -- sh -c '\''echo "D=$DISPLAY G=$GAMESCOPE_WAYLAND_DISPLAY" >$0; unset WAYLAND_DISPLAY GAMESCOPE_WAYLAND_DISPLAY; exec "$@"'\'' $d "$@" 9>&-; exit' play-session $A/engine.lock $d target/release/anyon run "$id" >"$o/log" 2>&1 & p=$!
 	for i in $(seq 100); do [ -s $d ] && break; sleep .1; done; . $d; rm $d
 	[ -n "$D" ] && [ "$D" != "$DISPLAY" ] || { echo "no display of its own"; end; exit 1; }

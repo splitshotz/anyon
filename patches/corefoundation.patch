@@ -1,0 +1,156 @@
+diff --git a/NSBlock.m b/NSBlock.m
+index 00908b1a6784d8a27aca4d325bf8a1a9865a3c41..463b9369d5af7aa2d0b84484a09c3958a3605ace 100644
+--- a/NSBlock.m
++++ b/NSBlock.m
+@@ -84,6 +84,12 @@ static void NSBlockInitialize()
+ 
+ @implementation NSBlock (Extensions)
+ 
++// A block without parameters is also an object that can be invoked, which programs use with performSelector:.
++- (void)invoke
++{
++    ((dispatch_block_t)self)();
++}
++
+ - (void)performAfterDelay:(NSTimeInterval)delay
+ {
+     dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC));
+diff --git a/NSURL.m b/NSURL.m
+index 28ac249c68753e2b7f0509d0588083d2744348d7..dab2bd8282dc953351774ed92c2800b0ad2e1143 100644
+--- a/NSURL.m
++++ b/NSURL.m
+@@ -290,6 +290,16 @@ static Boolean CFURLGetIsVolumeRoot(CFURLRef url, Boolean *isRoot)
+         return true;
+     }
+ 
++    // Darling: darlingserver mounts the application of a prefix at its place in /Applications (DARLING_APPLICATION); on a Mac
++    // that is an ordinary directory.
++    const char *name = strncmp((const char *)path, "/Applications/", 14) == 0 ? (const char *)path + 14 : NULL;
++    size_t length = name != NULL ? strcspn(name, "/") : 0;
++    if (length > 4 && strncmp(name + length - 4, ".app", 4) == 0 && name[length + strspn(name + length, "/")] == 0)
++    {
++        *isRoot = false;
++        return true;
++    }
++
+     strlcat((char *)path, "/..", sizeof(path));
+     if (stat((const char *)path, &parent) == -1)
+     {
+@@ -991,6 +1001,28 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, CFErro
+             resourceReadError(error);
+         }
+     }
++    else if (CFEqual(key, kCFURLFileResourceTypeKey))
++    {
++        // Key for the type of the item, returned as one of the constants kCFURLFileResourceType*. A symbolic link is one itself.
++        if (CFURLStat(url, &info))
++        {
++            switch (info.st_mode & S_IFMT)
++            {
++                case S_IFIFO: value = kCFURLFileResourceTypeNamedPipe; break;
++                case S_IFCHR: value = kCFURLFileResourceTypeCharacterSpecial; break;
++                case S_IFDIR: value = kCFURLFileResourceTypeDirectory; break;
++                case S_IFBLK: value = kCFURLFileResourceTypeBlockSpecial; break;
++                case S_IFREG: value = kCFURLFileResourceTypeRegular; break;
++                case S_IFLNK: value = kCFURLFileResourceTypeSymbolicLink; break;
++                case S_IFSOCK: value = kCFURLFileResourceTypeSocket; break;
++                default: value = kCFURLFileResourceTypeUnknown; break;
++            }
++        }
++        else
++        {
++            resourceReadError(error);
++        }
++    }
+     else if (CFEqual(key, kCFURLIsVolumeKey))
+     {
+         Boolean isRoot = false;
+@@ -1098,7 +1130,7 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, CFErro
+     {
+         if (CFURLStat(url, &info))
+         {
+-            value = CFDateCreate(kCFAllocatorDefault, _CFAbsoluteTimeFromFileTimeSpec(info.st_mtimespec));
++            value = CFDateCreate(kCFAllocatorDefault, _CFAbsoluteTimeFromFileTimeSpec(info.st_ctimespec));
+         }
+         else
+         {
+@@ -1289,10 +1321,6 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, CFErro
+     {
+         value = kCFBooleanTrue;
+     }
+-    else if (CFEqual(key, kCFURLFileResourceTypeKey))
+-    {
+-        // Key for the resource’s object type, returned as a CFString object. See “File Resource Types” for possible values.
+-    }
+     else if (CFEqual(key, kCFURLVolumeIsReadOnlyKey))
+     {
+         // The volume of the item a symbolic link points to, like the capacity keys below (statvfs follows links).
+diff --git a/tests/URLFileResourceType.m b/tests/URLFileResourceType.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..88bab813857a4f67c6d635586416d48e01f75e87
+--- /dev/null
++++ b/tests/URLFileResourceType.m
+@@ -0,0 +1,37 @@
++// NSURLFileResourceTypeKey gives the type of the item itself, and the attribute modification date is not that of the content.
++#import <Foundation/Foundation.h>
++#include <sys/stat.h>
++#include <sys/time.h>
++#include <unistd.h>
++
++static NSString *type(const char *path)
++{
++	NSString *value = nil;
++	[[NSURL fileURLWithPath: @(path)] getResourceValue: &value forKey: NSURLFileResourceTypeKey error: NULL];
++	return value;
++}
++
++int main(void)
++{
++	@autoreleasepool {
++		char dir[] = "/tmp/resource_type_XXXXXX";
++		int ok = mkdtemp(dir) != NULL && chdir(dir) == 0;
++		ok &= [@"x" writeToFile: @"file" atomically: NO encoding: NSUTF8StringEncoding error: NULL];
++		ok &= mkfifo("pipe", 0600) == 0 && symlink("file", "link") == 0;
++		ok &= [type(dir) isEqual: NSURLFileResourceTypeDirectory];
++		NSString *base = @(dir);
++		ok &= [type([base stringByAppendingPathComponent: @"file"].UTF8String) isEqual: NSURLFileResourceTypeRegular];
++		ok &= [type([base stringByAppendingPathComponent: @"pipe"].UTF8String) isEqual: NSURLFileResourceTypeNamedPipe];
++		ok &= [type([base stringByAppendingPathComponent: @"link"].UTF8String) isEqual: NSURLFileResourceTypeSymbolicLink];
++		ok &= [type("/dev/null") isEqual: NSURLFileResourceTypeCharacterSpecial];
++		ok &= type([base stringByAppendingPathComponent: @"none"].UTF8String) == nil;
++		struct timeval old[2] = { { 1000000000, 0 }, { 1000000000, 0 } };
++		NSDate *changed = nil;
++		ok &= utimes("file", old) == 0;
++		[[NSURL fileURLWithPath: [base stringByAppendingPathComponent: @"file"]] getResourceValue: &changed forKey: NSURLAttributeModificationDateKey error: NULL];
++		ok &= changed.timeIntervalSince1970 > 1500000000;
++		unlink("file"); unlink("pipe"); unlink("link"); rmdir(dir);
++		puts(ok ? "PASS" : "FAIL");
++		return !ok;
++	}
++}
+diff --git a/tests/block_invoke.m b/tests/block_invoke.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..451e31928fd354ef4a230c4e795eb22c86304c43
+--- /dev/null
++++ b/tests/block_invoke.m
+@@ -0,0 +1,20 @@
++// A block responds to -invoke, also through performSelector:, an NSInvocation and a timer-like delayed call.
++#import <Foundation/Foundation.h>
++
++int main(void)
++{
++	@autoreleasepool {
++		__block int calls = 0;
++		id heap = [[^{ calls++; } copy] autorelease];
++		BOOL ok = [heap respondsToSelector: @selector(invoke)];
++		[heap performSelector: @selector(invoke)];
++		[heap performSelector: @selector(invoke) withObject: nil afterDelay: 0];
++		[NSRunLoop.currentRunLoop runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.1]];
++		NSInvocation *call = [NSInvocation invocationWithMethodSignature: [heap methodSignatureForSelector: @selector(invoke)]];
++		call.selector = @selector(invoke);
++		[call invokeWithTarget: heap];
++		ok = ok && calls == 3;
++		puts(ok ? "PASS" : "FAIL");
++		return !ok;
++	}
++}

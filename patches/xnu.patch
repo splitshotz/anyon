@@ -1,3 +1,157 @@
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
+index bf88a97fc141ba1ac12a7948e782a152cf079602..78ae8bd260d372208cff3cb9608cf43a27a5820c 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
+@@ -66,6 +66,12 @@ static void guest_mount_name(const struct guest_root* root, const char* mnton, c
+ 		strlcpy(name, "/", name_size);
+ 		*listed = 1;
+ 	}
++	else if (strncmp(mnton, root->path, root->length) == 0 && strncmp(mnton + root->length, "/Applications/", 14) == 0)
++	{
++		// the application that darlingserver mounts there (DARLING_APPLICATION); on a Mac it is on the startup volume
++		strlcpy(name, "/", name_size);
++		*listed = 0;
++	}
+ 	else if (strncmp(mnton, root->path, root->length) == 0 && mnton[root->length] == '/')
+ 	{
+ 		strlcpy(name, mnton + root->length, name_size);
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
+index d06bda9d7db5d49bafe008c207aeedaa7fdf7b4e..06f9bcffd6af7cfb656fa7aa89d154f451c2a035 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
+@@ -55,12 +55,15 @@
+ // Linux uapi/linux/time.h
+ #define LINUX_CLOCK_BOOTTIME 7
+ 
+-static long _proc_pidinfo(int32_t pid, uint32_t flavor, uint64_t arg, void* buffer, int32_t bufsize);
+-static long _proc_pidinfo_pidrusage(int32_t pid, uint32_t flavor, void* buffer, int32_t bufsize);
+-static long _proc_pidinfo_vnodepathinfo(int32_t pid, void* buffer, int32_t bufsize);
+-static long _proc_pidfdinfo(int32_t pid, uint32_t flavor, int fd, void* buffer, int32_t bufsize);
+-static long _proc_pidinfo_listfds(int32_t pid, void* buffer, int32_t bufsize);
+-static long _proc_listpids(uint32_t type, uint32_t typeinfo, void* buffer, int32_t bufsize);
++// Their buffers of several KB must not become part of the frame of sys_proc_info(): threads with the smallest
++// stack (PTHREAD_STACK_MIN) set their name with it, and on macOS that takes none of their stack.
++#define PROC_INFO_CALL __attribute__((noinline))
++PROC_INFO_CALL static long _proc_pidinfo(int32_t pid, uint32_t flavor, uint64_t arg, void* buffer, int32_t bufsize);
++PROC_INFO_CALL static long _proc_pidinfo_pidrusage(int32_t pid, uint32_t flavor, void* buffer, int32_t bufsize);
++PROC_INFO_CALL static long _proc_pidinfo_vnodepathinfo(int32_t pid, void* buffer, int32_t bufsize);
++PROC_INFO_CALL static long _proc_pidfdinfo(int32_t pid, uint32_t flavor, int fd, void* buffer, int32_t bufsize);
++PROC_INFO_CALL static long _proc_pidinfo_listfds(int32_t pid, void* buffer, int32_t bufsize);
++PROC_INFO_CALL static long _proc_listpids(uint32_t type, uint32_t typeinfo, void* buffer, int32_t bufsize);
+ 
+ extern __SIZE_TYPE__ strlen(const char *s);
+ extern void *memset(void *s, int c, __SIZE_TYPE__ n);
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
+index 0cf57d9723df59cb8c8e16ee868b8f4da515eb81..5bca6d5b6357bdeb2096c2039cccef9fb876f448 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
+@@ -35,6 +35,9 @@
+ 
+ extern _libkernel_functions_t _libkernel_functions;
+ 
++// The pid that getpid() caches (libsyscall/custom/__getpid.S).
++extern int _current_pid;
++
+ extern void ksyn_block_signals(unsigned long long* old);
+ extern void ksyn_restore_signals(const unsigned long long* old);
+ 
+@@ -128,6 +131,9 @@ long sys_fork(void)
+ 	else if (ret == 0)
+ 	{
+ 		// in the child
++		// The ___fork stub also does this, but posix_spawn() comes here without it, and the malloc zones' hooks
++		// compare the pid to find out whether they run in the child (Firefox's do).
++		_current_pid = 0;
+ 		libsimple_lock_init(&fork_sync_lock);
+ 		LINUX_SYSCALL(__NR_close, sync_pipe[0]);
+ 		for (struct fork_sync_node* n = fork_sync_readers; n != NULL; n = n->next)
+diff --git a/darling/tests/posix-spawn-child-pid.c b/darling/tests/posix-spawn-child-pid.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d437e24283dab7e3ac73707884dc5141f6e35eef
+--- /dev/null
++++ b/darling/tests/posix-spawn-child-pid.c
+@@ -0,0 +1,49 @@
++// posix_spawn() runs the hooks of the malloc zones in the child, before it executes the program. getpid() must then give the
++// pid of the child: allocators such as Firefox's find out with it whether to release their locks or to reset them.
++#include <malloc/malloc.h>
++#include <mach/mach.h>
++#include <spawn.h>
++#include <stdio.h>
++#include <sys/mman.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++extern char **environ;
++
++static pid_t parent;
++static volatile struct { int calls, wrong; } *shared;
++
++static void reinit_lock(malloc_zone_t *zone)
++{
++	shared->calls++;
++	if (getpid() == parent)
++		shared->wrong++;
++}
++
++int main(int argc, char **argv)
++{
++	static malloc_introspection_t introspection;
++	malloc_zone_t *zone = malloc_create_zone(0, 0);
++	char *args[] = { "/usr/bin/true", NULL };
++	int status = -1;
++	pid_t pid = 0;
++
++	shared = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
++	parent = getpid();
++	if (shared == MAP_FAILED || zone == NULL || zone->version < 9) {
++		puts("FAIL: no zone to test with");
++		return 1;
++	}
++	introspection = *zone->introspect;
++	introspection.reinit_lock = reinit_lock;
++	vm_protect(mach_task_self(), (vm_address_t)zone & ~(vm_page_size - 1), vm_page_size, 0, VM_PROT_READ | VM_PROT_WRITE);
++	zone->introspect = &introspection;
++
++	int error = posix_spawn(&pid, args[0], NULL, NULL, args, environ);
++	if (error == 0)
++		waitpid(pid, &status, 0);
++	printf("spawn %d, status %#x, hook called %d times, %d with the pid of the parent\n", error, status, shared->calls, shared->wrong);
++	int ok = error == 0 && status == 0 && shared->wrong == 0 && getpid() == parent;
++	puts(ok ? "PASS" : "FAIL");
++	return !ok;
++}
+diff --git a/darling/tests/thread-name-minimum-stack.c b/darling/tests/thread-name-minimum-stack.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..224553bdde095ba512bf1659ef50fb1b2df5f4e2
+--- /dev/null
++++ b/darling/tests/thread-name-minimum-stack.c
+@@ -0,0 +1,26 @@
++// A thread with the smallest stack can set its name: on macOS a system call takes nothing of the caller's stack.
++#include <limits.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <string.h>
++
++static void *run(void *name)
++{
++	return (void *)(long)(pthread_setname_np(name) != 0);
++}
++
++int main(void)
++{
++	pthread_attr_t attr;
++	pthread_t thread;
++	void *result = (void *)1;
++
++	pthread_attr_init(&attr);
++	if (pthread_attr_setstacksize(&attr, PTHREAD_STACK_MIN) != 0 || pthread_create(&thread, &attr, run, "small") != 0) {
++		puts("FAIL: no thread");
++		return 1;
++	}
++	pthread_join(thread, &result);
++	puts(result == NULL ? "PASS" : "FAIL");
++	return result != NULL;
++}
 diff --git a/libsyscall/wrappers/libproc/libproc.c b/libsyscall/wrappers/libproc/libproc.c
 index c3ef51b838e2e916afcf60ddb10ad545f6cd6000..f2112faa0e6ede1d0b1628e85e997dab29cc2b5e 100644
 --- a/libsyscall/wrappers/libproc/libproc.c
