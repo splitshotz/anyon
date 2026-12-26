@@ -94,7 +94,8 @@ pub fn plain_error(e: &anyhow::Error) -> String {
     let all = format!("{e:#}");
     if all.contains("No space left on device") || all.contains("ENOSPC") { return "The disk is full. Free some space and try again.".into() }
     let mut s = e.to_string();
-    if let Some(f) = s.get(..1) { s = f.to_uppercase() + &s[1..]; }
+    // a file's name keeps its own spelling
+    if let Some(f) = s.get(..1).filter(|_| !s.split(' ').next().unwrap_or("").contains('.')) { s = f.to_uppercase() + &s[1..]; }
     if !s.ends_with(['.', '!', '?']) { s.push('.') }
     s
 }
@@ -572,7 +573,7 @@ mod tests {
     fn says_plainly_why_a_file_is_no_app() {
         let (t, a) = anyon();
         let e = |name: &str, data: &[u8]| { let f = t.0.join(name); fs::write(&f, data).unwrap(); plain_error(&a.install(&f).unwrap_err()) };
-        assert!(e("notes.txt", b"just some text").starts_with("Notes.txt can't be opened."), "{}", e("notes.txt", b"just some text"));
+        assert!(e("notes.txt", b"just some text").starts_with("notes.txt can't be opened."), "{}", e("notes.txt", b"just some text"));
         assert!(e("broken.zip", b"PK\x03\x04garbage").contains("damaged"));
         assert!(e("empty.dmg", b"").contains("too short"));
         assert_eq!(fs::read_dir(a.home.join("tmp")).unwrap().count(), 0);

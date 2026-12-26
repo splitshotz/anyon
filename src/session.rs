@@ -270,7 +270,9 @@ mod tests {
         let (t, mut a) = anyon();
         a.engine = Some(fake_engine(&t.0));
         let app = a.install(&bundle(&t.0, "org.example.demo", "demo")).unwrap();
-        assert_eq!(a.session(&app.id).phase, Phase::Stopped);
+        // the other tests start processes at the same time, which can hold a released lock for an instant (see Lock::try_new)
+        let settled = || { for _ in 0..50 { if a.session(&app.id).phase != Phase::Stopped { std::thread::sleep(TICK / 5) } } a.session(&app.id) };
+        assert_eq!(settled().phase, Phase::Stopped);
         std::thread::scope(|s| {
             let run = s.spawn(|| a.run(&app, &[], true));
             let until = Instant::now() + Duration::from_secs(10);
@@ -280,7 +282,7 @@ mod tests {
             a.stop(&app).unwrap();
             assert_eq!(run.join().unwrap().unwrap(), 0);
         });
-        assert_eq!(a.session(&app.id), Session { phase: Phase::Stopped, since: a.session(&app.id).since, failure: None });
+        assert_eq!(settled(), Session { phase: Phase::Stopped, since: a.session(&app.id).since, failure: None });
         assert_eq!(tail(&a.log_file(&app.id), 99), "hello from the app\n");
         let calls = fs::read_to_string(t.0.join("engine/bin/darling.calls")).unwrap();
         let own = a.prefix(&app.id).display().to_string();

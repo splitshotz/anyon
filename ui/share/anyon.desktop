@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Anyon
+GenericName=Mac app library
+Comment=Add and open Mac apps
+Exec=anyon-app %F
+Icon=anyon
+Terminal=false
+Categories=Utility;
+Keywords=mac;macos;dmg;
+MimeType=application/x-apple-diskimage;
+StartupWMClass=anyon

@@ -19,13 +19,18 @@ fn open(path: &Path) -> Result<File> {
 }
 
 impl Lock {
+    /// None when someone else has it. A lock just let go can linger for a moment, in a child process that was being started at that
+    /// very time, so this looks more than once.
     pub fn try_new(path: &Path) -> Result<Option<Lock>> {
         let f = open(path)?;
-        match call(&f, libc::F_OFD_SETLK) {
-            Ok(_) => Ok(Some(Lock(f))),
-            Err(e) if matches!(e.raw_os_error(), Some(libc::EAGAIN | libc::EACCES)) => Ok(None),
-            Err(e) => Err(e).context("cannot lock"),
+        for _ in 0..10 {
+            match call(&f, libc::F_OFD_SETLK) {
+                Ok(_) => return Ok(Some(Lock(f))),
+                Err(e) if matches!(e.raw_os_error(), Some(libc::EAGAIN | libc::EACCES)) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Err(e) => return Err(e).context("cannot lock"),
+            }
         }
+        Ok(None)
     }
     pub fn wait(path: &Path) -> Result<Lock> {
         let f = open(path)?;

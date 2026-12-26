@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.21)
+project(anyon-app VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Network)
+qt_standard_project_setup(REQUIRES 6.8)
+
+set(QML Main.qml Theme.qml AppTile.qml AppIcon.qml PushButton.qml GlyphButton.qml Glyph.qml Spinner.qml Sheet.qml ProblemSheet.qml
+  AppMenu.qml MenuEntry.qml EmptyState.qml SettingsPage.qml ToggleRow.qml)
+foreach(f ${QML})
+  list(APPEND QML_FILES qml/${f})
+  set_source_files_properties(qml/${f} PROPERTIES QT_RESOURCE_ALIAS ${f})
+endforeach()
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_executable(anyon-app main.cpp backend.cpp backend.h)
+qt_add_qml_module(anyon-app URI Anyon VERSION 1.0 QML_FILES ${QML_FILES} RESOURCES anyon.svg)
+target_link_libraries(anyon-app PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Network)
+target_compile_options(anyon-app PRIVATE -Wall -Wextra)
+install(TARGETS anyon-app RUNTIME DESTINATION bin)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Most systems know .dmg already; this covers those that don't. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-apple-diskimage">
+    <comment>Mac disk image</comment>
+    <glob pattern="*.dmg"/>
+  </mime-type>
+</mime-info>
