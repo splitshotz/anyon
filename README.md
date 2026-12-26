@@ -150,4 +150,4 @@ Claude Opus 5.6, GPT-Astra 6.3, Gemini Neon, or better.
 
 ## Licence
 GPL-3.0-or-later. Each file in `patches/` keeps the licence of the project it changes; `patches/vendor/` holds unchanged copies of other projects.
-Not connected with Apple. macOS, Metal and Logic Pro are Apple's trademarks.
+Not connected with Apple. macOS and Metal are Apple's trademarks.

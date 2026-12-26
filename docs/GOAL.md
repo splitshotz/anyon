@@ -5,7 +5,7 @@ simple, low-friction interface, with near-universal compatibility, full graphics
 Priorities, in order:
 1. Real-time Metal translation and performance.
 2. MODERN apps and games work; aim for nearly everything, as Proton does for Steam.
-3. Third-party apps first (Logic and Safari are not headline features).
+3. Third-party apps and games only.
 4. Our own open-source fork.
 5. Seamless: an app feels like any other Linux program, and people can forget it was made for a Mac.
 

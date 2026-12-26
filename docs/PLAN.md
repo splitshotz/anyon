@@ -3,7 +3,7 @@
 Open-source project. Started 25 December 2026. Like Proton, but for macOS software.
 
 ## Decisions
-1. Third-party apps and games first. Apple's own apps (Logic Pro, Safari) are not headline features.
+1. Third-party apps and games only.
 2. Fast, real-time Metal translation and **modern** apps and games are the top priority. Aim to make nearly everything run.
 3. Target: normal desktop Linux PCs (x86-64).
 4. We keep our own open-source fork of Darling. Darling is welcome to take our fixes.
@@ -33,7 +33,7 @@ Long-term yardstick: Proton, where about 90% of Windows games launch and roughly
 6. **Professional audio and demanding games.**
 
 ## Rules
-- Never bundle, download or advertise Apple's own apps, or copy files out of macOS.
+- Never bundle or download software that belongs to macOS, or copy files out of macOS.
 - Clean-room only: no disassembly of Apple code, no leaked source.
 - Never bypass copy protection.
 - App-specific workarounds go in profiles, not the engine.
