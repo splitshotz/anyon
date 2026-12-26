@@ -1,0 +1,12 @@
+[package]
+name = "anyon"
+version = "0.1.0"
+edition = "2021"
+description = "Run Mac apps and games on Linux"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+anyhow = "1"
+plist = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

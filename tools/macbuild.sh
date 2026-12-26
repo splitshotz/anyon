@@ -1,0 +1,5 @@
+#!/bin/bash
+# macbuild.sh file.{c,m} [extra ld flags]: cross-build a small Mac program -> ~/.local/share/anyon/tests/<name>
+A=~/.local/share/anyon; P=$(cd "$(dirname "$0")/.."; pwd); R=$(ls -d $A/engines/2* | tail -1)/libexec/darling
+SDK=$P/engine/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk; n=$(basename "$1"); o=$A/tests/${n%.*}; mkdir -p $A/tests; s=$1; shift
+clang -target x86_64-apple-macos11 -isysroot $SDK -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w -O1 -fblocks -c "$s" -o $o.o && ld64.lld -arch x86_64 -platform_version macos 11.0 26.0 -syslibroot $R -o $o $o.o -lSystem -lobjc -framework Foundation -framework CoreFoundation "$@" -adhoc_codesign && echo $o
