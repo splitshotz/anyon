@@ -1,22 +1,110 @@
 # Anyon
 Runs Mac apps and games on Linux, the way Proton runs Windows games. Drop in a `.dmg`, `.zip` or `.app` and click it.
 
-**Early development.** Several apps start and draw, but none has been used at length, and no big Metal game runs yet.
+**Early development.** Several apps and games start and draw, but none has been used or played at length.
 
 Anyon is a window and an app manager on top of a modified [Darling](https://github.com/darlinghq/darling), which
 translates macOS system calls and frameworks. Metal is translated to Vulkan. No Apple software is included or downloaded.
 
-## What works
-Tested on one PC: CachyOS, Hyprland, RTX 4060. "Draws" means it opened and showed the right picture, nothing more.
+<!-- progress: written by tools/progress.py from progress/status.json -->
+## Progress
+[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that draw](progress/badge-apps.svg)](#tested-apps) ![macOS functions provided](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)
 
-| Draws | Does not work yet |
-|---|---|
-| LÖVE, Obsidian, VS Code, Zed, Godot, Transmission, Rectangle, Audacity (up to its plugin dialog) | Stats (no window), IINA (needs JavaScriptCore) |
-| osu! lazer, Taisei, Ruffle | Factorio demo, GZDoom, Veloren, GravityMark, Unity games |
+[![progress map](progress/progress.svg)](progress/progress.svg)
 
-- Apps made only for Apple silicon do not run. Intel and universal apps do.
-- VS Code and Obsidian were only tested with Chromium's own sandbox off.
-- Details: [METAL.md](METAL.md), [KNOWN-ISSUES.md](KNOWN-ISSUES.md). Plan: [PLAN.md](PLAN.md).
+Measured 2026-12-25. What the numbers mean:
+- **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.
+- **Apps that draw**: the app opened and showed the right picture. It was not used at length.
+- **macOS functions**: of the public system functions and classes that 26 real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.
+- **Game shaders**: of 638 Metal shaders recorded from real programs, those our compiler accepts whole. A few are fragments that no compiler would accept.
+
+### Roadmap
+
+**Foundation**: 3 of 6
+
+- [x] Engine built from our own source
+- [x] Manager: install, isolate, start and stop apps
+- [x] Window: drop in an app and click it
+- [ ] Checked on a real desktop, X11 and Wayland
+- [ ] Runs on Ubuntu, Fedora, Arch and SteamOS
+- [ ] First release to download
+
+**Modern apps**: 2 of 6
+
+- [x] Electron apps open
+- [x] Electron apps draw on the GPU
+- [ ] SwiftUI apps open
+- [ ] Web views (WebKit, JavaScriptCore)
+- [ ] Chromium's sandbox works
+- [ ] 50 of the 100 most popular Intel apps open
+
+**Metal games**: 3 of 11
+
+- [x] Metal draws through Vulkan
+- [x] 95% of shaders recorded from real programs compile
+- [x] A commercial Metal game reaches its menu
+- [ ] A Metal game played through a level
+- [ ] Unity games
+- [ ] Unreal games
+- [ ] No stutter on first use of an effect
+- [ ] Bindless resources and the Metal 3 family
+- [ ] MetalFX upscaling
+- [ ] Mesh shaders and ray tracing
+- [ ] 70% of the frame rate of the Linux or Proton version
+
+**Apple silicon apps**: 0 of 3
+
+- [ ] Translator for Apple silicon code shipped
+- [ ] Translated code kept between starts
+- [ ] One Apple-silicon-only game playable
+
+**Daily use**: 1 of 4
+
+- [x] App menu entries and icons
+- [ ] Sound checked in real apps
+- [ ] Clipboard, drag and drop, file dialogs
+- [ ] Native Wayland and sharp scaling
+
+**Professional audio**: 0 of 3
+
+- [ ] Audio input
+- [ ] Low latency
+- [ ] Plug-ins
+
+### Tested apps
+| App | State | Notes |
+|---|---|---|
+| LÖVE | Draws |  |
+| Obsidian | Draws | Chromium sandbox off |
+| VS Code | Draws | Chromium sandbox off |
+| Zed | Draws |  |
+| Godot | Draws |  |
+| Transmission | Draws |  |
+| Rectangle | Draws |  |
+| Audacity | Draws | up to its plugin dialog |
+| osu! lazer | Draws | first-run screen |
+| Taisei | Draws | story scene |
+| Ruffle | Draws | no Flash file tried |
+| Factorio demo | Partly | main menu works, the scene behind it is black |
+| Dolphin | Draws | its window, no game tried |
+| PCSX2 | Draws | its window, no game tried |
+| DuckStation | Draws | its window, no game tried |
+| Cemu | Draws | its window, no game tried |
+| Thrive | Partly | scene draws, with an error box |
+| GZDoom | Partly | start screen draws |
+| YARG (Unity 6) | Partly | only its status bar draws |
+| GravityMark | Partly | opens, then an initialisation error |
+| Stats | Not yet | no window |
+| IINA | Not yet | needs JavaScriptCore |
+| Veloren | Not yet | crashes at start |
+| Jumpy | Not yet | one unsupported shader construct |
+| Daggerfall Unity | Not yet | missing library function |
+| RetroArch | Not yet | stops at start |
+| Blender | Not yet | crashes at start |
+<!-- /progress -->
+
+More: [METAL.md](METAL.md), [KNOWN-ISSUES.md](KNOWN-ISSUES.md), [PLAN.md](PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
+Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 
 ## Layout
 | Path | What |
@@ -26,6 +114,7 @@ Tested on one PC: CachyOS, Hyprland, RTX 4060. "Draws" means it opened and showe
 | `patches/` | Our changes to Darling and its parts, with the exact versions they apply to |
 | `tools/` | Build, test and screenshot scripts |
 | `tests/` | Mac test programs and shaders |
+| `progress/` | The numbers and pictures above |
 
 ## Building
 There is no release or one-step build yet. `tools/engine.sh get` downloads Darling (several GB) and applies the patches;

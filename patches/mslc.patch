@@ -1,3 +1,31 @@
+diff --git a/include/mslc/mslc.h b/include/mslc/mslc.h
+index a30b0189a4abef6bf937c0238fb38e97375c031a..ee2c98396a0de3fa4e108147e87f2cef44ef7987 100644
+--- a/include/mslc/mslc.h
++++ b/include/mslc/mslc.h
+@@ -101,6 +101,23 @@ typedef struct {
+ 	 * function's texture parameter or an argument buffer member, or more counts than fit, is an error. A
+ 	 * linkage object (mslc_compile_library) has no reflection, so the option is of no use there. */
+ 	uint32_t storageMipCounts;
++
++	/* The values of function constants that are known when the source is compiled: constantIndexes holds the n of
++	 * each [[function_constant(n)]] and constantValues its value, an integer or a bool. Only [[color(c)]] reads
++	 * them, since a colour output's place is fixed in the module. Without the value of a constant such an index
++	 * is computed from, the output gets a free place and the module is not to be run: the entry point's
++	 * "function_constants" lists the constant with "compile_time": true, and the host translates the source again
++	 * once it knows the value. Every other use of a function constant is a specialization constant either way. */
++	const uint32_t* constantIndexes;
++	const int64_t* constantValues;
++	size_t constantCount;
++
++	/* Non-zero leaves out the entry points that mslc cannot translate, when it can translate others, instead of
++	 * failing the source: a host then has a library in which only those functions cannot be made. The reflection
++	 * lists them in "unusable_functions": [{ "name", "reason" }], next to "entry_points". What stops the source
++	 * outside the bodies of functions still fails it, and so does a source all of whose entry points are left out,
++	 * with the first diagnostic. A source that is not valid Metal can be accepted in part. */
++	uint32_t skipUnsupported;
+ } MslcOptions;
+ 
+ /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/sources.cmake b/sources.cmake
 index cf2359b9dd13250798fe396aacefdca7b6d38827..5c481f22cd539957c3e0d6876df9484829c1b2f7 100644
 --- a/sources.cmake
@@ -10,8 +38,101 @@ index cf2359b9dd13250798fe396aacefdca7b6d38827..5c481f22cd539957c3e0d6876df94848
  	${CMAKE_CURRENT_LIST_DIR}/src/pixel_types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/simdgroup_matrix.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_calls.cpp
+diff --git a/src/ast.h b/src/ast.h
+index 52a904a7b45d33863ee43a77d1b452dde08ad470..d5851dd3e5a1a9e986d31d9b06d87213bc86da28 100644
+--- a/src/ast.h
++++ b/src/ast.h
+@@ -333,6 +333,8 @@ struct ParameterAttributes {
+ 
+ 	// [[color(n)]]: framebuffer fetch of colour attachment n
+ 	std::optional<uint32_t> colorIndex;
++	// The function constants that n is computed from.
++	std::vector<std::string> colorConstants;
+ };
+ 
+ struct Expression;
+@@ -378,6 +380,13 @@ struct Parameter {
+ 			&& type.addressSpace == AddressSpace::Device;
+ 	}
+ 
++	// "threadgroup S& r", not to an array or an atomic: it names the caller's threadgroup variable itself, so the
++	// function is specialised on that variable, as for a threadgroup array.
++	bool isThreadgroupReference() const {
++		return isReference && !type.isPointer && !type.arrayLength && !type.isAtomic
++			&& type.resource == ResourceKind::None && type.addressSpace == AddressSpace::Threadgroup;
++	}
++
+ 	// "device array<T, N>& r" or the threadgroup one: the callee reaches the caller's array where it is, with no
+ 	// copy in or out. A constant one is passed by value, as any constant reference.
+ 	bool isMemoryArrayReference() const {
+@@ -754,6 +763,10 @@ struct FieldAttributes {
+ 
+ 	// [[color(n)]]: the field is colour attachment n of a fragment output.
+ 	std::optional<uint32_t> colorIndex;
++	// The function constants that n is computed from, and whether the value of one is not known, which leaves
++	// colorIndex 0 without a meaning.
++	std::vector<std::string> colorConstants;
++	bool colorUnknown = false;
+ 	// [[index(n)]]: dual-source blending output index (0 or 1) paired with [[color(m)]].
+ 	std::optional<uint32_t> blendIndex;
+ 	// [[function_constant(c)]] on a colour output: the program-scope constant c says whether the output is
+@@ -1114,6 +1127,15 @@ struct FunctionDecl {
+ 	// [[required_threads_per_threadgroup(x, y, z)]] on a kernel: its workgroup size, whatever the options say.
+ 	std::optional<std::array<uint32_t, 3>> requiredThreads;
+ 
++	// With skipUnsupported: why the body, which is empty here, could not be read, and the token it stopped at.
++	std::string unsupported;
++	size_t unsupportedAt = 0;
++	void requireSupported() const {
++		if (!unsupported.empty()) {
++			throw CompileError(unsupported);
++		}
++	}
++
+ 	// The name a host sees: the OpEntryPoint's and the reflection's.
+ 	const std::string& apiName() const { return hostName ? *hostName : name; }
+ 	// Why this entry point's struct-of-resources parameters could not be flattened; thrown only if it is emitted.
+diff --git a/src/main.cpp b/src/main.cpp
+index 010dfb12df16379a1198cadaf585c30db3a4c73d..758891333673d8aa1e6df38f6aaf8453ad390db4 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -77,6 +77,9 @@ namespace {
+ 			"                        specialization constants (for non-uniform dispatches)\n"
+ 			"      --storage-mip-counts  get_num_mip_levels() on a write or read_write texture reads a\n"
+ 			"                        push constant named by the reflection, not 1\n"
++			"      --constant <n> <value>  the value of [[function_constant(n)]] where the module has to\n"
++			"                        hold it: in the index of [[color(c)]] (repeatable)\n"
++			"      --skip-unsupported  leave out entry points that cannot be translated, if others can\n"
+ 			"  -V, --validate        run spirv-val on the result\n"
+ 			"  -I <dir>              also search <dir> for a quoted #include (repeatable)\n"
+ 			"  -D <name>[=<value>]   define a macro before the source (repeatable); a name alone is 1\n"
+@@ -123,6 +126,8 @@ int main(int argc, char** argv) {
+ 	bool stageGiven = false;
+ 	bool localSizeGiven = false;
+ 	std::vector<std::string> includeDirs;
++	std::vector<uint32_t> constantIndexes;
++	std::vector<int64_t> constantValues;
+ 	std::vector<std::string> macroNames;
+ 	std::vector<std::string> macroValues;
+ 
+@@ -152,6 +157,15 @@ int main(int argc, char** argv) {
+ 			localSizeGiven = true;
+ 		} else if (argument == "--mask-grid-size") {
+ 			options.maskGridSize = 1;
++		} else if (argument == "--constant") {
++			if (i + 2 >= argc) { usage(); return 2; }
++			constantIndexes.push_back(static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10)));
++			constantValues.push_back(std::strtoll(argv[++i], nullptr, 10));
++			options.constantIndexes = constantIndexes.data();
++			options.constantValues = constantValues.data();
++			options.constantCount = constantIndexes.size();
++		} else if (argument == "--skip-unsupported") {
++			options.skipUnsupported = 1;
+ 		} else if (argument == "--storage-mip-counts") {
+ 			options.storageMipCounts = 1;
+ 		} else if (argument == "--compile-library") {
 diff --git a/src/mslc.cpp b/src/mslc.cpp
-index fca2d5714742b3e2485f53977c0b12edbf85c437..edd4e9c6f9a813a9b0482324becd5c77f96a160b 100644
+index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009b64758c1 100644
 --- a/src/mslc.cpp
 +++ b/src/mslc.cpp
 @@ -2,6 +2,7 @@
@@ -22,14 +143,589 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..edd4e9c6f9a813a9b0482324becd5c77
  #include "preprocessor.h"
  #include "sema.h"
  #include "simdgroup_matrix.h"
-@@ -86,6 +87,7 @@ namespace {
+@@ -11,7 +12,9 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <exception>
++#include <map>
+ #include <new>
++#include <set>
+ #include <string>
+ #include <vector>
+ 
+@@ -44,9 +47,18 @@ namespace {
+ 
+ 	enum class ArtifactKind { VulkanExecutable, LinkageObject };
+ 
++	// The entry points to translate, by the name a host sees: all but the skipped ones, or one alone.
++	struct Selection {
++		std::set<std::string> skipped;
++		std::string only;
++		std::vector<std::string> names;  // set: what the source has, before the selection
++	};
++
+ 	void compileWith(const char* source, size_t sourceLength, const MslcOptions& effective,
+ 		ArtifactKind kind, const std::vector<mslc::ClassInstanceSeed>& seeds, std::vector<uint8_t>& module,
+-		std::string& reflection) {
++		std::string& reflection, Selection& selection) {
++		const mslc::Parser::KeepUnsupportedBodies keep(effective.skipUnsupported != 0
++			&& kind == ArtifactKind::VulkanExecutable);
+ 		mslc::PreprocessOptions preprocessOptions;
+ 		if (effective.sourcePath) {
+ 			preprocessOptions.sourcePath = effective.sourcePath;
+@@ -77,6 +89,16 @@ namespace {
+ 		mslc::addSimdgroupMatrixLibrary(preprocessed);
+ 		mslc::Parser parser(preprocessed.tokens);
+ 		parser.setSeeds(seeds);
++		if (effective.constantCount > 0) {
++			if (!effective.constantIndexes || !effective.constantValues) {
++				throw mslc::CompileError("constantCount is nonzero but constantIndexes or constantValues is NULL");
++			}
++			std::map<uint32_t, int64_t> constants;
++			for (size_t i = 0; i < effective.constantCount; ++i) {
++				constants[effective.constantIndexes[i]] = effective.constantValues[i];
++			}
++			parser.setConstants(std::move(constants));
++		}
+ 		// Not const: the emitter adds the closure types of lambdas to it.
+ 		mslc::TranslationUnit unit = [&]() {
+ 			try {
+@@ -86,6 +108,15 @@ namespace {
  					+ error.what());
  			}
  		}();
++		const auto locate = [&](mslc::FunctionDecl& function) {
++			if (!function.unsupported.empty()) {
++				function.unsupported = mslc::describeOrigin(preprocessed, function.unsupportedAt) + ": "
++					+ function.unsupported;
++			}
++		};
++		std::for_each(unit.functions.begin(), unit.functions.end(), locate);
++		std::for_each(unit.helpers.begin(), unit.helpers.end(), locate);
 +		mslc::unpackResourceStructs(unit);
  		mslc::expandResourceParameters(unit);
  
  		mslc::spirv::Builder builder;
+@@ -144,8 +175,19 @@ namespace {
+ 			module.clear();
+ 			return;
+ 		}
+-		const auto entryPoints = object && !hasEntryPoint ? std::vector<const mslc::FunctionDecl*>()
++		auto entryPoints = object && !hasEntryPoint ? std::vector<const mslc::FunctionDecl*>()
+ 			: mslc::selectEntryPoints(unit, stageFromApi(effective.stage));
++		selection.names.clear();
++		for (const mslc::FunctionDecl* entry: entryPoints) {
++			selection.names.push_back(entry->apiName());
++		}
++		entryPoints.erase(std::remove_if(entryPoints.begin(), entryPoints.end(), [&](const mslc::FunctionDecl* entry) {
++			return selection.skipped.count(entry->apiName()) > 0
++				|| (!selection.only.empty() && entry->apiName() != selection.only);
++		}), entryPoints.end());
++		for (const mslc::FunctionDecl* entry: entryPoints) {
++			entry->requireSupported();
++		}
+ 		mslc::ModuleOptions moduleOptions;
+ 		moduleOptions.localSizeX = effective.localSizeX ? effective.localSizeX : 1;
+ 		moduleOptions.localSizeY = effective.localSizeY ? effective.localSizeY : 1;
+@@ -167,13 +209,13 @@ namespace {
+ 	// A function template's instance can name an instance of a class template that nothing made before (see
+ 	// NeedClassInstance): the file is compiled again with that instance made up front. Each round adds one,
+ 	// and a repeat is an error, so the rounds end; one asked for again by an earlier function template is made earlier.
+-	void compile(const char* source, size_t sourceLength, const MslcOptions& effective,
+-		ArtifactKind kind, std::vector<uint8_t>& module, std::string& reflection) {
++	void compileSelection(const char* source, size_t sourceLength, const MslcOptions& effective,
++		ArtifactKind kind, std::vector<uint8_t>& module, std::string& reflection, Selection& selection) {
+ 		constexpr size_t kMaxSeedRounds = 64;
+ 		std::vector<mslc::ClassInstanceSeed> seeds;
+ 		for (;;) {
+ 			try {
+-				compileWith(source, sourceLength, effective, kind, seeds, module, reflection);
++				compileWith(source, sourceLength, effective, kind, seeds, module, reflection, selection);
+ 				return;
+ 			} catch (const mslc::NeedClassInstance& need) {
+ 				if (seeds.size() >= kMaxSeedRounds) {
+@@ -196,6 +238,58 @@ namespace {
+ 		}
+ 	}
+ 
++	std::string asWritten(std::string message);
++
++	std::string quoted(const std::string& text) {
++		std::string json = "\"";
++		for (const char c: text) {
++			if (c == '"' || c == '\\') {
++				json += '\\';
++			}
++			if (static_cast<unsigned char>(c) < 0x20) {
++				json += ' ';
++			} else {
++				json += c;
++			}
++		}
++		return json + "\"";
++	}
++
++	void compile(const char* source, size_t sourceLength, const MslcOptions& effective,
++		ArtifactKind kind, std::vector<uint8_t>& module, std::string& reflection) {
++		Selection all;
++		try {
++			compileSelection(source, sourceLength, effective, kind, module, reflection, all);
++			return;
++		} catch (const mslc::CompileError&) {
++			if (!effective.skipUnsupported || kind != ArtifactKind::VulkanExecutable || all.names.size() < 2) {
++				throw;
++			}
++			// Each entry point alone, to learn which ones fail, and then the others together.
++			Selection rest;
++			std::string unusable;
++			for (const std::string& name: all.names) {
++				Selection one;
++				one.only = name;
++				std::vector<uint8_t> scratch;
++				std::string ignored;
++				try {
++					compileSelection(source, sourceLength, effective, kind, scratch, ignored, one);
++				} catch (const mslc::CompileError& error) {
++					rest.skipped.insert(name);
++					unusable += std::string(unusable.empty() ? "" : ",") + "\n\t\t{ \"name\": " + quoted(name)
++						+ ", \"reason\": " + quoted(asWritten(error.what())) + " }";
++				}
++			}
++			if (rest.skipped.empty() || rest.skipped.size() >= all.names.size()) {
++				throw;
++			}
++			compileSelection(source, sourceLength, effective, kind, module, reflection, rest);
++			const size_t open = reflection.find('{');
++			reflection.insert(open + 1, "\n\t\"unusable_functions\": [" + unusable + "\n\t],");
++		}
++	}
++
+ #ifdef MSLC_LIBRARY_ALLOCATION_TEST
+ 	thread_local int libraryFailAllocation = 0;
+ #endif
+@@ -291,6 +385,10 @@ void mslc_default_options(MslcOptions* options) {
+ 	options->macroCount = 0;
+ 	options->maskGridSize = 0;
+ 	options->storageMipCounts = 0;
++	options->constantIndexes = nullptr;
++	options->constantValues = nullptr;
++	options->constantCount = 0;
++	options->skipUnsupported = 0;
+ }
+ 
+ int mslc_translate(const char* source, size_t sourceLength, const MslcOptions* options,
+diff --git a/src/parser.h b/src/parser.h
+index 75c6f9a9bdd7a1b44f7d74221a821cd9cf0040b2..cf2c2e9d13f3dd325812bc867189fdf675cd231a 100644
+--- a/src/parser.h
++++ b/src/parser.h
+@@ -175,6 +175,17 @@ class Parser {
+ 	std::map<std::string, ConstantInt> _constantInts;
+ 	// The file-scope constants that are or read a function constant, with the resource index each gives.
+ 	std::map<std::string, std::optional<FunctionConstantIndex>> _constantIndexes;
++	// The values given for function constants, by index, and what is known of each file-scope constant that is or
++	// reads one: the function constants it reads, and its value when all of theirs are known.
++	std::map<uint32_t, int64_t> _givenConstants;
++	struct SpecializedConstant {
++		std::set<std::string> reads;
++		std::optional<ConstantInt> value;
++	};
++	std::map<std::string, SpecializedConstant> _specializedConstants;
++	void recordSpecializedConstant(const VariableDeclaration& global);
++	void collectFunctionConstants(const Expression& expression, std::set<std::string>& reads) const;
++	std::optional<int64_t> evaluateSpecialized(const Expression& expression, bool attribute);
+ 	// The alignas of each file-scope variable declared with one, by qualified name.
+ 	std::map<std::string, uint32_t> _globalAlignments;
+ 	// A const or constexpr one-dimensional array of integers whose elements all folded, so a
+@@ -286,6 +297,19 @@ public:
+ 	// Class template instances to make before the first declaration that can see their class template and
+ 	// argument types, in order (an argument may be an earlier seed).
+ 	void setSeeds(std::vector<ClassInstanceSeed> seeds);
++	// While one lives on this thread, a function whose body cannot be read is kept with the reason
++	// (FunctionDecl.unsupported) instead of failing the source. For every parser, since templates are read by their own.
++	struct KeepUnsupportedBodies {
++		explicit KeepUnsupportedBodies(bool keep): _before(active) { active = keep; }
++		~KeepUnsupportedBodies() { active = _before; }
++		KeepUnsupportedBodies(const KeepUnsupportedBodies&) = delete;
++		KeepUnsupportedBodies& operator=(const KeepUnsupportedBodies&) = delete;
++		static thread_local bool active;
++	private:
++		bool _before;
++	};
++	void parseFunctionBody(FunctionDecl& decl);
++	void setConstants(std::map<uint32_t, int64_t> values) { _givenConstants = std::move(values); }
+ 
+ 	// Index of the token the parser is at, which is the one a failure is about.
+ 	size_t position() const { return _position; }
+@@ -419,6 +443,8 @@ private:
+ 		std::set<std::string> memberTemplateNames;
+ 		std::map<std::string, size_t> seedKeys;
+ 		std::map<std::string, std::optional<FunctionConstantIndex>> constantIndexes;
++		std::map<uint32_t, int64_t> givenConstants;
++		std::map<std::string, SpecializedConstant> specializedConstants;
+ 		bool typeNamedCoherent = false;
+ 		std::map<std::string, std::shared_ptr<NamedConstant>> constantValues;
+ 		std::vector<std::shared_ptr<const FunctionDecl>> helpers;
+diff --git a/src/parser/core.cpp b/src/parser/core.cpp
+index 4e24aaa13317563754a188c5d164eeed4a846812..13a7820f280c4b4f108e6fa942b5b3cd36161cbd 100644
+--- a/src/parser/core.cpp
++++ b/src/parser/core.cpp
+@@ -1166,6 +1166,8 @@ std::shared_ptr<const Parser::Names> Parser::captureNames() const {
+ 	names->memberTemplateNames = _memberTemplateNames;
+ 	names->seedKeys = _seedKeys;
+ 	names->constantIndexes = _constantIndexes;
++	names->givenConstants = _givenConstants;
++	names->specializedConstants = _specializedConstants;
+ 	names->typeNamedCoherent = _typeNamedCoherent;
+ 	names->constantValues = _constantValues;
+ 	names->helpers = _carriedHelpers;
+@@ -1221,6 +1223,8 @@ void Parser::restoreNames(const Names& names) {
+ 	_memberTemplateNames = names.memberTemplateNames;
+ 	_seedKeys = names.seedKeys;
+ 	_constantIndexes = names.constantIndexes;
++	_givenConstants = names.givenConstants;
++	_specializedConstants = names.specializedConstants;
+ 	_typeNamedCoherent = names.typeNamedCoherent;
+ 	_constantValues = names.constantValues;
+ 	_carriedHelpers = names.helpers;
+diff --git a/src/parser/declarations.cpp b/src/parser/declarations.cpp
+index d376edd081ab2c3ec163c72d27baf9e5192a7659..1051b8d6e5356f3d5578bd55a14ed229e1c523fa 100644
+--- a/src/parser/declarations.cpp
++++ b/src/parser/declarations.cpp
+@@ -449,7 +449,7 @@ bool Parser::tryParseHelperFunction() {
+ 	}
+ 
+ 	_bodyOrder = decl.order;
+-	decl.body = parseCompoundStatement(true);
++	parseFunctionBody(decl);
+ 	_unit.helpers.push_back(std::move(decl));
+ 	return true;
+ }
+@@ -582,7 +582,7 @@ VariableDeclaration Parser::parseGlobalDeclarator(VariableDeclaration declaratio
+ 			throw CompileError("a function constant of bfloat is not lowered");
+ 		}
+ 		if (type.isPointer || type.isPacked || type.isMatrix() || !type.namedType.empty()
+-			|| !type.enumName.empty() || type.resource != ResourceKind::None || type.isAtomic
++			|| _unit.scopedEnums.count(type.enumName) || type.resource != ResourceKind::None || type.isAtomic
+ 			|| type.scalar == ScalarKind::Void || type.scalar == ScalarKind::Double) {
+ 			throw CompileError(what + " has the type " + typeName(type) + ", and mslc lowers scalar and vector "
+ 				"function constants only, none of them packed");
+diff --git a/src/parser/enums_constants.cpp b/src/parser/enums_constants.cpp
+index b057cba330d19bc54881b62b74ab61a90214231e..2fe3ea1d0810ed7b3fa076122f00079a3b23e062 100644
+--- a/src/parser/enums_constants.cpp
++++ b/src/parser/enums_constants.cpp
+@@ -31,9 +31,9 @@ std::string Parser::parseEnumDeclaration(bool& hadBody, const std::string& scope
+ 	ScalarKind fixedUnderlying = ScalarKind::Int;
+ 	const bool fixed = scoped || at(TokenKind::Colon);
+ 	if (at(TokenKind::Colon)) {
+-		// (Nothing tells one anonymous enum from another, or from one without a fixed type.)
++		// An anonymous one gets a tag that no source can spell, so it is a type of its own as a named one is.
+ 		if (tag.empty()) {
+-			throw CompileError("an anonymous enum with a fixed underlying type is not supported");
++			tag = kUnnamedEnum + std::to_string(keyword) + ">";
+ 		}
+ 		advance();
+ 		Type fixed;
+diff --git a/src/parser/expr_primary.cpp b/src/parser/expr_primary.cpp
+index 50bf6c02b6850fe3dbc7c3f4997a3e19547ca624..8f33a73ba6dc5ac5dc3c49f6457c7207d3cb16ba 100644
+--- a/src/parser/expr_primary.cpp
++++ b/src/parser/expr_primary.cpp
+@@ -712,6 +712,22 @@ ExpressionPtr Parser::parsePrimary() {
+ 			return list;
+ 		}
+ 
++		// S({a, b}), for a struct with no constructor of its own: the list makes the S that the copy or move
++		// constructor takes, so it is S{a, b} (SPIRV-Cross writes its array constants so).
++		if (const StructDecl* decl = !tagHidden && (fileScoped || !isLocal(resolved)) ? _unit.findStruct(braced) : nullptr;
++			decl && !decl->pixel && !_constructors.count(braced) && lookahead(spelledTokens).kind == TokenKind::LParen
++			&& lookahead(spelledTokens + 1).kind == TokenKind::LBrace) {
++			consumeName();
++			advance();
++			ExpressionPtr list = parseInitializerList();
++			expect(TokenKind::RParen, "after the braced list that a struct is made from");
++			Type type;
++			type.namedType = braced;
++			list->constructType = type;
++			list->namesConcreteStruct = resolved.rfind("<template ", 0) != 0;
++			return list;
++		}
++
+ 		// P(v), P() and T(v), where the name is a typedef or a template parameter of a pixel data type.
+ 		if (const StructDecl* decl = !tagHidden && (fileScoped || !isLocal(resolved)) ? _unit.findStruct(braced) : nullptr;
+ 			decl && decl->pixel && lookahead(spelledTokens).kind == TokenKind::LParen) {
+diff --git a/src/parser/functions.cpp b/src/parser/functions.cpp
+index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..72f61dcd13229bbe02526d1ab8a7d8136c748da9 100644
+--- a/src/parser/functions.cpp
++++ b/src/parser/functions.cpp
+@@ -105,7 +105,11 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+ 	// An entry point's texture or sampler parameter is taken by value only (Apple: "type 'texture2d<float> &' is
+ 	// not valid for attribute 'texture'").
+ 	if (at(TokenKind::Ampersand) && param.type.resource != ResourceKind::None) {
+-		if (helperName.empty() || param.type.addressSpace != AddressSpace::Thread || param.type.isPointer) {
++		// An array of them in an argument buffer is in the constant address space.
++		const bool constantArray = param.type.isStdArray && param.type.arrayLength
++			&& param.type.addressSpace == AddressSpace::Constant;
++		if (helperName.empty() || (param.type.addressSpace != AddressSpace::Thread && !constantArray)
++			|| param.type.isPointer) {
+ 			throw CompileError("a reference to " + typeName(param.type) + " is not valid; a texture or "
+ 				"sampler parameter is taken by value" + std::string(helperName.empty() ? "" : " or by a thread reference"));
+ 		}
+@@ -242,7 +246,8 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+ 		if (!pending && param.type.addressSpace != AddressSpace::None && !constantReference && !bufferPointer
+ 			&& !deviceReference
+ 			&& !((param.isReference || threadPointer) && param.type.addressSpace == AddressSpace::Thread)
+-			&& !threadPointer && !isResourcePointer(param.type) && !param.isMemoryArrayReference()) {
++			&& !threadPointer && !isResourcePointer(param.type) && !param.isMemoryArrayReference()
++			&& !param.isThreadgroupReference()) {
+ 			throw CompileError(what + "is in the " + addressSpaceName(param.type.addressSpace)
+ 				+ " address space, which a helper function does not take yet");
+ 		}
+@@ -273,6 +278,20 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+ 			"yet; mslc takes a texture or sampler by value");
+ 	}
+ 
++	// "device T const& s" with "typedef uint T[1];" (naga's arrays of a length known at run time) is "device const
++	// uint (&s)[1]": the buffer, indexed from its first element.
++	if (param.isReference && param.type.arrayLength && !param.type.isStdArray && !param.type.isPointer
++		&& param.type.innerArrayLengths.empty() && param.type.resource == ResourceKind::None
++		&& (param.type.addressSpace == AddressSpace::Device || param.type.addressSpace == AddressSpace::Constant)) {
++		referenced = param.type;
++		param.referencedLength = *param.type.arrayLength;
++		param.type.arrayLength.reset();
++		param.type.isPointer = true;
++		if (!_blocks.empty() && !unnamed) {
++			_blocks.back().arrayReferences.insert(param.name);
++		}
++	}
++
+ 	// A named "float4[4] v", also through an alias, would be bound as one element and indexed by component.
+ 	if (!unnamed && param.type.arrayLength && param.type.resource == ResourceKind::None) {
+ 		throw CompileError("parameter \"" + param.name + "\" of an entry point has an array type, which is not "
+@@ -307,7 +326,7 @@ Parameter Parser::parseParameter(const std::string& helperName, bool allowUnname
+ 		param.attributes = parseParameterAttributes();
+ 	}
+ 
+-	recordObjectType(param.name, arrayReference ? referenced : param.type);
++	recordObjectType(param.name, param.referencedLength ? referenced : param.type);
+ 	if (param.isReference && !_blocks.empty()) {
+ 		_blocks.back().references.insert(param.name);
+ 	}
+@@ -506,6 +525,14 @@ ParameterAttributes Parser::parseParameterAttributes() {
+ 				throw CompileError("[[color]] needs an index");
+ 			}
+ 			attributes.colorIndex = argument;
++			for (size_t at = 0, end = 0; at < identifier.size(); at = end + 1) {
++				end = std::min(identifier.find(' ', at), identifier.size());
++				const std::string constant = identifier.substr(at, end - at);
++				if (constant == "?") {
++					continue;
++				}
++				attributes.colorConstants.push_back(constant);
++			}
+ 		} else if (name == "grid_origin" || name == "grid_size") {
+ 			throw CompileError("[[" + name + "]] reads the region set with setStageInRegion:, which is not passed to "
+ 				"mslc's modules yet");
+@@ -605,6 +632,15 @@ FieldAttributes Parser::parseFieldAttributes() {
+ 				throw CompileError("[[color]] needs an index");
+ 			}
+ 			attributes.colorIndex = argument;
++			for (size_t at = 0, end = 0; at < identifier.size(); at = end + 1) {
++				end = std::min(identifier.find(' ', at), identifier.size());
++				const std::string constant = identifier.substr(at, end - at);
++				if (constant == "?") {
++					attributes.colorUnknown = true;
++				} else {
++					attributes.colorConstants.push_back(constant);
++				}
++			}
+ 		} else if (name == "index") {
+ 			if (!argument) {
+ 				throw CompileError("[[index]] needs an index");
+@@ -757,12 +793,39 @@ void Parser::parseAttributeList(std::set<std::string>& seen, const std::function
+ 				const bool resource = name == "buffer" || name == "texture" || name == "sampler";
+ 				const bool location = name == "color";
+ 				std::optional<FunctionConstantIndex> fromConstant;
+-				if ((resource && constantIndex) || location) {
++				const size_t start = _position;
++				std::set<std::string> reads;
++				if (location) {
++					// Nothing is folded here that parseConstantIndex takes; it reports what is not an expression too.
++					try {
++						const ExpressionPtr expression = parseAssignment();
++						collectFunctionConstants(*expression, reads);
++						if (!reads.empty()) {
++							const std::optional<int64_t> value = evaluateSpecialized(*expression, true);
++							if (value && (*value < 0 || *value > UINT32_MAX)) {
++								throw CompileError("[[color]] has the index " + std::to_string(*value));
++							}
++							argument = static_cast<uint32_t>(value.value_or(0));
++							// A name for each constant, and a mark when the index is not known.
++							for (const std::string& read: reads) {
++								identifier += (identifier.empty() ? "" : " ") + read;
++							}
++							identifier += value ? "" : " ?";
++						}
++					} catch (const CompileError&) {
++						if (!reads.empty()) {
++							throw;
++						}
++					}
++				} else if (resource && constantIndex) {
+ 					fromConstant = parseFunctionConstantIndex(name);
+ 				}
+-				if (fromConstant) {
++				if (!reads.empty()) {
++					// argument is set
++				} else if (fromConstant) {
+ 					*constantIndex = fromConstant;
+ 				} else {
++					_position = start;
+ 					argument = static_cast<uint32_t>(parseConstantIndex("attribute \"" + name + "\"", true));
+ 				}
+ 			}
+@@ -847,7 +910,7 @@ std::string Parser::parseAttributeString(const std::string& attribute) {
+ 
+ // The argument of [[buffer]], [[texture]] or [[sampler]] that reads a function constant: an integer one, or
+ // a constant initialised as such a constant plus or minus an integer literal, over any number of steps. Nothing,
+-// with the position unmoved, when the argument folds or reads none. [[color]] refuses one.
++// with the position unmoved, when the argument folds or reads none.
+ std::optional<FunctionConstantIndex> Parser::parseFunctionConstantIndex(const std::string& attribute) {
+ 	const size_t start = _position;
+ 	ExpressionPtr expression;
+@@ -870,11 +933,6 @@ std::optional<FunctionConstantIndex> Parser::parseFunctionConstantIndex(const st
+ 		_position = start;
+ 		return std::nullopt;
+ 	}
+-	if (attribute == "color") {
+-		throw CompileError("[[color]] with an index from a function constant is not lowered: a Location "
+-			"is a literal in SPIR-V, so the index has to be fixed in the module");
+-	}
+-
+ 	if (const auto index = constantIndexOf(*expression)) {
+ 		return index;
+ 	}
+@@ -910,6 +968,79 @@ bool Parser::readsFunctionConstant(const Expression& expression) const {
+ 		|| (expression.right && readsFunctionConstant(*expression.right));
+ }
+ 
++void Parser::collectFunctionConstants(const Expression& expression, std::set<std::string>& reads) const {
++	if (expression.kind == ExpressionKind::Identifier) {
++		if (const auto known = _specializedConstants.find(expression.name);
++			known != _specializedConstants.end() && readsFunctionConstant(expression)) {
++			reads.insert(known->second.reads.begin(), known->second.reads.end());
++		}
++		return;
++	}
++	for (const ExpressionPtr& argument: expression.arguments) {
++		collectFunctionConstants(*argument, reads);
++	}
++	for (const InitializerElement& element: expression.elements) {
++		collectFunctionConstants(*element.value, reads);
++	}
++	for (const Expression* operand: { expression.left.get(), expression.right.get() }) {
++		if (operand) {
++			collectFunctionConstants(*operand, reads);
++		}
++	}
++}
++
++// An integer constant expression that may read function constants, with the values given for them. Nothing when
++// one it reads has none.
++std::optional<int64_t> Parser::evaluateSpecialized(const Expression& expression, bool attribute) {
++	std::set<std::string> reads;
++	collectFunctionConstants(expression, reads);
++	for (const std::string& read: reads) {
++		if (!_specializedConstants.at(read).value) {
++			return std::nullopt;
++		}
++	}
++	// They are integer constants for this expression only: an array length, say, may not read them.
++	const std::map<std::string, ConstantInt> ordinary = _constantInts;
++	for (const auto& [name, constant]: _specializedConstants) {
++		if (constant.value) {
++			_constantInts.insert_or_assign(name, *constant.value);
++		}
++	}
++	try {
++		const int64_t value = evaluateConstant(expression, false, attribute);
++		_constantInts = ordinary;
++		return value;
++	} catch (...) {
++		_constantInts = ordinary;
++		throw;
++	}
++}
++
++void Parser::recordSpecializedConstant(const VariableDeclaration& global) {
++	SpecializedConstant& constant = _specializedConstants[global.name];
++	const Type& type = global.type;
++	int64_t low = 0, high = 1;
++	const bool integer = type.vectorWidth <= 1 && !type.isPointer && !type.arrayLength && type.namedType.empty()
++		&& (type.scalar == ScalarKind::Bool || integerRange(type.scalar, low, high));
++	std::optional<int64_t> value;
++	if (global.functionConstantIndex) {
++		constant.reads.insert(global.name);
++		if (const auto given = _givenConstants.find(*global.functionConstantIndex); given != _givenConstants.end()) {
++			value = given->second;
++		}
++	} else {
++		collectFunctionConstants(*global.initializer, constant.reads);
++		try {
++			value = evaluateSpecialized(*global.initializer, false);
++		} catch (const CompileError&) {
++			// Not one an index can be computed from, which is reported where one is.
++		}
++	}
++	if (integer && value && *value >= low && *value <= high) {
++		constant.value = ConstantInt{ *value, type.scalar == ScalarKind::Bool ? ScalarKind::Int : type.scalar };
++	}
++}
++
+ // The index a name gives a resource, if it is one that gives any.
+ std::optional<FunctionConstantIndex> Parser::constantIndexOf(const Expression& expression) const {
+ 	if (expression.kind != ExpressionKind::Identifier || !readsFunctionConstant(expression)) {
+@@ -927,6 +1058,7 @@ void Parser::recordConstantIndex(const VariableDeclaration& global) {
+ 		return;
+ 	}
+ 	std::optional<FunctionConstantIndex>& index = _constantIndexes[global.name];
++	recordSpecializedConstant(global);
+ 	const Type& type = global.type;
+ 	int64_t low = 0, high = 0;
+ 	if (type.vectorWidth > 1 || type.isPointer || type.arrayLength || !type.enumName.empty()
+@@ -1142,11 +1274,33 @@ FunctionDecl Parser::parseFunctionDeclaration(Stage stage) {
+ 	// parseCompoundStatement consumes the opening brace itself, so consuming it
+ 	// here as well would make it look for a second one.
+ 	_bodyOrder = decl.order;
+-	decl.body = parseCompoundStatement(true);
++	parseFunctionBody(decl);
+ 
+ 	return decl;
+ }
+ 
++thread_local bool Parser::KeepUnsupportedBodies::active = false;
++
++void Parser::parseFunctionBody(FunctionDecl& decl) {
++	const size_t start = _position;
++	try {
++		decl.body = parseCompoundStatement(true);
++	} catch (const SubstitutionFailure&) {
++		throw;
++	} catch (const CompileError& error) {
++		if (!KeepUnsupportedBodies::active) {
++			throw;
++		}
++		decl.unsupported = error.what();
++		decl.unsupportedAt = _position;
++		_position = start;
++		skipBalanced(TokenKind::LBrace, TokenKind::RBrace);
++		decl.body = std::make_unique<Statement>();
++		decl.body->kind = StatementKind::Compound;
++		decl.body->line = decl.line;
++	}
++}
++
+ void Parser::parseEntryParameterList(std::vector<Parameter>& out, const std::string& quoted, bool allowUnnamed) {
+ 	if (atKeyword("void") && lookahead().kind == TokenKind::RParen) { advance(); }
+ 	while (!at(TokenKind::RParen) && !at(TokenKind::EndOfFile)) {
 diff --git a/src/sema/construct_init.cpp b/src/sema/construct_init.cpp
 index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..e70fcd04f9a7c4c185438796d793cc9cbda84a7e 100644
 --- a/src/sema/construct_init.cpp
@@ -113,10 +809,18 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..e70fcd04f9a7c4c185438796d793cc9c
  		const Type& field = plan.decl->fields[i].type;
  		const InitSlot& slot = plan.slots[i];
 diff --git a/src/sema/emitter.h b/src/sema/emitter.h
-index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..5e4fa1f72a704fef95c200ae36fc7b0ea19e7dfc 100644
+index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..9ece8e058294f14bf975967f7177bb07fae960bd 100644
 --- a/src/sema/emitter.h
 +++ b/src/sema/emitter.h
-@@ -1293,6 +1293,7 @@ uint32_t descriptorSet() const {
+@@ -744,6 +744,7 @@ uint32_t descriptorSet() const {
+ 	// so it exists in a kernel and nowhere else, and it takes no initialiser.
+ 	// A scalar and an array share this, so the two cannot drift apart.
+ 	void checkThreadgroupLocal(const VariableDeclaration& declaration);
++	static bool isZeroList(const Expression& initializer);
+ 	void beginBlock(Id label);
+ 	void terminate(uint16_t opcode, std::vector<uint32_t> operands);
+ 	void branchUnlessTerminated(Id label);
+@@ -1293,6 +1294,7 @@ uint32_t descriptorSet() const {
  		std::shared_ptr<InitPlan> group;
  	};
  	struct InitPlan {
@@ -124,7 +828,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..5e4fa1f72a704fef95c200ae36fc7b0e
  		const StructDecl* decl = nullptr;
  		std::vector<InitSlot> slots;
  	};
-@@ -1303,6 +1304,9 @@ uint32_t descriptorSet() const {
+@@ -1303,6 +1305,9 @@ uint32_t descriptorSet() const {
  	void planStructElements(const StructDecl& decl, const std::vector<InitializerElement>& elements,
  		size_t& cursor, std::vector<std::optional<Id>>& values, bool elided, InitPlan& plan,
  		std::vector<DroppedInit>& dropped);
@@ -134,6 +838,316 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..5e4fa1f72a704fef95c200ae36fc7b0e
  	Id emitInitSlot(const Type& field, const InitSlot& slot, std::vector<std::optional<Id>>& values);
  	Id emitInitPlan(const Type& target, const InitPlan& plan, std::vector<std::optional<Id>>& values);
  	Id emitStructElements(const Type& target, const StructDecl& decl, const std::vector<InitializerElement>& elements,
+diff --git a/src/sema/fold_matrix.cpp b/src/sema/fold_matrix.cpp
+index ffcbfe6cdc08d73517ece2dfd2e236ae4156859d..c2080a0646e991c3c310fdd16050f4114695dbc1 100644
+--- a/src/sema/fold_matrix.cpp
++++ b/src/sema/fold_matrix.cpp
+@@ -142,6 +142,14 @@ FoldedConstant Emitter::foldInitializer(const Type& type, const Expression& init
+ 	if (type.isVector()) {
+ 		// A vector's components are positional, so the list is the vector in
+ 		// order and each element is the vector's own component type.
++		if (initializer.elements.empty()) {
++			for (uint32_t i = 0; i < type.vectorWidth; ++i) {
++				FoldedConstant zero;
++				zero.scalar = type.scalar;
++				folded.parts.push_back(emitConstant(zero));
++			}
++			return folded;
++		}
+ 		if (initializer.elements.size() != type.vectorWidth) {
+ 			throw CompileError("a " + std::string(scalarKindName(type.scalar))
+ 				+ std::to_string(type.vectorWidth) + " constant takes "
+diff --git a/src/sema/fold_scalar.cpp b/src/sema/fold_scalar.cpp
+index bd31f5d4598988fe97464eddbac8efe8449e7f73..cf36595008fb55284f6576a79af8a096369e237a 100644
+--- a/src/sema/fold_scalar.cpp
++++ b/src/sema/fold_scalar.cpp
+@@ -95,6 +95,68 @@ void Emitter::foldStructInitializer(FoldedConstant& folded, const StructDecl& de
+ 	if (decl.pixel) {
+ 		throw CompileError("a constant " + decl.name + " is not lowered: a braced list would fill its stored bits");
+ 	}
++	// "S{1, 2, 3}" where the first field is an array: the inner braces are left out ([dcl.init.aggr]/12).
++	const auto elides = [&](const Type& type, const Expression& value) {
++		const StructDecl* inner = type.arrayLength || type.isPointer || type.namedType.empty() ? nullptr
++			: _unit.findStruct(type.namedType);
++		if ((!type.arrayLength && !inner) || (inner && (inner->pixel || inner->unionCount != 0))) {
++			return false;
++		}
++		if (value.kind == ExpressionKind::InitList && !value.constructType) {
++			return false;
++		}
++		if (value.constructType) {
++			return type.arrayLength || value.constructType->arrayLength || value.constructType->namedType != type.namedType;
++		}
++		if (value.kind == ExpressionKind::Identifier) {
++			const auto known = _folded.find(value.name);
++			return known == _folded.end() || known->second.type != (type.arrayLength ? arrayTypeOf(type) : declaredTypeOf(type));
++		}
++		return true;
++	};
++	size_t cursor = 0;
++	const std::function<Id(const Type&)> next = [&](const Type& type) -> Id {
++		if (cursor >= initializer.elements.size()) {
++			return _types.zero(type.arrayLength ? arrayTypeOf(type) : declaredTypeOf(type));
++		}
++		const InitializerElement& element = initializer.elements[cursor];
++		if (!elides(type, *element.value)) {
++			++cursor;
++			return emitConstant(foldInitializer(type, *element.value, true));
++		}
++		FoldedConstant group;
++		group.isComposite = true;
++		group.type = type.arrayLength ? arrayTypeOf(type) : declaredTypeOf(type);
++		if (type.arrayLength) {
++			Type each = type;
++			each.dropOuterDimension();
++			for (uint32_t i = 0; i < *type.arrayLength; ++i) {
++				group.parts.push_back(next(each));
++			}
++		} else {
++			requireNoConstantConstructor(type);
++			for (const StructField& field: _unit.findStruct(type.namedType)->fields) {
++				group.parts.push_back(next(field.type));
++			}
++		}
++		return emitConstant(group);
++	};
++	const bool named = std::any_of(initializer.elements.begin(), initializer.elements.end(),
++		[](const InitializerElement& element) { return !element.fieldName.empty(); });
++	bool elided = false;
++	for (size_t i = 0; i < std::min(decl.fields.size(), initializer.elements.size()); ++i) {
++		elided = elided || elides(decl.fields[i].type, *initializer.elements[i].value);
++	}
++	if (elided && !named) {
++		for (const StructField& field: decl.fields) {
++			folded.parts.push_back(next(field.type));
++		}
++		if (cursor < initializer.elements.size()) {
++			throw CompileError("excess elements in the initializer of struct \"" + decl.name + "\"");
++		}
++		return;
++	}
++
+ 	if (initializer.elements.size() > decl.fields.size()) {
+ 		throw CompileError("struct \"" + decl.name + "\" is initialised with "
+ 			+ std::to_string(initializer.elements.size()) + " values, and it has "
+diff --git a/src/sema/helpers_call.cpp b/src/sema/helpers_call.cpp
+index 29e843b115e3fa4fb1cab3bbf7fa264d6d763467..7146e84c4e5fdabf0c7f185ceb151a94ec490deb 100644
+--- a/src/sema/helpers_call.cpp
++++ b/src/sema/helpers_call.cpp
+@@ -686,6 +686,7 @@ Emitter::PointerFit Emitter::pointerFit(const Binding& array, const Type& parame
+ // A call is an edge of the call graph. validateHelpers sees the edges whose callee a name
+ // identifies; the others are checked here, against the edges emitted so far.
+ void Emitter::noteCall(const FunctionDecl& callee) {
++	callee.requireSupported();
+ 	_functionCallees[_helper ? _helper : _entryPoint].insert(&callee);
+ 	if (!_helper) {
+ 		return;
+@@ -1482,6 +1483,9 @@ Id Emitter::emitHelperCall(const Expression& written, HelperFunction& generic, c
+ 			return helper.parameterTypes[first + i] != InvalidId
+ 				? std::optional<Id>(arrays[first + i]) : std::nullopt;
+ 		}
++		if (parameter.isThreadgroupReference()) {
++			return std::nullopt;
++		}
+ 		if (parameter.isMemoryArrayReference()) {
+ 			return helper.parameterTypes[first + i] != InvalidId
+ 				? std::optional<Id>(deviceArrayArgument(*call.arguments[i], parameter, definition.name, i + 1))
+@@ -2597,8 +2601,8 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
+ 				anyAtomicImage = any = true;
+ 			}
+ 		}
+-		const bool threadgroupArray = parameter.isMemoryArrayReference()
+-			&& parameter.type.addressSpace == AddressSpace::Threadgroup;
++		const bool threadgroupArray = parameter.isThreadgroupReference() || (parameter.isMemoryArrayReference()
++			&& parameter.type.addressSpace == AddressSpace::Threadgroup);
+ 		if (!threadgroupArray && (!parameter.type.isPointer || parameter.type.resource != ResourceKind::None)) {
+ 			continue;
+ 		}
+@@ -2654,10 +2658,13 @@ Emitter::HelperFunction& Emitter::pointerSpecialisation(const Expression& call,
+ 		const Binding* binding = findBinding(argument);
+ 		if (threadgroupArray) {
+ 			if (!binding || binding->storageClass != storage) {
+-				throw CompileError(what + " has to name a threadgroup local array, since parameter \""
++				throw CompileError(what + " has to name a threadgroup variable, since parameter \""
+ 					+ parameter.name + "\" is a threadgroup reference");
+ 			}
+-			if (!sameArrayType(parameter.type, binding->pointeeMsl)) {
++			if (parameter.isThreadgroupReference() ? binding->pointeeType != declaredTypeOf(parameter.type)
++					|| binding->pointeeMsl.enumName != parameter.type.enumName
++					|| binding->pointeeMsl.isPacked != parameter.type.isPacked
++				: !sameArrayType(parameter.type, binding->pointeeMsl)) {
+ 				throw CompileError(what + " is not the type of parameter \"" + parameter.name + "\"");
+ 			}
+ 			if (binding->readOnly && !parameter.type.isConst) {
+diff --git a/src/sema/helpers_emit_math.cpp b/src/sema/helpers_emit_math.cpp
+index 1e1b8939298e3cd3a10020efef854759887ecb15..0722b5e905f7489ba1ca7c1440985febf4dae3fe 100644
+--- a/src/sema/helpers_emit_math.cpp
++++ b/src/sema/helpers_emit_math.cpp
+@@ -7,6 +7,7 @@ namespace mslc {
+ // helper's own and the body reads and writes that.
+ void Emitter::emitHelper(const HelperFunction& helper) {
+ 	const FunctionDecl& definition = *helper.definition;
++	definition.requireSupported();
+ 
+ 	_helper = &definition;
+ 	_bindings.clear();
+@@ -200,8 +201,10 @@ void Emitter::emitHelper(const HelperFunction& helper) {
+ 			continue;
+ 		}
+ 
+-		if (parameter.isMemoryArrayReference() && parameter.type.addressSpace == AddressSpace::Threadgroup) {
+-			bindLocal(parameter.name, values[i], arrayTypeOf(parameter.type), parameter.type,
++		if (parameter.isThreadgroupReference()
++			|| (parameter.isMemoryArrayReference() && parameter.type.addressSpace == AddressSpace::Threadgroup)) {
++			bindLocal(parameter.name, values[i], parameter.type.arrayLength ? arrayTypeOf(parameter.type)
++				: declaredTypeOf(parameter.type), parameter.type,
+ 				spirv::StorageClass::Workgroup);
+ 			_bindings[parameter.name].readOnly = parameter.type.isConst;
+ 			continue;
+diff --git a/src/sema/local_decls.cpp b/src/sema/local_decls.cpp
+index c23c972906a352f614636cf025d8fcf8ea8da0ab..4515ecbc9058797972564618538bc30a3db27c91 100644
+--- a/src/sema/local_decls.cpp
++++ b/src/sema/local_decls.cpp
+@@ -1125,15 +1125,26 @@ bool Emitter::isLocalStorage(spirv::StorageClassValue storage) const {
+ 		|| storage == spirv::StorageClass::Workgroup;
+ }
+ 
++// "{}" and a list of zeros: the variable starts as zero, whichever invocation would write that.
++bool Emitter::isZeroList(const Expression& initializer) {
++	return initializer.kind == ExpressionKind::InitList && !initializer.constructType
++		&& std::all_of(initializer.elements.begin(), initializer.elements.end(), [](const InitializerElement& element) {
++			const Expression& value = *element.value;
++			return (value.kind == ExpressionKind::IntLiteral && value.intValue == 0)
++				|| (value.kind == ExpressionKind::FloatLiteral && value.floatValue == 0 && !std::signbit(value.floatValue))
++				|| isZeroList(value);
++		});
++}
++
+ // A threadgroup variable is one Workgroup variable at module scope, shared by every
+ // invocation of the group. Apple takes it only in a kernel. mslc refuses an
+-// initialiser: Apple initialises it, but how many invocations run the
++// initialiser other than zeros: Apple initialises it, but how many invocations run the
+ // initialiser and in what order is not something the source states.
+ void Emitter::checkThreadgroupLocal(const VariableDeclaration& declaration) {
+ 	if (_helper || _entryPoint->stage != Stage::Kernel) {
+ 		throw CompileError("variables in the threadgroup address space can only be declared in a kernel function");
+ 	}
+-	if (declaration.initializer) {
++	if (declaration.initializer && !isZeroList(*declaration.initializer)) {
+ 		throw CompileError("a threadgroup local \"" + declaration.name + "\" with an initialiser is not lowered "
+ 			"yet; declare it without one and assign it after a threadgroup_barrier");
+ 	}
+diff --git a/src/sema/resources_samplers.cpp b/src/sema/resources_samplers.cpp
+index 458bdfc437712199dc584cf0413fbbb205c62422..8ee652e7cc993830ff9aad8a54f8f0d9d81d3039 100644
+--- a/src/sema/resources_samplers.cpp
++++ b/src/sema/resources_samplers.cpp
+@@ -373,13 +373,14 @@ void Emitter::reserveThreadgroupLocal(const VariableDeclaration& declaration) {
+ 	// threadgroup scalar does.
+ 	if (type.addressSpace != AddressSpace::Threadgroup || type.isAuto || type.isPointer
+ 		|| type.resource != ResourceKind::None || declaration.isReference
+-		|| declaration.initializer) {
++		|| (declaration.initializer && !isZeroList(*declaration.initializer))) {
+ 		return;
+ 	}
+ 	const Id typeId = type.arrayLength ? arrayTypeOf(type) : declaredTypeOf(type);
+ 	_threadgroupLocals[&declaration] = _builder.emitDeclTyped(spirv::OpVariable,
+ 		_types.pointer(spirv::StorageClass::Workgroup, typeId),
+-		{ static_cast<uint32_t>(spirv::StorageClass::Workgroup) });
++		declaration.initializer ? std::vector<uint32_t> { static_cast<uint32_t>(spirv::StorageClass::Workgroup), _types.zero(typeId) }
++			: std::vector<uint32_t> { static_cast<uint32_t>(spirv::StorageClass::Workgroup) });
+ 	_interface.push_back(_threadgroupLocals[&declaration]);
+ }
+ 
+diff --git a/src/sema/spec_constants.cpp b/src/sema/spec_constants.cpp
+index 3c8d6bfc2f55b61706476d2c23dde035e533a037..0397887b9806c33f95b56d313d70f0a08801e58a 100644
+--- a/src/sema/spec_constants.cpp
++++ b/src/sema/spec_constants.cpp
+@@ -651,6 +651,26 @@ std::string Emitter::functionConstantsJson() {
+ 			byIndex[*_functionConstants.at(name).declaration->functionConstantIndex] = name;
+ 		}
+ 	}
++	// The ones that place a colour input or output of this entry point (MslcOptions.constantIndexes).
++	std::set<std::string> compileTime;
++	if (_entryPoint) {
++		if (const StructDecl* output = _unit.findStruct(_entryPoint->returnType.namedType)) {
++			for (const StructField& field: output->fields) {
++				compileTime.insert(field.attributes.colorConstants.begin(), field.attributes.colorConstants.end());
++			}
++		}
++		for (const Parameter& parameter: _entryPoint->parameters) {
++			compileTime.insert(parameter.attributes.colorConstants.begin(), parameter.attributes.colorConstants.end());
++			if (const StructDecl* input = parameter.attributes.stageIn ? _unit.findStruct(parameter.type.namedType) : nullptr) {
++				for (const StructField& field: input->fields) {
++					compileTime.insert(field.attributes.colorConstants.begin(), field.attributes.colorConstants.end());
++				}
++			}
++		}
++	}
++	for (const std::string& name: compileTime) {
++		byIndex[*_functionConstants.at(name).declaration->functionConstantIndex] = name;
++	}
+ 	std::string json;
+ 	for (const auto& [index, name]: byIndex) {
+ 		const Type& type = _functionConstants.at(name).declaration->type;
+@@ -669,7 +689,8 @@ std::string Emitter::functionConstantsJson() {
+ 		json += std::string(json.empty() ? "" : ",") + "\n\t\t\t\t{ \"name\": \"" + name + "\", \"type\": \""
+ 			+ typeText + "\", \"index\": " + std::to_string(index)
+ 			+ ", \"spec_id\": " + std::to_string(specId) + components
+-			+ ", \"defined_spec_id\": " + std::to_string(kFunctionConstantDefinedSpecializationID + index) + " }";
++			+ ", \"defined_spec_id\": " + std::to_string(kFunctionConstantDefinedSpecializationID + index)
++			+ (compileTime.count(name) ? ", \"compile_time\": true }" : " }");
+ 	}
+ 	return json;
+ }
+diff --git a/src/sema/stage_in_out.cpp b/src/sema/stage_in_out.cpp
+index e0faa754363c82407e3e8f8333f299e904a5440e..5728a4a105898b1c2e1925f2495b59286989eb17 100644
+--- a/src/sema/stage_in_out.cpp
++++ b/src/sema/stage_in_out.cpp
+@@ -738,7 +738,19 @@ std::vector<StageVariable> Emitter::declareFragmentOutputs(const StructDecl& dec
+ 				"fragment function's returned struct needs one");
+ 		}
+ 
+-		const uint32_t index = *color;
++		uint32_t index = *color;
++		if (field.attributes.colorUnknown) {
++			// A place that no other field has, so the module is valid; it is made again once the index is known.
++			const auto taken = [&](uint32_t place) {
++				return used.count({ place, 0 }) > 0 || used.count({ place, 1 }) > 0
++					|| std::any_of(decl.fields.begin(), decl.fields.end(), [&](const StructField& other) {
++						return !other.attributes.colorUnknown && other.attributes.colorIndex == place;
++					});
++			};
++			for (index = 0; index < maxColorAttachments - 1 && taken(index);) {
++				++index;
++			}
++		}
+ 		if (index >= maxColorAttachments) {
+ 			throw CompileError(what + " is [[color(" + std::to_string(index) + ")]], and Apple's "
+ 				"compiler allows indices 0 to 7");
+diff --git a/src/sema/types_structs.cpp b/src/sema/types_structs.cpp
+index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..240121c5ac618fc5af3b9cff11c1e40aca53d7fe 100644
+--- a/src/sema/types_structs.cpp
++++ b/src/sema/types_structs.cpp
+@@ -335,7 +335,9 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
+ 			? _unit.findStruct(field.type.namedType) : nullptr;
+ 		// A union has no value form: a field of one is its laid-out form from the start.
+ 		const StructDecl* member = nested ? _unit.findStruct(field.type.namedType) : nullptr;
+-		Id valueType = structPointer || (field.type.resource != ResourceKind::None && !field.type.isPointer)
++		// A void pointer has no pointee to be a pointer to, so it is its address as well.
++		const bool voidPointer = field.type.isPointer && !structPointer && field.type.scalar == ScalarKind::Void;
++		Id valueType = structPointer || voidPointer || (field.type.resource != ResourceKind::None && !field.type.isPointer)
+ 			? scalar(ScalarKind::ULong)
+ 			: held && structHolds(_unit, *held, kHoldsDescriptors | kHoldsPointers)
+ 			? arrayElementStruct(field.type.namedType)
+@@ -348,7 +350,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
+ 			: scalar(field.type.storageScalar());
+ 		// A device or constant pointer member holds a buffer's GPU address. To a scalar or a vector it is
+ 		// the pointer a pointer parameter is: to the { T runtime_array[] } of its pointee.
+-		if (field.type.isPointer && !structPointer) {
++		if (field.type.isPointer && !structPointer && !voidPointer) {
+ 			valueType = bufferPointer(blockStructFor(valueType, field.type.isPacked));
+ 		}
+ 		if (field.type.arrayLength) {
 diff --git a/src/unpack_structs.cpp b/src/unpack_structs.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..210f49aa38097af2b154e9cdcfd6e043cce83ae0
@@ -695,6 +1709,228 @@ index 0000000000000000000000000000000000000000..6f4ca3b14d81a144054563559fbf9810
 +void unpackResourceStructs(TranslationUnit& unit);
 +
 +}
+diff --git a/tests/library_api.c b/tests/library_api.c
+index c3174b4125e10920c680505f71475cd1b5c7e718..2d33f6d824d084cfaf6288e3c8245c229e99b401 100644
+--- a/tests/library_api.c
++++ b/tests/library_api.c
+@@ -15,12 +15,16 @@ struct LegacyOptions {
+ 	size_t macroCount;
+ 	uint32_t maskGridSize;
+ 	uint32_t storageMipCounts;
++	const uint32_t* constantIndexes;
++	const int64_t* constantValues;
++	size_t constantCount;
++	uint32_t skipUnsupported;
+ };
+ #define OFFSET(field) _Static_assert(offsetof(MslcOptions, field) == offsetof(struct LegacyOptions, field), #field)
+ _Static_assert(sizeof(MslcOptions) == sizeof(struct LegacyOptions), "options ABI size");
+ OFFSET(stage); OFFSET(localSizeX); OFFSET(localSizeY); OFFSET(localSizeZ);
+ OFFSET(imageSetPolicy); OFFSET(sourcePath); OFFSET(includeDirs); OFFSET(includeDirCount);
+-OFFSET(macroNames); OFFSET(macroValues); OFFSET(macroCount); OFFSET(maskGridSize); OFFSET(storageMipCounts);
++OFFSET(macroNames); OFFSET(macroValues); OFFSET(macroCount); OFFSET(maskGridSize); OFFSET(storageMipCounts); OFFSET(constantIndexes); OFFSET(constantValues); OFFSET(constantCount); OFFSET(skipUnsupported);
+ 
+ #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "line %d: %s\n", __LINE__, #condition); exit(1); } } while (0)
+ 
+diff --git a/tests/probes/argument_buffers/void_pointer_member.metal b/tests/probes/argument_buffers/void_pointer_member.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a56c7c30caf4ea02fbdf76a8529556fec10f1bd
+--- /dev/null
++++ b/tests/probes/argument_buffers/void_pointer_member.metal
+@@ -0,0 +1,6 @@
++// EXPECT: valid
++// DISASM-MATCH: OpMemberDecorate %[a-zA-Z0-9_]+ 1 Offset 8
++#include <metal_stdlib>
++using namespace metal;
++struct D { constant void *pad [[id(0)]]; constant float4 *a [[id(1)]]; };
++kernel void k(constant D &d [[buffer(0)]], device float4 *o [[buffer(1)]]) { o[0] = *d.a; }
+diff --git a/tests/probes/fold/empty_vector_list.metal b/tests/probes/fold/empty_vector_list.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..757d1851a0afb615a972a7724072de7d01f15937
+--- /dev/null
++++ b/tests/probes/fold/empty_vector_list.metal
+@@ -0,0 +1,6 @@
++// EXPECT: valid
++// DISASM-MATCH: OpConstantComposite %v4float %float_0[_0-9]* %float_0[_0-9]* %float_0[_0-9]* %float_0
++#include <metal_stdlib>
++using namespace metal;
++constant float4 z = {};
++kernel void k(device float4 *o [[buffer(0)]]) { o[0] = z; }
+diff --git a/tests/probes/fold/struct_from_braced_argument.metal b/tests/probes/fold/struct_from_braced_argument.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b3d99c5d62912de432d56544cf61abbd2a42690
+--- /dev/null
++++ b/tests/probes/fold/struct_from_braced_argument.metal
+@@ -0,0 +1,9 @@
++// EXPECT: valid
++// DISASM-MATCH: OpConstantComposite %v2uint %uint_1 %uint_2
++// DISASM-MATCH: OpConstantComposite %v2uint %uint_3 %uint_4
++// S({a, b}) is S{a, b}, and the braces of the array in it are left out ([dcl.init.aggr]/12).
++#include <metal_stdlib>
++using namespace metal;
++template<typename T, size_t N> struct Arr { T elements[N ? N : 1]; constexpr constant const T& operator[](size_t i) const constant { return elements[i]; } };
++constant Arr<uint2, 2> t = Arr<uint2, 2>({ uint2(1u, 2u), uint2(3u, 4u) });
++kernel void k(device uint2 *o [[buffer(0)]], uint i [[thread_position_in_grid]]) { o[i] = t[i & 1]; }
+diff --git a/tests/probes/fold/struct_from_too_many_rejected.metal b/tests/probes/fold/struct_from_too_many_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfc4e5baef2263e8e4a1a4583eb0c1d168b2e9f9
+--- /dev/null
++++ b/tests/probes/fold/struct_from_too_many_rejected.metal
+@@ -0,0 +1,6 @@
++// EXPECT: error excess elements in the initializer
++#include <metal_stdlib>
++using namespace metal;
++struct S { uint a[2]; };
++constant S t = S({ 1u, 2u, 3u });
++kernel void k(device uint *o [[buffer(0)]]) { o[0] = t.a[1]; }
+diff --git a/tests/probes/helpers/texture_array_constant_reference.metal b/tests/probes/helpers/texture_array_constant_reference.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3f6c3135f2ccef7bdf8fb9124b62626ce90c78c
+--- /dev/null
++++ b/tests/probes/helpers/texture_array_constant_reference.metal
+@@ -0,0 +1,6 @@
++// EXPECT: valid
++#include <metal_stdlib>
++using namespace metal;
++static float4 s(constant array<texture3d<float>, 8>& t, uint i) { return t[i].read(uint3(0)); }
++struct D { array<texture3d<float>, 8> t [[id(0)]]; };
++kernel void k(device float4 *o [[buffer(0)]], constant D& d [[buffer(1)]], uint i [[thread_position_in_grid]]) { o[i] = s(d.t, i & 7); }
+diff --git a/tests/probes/helpers/threadgroup_reference_other_type_rejected.metal b/tests/probes/helpers/threadgroup_reference_other_type_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1ee6d2a9e0e5419ef7354d5de5bdfd0f1f5a5a1
+--- /dev/null
++++ b/tests/probes/helpers/threadgroup_reference_other_type_rejected.metal
+@@ -0,0 +1,5 @@
++// EXPECT: error is not the type of parameter
++#include <metal_stdlib>
++using namespace metal;
++static void put(threadgroup uint& a, uint i) { a = i; }
++kernel void k(uint i [[thread_index_in_threadgroup]]) { threadgroup int a; put(a, i); }
+diff --git a/tests/probes/helpers/threadgroup_struct_reference.metal b/tests/probes/helpers/threadgroup_struct_reference.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..25b2488b8aa3e4326ac1184c6f2938060b4c8e77
+--- /dev/null
++++ b/tests/probes/helpers/threadgroup_struct_reference.metal
+@@ -0,0 +1,7 @@
++// EXPECT: valid
++// DISASM-MATCH: OpAccessChain %_ptr_Workgroup_uint
++#include <metal_stdlib>
++using namespace metal;
++struct S { uint v[4]; };
++static void put(threadgroup S& a, uint i) { a.v[i & 3] = i; }
++kernel void k(device uint *o [[buffer(0)]], uint i [[thread_index_in_threadgroup]]) { threadgroup S a; put(a, i); threadgroup_barrier(mem_flags::mem_threadgroup); o[i] = a.v[i & 3]; }
+diff --git a/tests/probes/module/skip_unsupported.metal b/tests/probes/module/skip_unsupported.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa09427a2e81b9146cf9b00fe630a2ceb8511a42
+--- /dev/null
++++ b/tests/probes/module/skip_unsupported.metal
+@@ -0,0 +1,11 @@
++// EXPECT: valid
++// FLAG: --skip-unsupported
++// DISASM: OpEntryPoint GLCompute
++// DISASM-NOT: "bad"
++// REFLECT: "unusable_functions"
++// REFLECT: "name": "bad"
++#include <metal_stdlib>
++using namespace metal;
++static uint refused(thread uint *p) { thread auto *q = p; return *q; }
++kernel void bad(device uint *o [[buffer(0)]]) { uint v = 1; o[0] = refused(&v); }
++kernel void good(device uint *o [[buffer(0)]]) { o[0] = 1; }
+diff --git a/tests/probes/module/skip_unsupported_all_rejected.metal b/tests/probes/module/skip_unsupported_all_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..241dc4340bc212688ea0bf24a4bb74d88c755a56
+--- /dev/null
++++ b/tests/probes/module/skip_unsupported_all_rejected.metal
+@@ -0,0 +1,5 @@
++// EXPECT: error a local pointer declared with auto is not lowered yet
++// FLAG: --skip-unsupported
++#include <metal_stdlib>
++using namespace metal;
++kernel void bad(device uint *o [[buffer(0)]]) { uint v = 1; thread auto *q = &v; o[0] = *q; }
+diff --git a/tests/probes/parser/enum_anonymous_fixed.metal b/tests/probes/parser/enum_anonymous_fixed.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..730511c59d12b4179cdc2e60c6b6f579cf17a758
+--- /dev/null
++++ b/tests/probes/parser/enum_anonymous_fixed.metal
+@@ -0,0 +1,7 @@
++// EXPECT: valid
++// DISASM: OpConstant %uint 131
++#include <metal_stdlib>
++using namespace metal;
++typedef enum : uint { A = 131, B = 132 } F;
++constant F f [[function_constant(0)]];
++kernel void k(device uint *o [[buffer(0)]]) { o[0] = f == A ? 1u : uint(B); }
+diff --git a/tests/probes/spec_constants/fc_color_index.metal b/tests/probes/spec_constants/fc_color_index.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..6348c0a6f4924c819138e23c19edea97dcfe0a7a
+--- /dev/null
++++ b/tests/probes/spec_constants/fc_color_index.metal
+@@ -0,0 +1,15 @@
++// EXPECT: valid
++// FLAG: --constant
++// FLAG: 1
++// FLAG: 50
++// DISASM-MATCH: OpDecorate %[a-zA-Z0-9_]+ Location 2
++// DISASM-MATCH: OpDecorate %[a-zA-Z0-9_]+ Location 3
++// REFLECT: "compile_time": true
++// MSL 5.8.1.5. The index is computed from a function constant whose value is given (0x32).
++#include <metal_stdlib>
++using namespace metal;
++constant uint m [[function_constant(1)]];
++constant const uint first = (m >> 0) & 0xF;
++constant const uint second = (m >> 4) & 0xF;
++struct Out { float4 a [[color(first)]]; float4 b [[color(second)]]; };
++fragment Out f() { return { float4(1), float4(0.5) }; }
+diff --git a/tests/probes/spec_constants/fc_color_index_rejected.metal b/tests/probes/spec_constants/fc_color_index_rejected.metal
+deleted file mode 100644
+index fc2dc64758bf7aa08c6941e1e9be8ef0bb05ebee..0000000000000000000000000000000000000000
+--- a/tests/probes/spec_constants/fc_color_index_rejected.metal
++++ /dev/null
+@@ -1,7 +0,0 @@
+-// EXPECT: error [[color]] with an index from a function constant is not lowered: a Location is a literal
+-// MSL 5.8.1.5. A colour output has a fixed Location.
+-#include <metal_stdlib>
+-using namespace metal;
+-constant int c [[function_constant(0)]];
+-struct Out { float4 a [[color(c)]]; };
+-fragment Out f() { return { float4(1) }; }
+diff --git a/tests/probes/spec_constants/fc_color_index_unknown.metal b/tests/probes/spec_constants/fc_color_index_unknown.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..392e3eb330259289861589120165a4d87f653c3e
+--- /dev/null
++++ b/tests/probes/spec_constants/fc_color_index_unknown.metal
+@@ -0,0 +1,10 @@
++// EXPECT: valid
++// DISASM-MATCH: OpDecorate %[a-zA-Z0-9_]+ Location 0
++// DISASM-MATCH: OpDecorate %[a-zA-Z0-9_]+ Location 1
++// REFLECT: "compile_time": true
++// Without a value the output gets a place no other one has.
++#include <metal_stdlib>
++using namespace metal;
++constant int c [[function_constant(0)]];
++struct Out { float4 a [[color(c)]]; float4 b [[color(0)]]; };
++fragment Out f() { return { float4(1), float4(0.5) }; }
+diff --git a/tests/probes/stages/buffer_reference_to_array_alias.metal b/tests/probes/stages/buffer_reference_to_array_alias.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..699a901568c19a66426e2a22949d0319674d3ded
+--- /dev/null
++++ b/tests/probes/stages/buffer_reference_to_array_alias.metal
+@@ -0,0 +1,5 @@
++// EXPECT: valid
++#include <metal_stdlib>
++using namespace metal;
++typedef uint T[1];
++kernel void k(device T const& s [[buffer(0)]], device uint *o [[buffer(1)]], uint i [[thread_position_in_grid]]) { o[i] = s[i]; }
+diff --git a/tests/probes/stmt/threadgroup_zero_initialiser.metal b/tests/probes/stmt/threadgroup_zero_initialiser.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a295115023531830830002357008848c486f75a
+--- /dev/null
++++ b/tests/probes/stmt/threadgroup_zero_initialiser.metal
+@@ -0,0 +1,5 @@
++// EXPECT: valid
++// DISASM-MATCH: OpVariable %_ptr_Workgroup_[a-zA-Z0-9_]+ Workgroup %
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device uint *o [[buffer(0)]], uint i [[thread_index_in_threadgroup]]) { threadgroup uint a[4] = {}; a[i & 3] = i; threadgroup_barrier(mem_flags::mem_threadgroup); o[i] = a[i & 3]; }
 diff --git a/tests/probes/types/array_member_brace_init_elision.metal b/tests/probes/types/array_member_brace_init_elision.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..f70c5666a4a847b8f22a4cec535410116f17140e

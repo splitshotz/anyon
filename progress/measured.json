@@ -1,0 +1,578 @@
+{
+ "date": "2026-12-25",
+ "programs": 26,
+ "libraries": {
+  "AVFAudio": [
+   14,
+   14
+  ],
+  "AVFoundation": [
+   105,
+   105
+  ],
+  "AVKit": [
+   2,
+   2
+  ],
+  "Accelerate": [
+   52,
+   107
+  ],
+  "Accessibility": [
+   4,
+   4
+  ],
+  "AppIntents": [
+   31,
+   126
+  ],
+  "AppKit": [
+   896,
+   905
+  ],
+  "ApplicationServices": [
+   115,
+   115
+  ],
+  "AudioToolbox": [
+   54,
+   63
+  ],
+  "AudioUnit": [
+   18,
+   18
+  ],
+  "AuthenticationServices": [
+   32,
+   38
+  ],
+  "CFNetwork": [
+   46,
+   46
+  ],
+  "Carbon": [
+   60,
+   60
+  ],
+  "Charts": [
+   78,
+   80
+  ],
+  "ColorSync": [
+   8,
+   8
+  ],
+  "Combine": [
+   126,
+   127
+  ],
+  "Contacts": [
+   10,
+   10
+  ],
+  "CoreAudio": [
+   23,
+   23
+  ],
+  "CoreAudioKit": [
+   2,
+   2
+  ],
+  "CoreBluetooth": [
+   13,
+   13
+  ],
+  "CoreData": [
+   13,
+   13
+  ],
+  "CoreDisplay": [
+   1,
+   1
+  ],
+  "CoreFoundation": [
+   674,
+   674
+  ],
+  "CoreGraphics": [
+   469,
+   472
+  ],
+  "CoreHaptics": [
+   9,
+   9
+  ],
+  "CoreImage": [
+   21,
+   21
+  ],
+  "CoreLocation": [
+   9,
+   9
+  ],
+  "CoreMIDI": [
+   29,
+   29
+  ],
+  "CoreML": [
+   9,
+   9
+  ],
+  "CoreMedia": [
+   91,
+   91
+  ],
+  "CoreMediaIO": [
+   5,
+   5
+  ],
+  "CoreServices": [
+   156,
+   156
+  ],
+  "CoreText": [
+   162,
+   162
+  ],
+  "CoreVideo": [
+   124,
+   124
+  ],
+  "CoreWLAN": [
+   3,
+   3
+  ],
+  "CryptoKit": [
+   106,
+   106
+  ],
+  "CryptoTokenKit": [
+   1,
+   1
+  ],
+  "DeveloperToolsSupport": [
+   7,
+   7
+  ],
+  "DeviceCheck": [
+   1,
+   1
+  ],
+  "DiskArbitration": [
+   31,
+   31
+  ],
+  "ForceFeedback": [
+   13,
+   13
+  ],
+  "Foundation": [
+   1016,
+   1018
+  ],
+  "FoundationModels": [
+   24,
+   70
+  ],
+  "GSS": [
+   30,
+   30
+  ],
+  "GameController": [
+   43,
+   43
+  ],
+  "IOBluetooth": [
+   8,
+   8
+  ],
+  "IOKit": [
+   114,
+   114
+  ],
+  "IOSurface": [
+   52,
+   52
+  ],
+  "ImageIO": [
+   34,
+   34
+  ],
+  "JavaRuntimeSupport": [
+   29,
+   29
+  ],
+  "JavaScriptCore": [
+   4,
+   4
+  ],
+  "Kerberos": [
+   38,
+   38
+  ],
+  "LocalAuthentication": [
+   2,
+   2
+  ],
+  "MediaAccessibility": [
+   1,
+   1
+  ],
+  "MediaPlayer": [
+   22,
+   22
+  ],
+  "Metal": [
+   50,
+   50
+  ],
+  "MetalKit": [
+   3,
+   3
+  ],
+  "MetalPerformanceShaders": [
+   2,
+   2
+  ],
+  "MetalPerformanceShadersGraph": [
+   4,
+   4
+  ],
+  "NaturalLanguage": [
+   1,
+   1
+  ],
+  "Network": [
+   44,
+   49
+  ],
+  "OSAKit": [
+   2,
+   2
+  ],
+  "OpenAL": [
+   41,
+   41
+  ],
+  "OpenDirectory": [
+   8,
+   8
+  ],
+  "OpenGL": [
+   90,
+   90
+  ],
+  "PCSC": [
+   13,
+   13
+  ],
+  "Photos": [
+   25,
+   25
+  ],
+  "QuartzCore": [
+   83,
+   83
+  ],
+  "QuickLook": [
+   6,
+   6
+  ],
+  "QuickLookThumbnailing": [
+   5,
+   5
+  ],
+  "QuickLookUI": [
+   5,
+   5
+  ],
+  "SafariServices": [
+   3,
+   3
+  ],
+  "ScreenCaptureKit": [
+   15,
+   15
+  ],
+  "Security": [
+   453,
+   453
+  ],
+  "SecurityInterface": [
+   3,
+   3
+  ],
+  "ServiceManagement": [
+   9,
+   9
+  ],
+  "StoreKit": [
+   100,
+   125
+  ],
+  "SwiftData": [
+   0,
+   59
+  ],
+  "SwiftUI": [
+   1246,
+   1368
+  ],
+  "Symbols": [
+   6,
+   6
+  ],
+  "SystemConfiguration": [
+   80,
+   80
+  ],
+  "Tcl": [
+   0,
+   70
+  ],
+  "Tk": [
+   0,
+   3
+  ],
+  "Translation": [
+   19,
+   19
+  ],
+  "UniformTypeIdentifiers": [
+   32,
+   32
+  ],
+  "UserNotifications": [
+   12,
+   12
+  ],
+  "VideoToolbox": [
+   106,
+   106
+  ],
+  "Vision": [
+   24,
+   24
+  ],
+  "VisionKit": [
+   0,
+   40
+  ],
+  "WebKit": [
+   16,
+   16
+  ],
+  "WidgetKit": [
+   38,
+   38
+  ],
+  "libIOReport.dylib": [
+   12,
+   12
+  ],
+  "libSystem.B.dylib": [
+   1640,
+   1640
+  ],
+  "libaprutil-1.0.dylib": [
+   4,
+   4
+  ],
+  "libbsm.0.dylib": [
+   1,
+   1
+  ],
+  "libbz2.1.0.dylib": [
+   18,
+   18
+  ],
+  "libc++.1.dylib": [
+   638,
+   638
+  ],
+  "libcompression.dylib": [
+   3,
+   3
+  ],
+  "libcups.2.dylib": [
+   118,
+   118
+  ],
+  "libcupsimage.2.dylib": [
+   4,
+   4
+  ],
+  "libcurl.4.dylib": [
+   19,
+   19
+  ],
+  "libedit.3.dylib": [
+   43,
+   43
+  ],
+  "libexpat.1.dylib": [
+   11,
+   11
+  ],
+  "libexslt.0.dylib": [
+   5,
+   5
+  ],
+  "libffi.dylib": [
+   3,
+   3
+  ],
+  "libiconv.2.dylib": [
+   3,
+   3
+  ],
+  "libicucore.A.dylib": [
+   34,
+   34
+  ],
+  "libncurses.5.4.dylib": [
+   173,
+   173
+  ],
+  "libobjc.A.dylib": [
+   129,
+   129
+  ],
+  "libpanel.5.4.dylib": [
+   14,
+   14
+  ],
+  "libresolv.9.dylib": [
+   9,
+   9
+  ],
+  "libsandbox.1.dylib": [
+   7,
+   7
+  ],
+  "libsqlite3.dylib": [
+   84,
+   84
+  ],
+  "libstdc++.6.dylib": [
+   5,
+   5
+  ],
+  "libswiftAVFoundation.dylib": [
+   10,
+   10
+  ],
+  "libswiftAppKit.dylib": [
+   18,
+   18
+  ],
+  "libswiftCore.dylib": [
+   1699,
+   1699
+  ],
+  "libswiftCoreAudio.dylib": [
+   1,
+   1
+  ],
+  "libswiftCoreData.dylib": [
+   1,
+   1
+  ],
+  "libswiftCoreFoundation.dylib": [
+   12,
+   12
+  ],
+  "libswiftCoreGraphics.dylib": [
+   39,
+   39
+  ],
+  "libswiftCoreImage.dylib": [
+   1,
+   1
+  ],
+  "libswiftCoreMedia.dylib": [
+   5,
+   5
+  ],
+  "libswiftDarwin.dylib": [
+   32,
+   39
+  ],
+  "libswiftDispatch.dylib": [
+   140,
+   140
+  ],
+  "libswiftFoundation.dylib": [
+   523,
+   523
+  ],
+  "libswiftIOKit.dylib": [
+   4,
+   4
+  ],
+  "libswiftMetal.dylib": [
+   1,
+   1
+  ],
+  "libswiftNetwork.dylib": [
+   123,
+   123
+  ],
+  "libswiftOSLog.dylib": [
+   1,
+   1
+  ],
+  "libswiftObjectiveC.dylib": [
+   12,
+   12
+  ],
+  "libswiftObservation.dylib": [
+   9,
+   9
+  ],
+  "libswiftQuartzCore.dylib": [
+   2,
+   2
+  ],
+  "libswiftUniformTypeIdentifiers.dylib": [
+   30,
+   30
+  ],
+  "libswiftWebKit.dylib": [
+   6,
+   7
+  ],
+  "libswiftXPC.dylib": [
+   1,
+   1
+  ],
+  "libswift_Concurrency.dylib": [
+   141,
+   142
+  ],
+  "libswift_StringProcessing.dylib": [
+   1,
+   1
+  ],
+  "libswiftos.dylib": [
+   16,
+   16
+  ],
+  "libxar.1.dylib": [
+   20,
+   20
+  ],
+  "libxslt.1.dylib": [
+   35,
+   35
+  ],
+  "libz.1.dylib": [
+   24,
+   24
+  ]
+ },
+ "shaders": [
+  612,
+  638
+ ]
+}

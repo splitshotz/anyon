@@ -1,14 +1,39 @@
 diff --git a/private-include/Metal/MTLDeviceInternal.h b/private-include/Metal/MTLDeviceInternal.h
-index 76c08ac1bd690ab0223eed1a08369fc9fafa55a3..404bfedd063b2f7058f67bc327178b3c34f88163 100644
+index 76c08ac1bd690ab0223eed1a08369fc9fafa55a3..46e8c749876ff280fd53134588150c0879cb2485 100644
 --- a/private-include/Metal/MTLDeviceInternal.h
 +++ b/private-include/Metal/MTLDeviceInternal.h
-@@ -24,6 +24,7 @@ MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registry
+@@ -8,8 +8,11 @@
+ 
+ #if DARLING_METAL_ENABLED
+ #include <indium/indium.hpp>
++#include <map>
+ #endif
+ 
++@class MTLLibraryInternal;
++
+ void MTLDeviceDestroyAll(void);
+ MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registryID) NS_RETURNS_RETAINED;
+ 
+@@ -24,6 +27,7 @@ MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registry
  
  // the platform identity settings that override what the device reports
  - (void)setReportedName: (NSString*)name;
 +- (void)setReportedVendorID: (uint32_t)vendorID deviceID: (uint32_t)deviceID; // 0 keeps the device's own id
  - (void)setReportedWorkingSetSize: (uint64_t)size;
  - (void)setReportedUnifiedMemory: (BOOL)unifiedMemory;
+ 
+@@ -34,6 +38,12 @@ MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registry
+                                length: (size_t)length
+                                 error: (NSError**)error;
+ 
++// newLibraryWithSource:, with the values of the function constants (by index) that the module has to be made with
++- (MTLLibraryInternal*)newLibraryWithSource: (NSString*)source
++                                    options: (MTLCompileOptions*)options
++                                  constants: (const std::map<uint32_t, int64_t>&)constants
++                                      error: (NSError**)error;
++
+ - (NSUInteger)maxCustomSamplePositions;
+ #endif
  
 diff --git a/private-include/Metal/MTLIOSurfaceCopy.h b/private-include/Metal/MTLIOSurfaceCopy.h
 index 561e2ed0542b4eccad951083467ece7c93fd47fc..4bd97a957537817a71f6cfe71ed0707e9d5f11ac 100644
@@ -23,8 +48,64 @@ index 561e2ed0542b4eccad951083467ece7c93fd47fc..4bd97a957537817a71f6cfe71ed0707e
  };
  
  // The surfaces a command buffer and its encoders may write, shared between them. The surfaces
+diff --git a/private-include/Metal/MTLLibraryInternal.h b/private-include/Metal/MTLLibraryInternal.h
+index fe49ba2161c78f3f611ade82df165929bd1f5778..db54426f50c080b53864467dfe3ff9e65daae707 100644
+--- a/private-include/Metal/MTLLibraryInternal.h
++++ b/private-include/Metal/MTLLibraryInternal.h
+@@ -9,8 +9,13 @@
+ 
+ #if DARLING_METAL_ENABLED
+ #include <indium/indium.hpp>
++#include <map>
++#include <string>
++#include <vector>
+ #endif
+ 
++@class MTLCompileOptions;
++
+ @interface MTLFunctionInternal : NSObject <MTLFunction>
+ 
+ #if DARLING_METAL_ENABLED
+@@ -45,6 +50,12 @@
+ 
+ // functions of the library that cannot be made, by name, with the reason each one is refused for
+ - (void)setUnusableFunctions: (NSDictionary<NSString*, NSString*>*)reasons;
++
++// The source this library was compiled from, for the functions (by name) that have to be compiled again with the
++// values of the given function constants once those are known.
++- (void)setSource: (NSString*)source
++              options: (MTLCompileOptions*)options
++ compileTimeConstants: (std::map<std::string, std::vector<size_t>>)constants;
+ #endif
+ 
+ @end
+diff --git a/private-include/Metal/MTLMSLReflection.h b/private-include/Metal/MTLMSLReflection.h
+index ea4899f43302992d764022b8b5999a1bdc412741..cf97542e0a835a081f6ed6e3e0f5d38425a36bc7 100644
+--- a/private-include/Metal/MTLMSLReflection.h
++++ b/private-include/Metal/MTLMSLReflection.h
+@@ -9,6 +9,7 @@
+ #if DARLING_METAL_ENABLED
+ #include <indium/library.hpp>
+ #include <map>
++#include <vector>
+ #include <string>
+ 
+ /**
+@@ -35,6 +36,12 @@ extern bool MTLReadMSLReflection(const char* document, size_t length,
+ 	Indium::LibraryReflection& outReflection, std::map<std::string, std::string>& outUnusable,
+ 	NSString*& outError);
+ 
++/**
++ * The function constants whose value the module of a function has to be made with (mslc's "compile_time"), by the
++ * function's name. `document` is one the reader above accepted.
++ */
++extern std::map<std::string, std::vector<size_t>> MTLReadMSLCompileTimeConstants(const char* document, size_t length);
++
+ #endif // DARLING_METAL_ENABLED
+ 
+ #endif // _METAL_MTLMSLREFLECTION_H_
 diff --git a/src/Metal/MTLDevice.mm b/src/Metal/MTLDevice.mm
-index 01437981e55b78109cce9b2aecaf078184748881..34ae04da9a31103095e26819db2b7a4a97d907b7 100644
+index 01437981e55b78109cce9b2aecaf078184748881..54fdea9a71976bd7df89546ffce2124886809f11 100644
 --- a/src/Metal/MTLDevice.mm
 +++ b/src/Metal/MTLDevice.mm
 @@ -139,7 +139,25 @@ static BOOL copyBoolPreference(CFStringRef key, BOOL* result) {
@@ -86,6 +167,59 @@ index 01437981e55b78109cce9b2aecaf078184748881..34ae04da9a31103095e26819db2b7a4a
  - (void)setReportedWorkingSetSize: (uint64_t)size
  {
  	_reportedWorkingSetSize = size;
+@@ -1625,6 +1653,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+ - (id<MTLLibrary>)newLibraryWithSource: (NSString*)source
+                                options: (MTLCompileOptions*)options
+                                  error: (NSError**)error
++{
++	return [self newLibraryWithSource: source options: options constants: {} error: error];
++}
++
++- (MTLLibraryInternal*)newLibraryWithSource: (NSString*)source
++                                    options: (MTLCompileOptions*)options
++                                  constants: (const std::map<uint32_t, int64_t>&)constants
++                                      error: (NSError**)error
+ {
+ 	if (source == nil) {
+ 		if (error) {
+@@ -1664,6 +1700,19 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+ 	// kernels skip the threads beyond the grid size when they can
+ 	mslcOptions.maskGridSize = 1;
+ 
++	// one function mslc cannot translate must not take the others of its library with it
++	mslcOptions.skipUnsupported = 1;
++
++	std::vector<uint32_t> constantIndexes;
++	std::vector<int64_t> constantValues;
++	for (const auto& [index, value]: constants) {
++		constantIndexes.push_back(index);
++		constantValues.push_back(value);
++	}
++	mslcOptions.constantIndexes = constantIndexes.data();
++	mslcOptions.constantValues = constantValues.data();
++	mslcOptions.constantCount = constantIndexes.size();
++
+ 	// The preprocessor macros of `options` are defined before the source, as -D would on a compiler's command
+ 	// line. Its other properties (math mode, language version, library type and so on) are not read yet. The
+ 	// ones mslc cannot honour have to be refused rather than ignored when they are added, in this method
+@@ -1762,9 +1811,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+ 		NSMutableDictionary<NSString*, NSString*>* reasons = [NSMutableDictionary dictionary];
+ 		for (const auto& [name, reason]: unusableFunctions) {
+ 			reasons[[NSString stringWithUTF8String: name.c_str()]] = [NSString stringWithUTF8String: reason.c_str()];
++			NSLog(@"Metal: the function '%s' of a library cannot be used: %s", name.c_str(), reason.c_str());
+ 		}
+ 		[result setUnusableFunctions: reasons];
+ 	}
++	// a library compiled with constants is one that newFunctionWithName:constantValues: asked for: it is final
++	if (result != nil && constants.empty()) {
++		auto compileTime = MTLReadMSLCompileTimeConstants(reflection, strlen(reflection));
++		if (!compileTime.empty()) {
++			[result setSource: source options: options compileTimeConstants: std::move(compileTime)];
++		}
++	}
+ 
+ 	// indium borrows the module and the reflection for the call and nothing
+ 	// longer, so both go back before the library is handed out rather than after
 diff --git a/src/Metal/MTLIOSurfaceCopy.mm b/src/Metal/MTLIOSurfaceCopy.mm
 index ba22311ff1d0962c5234adf8607e00faea2fd958..5c4a866883bcd423eb9d9a68f2f3bc977fa0155e 100644
 --- a/src/Metal/MTLIOSurfaceCopy.mm
@@ -137,6 +271,170 @@ index ba22311ff1d0962c5234adf8607e00faea2fd958..5c4a866883bcd423eb9d9a68f2f3bc97
  		CFRelease(write.surface);
  	}
  }
+diff --git a/src/Metal/MTLLibrary.mm b/src/Metal/MTLLibrary.mm
+index 8a48a4785ed9eb8d1e8ae27e14176df6c08f9304..11acb773348231aa8e05816c402b91f9691ec2a9 100644
+--- a/src/Metal/MTLLibrary.mm
++++ b/src/Metal/MTLLibrary.mm
+@@ -3,6 +3,7 @@
+ 
+ #import <Metal/MTLArgumentEncoderInternal.h>
+ #import <Metal/MTLLibraryInternal.h>
++#import <Metal/MTLDeviceInternal.h>
+ #import <Metal/MTLFunctionDescriptor.h>
+ #import <Metal/MTLDevice.h>
+ #import <Metal/stubs.h>
+@@ -323,6 +324,11 @@ MTL_UNSUPPORTED_CLASS
+ 	std::shared_ptr<Indium::Library> _library;
+ 	unsigned char _digest[CC_SHA256_DIGEST_LENGTH];
+ 	NSDictionary<NSString*, NSString*>* _unusableFunctions;
++	NSString* _source;
++	MTLCompileOptions* _sourceOptions;
++	std::map<std::string, std::vector<size_t>> _compileTimeConstants;
++	// the libraries compiled again, by the values they were compiled with
++	std::map<std::map<uint32_t, int64_t>, MTLLibraryInternal*> _recompiled;
+ }
+ 
+ @synthesize installName = _installName;
+@@ -372,14 +378,73 @@ MTL_UNSUPPORTED_CLASS
+ 	[_device release];
+ 	[_label release];
+ 	[_unusableFunctions release];
++	[_source release];
++	[_sourceOptions release];
++	for (const auto& [values, library]: _recompiled) {
++		[library release];
++	}
+ 	[super dealloc];
+ }
+ 
++- (void)setSource: (NSString*)source
++              options: (MTLCompileOptions*)options
++ compileTimeConstants: (std::map<std::string, std::vector<size_t>>)constants
++{
++	_source = [source copy];
++	_sourceOptions = [options copy];
++	_compileTimeConstants = std::move(constants);
++}
++
++// The library compiled with the values that `functionName` has to be compiled with, nil with an error when it
++// cannot be, and this library itself when there is nothing to compile again.
++- (MTLLibraryInternal*)libraryForFunction: (NSString*)functionName
++                                   values: (const Indium::FunctionConstantValues&)values
++                                    error: (NSError**)error
++{
++	const auto needed = _compileTimeConstants.find(functionName.UTF8String);
++	if (needed == _compileTimeConstants.end()) {
++		return self;
++	}
++	std::map<uint32_t, int64_t> given;
++	for (const auto& [index, value]: values.byIndex()) {
++		if (std::find(needed->second.begin(), needed->second.end(), index) == needed->second.end()) {
++			continue;
++		}
++		const uint64_t bits = value.component(0);
++		switch (value.type) {
++			case Indium::FunctionConstantType::Char: given[index] = static_cast<int8_t>(bits); break;
++			case Indium::FunctionConstantType::Short: given[index] = static_cast<int16_t>(bits); break;
++			case Indium::FunctionConstantType::Int: given[index] = static_cast<int32_t>(bits); break;
++			default: given[index] = static_cast<int64_t>(bits); break;
++		}
++	}
++	@synchronized (self) {
++		const auto known = _recompiled.find(given);
++		if (known != _recompiled.end()) {
++			return known->second;
++		}
++		MTLLibraryInternal* library = [(MTLDeviceInternal*)_device newLibraryWithSource: _source options: _sourceOptions constants: given error: error];
++		if (library != nil) {
++			_recompiled[given] = library;
++		}
++		return library;
++	}
++}
++
+ - (void)setUnusableFunctions: (NSDictionary<NSString*, NSString*>*)reasons
+ {
+ 	NSDictionary* copy = [reasons copy];
+ 	[_unusableFunctions release];
+ 	_unusableFunctions = copy;
++	// they are functions of the library all the same
++	NSMutableArray<NSString*>* names = [NSMutableArray arrayWithArray: _functionNames];
++	for (NSString* name in [copy.allKeys sortedArrayUsingSelector: @selector(compare:)]) {
++		if (![names containsObject: name]) {
++			[names addObject: name];
++		}
++	}
++	[_functionNames release];
++	_functionNames = [names copy];
+ }
+ 
+ // A function of this library, by its name and the values given for its constants, as the SHA-256 of the
+@@ -499,6 +564,11 @@ MTL_UNSUPPORTED_CLASS
+ 		}
+ 	}
+ 
++	MTLLibraryInternal* source = [self libraryForFunction: functionName values: values error: error];
++	if (source != self) {
++		return [source newFunctionWithName: functionName constantValues: constantValues error: error];
++	}
++
+ 	std::string message;
+ 	auto func = MTLCallIndium(error, MTLLibraryErrorCompileFailure, [&]() {
+ 		return _library->newFunction(functionName.UTF8String, values, &message);
+diff --git a/src/Metal/MTLMSLReflection.mm b/src/Metal/MTLMSLReflection.mm
+index 7855678a0553214613bbdd77fb4ce275ce929031..66534be13f234ae953f02fe773f733526020ee7f 100644
+--- a/src/Metal/MTLMSLReflection.mm
++++ b/src/Metal/MTLMSLReflection.mm
+@@ -622,6 +622,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
+ 		entryPoints = (NSArray*)ep;
+ 	}
+ 
++	// what mslc could not translate, and left out
++	id unusable = [object objectForKey: @"unusable_functions"];
++	if (unusable != nil && ![unusable isKindOfClass: [NSArray class]]) {
++		outError = MTLReflectionError(@"mslc's reflection has unusable_functions that is not an array");
++		return false;
++	}
++	for (id function in (NSArray*)unusable) {
++		NSString* name = nil;
++		NSString* reason = nil;
++		if (![function isKindOfClass: [NSDictionary class]] || !MTLReadString(function, @"name", name) ||
++			!MTLReadString(function, @"reason", reason))
++		{
++			outError = MTLReflectionError(@"invalid unusable function entry");
++			return false;
++		}
++		outUnusable[std::string([name UTF8String])] = std::string([reason UTF8String]);
++	}
++
+ 	for (id entry in entryPoints) {
+ 		if (![entry isKindOfClass: [NSDictionary class]]) {
+ 			outError = MTLReflectionError(@"mslc's reflection has an entry point that is not an object");
+@@ -786,4 +804,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
+ 	return true;
+ }
+ 
++std::map<std::string, std::vector<size_t>> MTLReadMSLCompileTimeConstants(const char* document, size_t length)
++{
++	std::map<std::string, std::vector<size_t>> result;
++	// most sources have none, and need no second reading
++	static const std::string key = "\"compile_time\"";
++	if (document == NULL || std::search(document, document + length, key.begin(), key.end()) == document + length) {
++		return result;
++	}
++	id root = [NSJSONSerialization JSONObjectWithData: [NSData dataWithBytes: document length: length] options: 0 error: NULL];
++	for (NSDictionary* entry in [root objectForKey: @"entry_points"]) {
++		for (NSDictionary* constant in [entry objectForKey: @"function_constants"]) {
++			size_t index = 0;
++			if ([[constant objectForKey: @"compile_time"] boolValue] && MTLReadIndex([constant objectForKey: @"index"], index)) {
++				result[std::string([[entry objectForKey: @"name"] UTF8String])].push_back(index);
++			}
++		}
++	}
++	return result;
++}
++
+ #endif // DARLING_METAL_ENABLED
 diff --git a/test/guest/build.sh b/test/guest/build.sh
 index 78d37875cdcc225de87d9da91fe03356ba2d02bd..5ac30e53c04dbd33817c4dbfd7ccbe01261e644e 100755
 --- a/test/guest/build.sh
