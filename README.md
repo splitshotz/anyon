@@ -119,7 +119,7 @@ Measured 2026-12-26. What the numbers mean:
 | Jumpy | Draws | main menu, no game played |
 | Daggerfall Unity | Draws | 3D scene and setup screen, no game files tried |
 | RetroArch | Draws | its menu, no game tried |
-| Blender | Partly | opens, basic modelling works, Material Preview crashes |
+| Blender | Partly | modelling, Material Preview and EEVEE renders work; Cycles and sculpting not tried |
 | Firefox | Draws | welcome page |
 | Telegram | Draws | welcome page |
 | KeePassXC | Draws | first-start question |

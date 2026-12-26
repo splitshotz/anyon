@@ -16,6 +16,18 @@ index 215d71f2ac980df46fe702210d8413e0bcd11bac..488602f5342e369dc5e0eb0beaa6e43b
  - (BOOL)supportsShaderBarycentricCoordinates;
  
  /* NO: indium has no variable rasterization rate to give a rate map to, so
+diff --git a/include/Metal/MTLTexture.h b/include/Metal/MTLTexture.h
+index b23ccfa0ef495b56df62e4a6615f9fe5a3c6c64e..9d586c5dce11b764e599a59c578cb9aa9ecd0eac 100644
+--- a/include/Metal/MTLTexture.h
++++ b/include/Metal/MTLTexture.h
+@@ -41,6 +41,7 @@ typedef NS_OPTIONS(NSUInteger, MTLTextureUsage) {
+ 	MTLTextureUsageShaderWrite = 1 << 1,
+ 	MTLTextureUsageRenderTarget = 1 << 2,
+ 	MTLTextureUsagePixelFormatView = 1 << 4,
++	MTLTextureUsageShaderAtomic API_AVAILABLE(macos(14.0), ios(17.0)) = 1 << 5,
+ };
+ 
+ typedef struct MTLTextureSwizzleChannels {
 diff --git a/private-include/Metal/MTLDeviceInternal.h b/private-include/Metal/MTLDeviceInternal.h
 index 76c08ac1bd690ab0223eed1a08369fc9fafa55a3..46e8c749876ff280fd53134588150c0879cb2485 100644
 --- a/private-include/Metal/MTLDeviceInternal.h
@@ -704,6 +716,21 @@ index 7855678a0553214613bbdd77fb4ce275ce929031..22ceada8bcced72901bca5f85da668e7
 +}
 +
  #endif // DARLING_METAL_ENABLED
+diff --git a/src/Metal/MTLTextureDescriptor.mm b/src/Metal/MTLTextureDescriptor.mm
+index bf8d1196b52740bc550ff4374c2ebf25181265ab..aa0b94c9b87aa75708cd93f8e029761c1a851387 100644
+--- a/src/Metal/MTLTextureDescriptor.mm
++++ b/src/Metal/MTLTextureDescriptor.mm
+@@ -156,6 +156,10 @@
+ 	descriptor.resourceOptions = static_cast<Indium::ResourceOptions>(self.resourceOptions);
+ 	descriptor.allowGPUOptimizedContents = _allowGPUOptimizedContents;
+ 	descriptor.usage = static_cast<Indium::TextureUsage>(_usage);
++	if ((descriptor.usage & Indium::TextureUsage::ShaderAtomic) != Indium::TextureUsage::Unknown) {
++		// atomic operations write, whether or not the usage says that shaders do
++		descriptor.usage |= Indium::TextureUsage::ShaderWrite;
++	}
+ 	descriptor.swizzle = MTLTextureSwizzleChannelsToIndium(_swizzle);
+ 	return descriptor;
+ }
 diff --git a/src/MetalKit/MTKTextureLoader.m b/src/MetalKit/MTKTextureLoader.m
 index eebc2f3121652d72f0c8e2099bebb64cac6ed7d2..d20f353b879165e685281937f13d9751ba23f9b2 100644
 --- a/src/MetalKit/MTKTextureLoader.m
@@ -802,6 +829,77 @@ index a841acd0114e396683df427855600017bb226bc6..9532139954d6fe04c4ecf47f0ac37038
  
  		BOOL limits = [device respondsToSelector: @selector(maxThreadsPerThreadgroup)]
  			&& [device respondsToSelector: @selector(maxThreadgroupMemoryLength)];
+diff --git a/test/guest/framebuffer_fetch.m b/test/guest/framebuffer_fetch.m
+index 8b52981a213ba0c19057a6550c3c9c0d3c63d9ad..a598f4e8818f847614cce135f0a995e88dade8af 100644
+--- a/test/guest/framebuffer_fetch.m
++++ b/test/guest/framebuffer_fetch.m
+@@ -9,7 +9,9 @@
+ //  - a function that reads color(0) and writes its inverse, once and twice in one pass;
+ //  - color(1) read in a pass of two attachments and written to attachment 0;
+ //  - a draw of another function between two of them;
+-//  - an integer attachment.
++//  - an integer attachment;
++//  - a struct of colors as a parameter without an attribute, its members narrower than the attachments and in a raster
++//    order group.
+ // Exits 77 when there is no Metal device.
+ #import <Foundation/Foundation.h>
+ #import <Metal/Metal.h>
+@@ -33,6 +35,10 @@ static NSString* const kSource =
+ 	"	return out;\n"
+ 	"}\n"
+ 	"fragment float4 constantColor() { return float4(0.25, 0.5, 0.75, 1.0); }\n"
++	"struct Tile { uint2 b [[color(1), raster_order_group(0)]]; half3 a [[color(3), raster_order_group(0)]]; float c [[color(2)]]; };\n"
++	"struct TileOut { half4 a [[color(0), raster_order_group(0)]]; uint2 b [[color(1), raster_order_group(0)]]; float c [[color(2)]]; };\n"
++	"fragment TileOut tile(Tile tile) {\n"
++	"	TileOut out; out.a = half4(tile.a.zyx, tile.c); tile.b.x += 1; out.b = tile.b.yx; out.c = tile.c / 2; return out; }\n"
+ 	"fragment uint4 addOne(uint4 c [[color(0)]]) { return c + uint4(1); }\n";
+ 
+ static const NSUInteger kSize = 8;
+@@ -173,6 +179,44 @@ int main(void) {
+ 			if (got != 0x06050403u) printf("  integer: %08x\n", got);
+ 		}
+ 
++		{
++			id<MTLRenderPipelineState> tile = makePipeline(device, library, @"tile", @[ rgba8, @(MTLPixelFormatRG16Uint), @(MTLPixelFormatR32Float), rgba8 ]);
++			CHECK(tile != nil);
++			id<MTLTexture> a = [makeTarget(device, MTLPixelFormatRGBA8Unorm) autorelease];
++			id<MTLTexture> b = [makeTarget(device, MTLPixelFormatRG16Uint) autorelease];
++			id<MTLTexture> c = [makeTarget(device, MTLPixelFormatR32Float) autorelease];
++			id<MTLTexture> source = [makeTarget(device, MTLPixelFormatRGBA8Unorm) autorelease];
++			MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
++			setAttachment(pass, 0, a, MTLLoadActionClear, MTLClearColorMake(0, 0, 0, 0));
++			setAttachment(pass, 1, b, MTLLoadActionClear, MTLClearColorMake(7000, 5, 0, 0));
++			setAttachment(pass, 2, c, MTLLoadActionClear, MTLClearColorMake(0.8, 0, 0, 0));
++			setAttachment(pass, 3, source, MTLLoadActionClear, MTLClearColorMake(0.2, 0.4, 0.6, 1));
++			if (tile != nil) draw(queue, pass, @[ tile, tile, tile ]);
++			// three draws: the third reads c after two halvings; b goes (7000, 5), (5, 7001), (7001, 6), (6, 7002)
++			uint32_t got = texel(a, 3, 5);
++			CHECK(near(got, 153, 102, 51, 51));
++			if (!near(got, 153, 102, 51, 51)) printf("  narrow color: %08x\n", got);
++			got = texel(b, 3, 5);
++			CHECK(got == (6 | 7002u << 16));
++			if (got != (6 | 7002u << 16)) printf("  narrow integers: %u %u\n", got & 0xffff, got >> 16);
++			uint32_t bits = texel(c, 3, 5);
++			float half;
++			memcpy(&half, &bits, 4);
++			CHECK(half > 0.0999f && half < 0.1001f);
++		}
++
++		{
++			// a pass without a draw: an integer attachment is cleared to the integers
++			id<MTLTexture> large = [makeTarget(device, MTLPixelFormatR32Uint) autorelease];
++			id<MTLTexture> negative = [makeTarget(device, MTLPixelFormatRG16Sint) autorelease];
++			MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
++			setAttachment(pass, 0, large, MTLLoadActionClear, MTLClearColorMake(4294967295.0, 0, 0, 0));
++			setAttachment(pass, 1, negative, MTLLoadActionClear, MTLClearColorMake(-3, 300, 0, 0));
++			draw(queue, pass, @[ ]);
++			CHECK(texel(large, 1, 1) == 0xffffffffu);
++			CHECK(texel(negative, 1, 1) == ((uint16_t)-3 | 300u << 16));
++		}
++
+ 		printf(failures ? "FAILED: %d\n" : "PASSED\n", failures);
+ 	}
+ 	return failures ? 1 : 0;
 diff --git a/test/guest/function_constant_indices.m b/test/guest/function_constant_indices.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..3bb30bfbe43505bf268c7a4afb5d4da113726b39
@@ -1994,6 +2092,266 @@ index 0000000000000000000000000000000000000000..a4563c3e4748c2af118f458a2eb274bf
 +	}
 +	puts(failures ? "FAIL" : "PASS");
 +	return failures != 0;
++}
+diff --git a/test/guest/msl_stencil_output.m b/test/guest/msl_stencil_output.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f0274967d2b3e2441581253aff7382310e87feb
+--- /dev/null
++++ b/test/guest/msl_stencil_output.m
+@@ -0,0 +1,154 @@
++// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-License-Identifier: MPL-2.0
++
++// A fragment function that returns [[stencil]]: the draw replaces the stencil value with it, where the depth test passes and
++// for the bits of the write mask only. Its color is blended once and its depth written, and the draws after it have the state
++// that was set. On a device without VK_EXT_shader_stencil_export that takes several draws (PrivateRenderCommandEncoder::
++// issueDraw). Prints OK, or the failures, with exit status 0 for OK.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#include <stdio.h>
++#include <string.h>
++
++enum { kSize = 16 };
++
++static NSString *const kSource =
++	@"#include <metal_stdlib>\n"
++	@"using namespace metal;\n"
++	@"vertex float4 vs(uint id [[vertex_id]], constant float &z [[buffer(0)]]) { return float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, z, 1); }\n"
++	@"struct Out { float4 color [[color(0)]]; uint stencil [[stencil]]; };\n"
++	@"fragment Out value(float4 at [[position]]) {\n"
++	@"  Out out; out.color = float4(0.25, 0, 0, 1); out.stencil = uint(at.x) | uint(at.y) << 4;\n"
++	@"  if (at.y > 15) { out.stencil = 0; return out; }\n"
++	@"  return out; }\n"
++	@"fragment float4 plain(constant float4 &color [[buffer(0)]]) { return color; }\n";
++
++static id<MTLRenderPipelineState> makePipeline(id<MTLDevice> device, id<MTLLibrary> library, NSString *fragment, BOOL add)
++{
++	MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor new] autorelease];
++	descriptor.vertexFunction = [library newFunctionWithName:@"vs"];
++	descriptor.fragmentFunction = [library newFunctionWithName:fragment];
++	descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
++	descriptor.colorAttachments[0].blendingEnabled = add;
++	descriptor.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
++	descriptor.depthAttachmentPixelFormat = descriptor.stencilAttachmentPixelFormat = MTLPixelFormatDepth32Float_Stencil8;
++	NSError *error = nil;
++	id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
++	if (!pipeline)
++		printf("FAIL %s: %s\n", fragment.UTF8String, error.description.UTF8String);
++	return pipeline;
++}
++
++static id<MTLDepthStencilState> makeState(id<MTLDevice> device, MTLCompareFunction depth, MTLCompareFunction stencil, uint32_t writeMask)
++{
++	MTLDepthStencilDescriptor *descriptor = [[MTLDepthStencilDescriptor new] autorelease];
++	descriptor.depthCompareFunction = depth;
++	descriptor.depthWriteEnabled = depth != MTLCompareFunctionAlways;
++	MTLStencilDescriptor *face = [[MTLStencilDescriptor new] autorelease];
++	face.stencilCompareFunction = stencil;
++	face.depthStencilPassOperation = writeMask ? MTLStencilOperationReplace : MTLStencilOperationKeep;
++	face.writeMask = writeMask;
++	descriptor.frontFaceStencil = descriptor.backFaceStencil = face;
++	return [device newDepthStencilStateWithDescriptor:descriptor];
++}
++
++static id<MTLTexture> makeTarget(id<MTLDevice> device, MTLPixelFormat format)
++{
++	MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:kSize height:kSize mipmapped:NO];
++	descriptor.usage = MTLTextureUsageRenderTarget;
++	descriptor.storageMode = format == MTLPixelFormatRGBA8Unorm ? MTLStorageModeShared : MTLStorageModePrivate;
++	return [device newTextureWithDescriptor:descriptor];
++}
++
++static void draw(id<MTLRenderCommandEncoder> encoder, float z, NSUInteger x, NSUInteger y, NSUInteger width, NSUInteger height)
++{
++	[encoder setScissorRect:(MTLScissorRect) { x, y, width, height }];
++	[encoder setVertexBytes:&z length:sizeof(z) atIndex:0];
++	[encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++}
++
++int main(void)
++{
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (!device) {
++			printf("SKIP no device\n");
++			return 0;
++		}
++		NSError *error = nil;
++		id<MTLLibrary> library = [device newLibraryWithSource:kSource options:nil error:&error];
++		if (!library) {
++			printf("FAIL library: %s\n", error.description.UTF8String);
++			return 1;
++		}
++		id<MTLRenderPipelineState> value = makePipeline(device, library, @"value", YES);
++		id<MTLRenderPipelineState> plain = makePipeline(device, library, @"plain", NO);
++		if (!value || !plain)
++			return 1;
++		id<MTLTexture> color = makeTarget(device, MTLPixelFormatRGBA8Unorm), shown = makeTarget(device, MTLPixelFormatRGBA8Unorm);
++		id<MTLTexture> depthStencil = makeTarget(device, MTLPixelFormatDepth32Float_Stencil8);
++
++		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
++		pass.colorAttachments[0].texture = color;
++		pass.colorAttachments[0].loadAction = MTLLoadActionClear;
++		pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
++		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++		pass.depthAttachment.texture = pass.stencilAttachment.texture = depthStencil;
++		pass.depthAttachment.loadAction = pass.stencilAttachment.loadAction = MTLLoadActionClear;
++		pass.depthAttachment.storeAction = pass.stencilAttachment.storeAction = MTLStoreActionStore;
++		pass.depthAttachment.clearDepth = 1;
++		pass.stencilAttachment.clearStencil = 0xf0;
++		id<MTLCommandBuffer> commands = [[device newCommandQueue] commandBuffer];
++		id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
++		const float blue[4] = { 0, 0, 1, 1 };
++		[encoder setFragmentBytes:blue length:sizeof(blue) atIndex:0];
++		// columns 0 and 1 are in front of what follows
++		[encoder setRenderPipelineState:plain];
++		[encoder setDepthStencilState:makeState(device, MTLCompareFunctionLess, MTLCompareFunctionAlways, 0)];
++		draw(encoder, 0.2f, 0, 0, 2, kSize);
++		[encoder setDepthStencilState:makeState(device, MTLCompareFunctionLess, MTLCompareFunctionAlways, 0x3f)];
++		[encoder setStencilReferenceValue:0x15];
++		[encoder setRenderPipelineState:value];
++		draw(encoder, 0.5f, 0, 0, kSize, kSize);
++		// row 0 is in front of it and replaces the stencil value with the reference that was set; row 1 is behind
++		[encoder setRenderPipelineState:plain];
++		draw(encoder, 0.4f, 0, 0, kSize, 1);
++		draw(encoder, 0.6f, 0, 1, kSize, 1);
++		[encoder endEncoding];
++
++		// shows each stencil value as a color
++		pass.colorAttachments[0].texture = shown;
++		pass.depthAttachment.loadAction = pass.stencilAttachment.loadAction = MTLLoadActionLoad;
++		encoder = [commands renderCommandEncoderWithDescriptor:pass];
++		[encoder setRenderPipelineState:plain];
++		[encoder setDepthStencilState:makeState(device, MTLCompareFunctionAlways, MTLCompareFunctionEqual, 0)];
++		for (uint32_t i = 0; i < 256; i++) {
++			const float code[4] = { i / 255.f, 0, 0, 1 };
++			[encoder setStencilReferenceValue:i];
++			[encoder setFragmentBytes:code length:sizeof(code) atIndex:0];
++			draw(encoder, 0.5f, 0, 0, kSize, kSize);
++		}
++		[encoder endEncoding];
++		[commands commit];
++		[commands waitUntilCompleted];
++
++		uint32_t stencils[kSize][kSize], colors[kSize][kSize];
++		[shown getBytes:stencils bytesPerRow:kSize * 4 fromRegion:MTLRegionMake2D(0, 0, kSize, kSize) mipmapLevel:0];
++		[color getBytes:colors bytesPerRow:kSize * 4 fromRegion:MTLRegionMake2D(0, 0, kSize, kSize) mipmapLevel:0];
++		int failures = 0;
++		for (uint32_t y = 0; y < kSize; y++) {
++			for (uint32_t x = 0; x < kSize; x++) {
++				const uint32_t given = y == 15 ? 0 : x | y << 4;
++				const uint32_t stencil = x < 2 ? 0xf0 : 0xc0 | ((y == 0 ? 0x15 : given) & 0x3f);
++				const uint32_t red = x < 2 || y == 0 ? 0 : 64;
++				if ((stencils[y][x] & 0xff) != stencil || (colors[y][x] & 0xff) != red) {
++					if (failures++ < 8)
++						printf("FAIL at %u, %u: stencil %02x, not %02x; red %u, not %u\n", x, y, stencils[y][x] & 0xff, stencil, colors[y][x] & 0xff, red);
++				}
++			}
++		}
++		if (!failures)
++			printf("OK\n");
++		return failures != 0;
++	}
++}
+diff --git a/test/guest/msl_texture_atomic.m b/test/guest/msl_texture_atomic.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2bffe803fbb489ae2be8e9c3994965e8f4a047d
+--- /dev/null
++++ b/test/guest/msl_texture_atomic.m
+@@ -0,0 +1,94 @@
++// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-License-Identifier: MPL-2.0
++
++// Atomic operations on the texels of textures made with MTLTextureUsageShaderAtomic, also of an array of many layers that is
++// a render target too, and what such a usage is refused for. Prints OK, or the failures, with exit status 0 for OK.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#include <stdio.h>
++
++static NSString *const kSource =
++	@"#include <metal_stdlib>\n"
++	@"using namespace metal;\n"
++	@"kernel void k(texture2d<uint, access::read_write> sums [[texture(0)]], texture2d_array<uint, access::read_write> least [[texture(1)]],\n"
++	@"    uint i [[thread_position_in_grid]]) {\n"
++	@"  sums.atomic_fetch_add(uint2(i % 4, 0), uint4(i));\n"
++	@"  least.atomic_fetch_min(uint2(i % 4, 1), i % 128, uint4(5000 - i)); }\n"
++	@"kernel void get(texture2d<uint> sums [[texture(0)]], texture2d_array<uint> least [[texture(1)]], device uint *out [[buffer(0)]],\n"
++	@"    uint i [[thread_position_in_grid]]) {\n"
++	@"  out[i] = i < 4 ? sums.read(uint2(i, 0)).x : least.read(uint2((i - 4) % 4, 1), i - 4).x; }\n";
++
++int main(void)
++{
++	@autoreleasepool {
++		const MTLTextureUsage atomic = (MTLTextureUsage)0x20; // MTLTextureUsageShaderAtomic
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (!device) {
++			printf("SKIP no device\n");
++			return 0;
++		}
++		NSError *error = nil;
++		id<MTLLibrary> library = [device newLibraryWithSource:kSource options:nil error:&error];
++		if (!library) {
++			printf("FAIL library: %s\n", error.description.UTF8String);
++			return 1;
++		}
++		MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint width:4 height:4 mipmapped:NO];
++		descriptor.storageMode = MTLStorageModePrivate;
++		descriptor.usage = MTLTextureUsageShaderRead | atomic;
++		id<MTLTexture> sums = [device newTextureWithDescriptor:descriptor];
++		descriptor.textureType = MTLTextureType2DArray;
++		descriptor.arrayLength = 128;
++		descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget | atomic;
++		id<MTLTexture> least = [device newTextureWithDescriptor:descriptor];
++		if (!sums || !least) {
++			printf("FAIL no texture\n");
++			return 1;
++		}
++		int failures = 0;
++		descriptor.pixelFormat = MTLPixelFormatRGBA8Unorm;
++		if ([device newTextureWithDescriptor:descriptor]) {
++			printf("FAIL an RGBA8Unorm texture is made for atomic operations\n");
++			failures++;
++		}
++
++		id<MTLCommandBuffer> commands = [[device newCommandQueue] commandBuffer];
++		// the start values: 0, and the clear color of each layer for the least
++		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
++		pass.colorAttachments[0].texture = least;
++		pass.colorAttachments[0].loadAction = MTLLoadActionClear;
++		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++		pass.colorAttachments[0].clearColor = MTLClearColorMake(4294967295.0, 0, 0, 0);
++		pass.renderTargetArrayLength = 128;
++		[[commands renderCommandEncoderWithDescriptor:pass] endEncoding];
++		const uint32_t zeros[16] = { 0 };
++		id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
++		[blit copyFromBuffer:[device newBufferWithBytes:zeros length:sizeof(zeros) options:0] sourceOffset:0 sourceBytesPerRow:16 sourceBytesPerImage:64
++			sourceSize:MTLSizeMake(4, 4, 1) toTexture:sums destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
++		[blit endEncoding];
++		id<MTLBuffer> out = [device newBufferWithLength:132 * 4 options:MTLResourceStorageModeShared];
++		id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
++		[encoder setTexture:sums atIndex:0];
++		[encoder setTexture:least atIndex:1];
++		[encoder setBuffer:out offset:0 atIndex:0];
++		[encoder setComputePipelineState:[device newComputePipelineStateWithFunction:[library newFunctionWithName:@"k"] error:&error]];
++		[encoder dispatchThreads:MTLSizeMake(4096, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
++		[encoder memoryBarrierWithScope:MTLBarrierScopeTextures];
++		[encoder setComputePipelineState:[device newComputePipelineStateWithFunction:[library newFunctionWithName:@"get"] error:&error]];
++		[encoder dispatchThreads:MTLSizeMake(132, 1, 1) threadsPerThreadgroup:MTLSizeMake(4, 1, 1)];
++		[encoder endEncoding];
++		[commands commit];
++		[commands waitUntilCompleted];
++
++		const uint32_t *got = out.contents;
++		for (uint32_t i = 0; i < 132; i++) {
++			// 1024 values of i % 4 each: 4 * (0 + ... + 1023) + 1024 * i; the largest i of a layer is 3968 + layer
++			const uint32_t wanted = i < 4 ? 4 * (1023 * 1024 / 2) + 1024 * i : 5000 - (3968 + i - 4);
++			if (got[i] != wanted && failures++ < 8)
++				printf("FAIL value %u: %u, not %u\n", i, got[i], wanted);
++		}
++		if (!failures)
++			printf("OK\n");
++		return failures != 0;
++	}
 +}
 diff --git a/test/guest/texture_loader_srgb.m b/test/guest/texture_loader_srgb.m
 new file mode 100644

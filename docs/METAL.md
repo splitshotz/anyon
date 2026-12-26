@@ -99,7 +99,9 @@ All card features below were read from the driver. Paths are in `engine/src/exte
 | Residency sets | Accepted, bookkeeping only (`MTLResidencySet.mm`); enough on Vulkan | - | - | - |
 | MetalFX | "Not supported", `src/MetalFX/MetalFX.mm:43` and on | Own compute shader (FSR 1 and 2 are open source); DLSS is not | Small for spatial, medium for temporal | Medium; a frame-rate win |
 | Tile shading, imageblocks | Refused, `MTLDeviceExtras.mm:243` | Partly, `KHR_dynamic_rendering_local_read` | Large | None for Intel; needed for Apple-silicon games |
-| Programmable blending | Works (input attachments, `render-command-encoder.cpp:283`; read in the code, not tested) | - | - | - |
+| Programmable blending | Works (input attachments; guest test `framebuffer_fetch.m`). In order between draws, not between overlapping triangles of one draw | `EXT_rasterization_order_attachment_access`, which NVIDIA lacks | - | Low |
+| Stencil values from shaders | Work. NVIDIA has no `EXT_shader_stencil_export`, so there one draw becomes nine, one that clears and one per bit (`spirv-stencil-export.cpp`); overlapping triangles of one draw mix their bits, and shaders that also write memory are refused | - | - | - |
+| Atomic operations on textures | Work, on `R32Uint`, `R32Sint` and `RG32Uint` (guest test `msl_texture_atomic.m`) | - | - | - |
 | Raster order groups | Reported off, DD:660 | `EXT_fragment_shader_interlock` | Small | Low |
 | Barycentrics | Off, DD:548; the note that Vulkan has none is out of date | `KHR_fragment_shader_barycentric` | Small | Medium |
 | Min/max samplers | Refused, DD:1260 | core `samplerFilterMinmax` | Small | Medium: occlusion culling |

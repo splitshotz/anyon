@@ -17,7 +17,10 @@ What seamless means
 
 Rules for everyone working here
 - "Works" means seen working: a screenshot, a passing test or a measurement. Say what was not checked.
-- Fix the engine, not one app. Every engine fix gets a test that fails without it.
+- Anyon is a universal translator: an app nobody here has ever tried should work. No code, setting or list may depend on which app
+  is running. Apps are how gaps are found; what gets fixed is the macOS behaviour behind them.
+- Every engine fix gets a test that fails without it and that does not need the app.
+- Prefer the gap that stops the most apps over the last problem of one app.
 - Clean room: public documentation, open source and black-box behaviour only. No Apple binaries disassembled, no leaked source,
   no bypassing copy protection.
 - No sudo or system changes. Test apps run on hidden displays, silent, with a minimal environment.

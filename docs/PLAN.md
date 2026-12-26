@@ -16,7 +16,7 @@ Long-term yardstick: Proton, where about 90% of Windows games launch and roughly
 |---|---|
 | App | Library, one-click install, settings, compatibility rating |
 | Manager | One isolated environment per app, updates, undo |
-| App profiles | Per-app settings and fixes, kept out of the engine |
+| App profiles | What the person chose for an app, such as its arguments. Never fixes: an app must work without one |
 | Pinned runtime | Exact library versions (LLVM 21, FFmpeg 8), shipped with Anyon |
 | Engine | Fork of Darling: Metal to Vulkan, Apple-silicon translator (Dynarmic) |
 
@@ -36,5 +36,6 @@ Long-term yardstick: Proton, where about 90% of Windows games launch and roughly
 - Never bundle or download software that belongs to macOS, or copy files out of macOS.
 - Clean-room only: no disassembly of Apple code, no leaked source.
 - Never bypass copy protection.
-- App-specific workarounds go in profiles, not the engine.
+- No workarounds for single apps, neither in the engine nor in profiles.
+- Progress is measured on apps that were not used while developing: a fresh set of popular apps, each counted by its first start.
 - Record what was tested, on what, and what was not.

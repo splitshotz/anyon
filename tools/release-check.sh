@@ -27,7 +27,7 @@ guest() { # one line for each test program
 quits() { # closing the last window ends an app as on the desktop, see the .sh
   local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-terminate-after-last-window.m -framework AppKit 2>&1 | tail -1)
   printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture"; chmod +x "$O/quit-fixture"
-  DPREFIX=$X/rcq HT=200 tools/hid.sh sh $C/appkit-terminate-after-last-window.sh "$O/quit-fixture" 2>&1 | grep -E '^(PASS|FAIL|ok|not ok)'
+  DPREFIX=$X/rcq HT=200 tools/hid.sh sh $C/appkit-terminate-after-last-window.sh "$O/quit-fixture" 2>&1 | tee "$O/quit-output.txt" | grep -E '^(PASS|FAIL|ok|not ok)'
 }
 shortcuts() {
   local b m; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-control-acts-as-command.m -framework AppKit 2>&1 | tail -1)
@@ -40,7 +40,7 @@ clipboard() {
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
     $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m \
-    $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays}.m $G/vertex_formats_packed.m; } >"$O/2-tests.txt" &
+    $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
 quits >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
