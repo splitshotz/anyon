@@ -146,7 +146,7 @@ Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 There is no release to download yet. To build it, with 45 GB of free disk, on Arch or a relative of it (elsewhere in the container, see `Containerfile`):
 
 1. `tools/setup.sh` gets the compiler, the libraries and the source at fixed versions, and configures the build.
-2. `tools/build.sh` builds the engine. The first time takes long; `J=8 tools/build.sh` limits it to 8 jobs.
+2. `tools/build.sh` builds the engine. The first time took about 40 minutes with 12 to 14 jobs on an i7-14700F; `J=8 tools/build.sh` limits it to 8.
 3. `ui/install.sh` builds the manager and window and installs them in `~/.local` (`--uninstall` undoes it).
 
 ## Contributing

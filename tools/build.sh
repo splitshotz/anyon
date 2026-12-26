@@ -11,5 +11,6 @@ for m in $S$D/libexec/darling/usr/libexec/darling/mldr $S$D/libexec/darling/bin/
 exec 9>"$ANYON_HOME/engine.lock"; flock 9   # wait for running tests, which hold it shared
 # a server left over from a test keeps serving the old engine; the user's own apps are elsewhere and are left alone
 pgrep -af "^darlingserver $ANYON_HOME/testhome/prefixes/" | while read -r _ _ p _; do DARLING_ROOTLESS=1 DPREFIX=$p timeout 10 $D/bin/darling shutdown >/dev/null 2>&1 9>&- 8>&-; done
-rm -rf "$D"; mv "$S$D" "$D"; rm -rf "$S"
+mkdir -p "${D%/*}"; rm -rf "$D"; mv "$S$D" "$D" || { echo "INSTALL FAILED: the engine is still in $S$D"; exit 1; }
+rm -rf "$S"
 du -sh $D | cut -f1
