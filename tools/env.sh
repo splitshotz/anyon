@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # source me: build environment for the engine (everything private to ~/.local/share/anyon)
 export ANYON_HOME=${ANYON_HOME:-$HOME/.local/share/anyon}
 _B=$ANYON_HOME/buildtools; _R=$ANYON_HOME/runtime/1

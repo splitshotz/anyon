@@ -32,6 +32,6 @@ jobs:
         with: {persist-credentials: false}
       - run: sudo apt-get update -q && sudo apt-get install -qy spirv-tools
       - run: tools/engine.sh get mslc
-      - run: cmake -S engine/src/external/metal/deps/mslc -B b -DCMAKE_BUILD_TYPE=Release && cmake --build b --parallel
+      - run: cmake -S engine/src/external/metal/deps/mslc -B b -DCMAKE_BUILD_TYPE=Release && cmake --build b --parallel 4
       - run: ctest --test-dir b --output-on-failure --parallel 4
       - run: tests/msl/run.sh b/mslc

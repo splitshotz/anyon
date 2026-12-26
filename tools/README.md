@@ -11,6 +11,7 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 | `checkall.sh` | [seconds]: start every installed test app on a hidden display, five at a time, and say what each one shows |
 | `play.sh` | <folder for pictures> <app id> <step>...: start an app on a hidden display, click, type, take pictures, end it |
 | `shot.sh` | <seconds> <out.png> <command...>: run a command on a hidden gamescope display, then save the composited picture |
+| `kwinshot.py` | <seconds> <out.png> <command...>: like shot.sh, on a hidden KDE desktop, which gives windows title bars |
 | `run.sh` | <mac program> [args]: run it in the shared test prefix with a minimal environment |
 
 ## Tests and programs for them

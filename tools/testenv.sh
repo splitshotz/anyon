@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # testenv.sh: sourced by the tools that start Mac programs for tests, so that these cannot touch the user's session or files: no sound, no
 # message bus (no notifications, dialogs or links on the desktop), and Documents, Downloads and so on of the test's own.
 T_HOME=~/.local/share/anyon/testfiles; export XDG_CONFIG_HOME=$T_HOME/config PULSE_SERVER=unix:/nonexistent DBUS_SESSION_BUS_ADDRESS=${ANYON_TEST_BUS:-unix:path=/nonexistent}
