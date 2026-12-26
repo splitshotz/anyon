@@ -27,17 +27,103 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee2c98396a0de3fa4e108147e87f2cef
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/sources.cmake b/sources.cmake
-index cf2359b9dd13250798fe396aacefdca7b6d38827..5c481f22cd539957c3e0d6876df9484829c1b2f7 100644
+index cf2359b9dd13250798fe396aacefdca7b6d38827..291ef64c08fa4b704dc3fa3d3c152ddaba9e27de 100644
 --- a/sources.cmake
 +++ b/sources.cmake
-@@ -25,6 +25,7 @@ set(MSLC_LIBRARY_SOURCES
+@@ -25,8 +25,10 @@ set(MSLC_LIBRARY_SOURCES
  	${CMAKE_CURRENT_LIST_DIR}/src/preprocessor/expr.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/preprocessor/files.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/ast.cpp
 +	${CMAKE_CURRENT_LIST_DIR}/src/unpack_structs.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/pixel_types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/simdgroup_matrix.cpp
++	${CMAKE_CURRENT_LIST_DIR}/src/argument_types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_calls.cpp
+ 	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_expr.cpp
+ 	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_fold.cpp
+diff --git a/src/argument_types.cpp b/src/argument_types.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ef4b4cfdbff042ba2c76502145d45f847b8f127
+--- /dev/null
++++ b/src/argument_types.cpp
+@@ -0,0 +1,60 @@
++#include "argument_types.h"
++
++#include <set>
++#include <string>
++#include <vector>
++
++namespace mslc {
++
++namespace {
++
++struct ArgumentType {
++	std::string_view name;
++	std::string_view members;
++};
++
++// The layouts are those of the structs of the same names in Metal's headers, which a command reads from the buffer.
++constexpr ArgumentType kArgumentTypes[] = {
++	{ "MTLDrawPrimitivesIndirectArguments",
++		"uint vertexCount; uint instanceCount; uint vertexStart; uint baseInstance;" },
++	{ "MTLDrawIndexedPrimitivesIndirectArguments",
++		"uint indexCount; uint instanceCount; uint indexStart; int baseVertex; uint baseInstance;" },
++	{ "MTLDrawPatchIndirectArguments",
++		"uint patchCount; uint instanceCount; uint patchStart; uint baseInstance;" },
++	{ "MTLDispatchThreadgroupsIndirectArguments", "uint threadgroupsPerGrid[3];" },
++	{ "MTLDispatchThreadsIndirectArguments", "uint threadsPerGrid[3]; uint threadsPerThreadgroup[3];" },
++	{ "MTLQuadTessellationFactorsHalf", "half edgeTessellationFactor[4]; half insideTessellationFactor[2];" },
++	{ "MTLTriangleTessellationFactorsHalf", "half edgeTessellationFactor[3]; half insideTessellationFactor;" },
++};
++
++} // namespace
++
++void addArgumentTypes(PreprocessedSource& source) {
++	std::set<std::string> used;
++	std::set<std::string> declared;
++	for (size_t i = 0; i < source.tokens.size(); ++i) {
++		const Token& token = source.tokens[i];
++		if (token.kind != TokenKind::Identifier || token.text.compare(0, 3, "MTL") != 0) {
++			continue;
++		}
++		const std::string name(token.text);
++		used.insert(name);
++		if (i > 0 && source.tokens[i - 1].text == "struct" && source.tokens[i + 1].kind == TokenKind::LBrace) {
++			declared.insert(name);
++		}
++	}
++	std::string text;
++	for (const ArgumentType& type: kArgumentTypes) {
++		const std::string name(type.name);
++		if (used.count(name) && !declared.count(name)) {
++			text += "struct " + name + " { " + std::string(type.members) + " };\n";
++		}
++	}
++	if (!text.empty()) {
++		PreprocessOptions options;
++		options.sourcePath = "<metal_types>";
++		prependLibrary(source, preprocess(text, options));
++	}
++}
++
++} // namespace mslc
+diff --git a/src/argument_types.h b/src/argument_types.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3a03aaf1916e7f5a7f884aae9827fadfe0069336
+--- /dev/null
++++ b/src/argument_types.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include "preprocessor.h"
++
++namespace mslc {
++
++// Declares the structs of <metal_types> that a source uses and does not declare: the arguments of indirect draws and
++// dispatches, and the tessellation factors.
++void addArgumentTypes(PreprocessedSource& source);
++
++} // namespace mslc
 diff --git a/src/ast.h b/src/ast.h
 index 52a904a7b45d33863ee43a77d1b452dde08ad470..d5851dd3e5a1a9e986d31d9b06d87213bc86da28 100644
 --- a/src/ast.h
@@ -132,18 +218,21 @@ index 010dfb12df16379a1198cadaf585c30db3a4c73d..758891333673d8aa1e6df38f6aaf8453
  			options.storageMipCounts = 1;
  		} else if (argument == "--compile-library") {
 diff --git a/src/mslc.cpp b/src/mslc.cpp
-index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009b64758c1 100644
+index fca2d5714742b3e2485f53977c0b12edbf85c437..d4e076a97b9f84b6d6601c1347dac805747d762d 100644
 --- a/src/mslc.cpp
 +++ b/src/mslc.cpp
-@@ -2,6 +2,7 @@
+@@ -2,8 +2,10 @@
  
  #include "lexer.h"
  #include "parser.h"
 +#include "unpack_structs.h"
  #include "preprocessor.h"
  #include "sema.h"
++#include "argument_types.h"
  #include "simdgroup_matrix.h"
-@@ -11,7 +12,9 @@
+ #include "spirv.h"
+ 
+@@ -11,7 +13,9 @@
  #include <cstdlib>
  #include <cstring>
  #include <exception>
@@ -153,7 +242,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  #include <string>
  #include <vector>
  
-@@ -44,9 +47,18 @@ namespace {
+@@ -44,9 +48,18 @@ namespace {
  
  	enum class ArtifactKind { VulkanExecutable, LinkageObject };
  
@@ -173,8 +262,11 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  		mslc::PreprocessOptions preprocessOptions;
  		if (effective.sourcePath) {
  			preprocessOptions.sourcePath = effective.sourcePath;
-@@ -77,6 +89,16 @@ namespace {
+@@ -75,8 +88,19 @@ namespace {
+ 		mslc::PreprocessedSource preprocessed = mslc::preprocess(
+ 			std::string_view(source, sourceLength), preprocessOptions);
  		mslc::addSimdgroupMatrixLibrary(preprocessed);
++		mslc::addArgumentTypes(preprocessed);
  		mslc::Parser parser(preprocessed.tokens);
  		parser.setSeeds(seeds);
 +		if (effective.constantCount > 0) {
@@ -190,7 +282,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  		// Not const: the emitter adds the closure types of lambdas to it.
  		mslc::TranslationUnit unit = [&]() {
  			try {
-@@ -86,6 +108,15 @@ namespace {
+@@ -86,6 +110,15 @@ namespace {
  					+ error.what());
  			}
  		}();
@@ -206,7 +298,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  		mslc::expandResourceParameters(unit);
  
  		mslc::spirv::Builder builder;
-@@ -144,8 +175,19 @@ namespace {
+@@ -144,8 +177,19 @@ namespace {
  			module.clear();
  			return;
  		}
@@ -227,7 +319,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  		mslc::ModuleOptions moduleOptions;
  		moduleOptions.localSizeX = effective.localSizeX ? effective.localSizeX : 1;
  		moduleOptions.localSizeY = effective.localSizeY ? effective.localSizeY : 1;
-@@ -167,13 +209,13 @@ namespace {
+@@ -167,13 +211,13 @@ namespace {
  	// A function template's instance can name an instance of a class template that nothing made before (see
  	// NeedClassInstance): the file is compiled again with that instance made up front. Each round adds one,
  	// and a repeat is an error, so the rounds end; one asked for again by an earlier function template is made earlier.
@@ -244,7 +336,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  				return;
  			} catch (const mslc::NeedClassInstance& need) {
  				if (seeds.size() >= kMaxSeedRounds) {
-@@ -196,6 +238,58 @@ namespace {
+@@ -196,6 +240,58 @@ namespace {
  		}
  	}
  
@@ -303,7 +395,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..6b92a3861a6b518ea3e02e5892aba009
  #ifdef MSLC_LIBRARY_ALLOCATION_TEST
  	thread_local int libraryFailAllocation = 0;
  #endif
-@@ -291,6 +385,10 @@ void mslc_default_options(MslcOptions* options) {
+@@ -291,6 +387,10 @@ void mslc_default_options(MslcOptions* options) {
  	options->macroCount = 0;
  	options->maskGridSize = 0;
  	options->storageMipCounts = 0;
@@ -726,6 +818,76 @@ index b3f37fc01f0f71a8f1449ded4d596a71c869f37b..72f61dcd13229bbe02526d1ab8a7d813
  void Parser::parseEntryParameterList(std::vector<Parameter>& out, const std::string& quoted, bool allowUnnamed) {
  	if (atKeyword("void") && lookahead().kind == TokenKind::RParen) { advance(); }
  	while (!at(TokenKind::RParen) && !at(TokenKind::EndOfFile)) {
+diff --git a/src/parser/stmt_decl.cpp b/src/parser/stmt_decl.cpp
+index f3d49de88090a0b0ee070ec134894282b4a4b831..c09674c9ec2603244d4d78557ae3fa57f85332e3 100644
+--- a/src/parser/stmt_decl.cpp
++++ b/src/parser/stmt_decl.cpp
+@@ -603,9 +603,7 @@ StatementPtr Parser::parseStatement() {
+ 			// The arguments that are deduced may depend on a template parameter.
+ 			_localIndependent = _localIndependent && !isDeducedClass(declaration.type);
+ 			rejectBracketsBeforeName(declaration.type);
+-			if (declaration.type.isAuto && declaration.type.isPointer) {
+-				throw CompileError("a local pointer declared with auto is not lowered yet");
+-			}
++			const bool autoPointer = declaration.type.isAuto && declaration.type.isPointer;
+ 			declaration.isReference = at(TokenKind::Ampersand);
+ 			rejectLocalQualifiers(declaration.type, declaration.isReference, true);
+ 			if (declaration.isReference) {
+@@ -663,6 +661,18 @@ StatementPtr Parser::parseStatement() {
+ 			}
+ 
+ 			parseLocalInitializer(declaration);
++			if (autoPointer) {
++				// "device auto* p = (device T*)x" has the type the cast is written with.
++				const Expression* cast = declaration.initializer.get();
++				if (!cast || !cast->isPointerCast || !cast->constructType
++					|| cast->constructType->addressSpace != declaration.type.addressSpace
++					|| (declaration.type.isConst && !cast->constructType->isConst)) {
++					throw CompileError("a local pointer declared with auto is not lowered yet");
++				}
++				const bool constPointer = declaration.type.isPointerConst;
++				declaration.type = *cast->constructType;
++				declaration.type.isPointerConst = constPointer;
++			}
+ 			if (deduceLength) {
+ 				deduceArrayLength(declaration);
+ 			}
+diff --git a/src/preprocessor.h b/src/preprocessor.h
+index abc21090816d3e9e662b0bbdff9efa125039f4fa..972375be4e4c35c7105c8eae973a1cdcd5e5a55c 100644
+--- a/src/preprocessor.h
++++ b/src/preprocessor.h
+@@ -53,6 +53,9 @@ struct PreprocessedSource {
+ // names the construct and its file:line:col, never a directive that is dropped.
+ PreprocessedSource preprocess(std::string_view source, const PreprocessOptions& options);
+ 
++// Puts a library's own MSL source in front of the source that uses it.
++void prependLibrary(PreprocessedSource& source, PreprocessedSource library);
++
+ // "file:line:col" of a token of a preprocessed source.
+ std::string describeOrigin(const PreprocessedSource& source, size_t tokenIndex);
+ 
+diff --git a/src/sema/bindings.cpp b/src/sema/bindings.cpp
+index 87ea4f0fcaa540ae2e3ce9fbdffc61f06dd6fc7c..b894ba4271443e61922fe88ccbc25cbff0986fb6 100644
+--- a/src/sema/bindings.cpp
++++ b/src/sema/bindings.cpp
+@@ -135,7 +135,7 @@ void Emitter::emitBindingDeclaration(const VariableDeclaration& declaration, boo
+ 		if (!direct) {
+ 			emitReferenceDeclaration(declaration, &array, true);
+ 		}
+-		VariableDeclaration copy;
++		VariableDeclaration& copy = makeDeclaration();
+ 		copy.name = declaration.name + " copy";
+ 		copy.type = array;
+ 		copy.type.addressSpace = AddressSpace::None;
+@@ -237,7 +237,7 @@ void Emitter::emitBindingDeclaration(const VariableDeclaration& declaration, boo
+ 	}
+ 
+ 	for (size_t i = 0; i < count; ++i) {
+-		VariableDeclaration part;
++		VariableDeclaration& part = makeDeclaration();
+ 		part.name = declaration.bindings[i];
+ 		if (components) {
+ 			// The hidden vector has no other name, so a copy of each component is the same object.
 diff --git a/src/sema/construct_init.cpp b/src/sema/construct_init.cpp
 index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..e70fcd04f9a7c4c185438796d793cc9cbda84a7e 100644
 --- a/src/sema/construct_init.cpp
@@ -809,10 +971,21 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..e70fcd04f9a7c4c185438796d793cc9c
  		const Type& field = plan.decl->fields[i].type;
  		const InitSlot& slot = plan.slots[i];
 diff --git a/src/sema/emitter.h b/src/sema/emitter.h
-index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..9ece8e058294f14bf975967f7177bb07fae960bd 100644
+index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..d0a1ff5a2a3d058872ad8c07a49f1cf158554cf6 100644
 --- a/src/sema/emitter.h
 +++ b/src/sema/emitter.h
-@@ -744,6 +744,7 @@ uint32_t descriptorSet() const {
+@@ -39,6 +39,10 @@ class Emitter {
+ 	std::map<const Expression*, const Expression*> _pointerTempOf;
+ 	// The pointee a C-style pointer cast names, as a binding, keyed by the cast expression.
+ 	std::map<const Expression*, Binding> _castRoots;
++	// Declarations made here and not by the parser. They live as long as the emitter: _castRoots and others know an
++	// expression by its address, which must not become another's.
++	std::vector<std::unique_ptr<VariableDeclaration>> _madeDeclarations;
++	VariableDeclaration& makeDeclaration() { return *_madeDeclarations.emplace_back(std::make_unique<VariableDeclaration>()); }
+ 	std::map<const Expression*, const Expression*> _arrowIndexed;
+ 	const Expression* vectorArrowAsIndex(const Expression& expression);
+ 	const Expression& decayed(const Expression& expression);
+@@ -744,6 +748,7 @@ uint32_t descriptorSet() const {
  	// so it exists in a kernel and nowhere else, and it takes no initialiser.
  	// A scalar and an array share this, so the two cannot drift apart.
  	void checkThreadgroupLocal(const VariableDeclaration& declaration);
@@ -820,7 +993,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..9ece8e058294f14bf975967f7177bb07
  	void beginBlock(Id label);
  	void terminate(uint16_t opcode, std::vector<uint32_t> operands);
  	void branchUnlessTerminated(Id label);
-@@ -1293,6 +1294,7 @@ uint32_t descriptorSet() const {
+@@ -1293,6 +1298,7 @@ uint32_t descriptorSet() const {
  		std::shared_ptr<InitPlan> group;
  	};
  	struct InitPlan {
@@ -828,7 +1001,7 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..9ece8e058294f14bf975967f7177bb07
  		const StructDecl* decl = nullptr;
  		std::vector<InitSlot> slots;
  	};
-@@ -1303,6 +1305,9 @@ uint32_t descriptorSet() const {
+@@ -1303,6 +1309,9 @@ uint32_t descriptorSet() const {
  	void planStructElements(const StructDecl& decl, const std::vector<InitializerElement>& elements,
  		size_t& cursor, std::vector<std::optional<Id>>& values, bool elided, InitPlan& plan,
  		std::vector<DroppedInit>& dropped);
@@ -1004,6 +1177,51 @@ index 1e1b8939298e3cd3a10020efef854759887ecb15..0722b5e905f7489ba1ca7c1440985feb
  				spirv::StorageClass::Workgroup);
  			_bindings[parameter.name].readOnly = parameter.type.isConst;
  			continue;
+diff --git a/src/sema/helpers_validate.cpp b/src/sema/helpers_validate.cpp
+index 7866eba296e137da3b6decac82fc46fcf8614274..630b9d799c7e4667eff889ca408c30440bf0e795 100644
+--- a/src/sema/helpers_validate.cpp
++++ b/src/sema/helpers_validate.cpp
+@@ -267,7 +267,13 @@ void validateHelpers(const TranslationUnit& unit, bool allowImports) {
+ 				"atomics are not copyable (MSL 2.6)");
+ 		}
+ 
+-		if ((findMathBuiltin(helper.name) && !isSignatureCheckedBuiltin(helper.name)) || findPackBuiltin(helper.name)) {
++		// A parameter that no builtin's could be (a buffer, a texture, a struct) leaves nothing to be ambiguous with.
++		const bool unlikeBuiltin = std::any_of(helper.parameters.begin(), helper.parameters.end(),
++			[](const Parameter& parameter) {
++				return parameter.type.resource != ResourceKind::None || !parameter.type.namedType.empty();
++			});
++		if (!unlikeBuiltin && ((findMathBuiltin(helper.name) && !isSignatureCheckedBuiltin(helper.name))
++			|| findPackBuiltin(helper.name))) {
+ 			throw CompileError("helper function \"" + helper.name + "\" has the name of a builtin "
+ 				"function; Apple's compiler reports a call that matches both as ambiguous, "
+ 				"which mslc does not model");
+diff --git a/src/sema/index_element.cpp b/src/sema/index_element.cpp
+index e19c8297b5815d4566e69cb5e6502f1be25ebdcc..110ae46782ae23331f97743d634a7d3f5336e7f6 100644
+--- a/src/sema/index_element.cpp
++++ b/src/sema/index_element.cpp
+@@ -1323,7 +1323,7 @@ Id Emitter::emitReferenceCallAddress(const Expression& call, HelperFunction& hel
+ 		}
+ 		if (parameter.type.isPointer) {
+ 			// A pointer local holding the caller's pointer.
+-			VariableDeclaration local;
++			VariableDeclaration& local = makeDeclaration();
+ 			local.name = parameter.name;
+ 			local.type = parameter.type;
+ 			declarePointerLocal(local, parameter.type);
+diff --git a/src/sema/lambdas.cpp b/src/sema/lambdas.cpp
+index d5858923d9018a9d6dd0bbcd02269711fc5da154..776cfaadbfc0a5b8266ce8c552c12de760f3a923 100644
+--- a/src/sema/lambdas.cpp
++++ b/src/sema/lambdas.cpp
+@@ -139,7 +139,7 @@ void Emitter::resolveLambda(const Expression& list) {
+ 					member->left = std::move(object);
+ 					member->line = list.line;
+ 					member->height = 2;
+-					VariableDeclaration local;
++					VariableDeclaration& local = makeDeclaration();
+ 					local.name = capture.name;
+ 					local.type = field.type;
+ 					local.type.addressSpace = AddressSpace::Thread;
 diff --git a/src/sema/local_decls.cpp b/src/sema/local_decls.cpp
 index c23c972906a352f614636cf025d8fcf8ea8da0ab..4515ecbc9058797972564618538bc30a3db27c91 100644
 --- a/src/sema/local_decls.cpp
@@ -1037,6 +1255,19 @@ index c23c972906a352f614636cf025d8fcf8ea8da0ab..4515ecbc9058797972564618538bc30a
  		throw CompileError("a threadgroup local \"" + declaration.name + "\" with an initialiser is not lowered "
  			"yet; declare it without one and assign it after a threadgroup_barrier");
  	}
+diff --git a/src/sema/pointer_params.cpp b/src/sema/pointer_params.cpp
+index 242d15f24d9695ebe4ab8b91571d7b0089c43406..9c46a3db929ec2be8682de5dd74ea2158399bbe4 100644
+--- a/src/sema/pointer_params.cpp
++++ b/src/sema/pointer_params.cpp
+@@ -81,7 +81,7 @@ void Emitter::makeReassignedPointersVariables(const std::vector<Parameter>& para
+ 			// A helper's parameter given a file-scope constant array is a pointer local already.
+ 			if (binding.pointerVariable || !binding.pointerBase.empty()) continue;
+ 			if (!isPointerBaseArray(binding)) {
+-				VariableDeclaration local;
++				VariableDeclaration& local = makeDeclaration();
+ 				local.type = parameter.type;
+ 				local.name = parameter.name;
+ 				local.initializer = std::make_unique<Expression>();
 diff --git a/src/sema/resources_samplers.cpp b/src/sema/resources_samplers.cpp
 index 458bdfc437712199dc584cf0413fbbb205c62422..8ee652e7cc993830ff9aad8a54f8f0d9d81d3039 100644
 --- a/src/sema/resources_samplers.cpp
@@ -1099,6 +1330,52 @@ index 3c8d6bfc2f55b61706476d2c23dde035e533a037..0397887b9806c33f95b56d313d70f0a0
  	}
  	return json;
  }
+diff --git a/src/sema/stage_entry.cpp b/src/sema/stage_entry.cpp
+index 5874bc0368155045df629933fae048b6f3a06bf3..1c01991794f11578decaf6aa45030dcf7c4b378a 100644
+--- a/src/sema/stage_entry.cpp
++++ b/src/sema/stage_entry.cpp
+@@ -540,7 +540,7 @@ void Emitter::checkStageInterfacesAgree() const {
+ void Emitter::emitReferenceDeclaration(const VariableDeclaration& declaration, const Type* type, bool onlyRead) {
+ 	if (declaration.type.isAtomic) {
+ 		// The reference is a const pointer to the atomic.
+-		VariableDeclaration pointer;
++		VariableDeclaration& pointer = makeDeclaration();
+ 		pointer.type = declaration.type;
+ 		pointer.type.isPointer = true;
+ 		pointer.type.isPointerConst = true;
+@@ -561,6 +561,32 @@ void Emitter::emitReferenceDeclaration(const VariableDeclaration& declaration, c
+ 	if (!declaration.type.isConst && !onlyRead) {
+ 		requireStorableThroughPointer(*declaration.initializer);
+ 	}
++	// T& r = *(device T*)(bytes + offset): a pointer local takes the cast, and r names what that points at. MoltenVK
++	// writes this for every buffer with a dynamic offset.
++	if (const Expression& written = *declaration.initializer; written.kind == ExpressionKind::Index && written.isDereference
++		&& written.left->isPointerCast && written.left->constructType
++		&& (written.left->constructType->addressSpace == AddressSpace::Device
++			|| written.left->constructType->addressSpace == AddressSpace::Constant)) {
++		VariableDeclaration& pointer = makeDeclaration();
++		pointer.type = *written.left->constructType;
++		pointer.type.isPointer = true;
++		pointer.type.isPointerConst = true;
++		pointer.name = declaration.name + " (pointer)"; // no name of the source's
++		pointer.initializer = cloneExpression(*written.left);
++		emitVariableDeclaration(pointer, false);
++
++		VariableDeclaration& reference = makeDeclaration();
++		reference.type = declaration.type;
++		reference.isReference = declaration.isReference;
++		reference.name = declaration.name;
++		reference.alignment = declaration.alignment;
++		reference.initializer = cloneExpression(written);
++		reference.initializer->left = std::make_unique<Expression>();
++		reference.initializer->left->kind = ExpressionKind::Identifier;
++		reference.initializer->left->name = pointer.name;
++		emitReferenceDeclaration(reference, type, onlyRead);
++		return;
++	}
+ 	const Expression* lowered = lowerArrayPointers(*declaration.initializer);
+ 	const Expression& initializer = lowered ? *lowered : *declaration.initializer;
+ 	// T& r = a[1] through an overloaded operator[] names what the call refers to. A const reference would
 diff --git a/src/sema/stage_in_out.cpp b/src/sema/stage_in_out.cpp
 index e0faa754363c82407e3e8f8333f299e904a5440e..5728a4a105898b1c2e1925f2495b59286989eb17 100644
 --- a/src/sema/stage_in_out.cpp
@@ -1148,6 +1425,57 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..240121c5ac618fc5af3b9cff11c1e40a
  			valueType = bufferPointer(blockStructFor(valueType, field.type.isPacked));
  		}
  		if (field.type.arrayLength) {
+diff --git a/src/simdgroup_matrix.cpp b/src/simdgroup_matrix.cpp
+index 33be3c20291d74d7c689d8418ea280d1d65686d0..fc9a04bc0da0bb4142129c95dbfa77d2d8ca1b03 100644
+--- a/src/simdgroup_matrix.cpp
++++ b/src/simdgroup_matrix.cpp
+@@ -266,6 +266,22 @@ bool isOwnName(const std::vector<Token>& tokens, std::string_view name) {
+ 	return false;
+ }
+ 
++void prependLibrary(PreprocessedSource& source, PreprocessedSource library) {
++	library.tokens.pop_back();
++	library.origins.resize(library.tokens.size());
++
++	const uint32_t firstFile = static_cast<uint32_t>(source.fileNames.size());
++	for (TokenOrigin& origin: library.origins) {
++		origin.file += firstFile;
++	}
++	source.fileNames.insert(source.fileNames.end(), library.fileNames.begin(), library.fileNames.end());
++	source.tokens.insert(source.tokens.begin(), library.tokens.begin(), library.tokens.end());
++	source.origins.insert(source.origins.begin(), library.origins.begin(), library.origins.end());
++	// Both texts stay alive: the tokens are views into them.
++	source.storage = std::make_shared<std::pair<std::shared_ptr<void>, std::shared_ptr<void>>>(
++		source.storage, library.storage);
++}
++
+ void addSimdgroupMatrixLibrary(PreprocessedSource& source) {
+ 	const bool ownTemplate = isOwnName(source.tokens, kTemplate);
+ 	const bool ownMakeFilled = isOwnName(source.tokens, kMakeFilled);
+@@ -311,21 +327,8 @@ void addSimdgroupMatrixLibrary(PreprocessedSource& source) {
+ 	options.macros.emplace_back("__MSLC_SIMDGROUP_HALF", uses.halves ? "1" : "0");
+ 	options.macros.emplace_back("__MSLC_SIMDGROUP_BFLOAT", uses.bfloats ? "1" : "0");
+ 	options.macros.emplace_back("__MSLC_SIMDGROUP_LOAD_OR_STORE", usesMemory ? "1" : "0");
+-	PreprocessedSource library = preprocess(std::string(kTypes) + kProducts
+-		+ (uses.bfloats ? bfloatProducts(uses) : std::string()), options);
+-	library.tokens.pop_back();
+-	library.origins.resize(library.tokens.size());
+-
+-	const uint32_t firstFile = static_cast<uint32_t>(source.fileNames.size());
+-	for (TokenOrigin& origin: library.origins) {
+-		origin.file += firstFile;
+-	}
+-	source.fileNames.insert(source.fileNames.end(), library.fileNames.begin(), library.fileNames.end());
+-	source.tokens.insert(source.tokens.begin(), library.tokens.begin(), library.tokens.end());
+-	source.origins.insert(source.origins.begin(), library.origins.begin(), library.origins.end());
+-	// Both texts stay alive: the tokens are views into them.
+-	source.storage = std::make_shared<std::pair<std::shared_ptr<void>, std::shared_ptr<void>>>(
+-		source.storage, library.storage);
++	prependLibrary(source, preprocess(std::string(kTypes) + kProducts
++		+ (uses.bfloats ? bfloatProducts(uses) : std::string()), options));
+ }
+ 
+ }
 diff --git a/src/unpack_structs.cpp b/src/unpack_structs.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..210f49aa38097af2b154e9cdcfd6e043cce83ae0
@@ -1731,6 +2059,25 @@ index c3174b4125e10920c680505f71475cd1b5c7e718..2d33f6d824d084cfaf6288e3c8245c22
  
  #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "line %d: %s\n", __LINE__, #condition); exit(1); } } while (0)
  
+diff --git a/tests/probes/argument_buffers/reference_to_offset_cast.metal b/tests/probes/argument_buffers/reference_to_offset_cast.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..88c16a4353504b64eb19c77b210d577bd63b7245
+--- /dev/null
++++ b/tests/probes/argument_buffers/reference_to_offset_cast.metal
+@@ -0,0 +1,13 @@
++// EXPECT: valid
++// A reference bound to a cast of an argument buffer's pointer moved by a run-time offset: how MoltenVK reads a uniform or
++// storage buffer with a dynamic offset (Godot).
++#include <metal_stdlib>
++using namespace metal;
++struct U { float4 a; float4 b[4]; };
++struct Set { const device U* u [[id(0)]]; constant U* c [[id(1)]]; device U* w [[id(2)]]; };
++kernel void k(constant Set& s [[buffer(0)]], constant uint* offsets [[buffer(1)]], uint i [[thread_position_in_grid]]) {
++	const device auto& u = *(const device U*)((const device char*)s.u + offsets[0]);
++	constant auto& c = *(constant U*)((constant char*)s.c + offsets[1]);
++	device auto& w = *(device U*)((device char*)s.w + offsets[2]);
++	w.b[i & 3] = u.a + c.b[i & 3];
++}
 diff --git a/tests/probes/argument_buffers/void_pointer_member.metal b/tests/probes/argument_buffers/void_pointer_member.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..2a56c7c30caf4ea02fbdf76a8529556fec10f1bd
@@ -1782,6 +2129,20 @@ index 0000000000000000000000000000000000000000..dfc4e5baef2263e8e4a1a4583eb0c1d1
 +struct S { uint a[2]; };
 +constant S t = S({ 1u, 2u, 3u });
 +kernel void k(device uint *o [[buffer(0)]]) { o[0] = t.a[1]; }
+diff --git a/tests/probes/helpers/helper_named_like_builtin_other_parameters.metal b/tests/probes/helpers/helper_named_like_builtin_other_parameters.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..d70c4f781109b9040b47abb63143f2de25b4f788
+--- /dev/null
++++ b/tests/probes/helpers/helper_named_like_builtin_other_parameters.metal
+@@ -0,0 +1,8 @@
++// EXPECT: valid
++// A helper with a builtin's name that takes a struct or a texture, which the builtin cannot: no call matches both. Factorio.
++#include <metal_stdlib>
++using namespace metal;
++struct Uniforms { float angle; };
++static float2 rotate(thread const float2& uv, constant Uniforms& u) { return float2(uv.y, uv.x * u.angle); }
++kernel void k(device float2* out [[buffer(0)]], constant Uniforms& u [[buffer(1)]], uint i [[thread_position_in_grid]])
++{ float2 uv = out[i]; out[i] = rotate(uv, u); }
 diff --git a/tests/probes/helpers/texture_array_constant_reference.metal b/tests/probes/helpers/texture_array_constant_reference.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..c3f6c3135f2ccef7bdf8fb9124b62626ce90c78c
@@ -1920,6 +2281,33 @@ index 0000000000000000000000000000000000000000..699a901568c19a66426e2a22949d0319
 +using namespace metal;
 +typedef uint T[1];
 +kernel void k(device T const& s [[buffer(0)]], device uint *o [[buffer(1)]], uint i [[thread_position_in_grid]]) { o[i] = s[i]; }
+diff --git a/tests/probes/stmt/auto_pointer_from_cast.metal b/tests/probes/stmt/auto_pointer_from_cast.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..f49da0d15ed2662185dfc820a64730fec53015a5
+--- /dev/null
++++ b/tests/probes/stmt/auto_pointer_from_cast.metal
+@@ -0,0 +1,8 @@
++// EXPECT: valid
++// A pointer declared with auto takes the type of the cast it is initialised with. MoltenVK's index copies.
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device char* bytes [[buffer(0)]], uint i [[thread_position_in_grid]]) {
++	device auto* words = reinterpret_cast<device uint*>(bytes + i * 256);
++	words[1] = words[0] + 1;
++}
+diff --git a/tests/probes/stmt/auto_pointer_other_space_rejected.metal b/tests/probes/stmt/auto_pointer_other_space_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..3160600f25400be43dc4a1ec00b3577a03518e11
+--- /dev/null
++++ b/tests/probes/stmt/auto_pointer_other_space_rejected.metal
+@@ -0,0 +1,7 @@
++// EXPECT: error a local pointer declared with auto is not lowered yet
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device char* bytes [[buffer(0)]], uint i [[thread_position_in_grid]]) {
++	const constant auto* words = (device uint*)(bytes + i * 256);
++	bytes[0] = words[0];
++}
 diff --git a/tests/probes/stmt/threadgroup_zero_initialiser.metal b/tests/probes/stmt/threadgroup_zero_initialiser.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..0a295115023531830830002357008848c486f75a
@@ -1982,6 +2370,36 @@ index 0000000000000000000000000000000000000000..2afac52ec5883736a215ea668a5ab68c
 +struct P { float x, y; };
 +struct R { P p[2]; };
 +kernel void array_member_brace_init_elision_struct_rejected(device float *o [[buffer(0)]]) { R r{1, 2, 3, 4}; o[0] = r.p[1].y; }
+diff --git a/tests/probes/types/indirect_arguments.metal b/tests/probes/types/indirect_arguments.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..d06bfcb5a6ad2d2f5a201520776809594245ba6b
+--- /dev/null
++++ b/tests/probes/types/indirect_arguments.metal
+@@ -0,0 +1,12 @@
++// EXPECT: valid
++// DISASM-MATCH: OpMemberDecorate %[a-zA-Z0-9_]+ 4 Offset 16
++// The structs of <metal_types> that a command reads its arguments from.
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device MTLDrawIndexedPrimitivesIndirectArguments* draws [[buffer(0)]],
++	device MTLDrawPrimitivesIndirectArguments& draw [[buffer(1)]],
++	device MTLDispatchThreadgroupsIndirectArguments& dispatch [[buffer(2)]], uint i [[thread_position_in_grid]]) {
++	draws[i].baseVertex = -1;
++	draws[i].indexCount = draw.vertexCount * draw.instanceCount;
++	dispatch.threadgroupsPerGrid[2] = 1;
++}
+diff --git a/tests/probes/types/indirect_arguments_declared.metal b/tests/probes/types/indirect_arguments_declared.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..d98ccedd47f77446c3ec4ce1bfb22379334449d9
+--- /dev/null
++++ b/tests/probes/types/indirect_arguments_declared.metal
+@@ -0,0 +1,6 @@
++// EXPECT: valid
++// A source that declares the struct itself keeps its own.
++#include <metal_stdlib>
++using namespace metal;
++struct MTLDrawPrimitivesIndirectArguments { uint other; };
++kernel void k(device MTLDrawPrimitivesIndirectArguments* draws [[buffer(0)]], uint i [[thread_position_in_grid]]) { draws[i].other = i; }
 diff --git a/tests/probes/types/struct_of_resources_changed_source_rejected.metal b/tests/probes/types/struct_of_resources_changed_source_rejected.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..d160fad2cc2f951aa74bfa616e914517c078047f

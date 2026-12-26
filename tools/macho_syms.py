@@ -31,6 +31,7 @@ class MachO:
                 v=struct.unpack_from('<10I',d,q+8)
                 for i,n in enumerate(('rebase','bind','weak','lazy','trie')):
                     if v[2*i+1]: s.blob[n]=v[2*i:2*i+2]
+            elif k==2: s.blob['symtab']=struct.unpack_from('<4I',d,q+8)
             elif k==0x33: s.blob['trie']=struct.unpack_from('<II',d,q+8)
             elif k==0x34: s.blob['chain']=struct.unpack_from('<II',d,q+8)
             q+=z
@@ -52,6 +53,13 @@ class MachO:
             elif op==0xc0: _,p=uleb(d,p); _,p=uleb(d,p); yield n,o,w
             elif op==0xd0:  # threaded: only the ordinal-table subcommand has an operand
                 if im==0: _,p=uleb(d,p)
+    def _classic(s):
+        """(name, type, ordinal, weak) of the symbol table, for libraries older than both kinds of tables"""
+        if 'symtab' not in s.blob or 'chain' in s.blob or 'bind' in s.blob or 'lazy' in s.blob: return
+        o,n,so,_=s.blob['symtab']
+        for i in range(n):
+            x,t,_,desc,_=struct.unpack_from('<IBBHQ',s.d,o+16*i)
+            if t&1 and not t&0xe0: yield cstr(s.d,so+x),t&0xe,desc>>8&255,bool(desc&0x40)
     def imports(s):
         """{(symbol, library ordinal): weak}. Ordinal n>0 is libs[n-1]; 0 self, -1 main program, -2 flat, -3 coalesced."""
         r={}
@@ -59,6 +67,8 @@ class MachO:
         def add(n,o,w): r[n,o]=w and r.get((n,o),True)
         for k in('bind','lazy'):
             for n,o,w in s._opcodes(k): add(n,o,w)
+        for n,t,o,w in s._classic():
+            if t==0: add(n,o-256 if o>0xfd else o,w)
         if 'chain' in s.blob:
             d=s.d; h=s.blob['chain'][0]; _,_,io,so,cnt,fmt,sf=struct.unpack_from('<7I',d,h)
             if sf: raise ValueError('compressed chained-fixup names: '+s.path)
@@ -69,7 +79,8 @@ class MachO:
         return r
     def exports(s):
         r=set()
-        if s.d is None or 'trie' not in s.blob: return r
+        if s.d is None: return r
+        if 'trie' not in s.blob: return {n for n,t,_,_ in s._classic() if t}
         d=s.d; b,z=s.blob['trie']
         if not z: return r
         st=[(b,b'')]

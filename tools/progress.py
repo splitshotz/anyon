@@ -1,6 +1,6 @@
 """progress.py [--measure]: draw progress/*.svg and the progress part of README.md.
 progress/status.json is kept by hand: apps that were seen running, and the roadmap. --measure also surveys the apps in
-~/.local/share/anyon/{testapps,metalapps} and the recorded shaders, and keeps the counts in progress/measured.json."""
+~/.local/share/anyon/testhome/apps and the recorded shaders, and keeps the counts in progress/measured.json."""
 import collections,concurrent.futures as cf,datetime,html,json,math,os,re,subprocess,sys
 H=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P=H+'/progress/'; sys.path.insert(0,H+'/tools')
 G,X,Y,BG='#2ea043','#6e7681','#d29922','#0d1117'
@@ -23,7 +23,7 @@ def survey(d):
 def init():
     import missing; missing.init()
 def measure():
-    A=os.path.expanduser('~/.local/share/anyon'); D=[f'{A}/{k}/{t}'+('/x' if k=='testapps' and os.path.isdir(f'{A}/{k}/{t}/x') else '') for k in ('testapps','metalapps') for t in sorted(os.listdir(f'{A}/{k}')) if os.path.isdir(f'{A}/{k}/{t}')]
+    import missing; missing.engine(); A=os.path.expanduser('~/.local/share/anyon/testhome/apps'); D=[f'{A}/{t}' for t in sorted(os.listdir(A)) if os.path.isdir(f'{A}/{t}')]
     have=collections.defaultdict(dict); n=0
     with cf.ProcessPoolExecutor(8,initializer=init) as e:
         for t,o in e.map(survey,D):

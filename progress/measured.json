@@ -1,46 +1,46 @@
 {
  "date": "2026-12-25",
- "programs": 26,
+ "programs": 44,
  "libraries": {
   "AVFAudio": [
-   14,
-   14
+   21,
+   21
   ],
   "AVFoundation": [
-   105,
-   105
+   124,
+   124
   ],
   "AVKit": [
    2,
    2
   ],
   "Accelerate": [
-   52,
-   107
+   114,
+   114
   ],
   "Accessibility": [
    4,
    4
   ],
   "AppIntents": [
-   31,
-   126
+   53,
+   188
   ],
   "AppKit": [
-   896,
-   905
+   916,
+   925
   ],
   "ApplicationServices": [
-   115,
-   115
+   144,
+   144
   ],
   "AudioToolbox": [
-   54,
-   63
+   57,
+   65
   ],
   "AudioUnit": [
-   18,
-   18
+   19,
+   19
   ],
   "AuthenticationServices": [
    32,
@@ -51,19 +51,23 @@
    46
   ],
   "Carbon": [
-   60,
-   60
+   68,
+   68
   ],
   "Charts": [
    78,
    80
   ],
+  "CloudKit": [
+   4,
+   4
+  ],
   "ColorSync": [
-   8,
-   8
+   9,
+   9
   ],
   "Combine": [
-   126,
+   127,
    127
   ],
   "Contacts": [
@@ -71,8 +75,8 @@
    10
   ],
   "CoreAudio": [
-   23,
-   23
+   33,
+   33
   ],
   "CoreAudioKit": [
    2,
@@ -91,12 +95,12 @@
    1
   ],
   "CoreFoundation": [
-   674,
-   674
+   687,
+   687
   ],
   "CoreGraphics": [
-   469,
-   472
+   485,
+   486
   ],
   "CoreHaptics": [
    9,
@@ -111,32 +115,32 @@
    9
   ],
   "CoreMIDI": [
-   29,
-   29
+   37,
+   37
   ],
   "CoreML": [
    9,
    9
   ],
   "CoreMedia": [
-   91,
-   91
+   100,
+   100
   ],
   "CoreMediaIO": [
    5,
    5
   ],
   "CoreServices": [
-   156,
-   156
+   167,
+   167
   ],
   "CoreText": [
-   162,
-   162
+   167,
+   167
   ],
   "CoreVideo": [
-   124,
-   124
+   131,
+   131
   ],
   "CoreWLAN": [
    3,
@@ -167,8 +171,8 @@
    13
   ],
   "Foundation": [
-   1016,
-   1018
+   1021,
+   1023
   ],
   "FoundationModels": [
    24,
@@ -179,16 +183,16 @@
    30
   ],
   "GameController": [
-   43,
-   43
+   44,
+   44
   ],
   "IOBluetooth": [
    8,
    8
   ],
   "IOKit": [
-   114,
-   114
+   129,
+   129
   ],
   "IOSurface": [
    52,
@@ -210,6 +214,10 @@
    38,
    38
   ],
+  "LDAP": [
+   18,
+   18
+  ],
   "LocalAuthentication": [
    2,
    2
@@ -222,13 +230,17 @@
    22,
    22
   ],
-  "Metal": [
-   50,
-   50
-  ],
-  "MetalKit": [
+  "MediaToolbox": [
    3,
    3
+  ],
+  "Metal": [
+   73,
+   73
+  ],
+  "MetalKit": [
+   4,
+   4
   ],
   "MetalPerformanceShaders": [
    2,
@@ -254,13 +266,17 @@
    41,
    41
   ],
+  "OpenCL": [
+   3,
+   3
+  ],
   "OpenDirectory": [
    8,
    8
   ],
   "OpenGL": [
-   90,
-   90
+   101,
+   101
   ],
   "PCSC": [
    13,
@@ -295,8 +311,8 @@
    15
   ],
   "Security": [
-   453,
-   453
+   455,
+   455
   ],
   "SecurityInterface": [
    3,
@@ -315,7 +331,7 @@
    59
   ],
   "SwiftUI": [
-   1246,
+   1327,
    1368
   ],
   "Symbols": [
@@ -371,8 +387,8 @@
    12
   ],
   "libSystem.B.dylib": [
-   1640,
-   1640
+   1686,
+   1686
   ],
   "libaprutil-1.0.dylib": [
    4,
@@ -387,8 +403,8 @@
    18
   ],
   "libc++.1.dylib": [
-   638,
-   638
+   674,
+   674
   ],
   "libcompression.dylib": [
    3,
@@ -403,8 +419,8 @@
    4
   ],
   "libcurl.4.dylib": [
-   19,
-   19
+   33,
+   33
   ],
   "libedit.3.dylib": [
    43,
@@ -422,9 +438,13 @@
    3,
    3
   ],
+  "libhvf.dylib": [
+   8,
+   8
+  ],
   "libiconv.2.dylib": [
-   3,
-   3
+   4,
+   4
   ],
   "libicucore.A.dylib": [
    34,
@@ -435,16 +455,20 @@
    173
   ],
   "libobjc.A.dylib": [
-   129,
-   129
+   130,
+   130
   ],
   "libpanel.5.4.dylib": [
    14,
    14
   ],
+  "libpcap.A.dylib": [
+   12,
+   12
+  ],
   "libresolv.9.dylib": [
-   9,
-   9
+   13,
+   13
   ],
   "libsandbox.1.dylib": [
    7,
@@ -567,12 +591,12 @@
    35
   ],
   "libz.1.dylib": [
-   24,
-   24
+   30,
+   30
   ]
  },
  "shaders": [
-  612,
+  614,
   638
  ]
 }

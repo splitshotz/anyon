@@ -15,7 +15,7 @@ translates macOS system calls and frameworks. Metal is translated to Vulkan. No 
 Measured 2026-12-25. What the numbers mean:
 - **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.
 - **Apps that draw**: the app opened and showed the right picture. It was not used at length.
-- **macOS functions**: of the public system functions and classes that 26 real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.
+- **macOS functions**: of the public system functions and classes that 44 real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.
 - **Game shaders**: of 638 Metal shaders recorded from real programs, those our compiler accepts whole. A few are fragments that no compiler would accept.
 
 ### Roadmap
@@ -38,14 +38,14 @@ Measured 2026-12-25. What the numbers mean:
 - [ ] Chromium's sandbox works
 - [ ] 50 of the 100 most popular Intel apps open
 
-**Metal games**: 3 of 11
+**Metal games**: 4 of 11
 
 - [x] Metal draws through Vulkan
 - [x] 95% of shaders recorded from real programs compile
 - [x] A commercial Metal game reaches its menu
 - [ ] A Metal game played through a level
-- [ ] Unity games
-- [ ] Unreal games
+- [x] Unity games reach their menu
+- [ ] Unreal games reach their menu
 - [ ] No stutter on first use of an effect
 - [ ] Bindless resources and the Metal 3 family
 - [ ] MetalFX upscaling
@@ -85,21 +85,21 @@ Measured 2026-12-25. What the numbers mean:
 | osu! lazer | Draws | first-run screen |
 | Taisei | Draws | story scene |
 | Ruffle | Draws | no Flash file tried |
-| Factorio demo | Partly | main menu works, the scene behind it is black |
+| Factorio demo | Draws | main menu with its animated scene |
 | Dolphin | Draws | its window, no game tried |
 | PCSX2 | Draws | its window, no game tried |
 | DuckStation | Draws | its window, no game tried |
 | Cemu | Draws | its window, no game tried |
-| Thrive | Partly | scene draws, with an error box |
+| Thrive | Draws | main menu |
 | GZDoom | Partly | start screen draws |
-| YARG (Unity 6) | Partly | only its status bar draws |
+| YARG (Unity 6) | Draws | main menu |
 | GravityMark | Partly | opens, then an initialisation error |
 | Stats | Not yet | no window |
-| IINA | Not yet | needs JavaScriptCore |
+| IINA | Draws | start window, no video tried |
 | Veloren | Not yet | crashes at start |
 | Jumpy | Not yet | one unsupported shader construct |
-| Daggerfall Unity | Not yet | missing library function |
-| RetroArch | Not yet | stops at start |
+| Daggerfall Unity | Draws | 3D scene and setup screen, no game files tried |
+| RetroArch | Partly | opens an empty window |
 | Blender | Not yet | crashes at start |
 <!-- /progress -->
 
