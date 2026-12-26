@@ -19,6 +19,10 @@ def call(c, sender, path, iface, method, args, inv):
          "OpenURI": lambda: GLib.Variant("(o)", ("/org/freedesktop/portal/desktop/request/1",)), "CloseNotification": lambda: None}
     if method == "Notify": n += 1; inv.return_value(GLib.Variant("(u)", (n,)))
     else: inv.return_value(r[method]())
+    for word, scheme in (("/dark", 1), ("/light", 2)):
+        if method == "OpenURI" and args.unpack()[1].endswith(word):
+            bus.emit_signal(None, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "SettingChanged",
+                            GLib.Variant("(ssv)", ("org.freedesktop.appearance", "color-scheme", GLib.Variant("u", scheme))))
 def prop(*a): return GLib.Variant("u", 4)
 bus.register_object("/org/freedesktop/Notifications", Gio.DBusNodeInfo.new_for_xml(N).interfaces[0], call, None, None)
 bus.register_object("/org/freedesktop/portal/desktop", Gio.DBusNodeInfo.new_for_xml(O).interfaces[0], call, prop, None)

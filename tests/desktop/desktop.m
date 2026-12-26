@@ -3,6 +3,12 @@
 #import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
 
+static void showTheme(const char *when) {
+    NSAppearanceName name = [[NSApp effectiveAppearance] bestMatchFromAppearancesWithNames: @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    printf("THEME %s %s\n", when, [name isEqual: NSAppearanceNameDarkAqua] ? "dark" : "light");
+    fflush(stdout);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -26,7 +32,12 @@ int main(void) {
                      withCompletionHandler: ^(NSError *e) { printf("added, error %s\n", [[e description] UTF8String]); }];
         }];
         printf("opened %d\n", [[NSWorkspace sharedWorkspace] openURL: [NSURL URLWithString: @"https://example.org/page"]]);
-        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 5]];
+        showTheme("at first");
+        for (int i = 1; i <= 2; i++) { // fake_desktop.py changes its theme when it is asked for these
+            [[NSWorkspace sharedWorkspace] openURL: [NSURL URLWithString: i == 1 ? @"https://example.org/dark" : @"https://example.org/light"]];
+            [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 3]];
+            showTheme(i == 1 ? "then" : "last");
+        }
     }
     return 0;
 }

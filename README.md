@@ -38,13 +38,13 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Chromium's sandbox works
 - [ ] 50 of the 100 most popular Intel apps open
 
-**Feels native**: 9 of 11
+**Feels native**: 10 of 11
 
 - [x] Follows the dark or light theme
 - [x] Ctrl+C and Ctrl+V as in any Linux program
 - [x] Linux-style window buttons and menu bar
 - [x] Apps find themselves installed in /Applications
-- [ ] Theme changes while an app is open
+- [x] Theme changes while an app is open
 - [x] Links and notifications go to the desktop
 - [x] Closing the last window quits the app
 - [x] The desktop's own file dialogs
