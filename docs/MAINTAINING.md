@@ -17,7 +17,7 @@ Merge with "squash". Do not merge your own large change without a second pair of
 1. `tools/engine.sh sync`, then `tools/build.sh`.
 2. `tools/release-check.sh` and look at its picture; `ctest` of mslc, `tests/msl/run.sh`. Every line must pass: read the output whole, not only its end.
 3. `tools/engine.sh save` folds the queue in; `tools/engine.sh check` must say "same" for every part.
-4. Update `progress/status.json` and `docs/COMPAT.md` with what was seen, then `tools/progress.py --measure`.
+4. Update `progress/status.json` and `docs/COMPAT.md` with what was seen, then `tools/progress.py --measure --issues`.
 5. Commit, `tools/promote.sh`, push.
 
 ## Keeping it small

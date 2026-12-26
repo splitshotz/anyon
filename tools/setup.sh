@@ -36,6 +36,7 @@ if [ "$(cat "$B/.setup" 2>/dev/null)" != "$stamp" ]; then
   # Swift is built for a system whose ncurses has other names
   for l in ncurses:ncursesw form:formw panel:panelw; do ln -sf "$(ldconfig -p | sed -n "s/.*lib${l#*:}\.so\.6 .*=> //p" | grep -v lib32 | head -1)" "$B/swift/usr/lib/swift/linux/lib${l%:*}.so.6"; done
   for t in gperf unifdef nasm; do ln -sf ../../webkit/usr/bin/$t "$B/usr/bin/$t"; done
+  cp "$B"/webkit/usr/lib/ruby/gems/3.4.0/gems/getoptlong-*/lib/getoptlong.rb "$B/webkit/usr/lib/ruby/3.4.0/" # WebKit's scripts run without gems
   cat >"$B/usr/bin/ruby" <<'RUBY'
 #!/bin/sh
 # Arch's ruby, unpacked rather than installed: tell it where its library is

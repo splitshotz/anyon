@@ -1,4 +1,4 @@
-"""progress.py [--measure]: draw progress/*.svg and the progress part of README.md.
+"""progress.py [--measure] [--issues]: draw progress/*.svg and the progress part of README.md.
 progress/status.json is kept by hand: apps that were seen running, and the roadmap. --measure also surveys the apps in
 ~/.local/share/anyon/testhome/apps and the recorded shaders, and keeps the counts in progress/measured.json."""
 import collections,concurrent.futures as cf,datetime,html,json,math,os,re,subprocess,sys
@@ -84,10 +84,26 @@ def draw():
      f'Measured {M["date"]}. What the numbers mean:','- **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.','- **Apps that draw**: the app opened and showed the right picture. It was not used at length.',
      f'- **macOS functions**: of the public system functions and classes that {M["programs"]} real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.',
      f'- **Game shaders**: of {st} Metal shaders recorded from real programs, those our compiler accepts whole. A few are fragments that no compiler would accept.','','### Roadmap']
-    for n,i in S['roadmap']: r+=['',f'**{n}**: {sum(d for _,d in i)} of {len(i)}','']+[f'- [{"x" if d else " "}] {s}' for s,d in i]
+    for n,i in S['roadmap']: r+=['',f'**{n}**: {sum(d for _,d in i)} of {len(i)}'+(f' ([tasks](../../issues/{S["areas"][n]["issue"]}))' if S['areas'][n]['issue'] else ''),'']+[f'- [{"x" if d else " "}] {s}' for s,d in i]
     r+=['','### Tested apps','| App | State | Notes |','|---|---|---|']+[f'| {n} | {dict(draws="Draws",partly="Partly",no="Not yet")[s]} | {c} |' for n,s,c in S['apps']]+['<!-- /progress -->']
     f=H+'/README.md'; s=open(f).read(); s=re.sub(r'<!-- progress:.*<!-- /progress -->',lambda _:'\n'.join(r),s,flags=re.S); open(f,'w').write(s); print(f'roadmap {sum(steps)}/{len(steps)}, apps {run}/{na}, functions {g}/{t}, shaders {sh}/{st}')
 
+def issues():
+    """Write the overview issue of each roadmap area with gh; make the ones that have no number yet and note it in status.json."""
+    f=P+'status.json'; S=json.load(open(f))
+    for n,i in S['roadmap']:
+        a=S['areas'][n]; title=f'{n}: overview and tasks'
+        body='\n'.join([a['about'],'','## Steps']+[f'- [{"x" if d else " "}] {s}' for s,d in i]+['','## Join in',
+          'Pick a task from the list of sub-issues below that is marked `ready` and comment `/claim` there, not here. How it works: [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md).',
+          'A step without a task? Propose one with the task form and name this area.','',f'Code: {a["code"]}','',
+          '<sub>The steps come from progress/status.json; change them there.</sub>'])
+        if a['issue']: subprocess.run(['gh','issue','edit',str(a['issue']),'--title',title,'--body',body],check=True,cwd=H,stdout=subprocess.DEVNULL)
+        else:
+            url=subprocess.run(['gh','issue','create','--title',title,'--label','overview','--body',body],check=True,cwd=H,capture_output=True,text=True).stdout.strip()
+            s=open(f).read(); k=f'"{n}": {{"issue": 0,'; assert s.count(k)==1,n
+            open(f,'w').write(s.replace(k,k[:-2]+url.rsplit('/',1)[1]+',')); print(n,url)
+
 if __name__=="__main__":
+    if "--issues" in sys.argv: issues()
     if "--measure" in sys.argv: measure()
     draw()

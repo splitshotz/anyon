@@ -59,7 +59,7 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 | | |
 |---|---|
 | `promote.sh` | make the current development engine the one the user's apps use. Run tools/checkall.sh first. |
-| `progress.py` | [--measure]: draw progress/*.svg and the progress part of README.md. |
+| `progress.py` | [--measure] [--issues]: draw progress/*.svg and the progress part of README.md; --issues also updates the overview issue of each area on GitHub. |
 
 ## Used by the others
 | | |

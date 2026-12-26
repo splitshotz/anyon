@@ -4,7 +4,7 @@ The rules below exist so that many can work at once and the engine stays somethi
 A check on every pull request enforces the ones a script can judge; a maintainer judges the rest.
 
 ## In short
-1. Take a task marked [`ready`](../../issues?q=is%3Aopen+label%3Aready+no%3Aassignee): comment `/claim`.
+1. Choose an area in the [overviews](../../issues?q=is%3Aopen+label%3Aoverview); each lists its steps and its tasks. Take a task marked [`ready`](../../issues?q=is%3Aopen+label%3Aready+no%3Aassignee): comment `/claim`.
 2. Fix the cause, in the right layer, with a test that fails without the fix.
 3. Open one small pull request for it and show what you ran.
 

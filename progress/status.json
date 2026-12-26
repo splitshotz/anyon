@@ -13,6 +13,15 @@
   ["Firefox", "draws", "welcome page"], ["Telegram", "draws", "welcome page"], ["KeePassXC", "draws", "first-start question"], ["LocalSend", "draws", "no transfer tried"],
   ["Inkscape", "draws", "opens files, drawing works"], ["Sublime Text", "draws", "opens files, typing works"], ["iTerm2", "draws", "runs commands"]
  ],
+ "areas": {
+  "Foundation": {"issue": 1, "about": "Anyon has to install and run on any normal Linux desktop, not only on the one PC it was made on.", "code": "`src/`, `ui/`, `tools/setup.sh`, `Containerfile`"},
+  "Modern apps": {"issue": 2, "about": "Apps made with Electron, SwiftUI and web views should open and work.", "code": "AppKit in `engine/src/external/cocotron`, other frameworks in `engine/src/frameworks`"},
+  "Feels native": {"issue": 3, "about": "You should be able to forget that it is a Mac app: the desktop's own title bars, dialogs, shortcuts and theme.", "code": "`engine/src/external/cocotron`, `engine/src/usernoted`, `tests/desktop`"},
+  "Metal games": {"issue": 4, "about": "Metal is translated to Vulkan while the game runs. Games should start, look right and run nearly as fast as their Linux versions.", "code": "`engine/src/external/metal`: the API there, Vulkan in `deps/indium`, the shader compiler in `deps/mslc`"},
+  "Apple silicon apps": {"issue": 5, "about": "More and more Mac apps come only for Apple silicon. Running them on a normal PC needs a translator for their code. Nothing here runs yet.", "code": "`engine/src/startup`, `engine/src/external/dynarmic`"},
+  "Daily use": {"issue": 6, "about": "What everybody expects of a program: sound, the clipboard, dragging files in and out, sharp text on every screen.", "code": "`src/`, the X11 and Wayland backends in `engine/src/external/cocotron/CoreGraphics`, `engine/src/CoreAudio`"},
+  "Professional audio": {"issue": 7, "about": "Recording and making music: audio input, low latency and plug-ins.", "code": "`engine/src/CoreAudio`"}
+ },
  "roadmap": [
   ["Foundation", [["Engine built from our own source", 1], ["Manager: install, isolate, start and stop apps", 1], ["Window: drop in an app and click it", 1],
    ["Checked on a real desktop, X11 and Wayland", 0], ["Runs on Ubuntu, Fedora, Arch and SteamOS", 0], ["First release to download", 0]]],

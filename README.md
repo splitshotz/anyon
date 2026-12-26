@@ -20,7 +20,7 @@ Measured 2026-12-26. What the numbers mean:
 
 ### Roadmap
 
-**Foundation**: 3 of 6
+**Foundation**: 3 of 6 ([tasks](../../issues/1))
 
 - [x] Engine built from our own source
 - [x] Manager: install, isolate, start and stop apps
@@ -29,7 +29,7 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Runs on Ubuntu, Fedora, Arch and SteamOS
 - [ ] First release to download
 
-**Modern apps**: 2 of 6
+**Modern apps**: 2 of 6 ([tasks](../../issues/2))
 
 - [x] Electron apps open
 - [x] Electron apps draw on the GPU
@@ -38,7 +38,7 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Chromium's sandbox works
 - [ ] 50 of the 100 most popular Intel apps open
 
-**Feels native**: 12 of 14
+**Feels native**: 12 of 14 ([tasks](../../issues/3))
 
 - [x] Follows the dark or light theme
 - [x] Ctrl+C and Ctrl+V as in any Linux program
@@ -55,7 +55,7 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Liquid Glass shapes that merge and move
 - [ ] No Mac-only permission prompts
 
-**Metal games**: 4 of 11
+**Metal games**: 4 of 11 ([tasks](../../issues/4))
 
 - [x] Metal draws through Vulkan
 - [x] 95% of shaders recorded from real programs compile
@@ -69,13 +69,13 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Mesh shaders and ray tracing
 - [ ] 70% of the frame rate of the Linux or Proton version
 
-**Apple silicon apps**: 0 of 3
+**Apple silicon apps**: 0 of 3 ([tasks](../../issues/5))
 
 - [ ] Translator for Apple silicon code shipped
 - [ ] Translated code kept between starts
 - [ ] One Apple-silicon-only game playable
 
-**Daily use**: 2 of 5
+**Daily use**: 2 of 5 ([tasks](../../issues/6))
 
 - [x] App menu entries and icons
 - [x] "Open with" for files and links
@@ -83,7 +83,7 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Clipboard, drag and drop
 - [ ] Native Wayland and sharp scaling
 
-**Professional audio**: 0 of 3
+**Professional audio**: 0 of 3 ([tasks](../../issues/7))
 
 - [ ] Audio input
 - [ ] Low latency
