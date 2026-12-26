@@ -2,6 +2,7 @@
 mod desktop;
 mod icon;
 mod lock;
+mod mime;
 pub mod session;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -307,7 +308,8 @@ impl Anyon {
     }
 
     /// The command that starts an app in its own environment, which it prepares first.
-    pub fn launch(&self, app: &App, extra: &[String]) -> Result<Command> {
+    /// `extra` are arguments for the program, `items` files and links for it to open.
+    pub fn launch(&self, app: &App, extra: &[String], items: &[String]) -> Result<Command> {
         let profile = self.profile(&app.id)?;
         let prefix = self.prefix(&app.id);
         if !prefix.exists() {
@@ -325,6 +327,8 @@ impl Anyon {
         if let Some(icon) = self.icon(app) { c.env("DARLING_DESKTOP_ICON", icon); }
         c.envs(&profile.env).arg("exec").arg(bundle.join(&app.executable));
         c.args(&profile.args).args(extra);
+        // The engine hands them over the way a Mac does, not as arguments, which many apps ignore.
+        if !items.is_empty() { c.env("DARLING_OPEN", items.join("\n")); }
         // For development: a library to load into the app (tools/viewtree.sh)
         if let Some(library) = std::env::var_os("ANYON_INSERT_LIBRARY") {
             c.env("DYLD_INSERT_LIBRARIES", library);
@@ -588,7 +592,7 @@ mod tests {
         let app = a.install(&b).unwrap();
         let (entry, png) = (t.0.join("menu/applications/anyon-org.example.demo.desktop"), t.0.join("menu/icons/hicolor/256x256/apps/anyon-org.example.demo.png"));
         let text = fs::read_to_string(&entry).unwrap();
-        assert!(text.contains("\nName=Demo\n") && text.contains("\nIcon=anyon-org.example.demo\n") && text.contains(" run --from-menu \"org.example.demo\"\n"), "{text}");
+        assert!(text.contains("\nName=Demo\n") && text.contains("\nIcon=anyon-org.example.demo\n") && text.contains(" run --from-menu \"org.example.demo\" %U\n"), "{text}");
         assert!(png.exists() && a.state().unwrap().apps[0].icon.is_some());
         a.remove(&app, false).unwrap();
         assert!(!entry.exists() && !png.exists());
@@ -601,7 +605,7 @@ mod tests {
         let app = a.install(&b).unwrap();
         assert!(app.problem().unwrap().contains("Apple silicon"));
         assert!(!t.0.join("menu/applications").exists());
-        assert!(a.run(&app, &[], true).unwrap_err().to_string().contains("Apple silicon"));
+        assert!(a.run(&app, &[], &[], true).unwrap_err().to_string().contains("Apple silicon"));
     }
     #[test]
     fn a_second_install_waits_for_the_first() {

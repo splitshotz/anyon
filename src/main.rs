@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use anyon::{plain_error, session, split_args, Anyon};
+use anyon::{plain_error, session, split_args, Anyon, App};
 use serde_json::json;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -8,7 +8,7 @@ const HELP: &str = "Anyon runs Mac apps on Linux.
 
   anyon install <file.dmg | file.zip | App.app>   add an app, or update it
   anyon list                                      show installed apps
-  anyon run <app> [arguments]                     start an app
+  anyon run <app> [files or links | arguments]    start an app, or open something in it
   anyon stop <app>                                stop an app
   anyon log <app>                                 show what it printed last time
   anyon set <app> [--args \"...\"] [--hide-nvidia on|off]
@@ -47,10 +47,11 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
         }
         ["watch"] => watch(&Anyon::open()?)?,
         // --log: print to the app's log file. --from-menu: also show the window when it fails, as there is no terminal to tell.
-        ["run", flag @ ("--log" | "--from-menu"), app] => {
+        ["run", flag @ ("--log" | "--from-menu"), app, given @ ..] => {
             let anyon = Anyon::open()?;
             let app = anyon.find(app)?;
-            let end = anyon.run(&app, &[], true);
+            let items: Vec<String> = given.iter().filter_map(|g| session::item(g)).collect();
+            let end = run_or_ask(&anyon, &app, &[], &items, true);
             if *flag == "--from-menu" && (end.is_err() || anyon.session(&app.id).failure.is_some()) {
                 let window = std::env::current_exe()?.with_file_name("anyon-app");
                 let _ = std::process::Command::new(window).args(["--show", &app.id]).status();
@@ -59,7 +60,10 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
         }
         ["run", app, ..] => {
             let anyon = Anyon::open()?;
-            std::process::exit(anyon.run(&anyon.find(app)?, &args[2..], false)?);
+            // Files and links are opened; as soon as there is anything else, all of it is for the program
+            let items: Option<Vec<String>> = args[2..].iter().map(|g| session::item(g)).collect();
+            let (extra, items) = match items { Some(i) => (&[][..], i), None => (&args[2..], vec![]) };
+            std::process::exit(run_or_ask(&anyon, &anyon.find(app)?, extra, &items, false)?);
         }
         ["stop", app] => {
             let anyon = Anyon::open()?;
@@ -106,6 +110,12 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
         _ => bail!("I don't understand that.\n\n{HELP}"),
     }
     Ok(())
+}
+
+/// Starting an app that is open brings it to the front, and gives it what there is to open.
+fn run_or_ask(anyon: &Anyon, app: &App, extra: &[String], items: &[String], to_log: bool) -> Result<i32> {
+    if extra.is_empty() && anyon.is_open(&app.id) { return anyon.ask(app, items).map(|_| 0) }
+    anyon.run(app, extra, items, to_log)
 }
 
 fn watch(anyon: &Anyon) -> Result<()> {

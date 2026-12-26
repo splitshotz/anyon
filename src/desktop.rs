@@ -1,5 +1,5 @@
 //! Installed apps in the desktop's own app menu: one .desktop file and one icon each, under the XDG data folder.
-use crate::{icon, App};
+use crate::{icon, mime, App};
 use anyhow::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,8 +59,8 @@ pub fn add(dir: &Path, app: &App, bundle: &Path, png: Option<&[u8]>, program: &P
         icon = stem.clone();
     }
     let exe = app.executable.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let entry = format!("[Desktop Entry]\nType=Application\nName={}\nComment=Mac app, opened with Anyon\nExec={} run --from-menu {}\nIcon={icon}\nCategories={};\nStartupWMClass={}\n",
-        text(&app.name), word(&program.to_string_lossy()), word(&app.id), category(bundle), text(&exe));
+    let entry = format!("[Desktop Entry]\nType=Application\nName={}\nComment=Mac app, opened with Anyon\nExec={} run --from-menu {} %U\nIcon={icon}\nCategories={};\nStartupWMClass={}\n{}",
+        text(&app.name), word(&program.to_string_lossy()), word(&app.id), category(bundle), text(&exe), mime::line(bundle));
     fs::create_dir_all(dir.join("applications"))?;
     fs::write(dir.join("applications").join(stem + ".desktop"), entry)?;
     Ok(())

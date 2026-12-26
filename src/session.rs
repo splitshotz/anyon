@@ -72,7 +72,7 @@ impl Anyon {
 
     /// Starts the app and stays until it has ended and its environment is shut down. With `to_log`, everything it prints goes to
     /// its log file instead of this process's output. Returns the app's exit code.
-    pub fn run(&self, app: &App, extra: &[String], to_log: bool) -> Result<i32> {
+    pub fn run(&self, app: &App, extra: &[String], items: &[String], to_log: bool) -> Result<i32> {
         if let (Some(p), None) = (app.problem(), std::env::var_os("ANYON_TRY_ANYWAY")) { bail!("{p}") }
         let _lock = self.claim(app)?;
         let _ = fs::remove_file(self.run_file(&app.id, "stop"));
@@ -81,7 +81,7 @@ impl Anyon {
         self.save(&app.id, &s)?;
         let log = self.log_file(&app.id);
         if to_log && log.exists() { fs::rename(&log, log.with_extension("log.old"))? }
-        let end = self.supervise(app, extra, to_log.then_some(log.as_path()), &mut s);
+        let end = self.supervise(app, extra, items, to_log.then_some(log.as_path()), &mut s);
         if let Err(e) = &end {
             if to_log { let _ = fs::write(&log, format!("{e:#}\n")); }
             s.failure = Some(Failure { title: format!("{} didn't start", app.name), message: crate::plain_error(e), when: now() });
@@ -89,6 +89,19 @@ impl Anyon {
         s.phase = Phase::Stopped;
         self.save(&app.id, &s)?;
         end
+    }
+
+    pub fn is_open(&self, id: &str) -> bool { Lock::is_held(&self.run_lock(id)) && self.session(id).phase != Phase::Stopping }
+
+    /// Asks an app that is open to show itself, or to open files and links (from `item`).
+    pub fn ask(&self, app: &App, items: &[String]) -> Result<()> {
+        // It hears nothing before it has started
+        let give_up = Instant::now() + Duration::from_secs(30);
+        while self.session(&app.id).phase != Phase::Running && Instant::now() < give_up && self.is_open(&app.id) { std::thread::sleep(TICK) }
+        let end = self.engine_command(&app.id)?.args(["shell", "/usr/bin/open", "-a"]).arg(Path::new("/Applications").join(&app.bundle)).args(items)
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().context("The engine could not be started.")?;
+        if !end.success() { bail!("{} is open, but did not answer.", app.name) }
+        Ok(())
     }
 
     /// Waits for an app that is still closing, refuses one that is open.
@@ -101,8 +114,8 @@ impl Anyon {
         }
     }
 
-    fn supervise(&self, app: &App, extra: &[String], log: Option<&Path>, s: &mut Session) -> Result<i32> {
-        let mut c = self.launch(app, extra)?;
+    fn supervise(&self, app: &App, extra: &[String], items: &[String], log: Option<&Path>, s: &mut Session) -> Result<i32> {
+        let mut c = self.launch(app, extra, items)?;
         if let Some(log) = log {
             let f = fs::OpenOptions::new().create(true).append(true).open(log).context("cannot write the app's log")?;
             c.stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f);
@@ -189,6 +202,34 @@ impl Anyon {
     }
 }
 
+/// A file or a link given to Anyon, as the URL by which an app inside its environment reaches it. None for anything else.
+pub fn item(given: &str) -> Option<String> {
+    let scheme = given.split_once(':').map(|(s, _)| s).filter(|s| s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)));
+    let file = match scheme {
+        Some(s) if s.eq_ignore_ascii_case("file") => {
+            let rest = &given[5..];
+            let path = rest.strip_prefix("//").map_or(rest, |r| &r[r.find('/').unwrap_or(r.len())..]);
+            unescape(path)?
+        }
+        Some(_) if !Path::new(given).exists() => return (!given.contains(char::is_control)).then(|| given.to_owned()),
+        _ => PathBuf::from(given),
+    };
+    let real = fs::canonicalize(file).ok()?;
+    let mut url = String::from("file:///Volumes/SystemRoot");
+    for b in std::os::unix::ffi::OsStrExt::as_bytes(real.as_os_str()) {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) { url.push(*b as char) } else { url += &format!("%{b:02X}") }
+    }
+    Some(url)
+}
+
+fn unescape(s: &str) -> Option<PathBuf> {
+    let (b, mut out, mut i) = (s.as_bytes(), vec![], 0);
+    while i < b.len() {
+        if b[i] == b'%' { out.push(u8::from_str_radix(std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?, 16).ok()?); i += 3 } else { out.push(b[i]); i += 1 }
+    }
+    Some(PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(out)))
+}
+
 fn shows_pointer(maps: &[u8]) -> bool {
     [&b"/libXcursor.so"[..], b"memfd:wayland-cursor"].iter().any(|n| maps.windows(n.len()).any(|w| w == *n))
 }
@@ -258,6 +299,21 @@ mod tests {
         assert_eq!(tail(&t.0.join("none"), 10), "");
     }
 
+    #[test]
+    fn files_and_links_become_urls_the_app_can_reach() {
+        let (t, _) = anyon();
+        let f = fs::canonicalize(&t.0).unwrap().join("a b%\u{e9}.txt");
+        fs::write(&f, "").unwrap();
+        let url = item(f.to_str().unwrap()).unwrap();
+        assert!(url.starts_with("file:///Volumes/SystemRoot/") && url.ends_with("/a%20b%25%C3%A9.txt"), "{url}");
+        let as_uri = url.replace("/Volumes/SystemRoot", "");
+        assert_eq!(item(&as_uri).as_ref(), Some(&url));
+        assert_eq!(item(&as_uri.replace("file://", "file://localhost")), Some(url));
+        assert_eq!(item("obsidian://open?vault=x").as_deref(), Some("obsidian://open?vault=x"));
+        assert_eq!(item("magnet:?xt=urn:btih:1").as_deref(), Some("magnet:?xt=urn:btih:1"));
+        for no in ["--verbose", "word", "/no/such/file", "file:///no/such", "a:b\nc", ""] { assert_eq!(item(no), None, "{no}") }
+    }
+
     /// A stand-in for the engine that records what it is asked, and runs `exec` until it is told to shut down.
     fn fake_engine(t: &Path) -> PathBuf {
         let e = t.join("engine/bin");
@@ -275,10 +331,10 @@ mod tests {
         let settled = || { for _ in 0..50 { if a.session(&app.id).phase != Phase::Stopped { std::thread::sleep(TICK / 5) } } a.session(&app.id) };
         assert_eq!(settled().phase, Phase::Stopped);
         std::thread::scope(|s| {
-            let run = s.spawn(|| a.run(&app, &[], true));
+            let run = s.spawn(|| a.run(&app, &[], &[], true));
             let until = Instant::now() + Duration::from_secs(10);
             while !(a.session(&app.id).phase == Phase::Starting && tail(&a.log_file(&app.id), 99) != "") { assert!(Instant::now() < until); std::thread::sleep(TICK / 5); }
-            assert!(a.run(&app, &[], true).unwrap_err().to_string().contains("already open"));
+            assert!(a.run(&app, &[], &[], true).unwrap_err().to_string().contains("already open"));
             assert!(a.install(&t.0.join("Demo.app")).unwrap_err().to_string().contains("open"));
             a.stop(&app).unwrap();
             assert_eq!(run.join().unwrap().unwrap(), 0);
@@ -290,7 +346,7 @@ mod tests {
         assert!(calls.lines().all(|l| l.ends_with(&own)) && calls.contains("shutdown"), "{calls}");
 
         fs::remove_file(a.prefix(&app.id).join("down")).unwrap();
-        assert_eq!(a.run(&app, &["crash".into()], true).unwrap(), 139);
+        assert_eq!(a.run(&app, &["crash".into()], &[], true).unwrap(), 139);
         assert!(a.session(&app.id).failure.unwrap().message.contains("crashed"));
     }
 }
