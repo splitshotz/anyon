@@ -38,7 +38,7 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Chromium's sandbox works
 - [ ] 50 of the 100 most popular Intel apps open
 
-**Feels native**: 8 of 11
+**Feels native**: 9 of 11
 
 - [x] Follows the dark or light theme
 - [x] Ctrl+C and Ctrl+V as in any Linux program
@@ -49,7 +49,7 @@ Measured 2026-12-26. What the numbers mean:
 - [x] Closing the last window quits the app
 - [x] The desktop's own file dialogs
 - [x] Shortcuts in menus are written as on the keyboard
-- [ ] Tray icons
+- [x] Tray icons
 - [ ] No Mac-only permission prompts
 
 **Metal games**: 4 of 11

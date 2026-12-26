@@ -18,7 +18,7 @@
    ["Chromium's sandbox works", 0], ["50 of the 100 most popular Intel apps open", 0]]],
   ["Feels native", [["Follows the dark or light theme", 1], ["Ctrl+C and Ctrl+V as in any Linux program", 1], ["Linux-style window buttons and menu bar", 1],
    ["Apps find themselves installed in /Applications", 1], ["Theme changes while an app is open", 0], ["Links and notifications go to the desktop", 1], ["Closing the last window quits the app", 1],
-   ["The desktop's own file dialogs", 1], ["Shortcuts in menus are written as on the keyboard", 1], ["Tray icons", 0],
+   ["The desktop's own file dialogs", 1], ["Shortcuts in menus are written as on the keyboard", 1], ["Tray icons", 1],
    ["No Mac-only permission prompts", 0]]],
   ["Metal games", [["Metal draws through Vulkan", 1], ["95% of shaders recorded from real programs compile", 1], ["A commercial Metal game reaches its menu", 1],
    ["A Metal game played through a level", 0], ["Unity games reach their menu", 1], ["Unreal games reach their menu", 0], ["No stutter on first use of an effect", 0],
