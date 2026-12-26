@@ -466,7 +466,7 @@ fn read_bundle(bundle: &Path) -> Result<App> {
         if !matches!((c.next(), c.next()), (Some(Component::Normal(_)), None)) || part.starts_with('-') || part.contains(char::is_control) { bail!("the app has an unsafe name: {part}") }
     }
     let executable = Path::new("Contents/MacOS").join(exe);
-    let archs = macho_archs(&bundle.join(&executable)).context("the app's program cannot be read")?;
+    let archs = bundle_archs(bundle, &executable).context("the app's program cannot be read")?;
     Ok(App {
         id, archs, executable, bundle: folder,
         name: get("CFBundleDisplayName").or_else(|| get("CFBundleName")).unwrap_or(stem),
@@ -493,13 +493,53 @@ fn macho_archs(file: &Path) -> Result<Vec<String>> {
     }
 }
 
-/// Disk images lose the "executable" permission when unpacked, so give it back to every Mach-O program.
+/// Whether the file begins with a Unix `#!` interpreter line (a launcher script).
+fn is_script(file: &Path) -> bool {
+    use std::io::Read;
+    let mut b = [0u8; 256];
+    let Ok(mut f) = fs::File::open(file) else { return false };
+    let Ok(n) = f.read(&mut b) else { return false };
+    let line = b[..n].split(|c| *c == b'\n').next().unwrap_or(&[]);
+    line.starts_with(b"#!") && !line.contains(&0)
+        && std::str::from_utf8(&line[2..]).is_ok_and(|s| !s.trim().is_empty())
+}
+
+/// The processor types a bundle's program supports. When CFBundleExecutable is a `#!` launcher
+/// script (which sets up the environment or working directory and runs a sibling binary), inspect
+/// the Mach-O executables beside it in Contents/MacOS.
+fn bundle_archs(bundle: &Path, executable: &Path) -> Result<Vec<String>> {
+    let path = bundle.join(executable);
+    match macho_archs(&path) {
+        Ok(archs) => Ok(archs),
+        Err(_) if is_script(&path) => {
+            let mut archs = vec![];
+            let dir = path.parent().unwrap_or(bundle);
+            let mut entries: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            entries.sort();
+            for p in entries {
+                if p == path || !p.is_file() || matches!(p.extension().and_then(|x| x.to_str()), Some("dylib" | "so")) {
+                    continue;
+                }
+                if let Ok(found) = macho_archs(&p) {
+                    for a in found {
+                        if !archs.contains(&a) { archs.push(a); }
+                    }
+                }
+            }
+            if archs.is_empty() { archs.push("x86_64".into()); }
+            Ok(archs)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Disk images lose the "executable" permission when unpacked, so give it back to every Mach-O program and script.
 fn make_runnable(bundle: &Path, app: &App) -> Result<()> {
     run(Command::new("chmod").args(["-R", "u+rwX", "--"]).arg(bundle))?;
     fn walk(d: &Path) -> Result<()> {
         for e in fs::read_dir(d)?.flatten() {
             let t = e.file_type()?;
-            if t.is_dir() { walk(&e.path())? } else if t.is_file() && macho_archs(&e.path()).is_ok() {
+            if t.is_dir() { walk(&e.path())? } else if t.is_file() && (macho_archs(&e.path()).is_ok() || is_script(&e.path())) {
                 let m = e.metadata()?.permissions().mode();
                 if m & 0o100 == 0 { fs::set_permissions(e.path(), fs::Permissions::from_mode(m | 0o755))? }
             }
@@ -664,5 +704,33 @@ mod tests {
         a.set_profile(&app.id, &p).unwrap();
         a.install(&t.0.join("Demo.app")).unwrap(); // an update keeps the settings
         assert_eq!(a.profile(&app.id).unwrap(), p);
+    }
+    #[test]
+    fn script_bundle_executables_install_and_detect_sibling_architectures() {
+        let (t, a) = anyon();
+        let b = bundle(&t.0, "org.example.scripted", "run_app");
+        let macos = b.join("Contents/MacOS");
+        fs::write(macos.join("run_app"), b"#!/bin/bash\ncd \"$(dirname \"$0\")\"\nexec ./demo\n").unwrap();
+        let helper = b.join("Contents/helper.sh");
+        fs::write(&helper, b"#!/bin/sh\necho hi\n").unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let app = a.install(&b).unwrap();
+        assert_eq!(app.executable, PathBuf::from("Contents/MacOS/run_app"));
+        assert_eq!(app.archs, vec!["x86_64".to_string()]);
+        assert!(app.problem().is_none());
+        let installed_helper = a.home.join("apps/org.example.scripted/Demo.app/Contents/helper.sh");
+        assert_ne!(fs::metadata(&installed_helper).unwrap().permissions().mode() & 0o100, 0);
+
+        // An Apple-silicon-only binary behind a shell launcher is still caught as arm64-only.
+        fs::write(macos.join("demo"), [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]).unwrap();
+        fs::write(macos.join("libextra_x64.dylib"), [0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]).unwrap();
+        let arm = a.install(&b).unwrap();
+        assert_eq!(arm.archs, vec!["arm64".to_string()]);
+        assert!(arm.problem().unwrap().contains("Apple silicon"));
+
+        // Plain non-script text is still rejected.
+        fs::write(macos.join("run_app"), b"not a script or binary\n").unwrap();
+        assert!(a.install(&b).is_err());
     }
 }
