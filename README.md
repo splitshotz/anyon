@@ -1,4 +1,5 @@
 # Anyon
+![Some examples of macOS software running on Linux through Anyon](screenshot.webp)
 Runs Mac apps and games on Linux, the way Proton runs Windows games. Drop in a `.dmg`, `.zip` or `.app` and click it.
 
 **Early development.** Several apps and games start and draw, but none has been used or played at length.
