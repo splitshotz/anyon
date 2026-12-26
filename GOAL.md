@@ -17,3 +17,4 @@ Rules for everyone working here
 - Build only with tools/build.sh, run apps only with tools/shot.sh, tools/checkall.sh or tools/run.sh: they hold the engine lock.
 - Editing a widely included header rebuilds ~13,700 files: avoid it, or batch it.
 - Commit only your own files, by name, on branch `anyon` of the submodule you changed.
+- While others are mid-edit a full build can fail on their files. Build just your parts: `tools/build.sh Metal QuartzCore AppKit ...` builds those targets and installs.
