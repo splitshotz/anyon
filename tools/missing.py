@@ -12,7 +12,8 @@ def machos(root):
             if os.path.islink(p) or not os.path.isfile(p): continue
             try:
                 with open(p,'rb') as h:
-                    if h.read(4) in MAG: yield p
+                    b=h.read(8)
+                    if b[:4] in MAG and (b[0]!=0xca or b[4:8]<b'\0\0\0\x20'): yield p  # Java classes start like universal files, then have a version above 44
             except OSError: pass
 def one(p): m=MachO(p); return os.path.realpath(p),m.id,m.exports(),[l[0] for l in m.libs if l[2]]
 def engine():
