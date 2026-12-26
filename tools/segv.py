@@ -116,4 +116,4 @@ def main():
     sp.Popen(['gamescope','--backend','headless','-W','1280','-H','800','--','sh','-c','unset WAYLAND_DISPLAY GAMESCOPE_WAYLAND_DISPLAY; "$@"','x',D,'exec',ex,*sys.argv[2:]],env=env,stdout=open(log,'wb'),stderr=sp.STDOUT)
     trace(a,ex)
     sp.run([D,'shutdown'],env=env,capture_output=True)
-main()
+if __name__=='__main__': main()
