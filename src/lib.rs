@@ -1,6 +1,13 @@
 //! Anyon's manager: installs Mac apps, gives each one its own environment ("prefix") and starts it on the engine.
+mod desktop;
+mod icon;
+mod lock;
+pub mod session;
+
 use anyhow::{anyhow, bail, Context, Result};
+use lock::Lock;
 use serde::{Deserialize, Serialize};
+use session::Phase;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
@@ -25,6 +32,18 @@ pub struct App {
     pub archs: Vec<String>,
 }
 
+impl App {
+    /// Why this PC cannot run the app at all, if it cannot.
+    pub fn problem(&self) -> Option<String> {
+        if self.archs.iter().any(|a| a == "x86_64") { return None }
+        Some(if self.archs.iter().any(|a| a == "arm64") {
+            format!("{} is made only for Macs with Apple silicon, and Anyon can't run those yet. If its website also offers an Intel or Universal version, add that one.", self.name)
+        } else {
+            format!("{} is made for very old Macs, and Anyon can't run those. Look for a newer version.", self.name)
+        })
+    }
+}
+
 /// Per-app settings. Everything has a default, so a profile only lists what differs.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -42,25 +61,64 @@ impl Default for Profile {
 
 pub struct Anyon {
     pub home: PathBuf,
+    /// The XDG data folder whose app menu lists the installed apps.
+    pub menu: Option<PathBuf>,
+    /// The engine to use, when it is not one of those in `home`.
+    pub engine: Option<PathBuf>,
+}
+
+/// Everything the window shows about one app.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AppState {
+    #[serde(flatten)]
+    pub app: App,
+    pub icon: Option<PathBuf>,
+    pub problem: Option<String>,
+    pub phase: Phase,
+    /// It has been running for a while without a window. Menu-bar apps do that, and so do apps that hang.
+    pub no_window: bool,
+    pub failure: Option<session::Failure>,
+    pub args: String,
+    pub hide_nvidia: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct State {
+    pub apps: Vec<AppState>,
+    pub engine: bool,
+    pub nvidia: bool,
+}
+
+/// The first, plainest line of an error. The rest belongs under "details".
+pub fn plain_error(e: &anyhow::Error) -> String {
+    let all = format!("{e:#}");
+    if all.contains("No space left on device") || all.contains("ENOSPC") { return "The disk is full. Free some space and try again.".into() }
+    let mut s = e.to_string();
+    if let Some(f) = s.get(..1) { s = f.to_uppercase() + &s[1..]; }
+    if !s.ends_with(['.', '!', '?']) { s.push('.') }
+    s
 }
 
 impl Anyon {
     pub fn open() -> Result<Self> {
-        let home = match std::env::var_os("ANYON_HOME") {
-            Some(h) => PathBuf::from(h),
-            None => PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?).join(".local/share/anyon"),
-        };
-        for d in ["apps", "prefixes", "tmp"] {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let user = var("HOME").context("HOME is not set")?.join(".local/share");
+        // A library somewhere else is a separate one, for tests: it must not reach the user's real app menu
+        let menu = var("ANYON_DESKTOP_DIR").or_else(|| Some(var("ANYON_HOME")?.join("desktop")))
+            .or_else(|| var("XDG_DATA_HOME").filter(|p| p.is_absolute())).unwrap_or_else(|| user.clone());
+        Self::at(var("ANYON_HOME").unwrap_or_else(|| user.join("anyon")), Some(menu), var("ANYON_ENGINE"))
+    }
+
+    fn at(home: PathBuf, menu: Option<PathBuf>, engine: Option<PathBuf>) -> Result<Self> {
+        for d in ["apps", "prefixes", "tmp", "run", "logs"] {
             fs::create_dir_all(home.join(d)).with_context(|| format!("cannot create {}", home.join(d).display()))?;
         }
-        Ok(Anyon { home })
+        Ok(Anyon { home, menu, engine })
     }
 
     /// The engine: $ANYON_ENGINE, else engines/current, else the newest one installed.
     pub fn engine(&self) -> Result<PathBuf> {
-        if let Some(e) = std::env::var_os("ANYON_ENGINE") {
-            return Ok(e.into());
-        }
+        if let Some(e) = &self.engine { return Ok(e.clone()) }
         let dir = self.home.join("engines");
         let current = dir.join("current");
         if current.join("bin/darling").exists() {
@@ -98,18 +156,75 @@ impl Anyon {
         }
     }
 
+    pub fn set_profile(&self, id: &str, p: &Profile) -> Result<()> {
+        let (file, new) = (self.app_dir(id).join("profile.json"), self.app_dir(id).join("profile.json.new"));
+        fs::write(&new, serde_json::to_vec_pretty(p)?).context("cannot save the settings")?;
+        Ok(fs::rename(new, file)?)
+    }
+
+    pub fn state(&self) -> Result<State> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+        let apps = self.list()?.into_iter().map(|app| {
+            let (s, p) = (self.session(&app.id), self.profile(&app.id).unwrap_or_default());
+            AppState {
+                icon: self.icon(&app), problem: app.problem(), phase: s.phase, failure: s.failure,
+                no_window: s.phase == Phase::Starting && now.saturating_sub(s.since) >= 30,
+                args: join_args(&p.args), hide_nvidia: p.hide_nvidia, app,
+            }
+        }).collect();
+        Ok(State { apps, engine: self.engine().is_ok_and(|e| e.join("bin/darling").exists()), nvidia: has_nvidia() })
+    }
+
+    /// The app's icon as a PNG, taken out of the bundle once. An empty file remembers that there is none.
+    pub fn icon(&self, app: &App) -> Option<PathBuf> {
+        let file = self.app_dir(&app.id).join("icon.png");
+        if !file.exists() {
+            let _ = fs::write(&file, icon::from_bundle(&self.app_dir(&app.id).join(&app.bundle)).unwrap_or_default());
+        }
+        fs::metadata(&file).is_ok_and(|m| m.len() > 0).then_some(file)
+    }
+
+    /// Writes every app's entry in the app menu again, for example after Anyon itself has moved.
+    pub fn refresh_menu(&self) -> Result<()> {
+        for a in self.list()? { self.add_to_menu(&a)? }
+        Ok(())
+    }
+
+    fn add_to_menu(&self, app: &App) -> Result<()> {
+        let Some(menu) = &self.menu else { return Ok(()) };
+        if app.problem().is_some() { desktop::remove(menu, &app.id); return Ok(()) }
+        let png = self.icon(app).and_then(|f| fs::read(f).ok());
+        desktop::add(menu, app, &self.app_dir(&app.id).join(&app.bundle), png.as_deref(), &std::env::current_exe()?)
+    }
+
     /// Installs from a .dmg, a .zip or an .app folder. Installing again replaces the app and keeps its data.
-    pub fn install(&self, source: &Path) -> Result<App> {
-        let source = fs::canonicalize(source).with_context(|| format!("cannot open {}", source.display()))?;
+    pub fn install(&self, source: &Path) -> Result<App> { self.install_with(source, &|_| ()) }
+
+    /// The same, saying in a word or two what is happening.
+    pub fn install_with(&self, source: &Path, step: &dyn Fn(&str)) -> Result<App> {
+        let source = fs::canonicalize(source).with_context(|| format!("{} can't be opened", file_name(source)))?;
+        let waiting = self.home.join("install.lock");
+        let _one = match Lock::try_new(&waiting)? {
+            Some(l) => l,
+            None => { step("Waiting for another app to finish installing"); Lock::wait(&waiting)? }
+        };
+        self.sweep();
+        step("Unpacking");
         let tmp = TempDir::new(&self.home.join("tmp"))?;
         let bundle = if source.is_dir() {
-            if source.extension().map_or(true, |e| e != "app") { bail!("{} is not a Mac app", source.display()) }
+            if source.extension().map_or(true, |e| e != "app") { bail!("{} is not a Mac app. Anyon opens .dmg, .zip and .app files.", file_name(&source)) }
             source.clone()
         } else {
             unpack(&source, &tmp.0)?;
-            find_bundle(&tmp.0, 4).ok_or_else(|| anyhow!("there is no Mac app inside {}", source.display()))?
+            find_bundle(&tmp.0, 4).ok_or_else(|| if holds_pkg(&tmp.0, 3) {
+                anyhow!("{} holds an installer (.pkg), not an app. Anyon can't use those yet.", file_name(&source))
+            } else {
+                anyhow!("There is no Mac app inside {}.", file_name(&source))
+            })?
         };
         let app = read_bundle(&bundle)?;
+        step(&format!("Installing {}", app.name));
+        let Some(_closed) = Lock::try_new(&self.run_lock(&app.id))? else { bail!("{} is open. Close it, then add it again.", app.name) };
         let dir = self.app_dir(&app.id);
         fs::create_dir_all(&dir)?;
         let staged = tmp.0.join("staged");
@@ -128,13 +243,32 @@ impl Anyon {
             return Err(e).context("cannot put the app in place");
         }
         fs::write(dir.join("app.json"), serde_json::to_vec_pretty(&app)?)?;
+        let _ = fs::remove_file(dir.join("icon.png"));
+        self.forget_runs(&app.id);
+        // The app works without its menu entry
+        if let Err(e) = self.add_to_menu(&app) { eprintln!("anyon: cannot add {} to the app menu: {e:#}", app.name) }
         Ok(app)
+    }
+
+    /// Clears what an interrupted install left behind. Call it only while holding the install lock.
+    fn sweep(&self) {
+        for e in fs::read_dir(self.home.join("tmp")).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let owner = name.to_str().and_then(|n| n.split('-').next()?.parse::<u32>().ok());
+            if owner.is_some_and(|p| p != std::process::id() && !Path::new(&format!("/proc/{p}")).exists()) {
+                let _ = Command::new("chmod").args(["-R", "u+rwX", "--"]).arg(e.path()).status();
+                let _ = fs::remove_dir_all(e.path());
+            }
+        }
     }
 
     /// Removes the app. Its data (the prefix) goes too only when asked.
     pub fn remove(&self, app: &App, data_too: bool) -> Result<()> {
-        let _ = self.engine_command(&app.id).and_then(|mut c| Ok(c.arg("shutdown").stdout(Stdio::null()).stderr(Stdio::null()).status()?));
-        fs::remove_dir_all(self.app_dir(&app.id))?;
+        self.stop(app)?;
+        let Some(_closed) = Lock::try_new(&self.run_lock(&app.id))? else { bail!("{} is open. Close it first.", app.name) };
+        fs::remove_dir_all(self.app_dir(&app.id)).context("The app's files can't be removed")?;
+        if let Some(m) = &self.menu { desktop::remove(m, &app.id) }
+        self.forget_runs(&app.id);
         let prefix = self.prefix(&app.id);
         if data_too {
             // The engine keeps a second folder next to the prefix, with a part that even its owner cannot open
@@ -174,6 +308,16 @@ impl Anyon {
     }
 }
 
+fn file_name(p: &Path) -> String { p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned() }
+
+/// Arguments as one line of text, the way they are typed in a terminal, and back.
+pub fn join_args(args: &[String]) -> String {
+    shlex::try_join(args.iter().map(String::as_str)).unwrap_or_default()
+}
+pub fn split_args(line: &str) -> Result<Vec<String>> {
+    shlex::split(line).context("A quotation mark is missing in the launch options.")
+}
+
 /// Tells the engine's Metal which GPU to report (see GPUVendorID in our Metal layer).
 fn write_identity(prefix: &Path, as_amd: bool) -> Result<()> {
     let file = prefix.join("Library/Preferences/org.darlinghq.platform.plist");
@@ -202,15 +346,31 @@ fn unpack(file: &Path, to: &Path) -> Result<()> {
     fs::File::open(file)?.read_exact(&mut magic).context("the file is too short to be an app")?;
     // 7z drops the symbolic links that Mac frameworks need when it unpacks a zip, so zips go to bsdtar
     if &magic[..2] == b"PK" {
-        return run(Command::new("bsdtar").arg("-xf").arg(file).arg("-C").arg(to));
+        return run(Command::new("bsdtar").arg("-xf").arg(file).arg("-C").arg(to)).context("This .zip file can't be opened. It may be damaged or only partly downloaded.");
     }
     let mut out = std::ffi::OsString::from("-o");
     out.push(to);
-    let r = Command::new("7z").args(["x", "-y", "-snld", "-sns-"]).arg(out).arg("--").arg(file)
+    let r = dies_with_us(Command::new("7z").args(["x", "-y", "-snld", "-sns-"]).arg(out).arg("--").arg(file))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().context("7z is not installed")?;
     // 7z reports the "Applications" link in most disk images as an error, so the app itself decides
-    if !r.success() && find_bundle(to, 4).is_none() { bail!("{} is not a Mac app or disk image", file.display()) }
+    if !r.success() && find_bundle(to, 4).is_none() && !holds_pkg(to, 3) {
+        bail!("{} can't be opened. It is not a Mac app or disk image, or it is damaged.", file_name(file))
+    }
     Ok(())
+}
+
+fn holds_pkg(dir: &Path, depth: u32) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        let p = e.path();
+        p.extension().is_some_and(|x| x == "pkg" || x == "mpkg")
+            || depth > 0 && e.file_type().is_ok_and(|t| t.is_dir()) && holds_pkg(&p, depth - 1)
+    })
+}
+
+/// Unpacking stops at once when Anyon does, so cancelling leaves nothing running.
+fn dies_with_us(c: &mut Command) -> &mut Command {
+    use std::os::unix::process::CommandExt;
+    unsafe { c.pre_exec(|| { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL); Ok(()) }) }
 }
 
 fn find_bundle(dir: &Path, depth: u32) -> Option<PathBuf> {
@@ -234,7 +394,7 @@ fn read_bundle(bundle: &Path) -> Result<App> {
     // Both come from the app and become paths: they must stay single, ordinary names
     for part in [&exe, &id] {
         let mut c = Path::new(part).components();
-        if !matches!((c.next(), c.next()), (Some(Component::Normal(_)), None)) { bail!("the app has an unsafe name: {part}") }
+        if !matches!((c.next(), c.next()), (Some(Component::Normal(_)), None)) || part.starts_with('-') || part.contains(char::is_control) { bail!("the app has an unsafe name: {part}") }
     }
     let executable = Path::new("Contents/MacOS").join(exe);
     let archs = macho_archs(&bundle.join(&executable)).context("the app's program cannot be read")?;
@@ -284,12 +444,12 @@ fn make_runnable(bundle: &Path, app: &App) -> Result<()> {
 
 fn run(c: &mut Command) -> Result<()> {
     let name = c.get_program().to_string_lossy().into_owned();
-    let out = c.stdin(Stdio::null()).stderr(Stdio::piped()).spawn().with_context(|| format!("cannot start {name}"))?.wait_with_output()?;
+    let out = dies_with_us(c).stdin(Stdio::null()).stderr(Stdio::piped()).spawn().with_context(|| format!("cannot start {name}"))?.wait_with_output()?;
     if !out.status.success() { bail!("{name} failed: {}", String::from_utf8_lossy(&out.stderr).trim()) }
     Ok(())
 }
 
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(PathBuf);
 impl TempDir {
     fn new(parent: &Path) -> Result<Self> {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
@@ -305,7 +465,7 @@ impl Drop for TempDir {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn bundle(root: &Path, id: &str, exe: &str) -> PathBuf {
+    pub fn bundle(root: &Path, id: &str, exe: &str) -> PathBuf {
         let b = root.join("Demo.app");
         fs::create_dir_all(b.join("Contents/MacOS")).unwrap();
         let mut d = plist::Dictionary::new();
@@ -314,10 +474,9 @@ mod tests {
         fs::write(b.join("Contents/MacOS/demo"), [0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]).unwrap();
         b
     }
-    fn anyon() -> (TempDir, Anyon) {
+    pub fn anyon() -> (TempDir, Anyon) {
         let t = TempDir::new(&std::env::temp_dir()).unwrap();
-        let a = Anyon { home: t.0.join("home") };
-        for d in ["apps", "prefixes", "tmp"] { fs::create_dir_all(a.home.join(d)).unwrap(); }
+        let a = Anyon::at(t.0.join("home"), Some(t.0.join("menu")), Some("/nonexistent".into())).unwrap();
         (t, a)
     }
     #[test]
@@ -343,7 +502,7 @@ mod tests {
     #[test]
     fn refuses_names_that_escape_the_library() {
         let (t, a) = anyon();
-        for (id, exe) in [("../../evil", "demo"), ("ok", "../../../bin/sh"), ("/abs", "demo"), ("..", "demo")] {
+        for (id, exe) in [("../../evil", "demo"), ("ok", "../../../bin/sh"), ("/abs", "demo"), ("..", "demo"), ("-x", "demo"), ("a\nb", "demo")] {
             assert!(a.install(&bundle(&t.0, id, exe)).is_err(), "{id} {exe}");
         }
         assert!(a.list().unwrap().is_empty());
@@ -360,5 +519,74 @@ mod tests {
         assert_eq!(v.get("GPUVendorID").unwrap().as_signed_integer(), Some(0x1002));
         write_identity(&t.0, false).unwrap();
         assert_eq!(plist::Value::from_file(&f).unwrap().into_dictionary().unwrap(), d);
+    }
+    #[test]
+    fn menu_entry_and_icon_come_and_go_with_the_app() {
+        let (t, a) = anyon();
+        let b = bundle(&t.0, "org.example.demo", "demo");
+        fs::create_dir_all(b.join("Contents/Resources")).unwrap();
+        fs::write(b.join("Contents/Resources/AppIcon.icns"), icon::tests::icns_of(&[(b"ic08", icon::tests::png(256))])).unwrap();
+        let app = a.install(&b).unwrap();
+        let (entry, png) = (t.0.join("menu/applications/anyon-org.example.demo.desktop"), t.0.join("menu/icons/hicolor/256x256/apps/anyon-org.example.demo.png"));
+        let text = fs::read_to_string(&entry).unwrap();
+        assert!(text.contains("\nName=Demo\n") && text.contains("\nIcon=anyon-org.example.demo\n") && text.contains(" run --from-menu \"org.example.demo\"\n"), "{text}");
+        assert!(png.exists() && a.state().unwrap().apps[0].icon.is_some());
+        a.remove(&app, false).unwrap();
+        assert!(!entry.exists() && !png.exists());
+    }
+    #[test]
+    fn apple_silicon_only_apps_are_named_as_such_and_kept_out_of_the_menu() {
+        let (t, a) = anyon();
+        let b = bundle(&t.0, "org.example.demo", "demo");
+        fs::write(b.join("Contents/MacOS/demo"), [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]).unwrap();
+        let app = a.install(&b).unwrap();
+        assert!(app.problem().unwrap().contains("Apple silicon"));
+        assert!(!t.0.join("menu/applications").exists());
+        assert!(a.run(&app, &[], true).unwrap_err().to_string().contains("Apple silicon"));
+    }
+    #[test]
+    fn a_second_install_waits_for_the_first() {
+        let (t, a) = anyon();
+        let b = bundle(&t.0, "org.example.demo", "demo");
+        let first = Lock::wait(&a.home.join("install.lock")).unwrap();
+        let steps = std::sync::Mutex::new(vec![]);
+        std::thread::scope(|s| {
+            let second = s.spawn(|| a.install_with(&b, &|m| steps.lock().unwrap().push(m.to_owned())));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(!second.is_finished() && a.list().unwrap().is_empty());
+            drop(first);
+            second.join().unwrap().unwrap();
+        });
+        assert!(steps.lock().unwrap()[0].starts_with("Waiting"));
+        assert_eq!(a.list().unwrap().len(), 1);
+    }
+    #[test]
+    fn leftovers_of_a_killed_install_are_cleared() {
+        let (t, a) = anyon();
+        let (dead, alive) = (a.home.join("tmp/4194999-1"), a.home.join("tmp/1-1"));
+        for d in [&dead, &alive] { fs::create_dir(d).unwrap(); }
+        a.install(&bundle(&t.0, "org.example.demo", "demo")).unwrap();
+        assert!(!dead.exists() && alive.exists());
+    }
+    #[test]
+    fn says_plainly_why_a_file_is_no_app() {
+        let (t, a) = anyon();
+        let e = |name: &str, data: &[u8]| { let f = t.0.join(name); fs::write(&f, data).unwrap(); plain_error(&a.install(&f).unwrap_err()) };
+        assert!(e("notes.txt", b"just some text").starts_with("Notes.txt can't be opened."), "{}", e("notes.txt", b"just some text"));
+        assert!(e("broken.zip", b"PK\x03\x04garbage").contains("damaged"));
+        assert!(e("empty.dmg", b"").contains("too short"));
+        assert_eq!(fs::read_dir(a.home.join("tmp")).unwrap().count(), 0);
+    }
+    #[test]
+    fn launch_options_survive_quoting() {
+        let args = vec!["--a b".to_string(), "c'd".into(), "".into()];
+        assert_eq!(split_args(&join_args(&args)).unwrap(), args);
+        assert!(split_args("\"open").is_err());
+        let (t, a) = anyon();
+        let app = a.install(&bundle(&t.0, "org.example.demo", "demo")).unwrap();
+        let p = Profile { args, hide_nvidia: false, ..Default::default() };
+        a.set_profile(&app.id, &p).unwrap();
+        a.install(&t.0.join("Demo.app")).unwrap(); // an update keeps the settings
+        assert_eq!(a.profile(&app.id).unwrap(), p);
     }
 }
