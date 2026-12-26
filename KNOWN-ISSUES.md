@@ -1,0 +1,9 @@
+# Known issues
+
+## Short dashes of older contents in Chromium windows (open)
+Now and then a window of VS Code shows a few runs of exactly 16 pixels (one 64-byte line) that still have older contents. Seen on
+the RTX 4060 with X11 under gamescope: 5 runs in one of 3 pictures while drawing on the GPU, up to 133 while drawing in software.
+- Not the missing wait between processes: that was a separate bug, is fixed (IOSurface write tickets), and dashes were still seen.
+- Not reproduced by `tests/surface_coherency.m` (GPU writes, CPU reads), `tests/surface_two_process.m` (another process reads) or
+  `tests/surface_cpu_to_gpu.m` (CPU writes; Metal copy, OpenGL copy, OpenGL drawing).
+- Next: find which path the window's process shows the surface by, and try with the `org.darlinghq.iosurface` `DMABuf` default off.
