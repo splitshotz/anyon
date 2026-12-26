@@ -70,20 +70,23 @@ def report(pid,t,sg):
         fp=n
     sys.stdout.flush()
 def main():
-    t=sys.argv[1]; a=[p for p in sp.run(['find',f'{A}/testapps/{t}/x','-maxdepth','5','-name','*.app','-not','-path','*.app/*'],capture_output=True,text=True).stdout.split('\n') if p][0]
-    ex=f"{a}/Contents/MacOS/{plistlib.load(open(a+'/Contents/Info.plist','rb'))['CFBundleExecutable']}"; os.makedirs(A+'/runs',exist_ok=True); log=f'{A}/runs/{t}.trace.log'
-    env={k:os.environ[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH') if k in os.environ}; env.update(DPREFIX=f'{A}/prefixes/t-{t}',DARLING_ROOTLESS='1',PULSE_SERVER='unix:/nonexistent'); env.update(e.split('=',1) for e in os.environ.get('ANYON_ENV','').split())
+    t=sys.argv[1]
+    if os.path.isfile(t): ex=os.path.abspath(t); t=os.path.basename(t); a=None  # a single Mac program
+    else: a=[p for p in sp.run(['find',f'{A}/testapps/{t}/x','-maxdepth','5','-name','*.app','-not','-path','*.app/*'],capture_output=True,text=True).stdout.split('\n') if p][0]
+    if a: ex=f"{a}/Contents/MacOS/{plistlib.load(open(a+'/Contents/Info.plist','rb'))['CFBundleExecutable']}"
+    os.makedirs(A+'/runs',exist_ok=True); log=f'{A}/runs/{t}.trace.log'
+    env={k:os.environ[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH') if k in os.environ}; env.update(DPREFIX=f'{A}/testhome/prefixes/t-{t}',DARLING_ROOTLESS='1',PULSE_SERVER='unix:/nonexistent'); env.update(e.split('=',1) for e in os.environ.get('ANYON_ENV','').split())
     lc.prctl(36,1,0,0,0) # PR_SET_CHILD_SUBREAPER: daemonised engine processes stay our descendants
     sp.run([D,'shutdown'],env=env,capture_output=True)
     sp.Popen(['gamescope','--backend','headless','-W','1280','-H','800','--','sh','-c','unset WAYLAND_DISPLAY GAMESCOPE_WAYLAND_DISPLAY; "$@"','x',D,'exec',ex,*sys.argv[2:]],env=env,stdout=open(log,'wb'),stderr=sp.STDOUT)
-    seen={}; hits=0; t0=time.time(); tail='/Contents/MacOS/'+os.path.basename(ex)
+    seen={}; hits=0; t0=time.time(); tail=('/Contents/MacOS/' if a else '/')+os.path.basename(ex)
     while time.time()-t0<LIM and hits<MAXH:
         for p in glob.glob('/proc/[0-9]*'):
             pid=int(p[6:])
             if pid in seen: continue
             try: cl=open(p+'/cmdline','rb').read().split(b'\0')[0].decode(errors='replace'); e=os.readlink(p+'/exe')
             except OSError: continue
-            if a in cl and e.endswith('mldr'):
+            if (a or ex) in cl and e.endswith('mldr'):
                 for th in os.listdir(p+'/task'):
                     if int(th) not in seen and lc.ptrace(SEIZE,int(th),None,C.c_void_p(8|2|4))==0: seen[int(th)]=pid
         while True:
