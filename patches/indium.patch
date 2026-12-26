@@ -1,3 +1,101 @@
+diff --git a/include/indium/library.hpp b/include/indium/library.hpp
+index 87523feef6d1622bef89544a8220a32495af9df1..3f8f5c0f4fea4ab7b18ff6a3b82541ad0ed4fb5e 100644
+--- a/include/indium/library.hpp
++++ b/include/indium/library.hpp
+@@ -117,6 +117,12 @@ namespace Indium {
+ 		BindingType type = BindingType::Buffer;
+ 		TextureAccessType textureAccessType = TextureAccessType::Sample;
+ 
++		/**
++		 * The name of the function constant that gates the resource (`[[function_constant(name)]]`), empty without one.
++		 * Only used for an index that a function constant gives (IndexConstant).
++		 */
++		std::string functionConstant;
++
+ 		/**
+ 		 * Only meaningful for BindingType::Texture: the function declares a texture_buffer, which is bound as a
+ 		 * texel buffer (uniform for Sample and Read, storage for Write and ReadWrite) and has to be a
+@@ -202,6 +208,8 @@ namespace Indium {
+ 	struct ArgumentBufferInfo {
+ 		/** The Metal buffer index the app binds the argument buffer at. */
+ 		size_t index = 0;
++		/** See BindingDescriptor::functionConstant. */
++		std::string functionConstant;
+ 		std::string name;
+ 		/** The bytes the argument buffer takes (MTLArgumentEncoder's encodedLength): every member lies inside it. */
+ 		size_t encodedLength = 0;
+@@ -333,6 +341,22 @@ namespace Indium {
+ 		size_t componentCount() const { return 1 + componentSpecializationIDs.size(); }
+ 	};
+ 
++	/**
++	 * A Metal index that a function constant gives, `[[buffer(base + 2)]]`: the constant's value plus `offset`, modulo
++	 * 2^32. A binding, argument buffer or argument with the index `placeholderIndex(i)` has the index that
++	 * FunctionReflection::indexConstants[i] gives, which is known when the function gets its constants.
++	 */
++	struct IndexConstant {
++		/** The SpecId of the constant (FunctionConstantInfo::specializationID). */
++		uint32_t specializationID = 0;
++		int64_t offset = 0;
++
++		static constexpr size_t firstPlaceholder = 0x40000000;
++		static constexpr size_t placeholderIndex(size_t position) { return firstPlaceholder + position; }
++		/** The index of a resource that a function was made without: no resource is ever bound at it. */
++		static constexpr size_t unbound = firstPlaceholder - 1;
++	};
++
+ 	/**
+ 	 * Values for the function constants of a function, by index or by name.
+ 	 */
+@@ -453,6 +477,9 @@ namespace Indium {
+ 		 */
+ 		std::vector<FunctionConstantInfo> functionConstants;
+ 
++		/** Where the placeholder indices of the bindings, argument buffers and arguments come from (see IndexConstant). */
++		std::vector<IndexConstant> indexConstants;
++
+ 		/**
+ 		 * For a kernel only: the specialization constants, one per dimension, that hold the grid size the kernel
+ 		 * keeps its threads inside. A kernel that has them skips every thread whose position in the grid is
+diff --git a/private-include/indium/library.private.hpp b/private-include/indium/library.private.hpp
+index 63d2859034484259a29f17d311dd5d483d45592e..421e380cded55da79277a37d215bf9028c35c230 100644
+--- a/private-include/indium/library.private.hpp
++++ b/private-include/indium/library.private.hpp
+@@ -83,6 +83,7 @@ namespace Indium {
+ 		std::vector<ArgumentInfo> arguments;
+ 		std::vector<ArgumentBufferInfo> argumentBuffers;
+ 		std::vector<FunctionConstantInfo> functionConstants;
++		std::vector<IndexConstant> indexConstants;
+ 		// see FunctionReflection::stageInterface
+ 		std::vector<StageInterfaceField> stageInterface;
+ 		// see FunctionReflection::gridSizeSpecializationIDs
+@@ -280,6 +281,9 @@ namespace Indium {
+ 		 */
+ 		bool specialize(const FunctionConstantValues& values, std::string& errorMessage);
+ 
++		/** Why no pipeline can be made of the function, empty when one can: the index of a resource is not known or too large. */
++		const std::string& unusableReason() const { return _unusableReason; }
++
+ 		/** Gives the function the specialization constants of `other`, a translation of the same function. */
+ 		void copySpecialization(const PrivateFunction& other);
+ 
+@@ -292,10 +296,15 @@ namespace Indium {
+ 		INDIUM_PROPERTY_READONLY_OBJECT(PrivateDevice, p, P,rivateDevice);
+ 
+ 		INDIUM_PROPERTY_OBJECT(PrivateLibrary, l, L,ibrary);
+-		INDIUM_PROPERTY_READONLY(const FunctionInfo&, f, F,unctionInfo);
++		INDIUM_PROPERTY_READONLY_REF(FunctionInfo, f, F,unctionInfo);
+ 
+ 	private:
+ 		void addSpecialization(uint32_t id, FunctionConstantType type, uint64_t bits);
++		void resolveIndices();
++
++		// the value given for each constant, by its SpecId
++		std::map<uint32_t, int64_t> _constantValues;
++		std::string _unusableReason;
+ 
+ 		std::vector<VkSpecializationMapEntry> _specializationEntries;
+ 		std::vector<uint32_t> _specializationData;
 diff --git a/private-include/indium/render-command-encoder.private.hpp b/private-include/indium/render-command-encoder.private.hpp
 index 3b74151511ed37cfe369c2c64a66a083807886dc..a1b6a602e58f5c59e3a81313b899a1ba2f159c3b 100644
 --- a/private-include/indium/render-command-encoder.private.hpp
@@ -12,6 +110,160 @@ index 3b74151511ed37cfe369c2c64a66a083807886dc..a1b6a602e58f5c59e3a81313b899a1ba
  
  		// what beginRenderPass() builds the pass from
  		std::shared_ptr<Texture> _depthStencilTexture;
+diff --git a/src/indium/compute-pipeline.cpp b/src/indium/compute-pipeline.cpp
+index bcdf87474c33379d7e222195ad356a9602143b71..0dfd0b97bfad9d96de5ce75480ac542433f1005d 100644
+--- a/src/indium/compute-pipeline.cpp
++++ b/src/indium/compute-pipeline.cpp
+@@ -30,6 +30,9 @@ Indium::PrivateComputePipelineState::PrivateComputePipelineState(std::shared_ptr
+ 	if (!_descriptor.computeFunction || _descriptor.computeFunction->functionType() != FunctionType::Kernel) {
+ 		throw std::invalid_argument("The function of a compute pipeline is not a kernel");
+ 	}
++	if (auto function = std::dynamic_pointer_cast<PrivateFunction>(_descriptor.computeFunction); function && !function->unusableReason().empty()) {
++		throw std::runtime_error(function->unusableReason());
++	}
+ 	_descriptor.computeFunction = linkPipelineFunction(_privateDevice, _descriptor.computeFunction, _descriptor.linkedFunctions);
+ 
+ 	if (_descriptor.stageInputDescriptor) {
+diff --git a/src/indium/device.cpp b/src/indium/device.cpp
+index ec8025b85a339e33406fa6027d31c2066297bf3d..d2e3056d45843e9c7b2de8cf2cddf0ffe6fce809 100644
+--- a/src/indium/device.cpp
++++ b/src/indium/device.cpp
+@@ -1953,6 +1953,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+ 				}
+ 			}
+ 			functionInfo.functionConstants = functionReflection.functionConstants;
++			functionInfo.indexConstants = functionReflection.indexConstants;
+ 
+ 			if (functionReflection.gridSizeSpecializationIDs) {
+ 				if (functionReflection.functionType != FunctionType::Kernel) {
+diff --git a/src/indium/library.cpp b/src/indium/library.cpp
+index 7060dbf6bda8a39036c53b35dc9cb0a890d3b05b..f454841bdaf2b17b41afb582106a106e8c24d33f 100644
+--- a/src/indium/library.cpp
++++ b/src/indium/library.cpp
+@@ -13,6 +13,7 @@
+ #include <unordered_map>
+ #include <unordered_set>
+ #include <map>
++#include <utility>
+ #include <cstring>
+ 
+ namespace {
+@@ -98,6 +99,7 @@ void Indium::PrivateFunction::addSpecialization(uint32_t id, FunctionConstantTyp
+ bool Indium::PrivateFunction::specialize(const FunctionConstantValues& values, std::string& errorMessage) {
+ 	_specializationEntries.clear();
+ 	_specializationData.clear();
++	_constantValues.clear();
+ 
+ 	// A set of values is commonly shared by several functions, each of which declares only the constants
+ 	// it uses, so a value for a constant this function does not have is not an error. A value of another
+@@ -133,7 +135,13 @@ bool Indium::PrivateFunction::specialize(const FunctionConstantValues& values, s
+ 			addSpecialization(constant.componentSpecializationIDs[component - 1], constant.type, value ? value->component(component) : 0);
+ 		}
+ 		addSpecialization(constant.definedSpecializationID, FunctionConstantType::Bool, value ? 1 : 0);
++		if (value) {
++			const uint64_t bits = value->component(0);
++			_constantValues[constant.specializationID] = constant.type == FunctionConstantType::Char ? static_cast<int8_t>(bits)
++				: constant.type == FunctionConstantType::Short ? static_cast<int16_t>(bits) : static_cast<int64_t>(bits);
++		}
+ 	}
++	resolveIndices();
+ 
+ 	_specializationInfo.mapEntryCount = _specializationEntries.size();
+ 	_specializationInfo.pMapEntries = _specializationEntries.data();
+@@ -142,6 +150,84 @@ bool Indium::PrivateFunction::specialize(const FunctionConstantValues& values, s
+ 	return true;
+ };
+ 
++// Puts the indices that function constants give in place of their placeholders (IndexConstant). A resource whose gate is off,
++// or may be off while its index is not known, stays without one.
++void Indium::PrivateFunction::resolveIndices() {
++	if (_functionInfo.indexConstants.empty()) {
++		return;
++	}
++
++	const auto isPlaceholder = [&](size_t index) {
++		return index >= IndexConstant::firstPlaceholder && index - IndexConstant::firstPlaceholder < _functionInfo.indexConstants.size();
++	};
++	// the indices the used placeholders stand for
++	std::map<std::pair<ArgumentKind, size_t>, size_t> resolved;
++	const auto resolve = [&](size_t& index, const std::string& gateName, ArgumentKind kind) {
++		if (!isPlaceholder(index)) {
++			return;
++		}
++		const size_t placeholder = std::exchange(index, IndexConstant::unbound);
++		const auto& from = _functionInfo.indexConstants[placeholder - IndexConstant::firstPlaceholder];
++
++		bool mayBeOff = false;
++		if (!gateName.empty()) {
++			auto gate = std::find_if(_functionInfo.functionConstants.begin(), _functionInfo.functionConstants.end(), [&](const auto& constant) {
++				return constant.name == gateName;
++			});
++			// any other gate is a value computed from the constants, which only the module knows
++			mayBeOff = gate == _functionInfo.functionConstants.end();
++			if (!mayBeOff) {
++				auto value = _constantValues.find(gate->specializationID);
++				if (value == _constantValues.end() || value->second == 0) {
++					return;
++				}
++			}
++		}
++
++		const size_t limit = kind == ArgumentKind::Buffer ? 31 : kind == ArgumentKind::Texture ? 128 : 16;
++		auto value = _constantValues.find(from.specializationID);
++		if (value == _constantValues.end()) {
++			if (!mayBeOff && _unusableReason.empty()) {
++				_unusableReason = "the function constant that gives the index of a resource of the function '" + _name + "' has no value";
++			}
++			return;
++		}
++		const uint32_t sum = static_cast<uint32_t>(value->second) + static_cast<uint32_t>(from.offset);
++		if (sum >= limit) {
++			if (_unusableReason.empty()) {
++				_unusableReason = "a resource of the function '" + _name + "' has the index " + std::to_string(sum) + " by a function constant; the largest is " + std::to_string(limit - 1);
++			}
++			return;
++		}
++		index = sum;
++		resolved[{ kind, placeholder }] = sum;
++	};
++	for (auto& binding: _functionInfo.bindings) {
++		resolve(binding.index, binding.functionConstant, binding.type == BindingType::Buffer ? ArgumentKind::Buffer
++			: binding.type == BindingType::Texture ? ArgumentKind::Texture : ArgumentKind::Sampler);
++	}
++	for (auto& argumentBuffer: _functionInfo.argumentBuffers) {
++		resolve(argumentBuffer.index, argumentBuffer.functionConstant, ArgumentKind::Buffer);
++	}
++
++	std::vector<ArgumentInfo> arguments;
++	std::set<std::pair<ArgumentKind, size_t>> seen;
++	for (auto& argument: _functionInfo.arguments) {
++		if (argument.kind != ArgumentKind::VertexInput && isPlaceholder(argument.index)) {
++			auto index = resolved.find({ argument.kind, argument.index });
++			if (index == resolved.end()) {
++				continue;
++			}
++			argument.index = index->second;
++		}
++		// arguments with gates of which only one is on may share an index
++		if (seen.emplace(argument.kind, argument.index).second) {
++			arguments.push_back(std::move(argument));
++		}
++	}
++	_functionInfo.arguments = std::move(arguments);
++};
++
+ std::shared_ptr<Indium::Device> Indium::PrivateLibrary::device() {
+ 	return _privateDevice;
+ };
+@@ -153,6 +239,8 @@ void Indium::PrivateFunction::copySpecialization(const PrivateFunction& other) {
+ 	_specializationInfo.pMapEntries = _specializationEntries.data();
+ 	_specializationInfo.dataSize = _specializationData.size() * sizeof(uint32_t);
+ 	_specializationInfo.pData = _specializationData.data();
++	_constantValues = other._constantValues;
++	resolveIndices();
+ };
+ 
+ Indium::PrivateFunction::PrivateFunction(std::shared_ptr<PrivateLibrary> library, const std::string& name, const FunctionInfo& functionInfo):
 diff --git a/src/indium/render-command-encoder.cpp b/src/indium/render-command-encoder.cpp
 index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271813a1885 100644
 --- a/src/indium/render-command-encoder.cpp
@@ -90,3 +342,19 @@ index 0d51a487f963857916b7d8f1420d63dc6c73c280..16db3565109a14d692953b80c46eb271
  		tmp.push_back(vkRect);
  	}
  	DynamicVK::vkCmdSetScissorWithCount(buf->commandBuffer(), tmp.size(), tmp.data());
+diff --git a/src/indium/render-pipeline.cpp b/src/indium/render-pipeline.cpp
+index 1c355fcad41d8b93715255922d0ab4a4ff8126b2..846a81bb3139dfb78193e9d50b4ae33f0391b54a 100644
+--- a/src/indium/render-pipeline.cpp
++++ b/src/indium/render-pipeline.cpp
+@@ -51,6 +51,11 @@ Indium::PrivateRenderPipelineState::PrivateRenderPipelineState(std::shared_ptr<P
+ 	checkRenderLinkedFunctions(descriptor.fragmentFunction, descriptor.fragmentLinkedFunctions);
+ 	_vertexLinkedFunctions = descriptor.vertexLinkedFunctions;
+ 	_fragmentLinkedFunctions = descriptor.fragmentLinkedFunctions;
++	for (const auto& function: { _vertexFunction, _fragmentFunction }) {
++		if (function && !function->unusableReason().empty()) {
++			throw std::runtime_error(function->unusableReason());
++		}
++	}
+ 	if (_fragmentFunction && _fragmentFunction->functionInfo().writesStencilUnsupported) {
+ 		throw std::runtime_error("The fragment function writes the stencil reference, which this device cannot do (it has no VK_EXT_shader_stencil_export)");
+ 	}

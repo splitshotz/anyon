@@ -1,0 +1,16 @@
+# What tools/setup.sh downloads: sha256, where it goes, address. The Arch packages were checked against their signatures, Swift against its release key.
+8e7a7e156486e8a5a1198351a00088223423296ac0016aa0b86a14c965f5a5b9 tools https://archive.archlinux.org/packages/c/clang21/clang21-21.1.8-1-x86_64.pkg.tar.zst
+96e95e927fa21ec8740acc00e02abad3fbaa642ad6ac314fdd9a7e97a6d2b47b tools https://archive.archlinux.org/packages/l/llvm21/llvm21-21.1.8-2-x86_64.pkg.tar.zst
+336a4e7f4c8fe920d17b6bbd326f37183e614456d7572cbe099780bedc3464cc tools https://archive.archlinux.org/packages/l/llvm21-libs/llvm21-libs-21.1.8-2-x86_64.pkg.tar.zst
+7c2b5d4a743f2353b0211f21e3e5768013ec39e20d95c4a6edb9582ecda91fe1 tools https://archive.archlinux.org/packages/g/git-lfs/git-lfs-3.8.1-1-x86_64.pkg.tar.zst
+5337257bc649ed201c64ffc3905ed76b1a67051cd0d3a0e336a4f122962d0f43 webkit https://archive.archlinux.org/packages/r/ruby/ruby-3.4.13-1-x86_64.pkg.tar.zst
+04e3eb157e3f718cd6d6ad9b002bb045a7cae446f85d6b44412584f0bfd5f1d2 webkit https://archive.archlinux.org/packages/r/ruby-erb/ruby-erb-4.0.4.1-1-x86_64.pkg.tar.zst
+87c8fb6323a2609b77767d2820f26b4c0d3337367a753d0b84180a983a6a1aa3 webkit https://archive.archlinux.org/packages/g/gperf/gperf-3.3-2-x86_64.pkg.tar.zst
+69126d5b148a9f3e7410048ef798a0c74b251a142a2d0b6a571706bdc3d9f7e2 webkit https://archive.archlinux.org/packages/u/unifdef/unifdef-2.12-4-x86_64.pkg.tar.zst
+3a749b14839e1ea665e42b991fa15dfb6e9fc871b8bf4f8a48a40b789edcf579 webkit https://archive.archlinux.org/packages/n/nasm/nasm-3.02-1-x86_64.pkg.tar.zst
+336a4e7f4c8fe920d17b6bbd326f37183e614456d7572cbe099780bedc3464cc runtime https://archive.archlinux.org/packages/l/llvm21-libs/llvm21-libs-21.1.8-2-x86_64.pkg.tar.zst
+88520e395c2129996cfffe33f20aa72dda9d4e6b09d93e9dd3b1f4b82368e7d2 runtime https://archive.archlinux.org/packages/f/ffmpeg/ffmpeg-2%3A8.1.2-9-x86_64.pkg.tar.zst
+5ec33fea9a792f0b69e8c06a61b63df1a4f1d2ba0b3d272308aedde693af4af4 runtime https://archive.archlinux.org/packages/l/libjxl/libjxl-0.11.2-2-x86_64.pkg.tar.zst
+b45049a2d75051af6d2abd4b643d246a03d3f0e4ae466bfe800ec38cfe558b8f runtime https://archive.archlinux.org/packages/x/x265/x265-4.2-2-x86_64.pkg.tar.zst
+cc41033e93382c2529d23f8cdbe776385a6f3f409769198e7589d2058fca8853 runtime https://archive.archlinux.org/packages/l/libbluray/libbluray-1.4.1-1-x86_64.pkg.tar.zst
+da8272a5fddccd65b1529ed0e52e04526e2eadd4237d58d6220efeb973c6cd19 swift https://download.swift.org/swift-6.3.3-release/ubuntu2404/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE-ubuntu24.04.tar.gz

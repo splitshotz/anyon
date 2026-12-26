@@ -4,11 +4,13 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 ## Every day
 | | |
 |---|---|
+| `setup.sh` | [--source-only]: everything for building the engine on a new PC, pinned in `setup.lock`; `setup.packages` and `setup.modules` are what the system must have |
 | `build.sh` | [targets]: rebuild what changed and install it as engines/dev, with the private runtime libraries wired in |
 | `engine.sh` | get, export, sync, check, save: the engine's source and `patches/` (CONTRIBUTING.md, "Engine changes") |
 | `contrib.py` | check --body <form>: does a pull request follow CONTRIBUTING.md? Run it before opening one |
 | `ctest.sh` | <file.c\|m>...: build small Mac tests with the frameworks their "// CFLAGS:" line names (or $FW) and run each on a hidden display |
 | `checkall.sh` | [seconds]: start every installed test app on a hidden display, five at a time, and say what each one shows |
+| `release-check.sh` | [folder]: everything the development engine must pass before promote.sh, with pictures of 22 apps |
 | `play.sh` | <folder for pictures> <app id> <step>...: start an app on a hidden display, click, type, take pictures, end it |
 | `shot.sh` | <seconds> <out.png> <command...>: run a command on a hidden gamescope display, then save the composited picture |
 | `kwinshot.py` | <seconds> <out.png> <command...>: like shot.sh, on a hidden KDE desktop, which gives windows title bars |

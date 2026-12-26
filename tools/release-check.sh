@@ -1,0 +1,51 @@
+#!/bin/bash
+# release-check.sh [folder]: everything the development engine must pass before promote.sh, about 5 minutes. Writes the apps' pictures to apps.png in
+#                            the folder: look at it, "draws" here only means that there is a picture with content and the app still runs.
+cd "$(dirname "$0")/.."; . tools/testenv.sh; A=~/.local/share/anyon; O=$(realpath -m "${1:-$A/shots/release}"); mkdir -p "$O"; rm -f "$O"/*.{png,txt,log} "$O/again"
+export ANYON_ENGINE=$A/engines/dev ANYON_HOME=$A/testhome; X=$A/testhome/prefixes; C=engine/src/external/cocotron/tests
+
+TRAY=" com.knollsoft.Rectangle " # no window, by design
+app() { # <seconds> <id> [args]
+  local t=$1 n=$2 r k; shift 2; r=$(tools/shot.sh "$t" "$O/$n.png" target/release/anyon run "$n" "$@" 2>/dev/null | tr '\n' ' ')
+  k=$(grep -oP '\d+(?= colours)' <<<"$r"); [[ $TRAY = *" $n "* ]] && k=40
+  [ "${k:-0}" -ge 40 ] && grep -q 'still running' <<<"$r" && { echo "PASS $n"; return; }
+  [ "$t" = 24 ] && echo "$n $*" >>"$O/again" || echo "FAIL $n: $r"
+}
+apps() {
+  set -- "md.obsidian --no-sandbox" "com.microsoft.VSCode --no-sandbox" "org.whispersystems.signal-desktop --no-sandbox" dev.zed.Zed org.godotengine.godot org.love2d.love \
+    sh.ppy.osu.lazer com.tdesktop.Telegram org.keepassxc.keepassxc org.audacityteam.audacity4 org.jkiss.dbeaver.core.product org.m0k.transmission com.colliderli.iina \
+    com.knollsoft.Rectangle com.jordanbaird.Ice com.lwouis.alt-tab-macos com.sublimetext.4 com.libretro.dist.RetroArch org.localsend.localsendApp org.inkscape.Inkscape \
+    com.googlecode.iterm2 org.mozilla.firefox
+  while [ $# -gt 0 ]; do for a in "${@:1:4}"; do app 24 $a & done; wait; shift $(($# < 4 ? $# : 4)); done
+  # what had no picture gets a second chance with more time: a busy PC is slow, a broken app stays broken
+  [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
+}
+guest() { # one line for each test program
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+    grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
+}
+quits() { # closing the last window ends an app as on the desktop, see the .sh
+  local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-terminate-after-last-window.m -framework AppKit 2>&1 | tail -1)
+  printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture"; chmod +x "$O/quit-fixture"
+  DPREFIX=$X/rcq HT=200 tools/hid.sh sh $C/appkit-terminate-after-last-window.sh "$O/quit-fixture" 2>&1 | grep -E '^(PASS|FAIL|ok|not ok)'
+}
+shortcuts() {
+  local b m; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-control-acts-as-command.m -framework AppKit 2>&1 | tail -1)
+  for m in paste late off; do (DPREFIX=$X/rcs$m HT=60 tools/hid.sh bash $C/appkit-control-acts-as-command-x11.sh tools/run.sh "$b" $m 2>&1 | grep -E 'PASS|FAIL') & done; wait
+}
+clipboard() {
+  local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-pasteboard-own-then-host.m -framework AppKit 2>&1 | tail -1)
+  DPREFIX=$X/rcc HT=60 tools/hid.sh bash $C/appkit-pasteboard-own-then-host-x11.sh tools/run.sh "$b" 2>&1 | grep -oE '^(PASS|FAIL)' | sed 's/$/ clipboard/'
+}
+apps >"$O/1-apps.txt" & 
+{ guest $C/appkit-{window-desktop-titlebar,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
+    $C/quartzcore-renderer-{glass,backdrop-blur}.m engine/tests/src/hiservices_ax_elements.c; } >"$O/2-tests.txt" &
+{ DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
+quits >"$O/4-quit.txt" &
+cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
+wait
+# these type and wait for answers, so not while the apps start
+{ shortcuts; clipboard; } >"$O/6-keys.txt"
+montage -label '%t' "$O"/*.png -tile 5x -geometry 380x240+4+4 -background gray80 "$O/apps.png" 2>/dev/null
+grep -hE '^(FAIL|not ok)' "$O"/[1-6]-*.txt; echo "$(cat "$O"/[1-6]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-6]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
+! grep -qE '^(FAIL|not ok)' "$O"/[1-6]-*.txt

@@ -38,7 +38,7 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Chromium's sandbox works
 - [ ] 50 of the 100 most popular Intel apps open
 
-**Feels native**: 10 of 11
+**Feels native**: 12 of 14
 
 - [x] Follows the dark or light theme
 - [x] Ctrl+C and Ctrl+V as in any Linux program
@@ -50,6 +50,9 @@ Measured 2026-12-26. What the numbers mean:
 - [x] The desktop's own file dialogs
 - [x] Shortcuts in menus are written as on the keyboard
 - [x] Tray icons
+- [x] Title bar and window buttons drawn by the desktop
+- [x] Liquid Glass drawn with its blur and refraction
+- [ ] Liquid Glass shapes that merge and move
 - [ ] No Mac-only permission prompts
 
 **Metal games**: 4 of 11
@@ -95,7 +98,7 @@ Measured 2026-12-26. What the numbers mean:
 | Zed | Draws |  |
 | Godot | Draws |  |
 | Transmission | Draws |  |
-| Rectangle | Draws |  |
+| Rectangle | Partly | starts into the tray, moving windows not tried |
 | Audacity | Draws | up to its plugin dialog |
 | osu! lazer | Draws | first-run screen |
 | Taisei | Draws | story scene |
@@ -112,7 +115,7 @@ Measured 2026-12-26. What the numbers mean:
 | Stats | Partly | gauges in the tray, network speeds missing |
 | IINA | Draws | plays video with sound, opens files |
 | Veloren | Not yet | crashes at start |
-| Jumpy | Not yet | one unsupported shader construct |
+| Jumpy | Draws | main menu, no game played |
 | Daggerfall Unity | Draws | 3D scene and setup screen, no game files tried |
 | RetroArch | Draws | its menu, no game tried |
 | Blender | Not yet | needs argument buffers tier 2 |
@@ -140,9 +143,11 @@ Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 | `docs/` | Goal, plan, architecture, compatibility, known issues |
 
 ## Building
-There is no release or one-step build yet. `tools/engine.sh get` downloads Darling (several GB) and applies the patches;
-`tools/build.sh` builds the engine from a configured `build/`; `ui/install.sh` builds the manager and window and installs them
-in `~/.local` (`--uninstall` undoes it). The full path from an empty machine has not been tested.
+There is no release to download yet. To build it, with 45 GB of free disk, on Arch or a relative of it (elsewhere in the container, see `Containerfile`):
+
+1. `tools/setup.sh` gets the compiler, the libraries and the source at fixed versions, and configures the build.
+2. `tools/build.sh` builds the engine. The first time takes long; `J=8 tools/build.sh` limits it to 8 jobs.
+3. `ui/install.sh` builds the manager and window and installs them in `~/.local` (`--uninstall` undoes it).
 
 ## Contributing
 People and AI tools are welcome, under rules that keep the project maintainable: [CONTRIBUTING.md](CONTRIBUTING.md). Code made with AI must come from

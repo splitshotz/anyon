@@ -1,3 +1,68 @@
+diff --git a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
+index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c62f5e6110 100644
+--- a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
++++ b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
+@@ -683,6 +683,7 @@ struct context
+ 
+ static int vchroot_run(const char* path, struct context* ctxt);
+ static bool vch_is_mount_link(const char* guest_path, const char* target);
++static bool vch_top_linked(const char* top, size_t len);
+ 
+ static int vch_lstat(const char* path, stat_t* st)
+ {
+@@ -913,6 +914,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
+ 	return rv;
+ }
+ 
++// the name in "/NAME" or "/NAME/"; NULL for a path with more in it
++static const char* vch_top_name(const char* path)
++{
++	while (*path == '/')
++		path++;
++	const char* end = path + strcspn(path, "/");
++	while (*end == '/')
++		end++;
++	return *end == '\0' ? path : NULL;
++}
++
+ // true if it produced the result (ctxt->current_path, *out_rv); false: run the walk as before
+ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_rv)
+ {
+@@ -965,6 +977,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
+ 	if (!vch_plain(path, in_prefix))
+ 		return false;
+ 
++	// "/home", not followed: the walk decides whether it is a link of the prefix or stands for the host's directory
++	if (in_prefix && !ctxt->follow && path[strspn(path, "/")] != '\0' && vch_top_name(path) != NULL)
++		return false;
++
+ 	// Resolve back into `path`: for a relative input, current_path is where the walk starts, so it must stay as it is
+ 	// unless the fast path succeeds.
+ 	int rv = vch_resolve(path, in_prefix, ctxt->follow, path, sizeof(path));
+@@ -1266,8 +1282,12 @@ after_icase:
+ 					}
+ 					if (status == 0 && (st.st_mode & LINUX_S_IFMT) == LINUX_S_IFLNK)
+ 					{
+-						// Follow symlink if follow is true or if we haven't reached the end of the input path yet
+-						if (ctxt->follow || *end)
++						// Follow symlink if follow is true or if we haven't reached the end of the input path yet.
++						// A top-level link that shows a host directory (/home) is a directory to the guest, as a mount
++						// would be: a program that resolves links itself (realpath) then keeps the name.
++						const char* const in_guest = ctxt->current_path + ctxt->current_root_len;
++						if (ctxt->follow || *end || (ctxt->current_root_len > 0 && vch_top_name(in_guest) != NULL &&
++							vch_top_linked(in_guest + 1, strlen(in_guest + 1))))
+ 						{
+ 							char link[512];
+ 							int rv;
+@@ -1423,8 +1443,6 @@ static bool next_component(const char* from, const char** end)
+ 	return *from;
+ }
+ 
+-static bool vch_top_linked(const char* top, size_t len);
+-
+ int vchroot_fdpath(struct vchroot_fdpath_args* args)
+ {
+ #ifndef TEST
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
 index bf88a97fc141ba1ac12a7948e782a152cf079602..78ae8bd260d372208cff3cb9608cf43a27a5820c 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
@@ -151,6 +216,56 @@ index 0000000000000000000000000000000000000000..224553bdde095ba512bf1659ef50fb1b
 +	pthread_join(thread, &result);
 +	puts(result == NULL ? "PASS" : "FAIL");
 +	return result != NULL;
++}
+diff --git a/darling/tests/vchroot-home-directory.c b/darling/tests/vchroot-home-directory.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3ea84a08e3626e45a52de0c640eae0ff27c45f2
+--- /dev/null
++++ b/darling/tests/vchroot-home-directory.c
+@@ -0,0 +1,44 @@
++// SPDX-License-Identifier: MIT
++// /home of the guest is the host's /home (darlingserver links the one to the other) and a directory to every program, as a mount
++// would be: a file in it has that one name, also for a program that resolves links itself. Run it in Darling.
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <pwd.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#define CHECK(x) do { if (!(x)) { fprintf(stderr, "line %d: %s errno=%d\n", __LINE__, #x, errno); return 1; } } while (0)
++
++int main(void) {
++  struct stat link, host, home;
++  char buf[PATH_MAX], docs[PATH_MAX];
++
++  if (stat("/Volumes/SystemRoot/home", &host) != 0) { puts("skipped: not in Darling, or the host has no /home"); return 0; }
++  CHECK(lstat("/home", &link) == 0 && S_ISDIR(link.st_mode));
++  CHECK(lstat("/home/", &link) == 0 && S_ISDIR(link.st_mode));
++  CHECK(link.st_dev == host.st_dev && link.st_ino == host.st_ino);
++  CHECK(readlink("/home", buf, sizeof(buf)) == -1 && errno == EINVAL);
++  CHECK(realpath("/home", buf) != NULL && strcmp(buf, "/home") == 0);
++  // a link of the prefix with nothing of the host behind its name stays a link
++  CHECK(lstat("/var", &link) == 0 && S_ISLNK(link.st_mode));
++  CHECK(realpath("/var", buf) != NULL && strcmp(buf, "/private/var") == 0);
++  // ~/LinuxHome is a link to the host's home directory
++  CHECK(getpwuid(getuid()) != NULL);
++  snprintf(docs, sizeof(docs), "%s/LinuxHome", getpwuid(getuid())->pw_dir);
++  CHECK(lstat(docs, &link) == 0 && S_ISLNK(link.st_mode));
++  if (realpath(docs, buf) != NULL && strncmp(buf, "/Volumes/", 9) != 0) {
++    CHECK(strncmp(buf, "/home/", 6) == 0);
++    CHECK(chdir(docs) == 0 && getcwd(docs, sizeof(docs)) != NULL && strcmp(docs, buf) == 0);
++    CHECK(stat(buf, &home) == 0 && chdir("/home") == 0);
++    CHECK(stat(strrchr(buf, '/') + 1, &link) == 0 && link.st_ino == home.st_ino);
++    CHECK(stat("../home/../home", &link) == 0 && link.st_ino == host.st_ino);
++    int fd = open("/home", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
++    CHECK(fd >= 0 && fcntl(fd, F_GETPATH, buf) == 0 && strcmp(buf, "/home") == 0);
++  } else { fprintf(stderr, "~/LinuxHome is %s\n", buf); return 1; }
++  puts("ok");
++  return 0;
 +}
 diff --git a/libsyscall/wrappers/libproc/libproc.c b/libsyscall/wrappers/libproc/libproc.c
 index c3ef51b838e2e916afcf60ddb10ad545f6cd6000..f2112faa0e6ede1d0b1628e85e997dab29cc2b5e 100644

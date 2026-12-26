@@ -1,8 +1,45 @@
 diff --git a/src/darlingserver.cpp b/src/darlingserver.cpp
-index 42cf54b41efc3efcde10015407f26f0fed312912..13581f1b9ededd962a2ef1aff294e04161465724 100644
+index 42cf54b41efc3efcde10015407f26f0fed312912..cb8e1b3004ee147e47256cada87e06ebb9213621 100644
 --- a/src/darlingserver.cpp
 +++ b/src/darlingserver.cpp
-@@ -947,6 +947,40 @@ static int moveOntoPrefix(const std::string& mountPoint, int prefixFd) {
+@@ -160,7 +160,26 @@ void setupUserHome(const char* prefix, uid_t originalUID)
+ 	// mkdir /Users/$LOGIN
+ 	mkdir(buf, 0755);
+ 
+-	snprintf(buf2, sizeof(buf2), "/Volumes/SystemRoot%s", home);
++	// /home and the other places of a person's files have their own names in the guest: programs then show /home/me/a.txt, not
++	// /Volumes/SystemRoot/home/me/a.txt (vch_top_linked() in vchroot_userspace.c names files by these links). Whatever the
++	// prefix has under such a name stays.
++	for (const char* top : { "home", "mnt", "media", "srv", "run" })
++	{
++		struct stat st;
++		const std::string name = std::string("/") + top;
++		if (stat(name.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
++			symlink(("/Volumes/SystemRoot" + name).c_str(), (prefix + name).c_str());
++	}
++
++	// The name a host directory has in the guest
++	auto guestName = [&](const std::string& path) {
++		std::string top = path.substr(0, path.find('/', 1)), target = "/Volumes/SystemRoot" + top;
++		char link[256];
++		ssize_t length = readlink((prefix + top).c_str(), link, sizeof(link));
++		return length == (ssize_t) target.size() && target.compare(0, length, link, length) == 0 ? path : "/Volumes/SystemRoot" + path;
++	};
++
++	snprintf(buf2, sizeof(buf2), "%s", guestName(home).c_str());
+ 
+ 	strcat(buf, "/LinuxHome");
+ 	unlink(buf);
+@@ -187,7 +206,7 @@ void setupUserHome(const char* prefix, uid_t originalUID)
+ 		if (!xdgDirectory(userDirsConfig, xdgmap[i][0], home, dir))
+ 			continue;
+ 
+-		snprintf(buf2, sizeof(buf2), "/Volumes/SystemRoot%s", dir.c_str());
++		snprintf(buf2, sizeof(buf2), "%s", guestName(dir).c_str());
+ 		snprintf(buf, sizeof(buf), "%s/Users/%s/%s", prefix, login, xdgmap[i][1]);
+ 
+ 		unlink(buf);
+@@ -947,6 +966,40 @@ static int moveOntoPrefix(const std::string& mountPoint, int prefixFd) {
  	return mergedFd;
  };
  
@@ -43,7 +80,7 @@ index 42cf54b41efc3efcde10015407f26f0fed312912..13581f1b9ededd962a2ef1aff294e041
  // How the prefix is assembled on top of the read-only system image.
  enum class FsMode {
  	Overlayfs,
-@@ -1544,6 +1578,10 @@ int main(int argc, char** argv) {
+@@ -1544,6 +1597,10 @@ int main(int argc, char** argv) {
  		}
  	}
  

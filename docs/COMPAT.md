@@ -22,14 +22,15 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
 | DBeaver | Java, SWT | splash and settings wizard draw; a label is missing and a button is white |
 | Transmission | AppKit | welcome alert draws |
 | IINA | AppKit, mpv | plays a test video, upright and at its proper speed, with sound; opens it as an argument, from its Open button and while it runs; pause, seeking and the controls work |
-| Rectangle | AppKit | permission window draws |
-| Ice | SwiftUI | permission window draws |
+| Rectangle | AppKit | starts into the tray, no permission window any more; moving windows was not tried and is not expected to work |
+| Ice | SwiftUI | question about updates draws |
 | AltTab | AppKit | permission window draws, with a grey band, and the "Quit" button's label cut off |
 | Stats | AppKit | runs in the menu bar only; its setup window was seen in an earlier run |
 | Sublime Text | OpenGL | window draws, typing two lines of text works, opens files |
 | RetroArch | Metal | main menu draws, the arrow keys move in it; no game was tried |
 | LocalSend | Flutter (Metal) | all three pages draw and answer to clicks; tried without a network, so nothing was sent |
 | Inkscape | GTK | welcome window and a new document draw, shapes can be drawn with the mouse, files open and keys work at once; its first window is very low |
+| Jumpy | Bevy (Metal) | main menu draws, no game was played; started from its own folder, where it looks for its files |
 | iTerm2 | AppKit, Metal | terminal draws, typed commands run in the shell |
 | Blender | own toolkit | stops at start: no graphics backend |
 | Maccy | SwiftUI, SwiftData | stops at start |

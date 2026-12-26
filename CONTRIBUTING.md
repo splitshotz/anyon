@@ -60,7 +60,7 @@ What you can build today:
 | Manager, `src/` | Rust | `cargo test` |
 | Window, `ui/` | Qt 6 | none that run by themselves yet: show pictures |
 | Shader compiler, `mslc` | CMake, a C++ compiler, SPIRV-Tools | `ctest`, `tests/msl/run.sh` |
-| The rest of the engine | LLVM 21 and libraries of certain versions. **There is no script yet that sets this up on another PC**, so ask in the task who can test for you | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| The rest of the engine | `tools/setup.sh` gets the compiler, libraries and source and configures the build: 45 GB of disk, best with 16 GB of memory and 8 cores or more. Written for Arch and its relatives; elsewhere use the `Containerfile` | `tools/ctest.sh <test>`, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 
 ## Before you open a pull request
 Fill in [the form](.github/PULL_REQUEST_TEMPLATE.md) as a file and run the same check as GitHub does:

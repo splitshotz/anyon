@@ -17,18 +17,21 @@
 <rect x="656.7" y="62" width="90.3" height="20" rx="3" fill="#6e7681"/>
 <text x="996.0" y="77.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="end">2 of 6</text>
 <text x="4.0" y="105.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Feels native</text>
-<rect x="190.0" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="240.9" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="291.8" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="342.7" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="393.6" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="444.5" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="495.5" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="546.4" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="597.3" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="648.2" y="90" width="47.9" height="20" rx="3" fill="#2ea043"/>
-<rect x="699.1" y="90" width="47.9" height="20" rx="3" fill="#6e7681"/>
-<text x="996.0" y="105.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="end">10 of 11</text>
+<rect x="190.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="230.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="270.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="310.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="350.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="390.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="430.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="470.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="510.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="550.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="590.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="630.0" y="90" width="37.0" height="20" rx="3" fill="#2ea043"/>
+<rect x="670.0" y="90" width="37.0" height="20" rx="3" fill="#6e7681"/>
+<rect x="710.0" y="90" width="37.0" height="20" rx="3" fill="#6e7681"/>
+<text x="996.0" y="105.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="end">12 of 14</text>
 <text x="4.0" y="133.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Metal games</text>
 <rect x="190.0" y="118" width="47.9" height="20" rx="3" fill="#2ea043"/>
 <rect x="240.9" y="118" width="47.9" height="20" rx="3" fill="#2ea043"/>
@@ -66,7 +69,7 @@
 <rect x="601.0" y="268" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="609.0" y="286.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Zed</text>
 <rect x="801.0" y="268" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="809.0" y="286.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Godot</text>
 <rect x="1.0" y="298" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="9.0" y="316.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Transmission</text>
-<rect x="201.0" y="298" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="209.0" y="316.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Rectangle</text>
+<rect x="201.0" y="298" width="197.0" height="26" rx="3" fill="#d29922"/><text x="209.0" y="316.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Rectangle</text>
 <rect x="401.0" y="298" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="409.0" y="316.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Audacity</text>
 <rect x="601.0" y="298" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="609.0" y="316.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">osu! lazer</text>
 <rect x="801.0" y="298" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="809.0" y="316.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Taisei</text>
@@ -83,7 +86,7 @@
 <rect x="1.0" y="388" width="197.0" height="26" rx="3" fill="#d29922"/><text x="9.0" y="406.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Stats</text>
 <rect x="201.0" y="388" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="209.0" y="406.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">IINA</text>
 <rect x="401.0" y="388" width="197.0" height="26" rx="3" fill="#6e7681"/><text x="409.0" y="406.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Veloren</text>
-<rect x="601.0" y="388" width="197.0" height="26" rx="3" fill="#6e7681"/><text x="609.0" y="406.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Jumpy</text>
+<rect x="601.0" y="388" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="609.0" y="406.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Jumpy</text>
 <rect x="801.0" y="388" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="809.0" y="406.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Daggerfall Unity</text>
 <rect x="1.0" y="418" width="197.0" height="26" rx="3" fill="#2ea043"/><text x="9.0" y="436.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">RetroArch</text>
 <rect x="201.0" y="418" width="197.0" height="26" rx="3" fill="#6e7681"/><text x="209.0" y="436.0" font-size="13" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Blender</text>

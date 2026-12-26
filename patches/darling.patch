@@ -113,6 +113,19 @@ index f7a50b6c8d8f57338a1935d889f051079f94fcb8..3d25c3860b9c767201d235a2895127fc
  	if (FRAMEWORK_CURRENT_VERSION)
  		set(my_name "${name}")
  	else (FRAMEWORK_CURRENT_VERSION)
+diff --git a/cmake/darling_ppc.cmake b/cmake/darling_ppc.cmake
+index fee61f942d66d5a5b2e339b5d4a36c64aa81b7a4..8df6f544de0b1b2948049832c62134933287aa0c 100644
+--- a/cmake/darling_ppc.cmake
++++ b/cmake/darling_ppc.cmake
+@@ -123,7 +123,7 @@ if (DARLING_PPC_PYTHON3)
+ 	set(_darling_ppc_hostlib "${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/hostlib")
+ 	# the SDK of the source tree and its generated headers (DARLING_SDK_RELATIVE_PATH, which src/ sets after this)
+ 	set(_darling_ppc_sdk "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
+-	foreach (_lib IN ITEMS FreeType fontconfig png jpeg gif tiff X11 XRandR Xi Xcursor Xext xkbfile EGL dbus pulse ffmpeg)
++	foreach (_lib IN ITEMS FreeType fontconfig png jpeg gif tiff X11 XRandR Xi Xcursor Xfixes Xext xkbfile EGL dbus pulse ffmpeg)
+ 		add_test(NAME ppc_hostlib_layout_${_lib}
+ 			COMMAND "${DARLING_PPC_PYTHON3}" "${_darling_ppc_hostlib}/hostlib-ppc-check.py"
+ 				"${_darling_ppc_hostlib}/${_lib}.hostlib" "${_darling_ppc_hostlib}/gen/${_lib}.c" --
 diff --git a/src/CoreAudio/AudioToolbox/AUAudioUnit.m b/src/CoreAudio/AudioToolbox/AUAudioUnit.m
 index 5ea08ffa62f17d0186ea37ed281b026613f46fd6..f0978253a028701f7c8c30e41dcc10a8dee9b168 100644
 --- a/src/CoreAudio/AudioToolbox/AUAudioUnit.m
@@ -2533,6 +2546,491 @@ index 0000000000000000000000000000000000000000..52c6afe08309ba3a76b7c52b81ed9930
 +extension EntityProperty where Value.ValueType == URL {
 +    public convenience init(title: LocalizedStringResource) { self.init(title) }
 +}
+diff --git a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
+index 10ff0a720c14b062122f81322749b163c79dc654..c0f27d2524d9e97fe0738362ca4011b323b243c8 100644
+--- a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
++++ b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
+@@ -23,6 +23,7 @@ add_framework(HIServices
+         src/Processes.cpp
+         src/UniversalAccess.c
+         src/AXTextMarker.c
++        src/AXUIElement.c
+         src/AXTextAttributes.c
+         src/Icons.c
+         src/IconRefs.c
+@@ -40,7 +41,7 @@ add_framework(HIServices
+ 
+ if (DARLING_PPC)
+ 	set(hiservices_ppc_sources "")
+-	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c Icons.c
++	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c AXUIElement.c Icons.c
+ 			IconRefs.c AXTextAttributes.c)
+ 		list(APPEND hiservices_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
+ 	endforeach ()
+@@ -64,3 +65,6 @@ if (DARLING_PPC)
+ 	add_dependencies(HIServices_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
+ 	darling_ppc_merge(HIServices HIServices)
+ endif ()
++
++# The window manager of macOS, whose settings other programs that arrange windows look at, has nothing to do here.
++install(FILES com.apple.WindowManager.plist DESTINATION libexec/darling/Library/Preferences)
+diff --git a/src/frameworks/ApplicationServices/HIServices/com.apple.WindowManager.plist b/src/frameworks/ApplicationServices/HIServices/com.apple.WindowManager.plist
+new file mode 100644
+index 0000000000000000000000000000000000000000..70bdd2e3da8c8c9f02351bce50996c1276458c55
+--- /dev/null
++++ b/src/frameworks/ApplicationServices/HIServices/com.apple.WindowManager.plist
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<!-- The desktop arranges the windows, not the window manager of macOS: programs that arrange windows too see no conflict. -->
++<dict>
++	<key>EnableTiledWindowMargins</key>
++	<false/>
++	<key>EnableTilingByEdgeDrag</key>
++	<false/>
++	<key>EnableTilingOptionAccelerator</key>
++	<false/>
++	<key>EnableTopTilingByEdgeDrag</key>
++	<false/>
++	<key>GloballyEnabled</key>
++	<false/>
++</dict>
++</plist>
+diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5a6fc06dc
+--- /dev/null
++++ b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
+@@ -0,0 +1,181 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// The accessibility API by which a program reads and controls the user interface of others (Apple's Accessibility Programming
++// Guide and AXUIElement.h, AXValue.h). There is no way to other programs here: each runs in an environment of its own, and the
++// Linux programs around it have another interface (AT-SPI). So an element can be made and asked, and answers what macOS answers
++// for a program that does not respond, instead of the success without a value that programs take for a real answer.
++//
++// The process is trusted: the question to allow control in System Settings, which nobody could answer, has no purpose here.
++#include <CoreFoundation/CoreFoundation.h>
++#include <CoreFoundation/CFRuntime.h>
++#include <CoreGraphics/CoreGraphics.h>
++#include <HIServices/AXUIElement.h>
++#include <pthread.h>
++#include <string.h>
++#include <unistd.h>
++
++typedef struct __AXObserver* AXObserverRef;
++typedef const struct __AXValue* AXValueRef;
++typedef CF_ENUM(uint32_t, AXValueType) {
++	kAXValueTypeIllegal = 0, kAXValueTypeCGPoint = 1, kAXValueTypeCGSize = 2, kAXValueTypeCGRect = 3, kAXValueTypeCFRange = 4, kAXValueTypeAXError = 5,
++};
++
++struct __AXUIElement { CFRuntimeBase base; pid_t pid; }; // pid 0: the system-wide element
++struct __AXObserver { CFRuntimeBase base; CFRunLoopSourceRef source; };
++struct __AXValue { CFRuntimeBase base; AXValueType type; union { CGPoint point; CGSize size; CGRect rect; CFRange range; AXError error; } u; };
++
++static Boolean elementEqual(CFTypeRef a, CFTypeRef b) { return ((AXUIElementRef) a)->pid == ((AXUIElementRef) b)->pid; }
++static CFHashCode elementHash(CFTypeRef e) { return ((AXUIElementRef) e)->pid; }
++static CFStringRef elementDescription(CFTypeRef e)
++{
++	pid_t pid = ((AXUIElementRef) e)->pid;
++	return pid == 0 ? CFStringCreateCopy(NULL, CFSTR("<AXUIElement System Wide>"))
++		: CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement Application %p> {pid=%d}"), e, pid);
++}
++static void observerFinalize(CFTypeRef o)
++{
++	CFRunLoopSourceInvalidate(((AXObserverRef) o)->source);
++	CFRelease(((AXObserverRef) o)->source);
++}
++static size_t valueSize(AXValueType type)
++{
++	switch (type) {
++	case kAXValueTypeCGPoint: return sizeof(CGPoint);
++	case kAXValueTypeCGSize: return sizeof(CGSize);
++	case kAXValueTypeCGRect: return sizeof(CGRect);
++	case kAXValueTypeCFRange: return sizeof(CFRange);
++	case kAXValueTypeAXError: return sizeof(AXError);
++	default: return 0;
++	}
++}
++static Boolean valueEqual(CFTypeRef a, CFTypeRef b)
++{
++	AXValueRef x = a, y = b;
++	return x->type == y->type && memcmp(&x->u, &y->u, valueSize(x->type)) == 0;
++}
++static CFHashCode valueHash(CFTypeRef v) { return ((AXValueRef) v)->type; }
++
++static const CFRuntimeClass elementClass = { 0, "AXUIElement", NULL, NULL, NULL, elementEqual, elementHash, NULL, elementDescription };
++static const CFRuntimeClass observerClass = { 0, "AXObserver", NULL, NULL, observerFinalize, NULL, NULL, NULL, NULL };
++static const CFRuntimeClass valueClass = { 0, "AXValue", NULL, NULL, NULL, valueEqual, valueHash, NULL, NULL };
++static CFTypeID elementType, observerType, valueType;
++
++static void registerClasses(void)
++{
++	elementType = _CFRuntimeRegisterClass(&elementClass);
++	observerType = _CFRuntimeRegisterClass(&observerClass);
++	valueType = _CFRuntimeRegisterClass(&valueClass);
++}
++static void registerOnce(void)
++{
++	static pthread_once_t once = PTHREAD_ONCE_INIT;
++	pthread_once(&once, registerClasses);
++}
++CFTypeID AXUIElementGetTypeID(void) { registerOnce(); return elementType; }
++CFTypeID AXObserverGetTypeID(void) { registerOnce(); return observerType; }
++CFTypeID AXValueGetTypeID(void) { registerOnce(); return valueType; }
++
++#define CREATE(type, id) ((type) _CFRuntimeCreateInstance(kCFAllocatorDefault, id, sizeof(*(type) 0) - sizeof(CFRuntimeBase), NULL))
++
++Boolean AXAPIEnabled(void) { return true; }
++Boolean AXIsProcessTrusted(void) { return true; }
++Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options) { return true; }
++AXError AXMakeProcessTrusted(CFStringRef path) { return kAXErrorSuccess; }
++
++AXUIElementRef AXUIElementCreateApplication(pid_t pid)
++{
++	struct __AXUIElement* element = CREATE(struct __AXUIElement*, AXUIElementGetTypeID());
++	if (element != NULL)
++		element->pid = pid;
++	return element;
++}
++AXUIElementRef AXUIElementCreateSystemWide(void) { return AXUIElementCreateApplication(0); }
++
++static AXError check(AXUIElementRef element)
++{
++	return element == NULL ? kAXErrorIllegalArgument : CFGetTypeID(element) != AXUIElementGetTypeID() ? kAXErrorInvalidUIElement : kAXErrorSuccess;
++}
++AXError AXUIElementGetPid(AXUIElementRef element, pid_t* pid)
++{
++	AXError error = pid == NULL ? kAXErrorIllegalArgument : check(element);
++	if (error == kAXErrorSuccess)
++		*pid = element->pid;
++	return error;
++}
++AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float seconds) { return seconds < 0 ? kAXErrorIllegalArgument : check(element); }
++
++// What is asked of an element: nobody is there who has it (the system-wide one), or who answers (a program's).
++static AXError ask(AXUIElementRef element, const void* what)
++{
++	AXError error = what == NULL ? kAXErrorIllegalArgument : check(element);
++	return error != kAXErrorSuccess ? error : element->pid == 0 ? kAXErrorNoValue : kAXErrorCannotComplete;
++}
++#define ASK(element, what, out) do { if ((out) == NULL) return kAXErrorIllegalArgument; *(out) = 0; return ask(element, what); } while (0)
++
++AXError AXUIElementCopyAttributeNames(AXUIElementRef e, CFArrayRef* names) { ASK(e, names, names); }
++AXError AXUIElementCopyAttributeValue(AXUIElementRef e, CFStringRef name, CFTypeRef* value) { ASK(e, name, value); }
++AXError AXUIElementCopyAttributeValues(AXUIElementRef e, CFStringRef name, CFIndex from, CFIndex most, CFArrayRef* values) { ASK(e, name, values); }
++AXError AXUIElementCopyMultipleAttributeValues(AXUIElementRef e, CFArrayRef names, uint32_t options, CFArrayRef* values) { ASK(e, names, values); }
++AXError AXUIElementGetAttributeValueCount(AXUIElementRef e, CFStringRef name, CFIndex* count) { ASK(e, name, count); }
++AXError AXUIElementIsAttributeSettable(AXUIElementRef e, CFStringRef name, Boolean* settable) { ASK(e, name, settable); }
++AXError AXUIElementSetAttributeValue(AXUIElementRef e, CFStringRef name, CFTypeRef value) { return value == NULL ? kAXErrorIllegalArgument : ask(e, name); }
++AXError AXUIElementCopyParameterizedAttributeNames(AXUIElementRef e, CFArrayRef* names) { ASK(e, names, names); }
++AXError AXUIElementCopyParameterizedAttributeValue(AXUIElementRef e, CFStringRef name, CFTypeRef parameter, CFTypeRef* value) { ASK(e, name, value); }
++AXError AXUIElementCopyActionNames(AXUIElementRef e, CFArrayRef* names) { ASK(e, names, names); }
++AXError AXUIElementCopyActionDescription(AXUIElementRef e, CFStringRef action, CFStringRef* text) { ASK(e, action, text); }
++AXError AXUIElementPerformAction(AXUIElementRef e, CFStringRef action) { return ask(e, action); }
++AXError AXUIElementCopyElementAtPosition(AXUIElementRef e, float x, float y, AXUIElementRef* found) { ASK(e, found, found); }
++AXError AXUIElementPostKeyboardEvent(AXUIElementRef e, CGCharCode character, CGKeyCode key, Boolean down) { return ask(e, ""); }
++// Not in a public header; window managers use it. GUESS: the same errors as the documented functions.
++AXError _AXUIElementGetWindow(AXUIElementRef e, uint32_t* window) { ASK(e, window, window); }
++
++static void nothing(void* info) {}
++
++static AXError createObserver(const void* callback, AXObserverRef* out)
++{
++	if (callback == NULL || out == NULL)
++		return kAXErrorIllegalArgument;
++	CFRunLoopSourceContext context = { .perform = nothing };
++	AXObserverRef observer = CREATE(AXObserverRef, AXObserverGetTypeID());
++	*out = observer;
++	if (observer == NULL)
++		return kAXErrorFailure;
++	observer->source = CFRunLoopSourceCreate(NULL, 0, &context);
++	return kAXErrorSuccess;
++}
++AXError AXObserverCreate(pid_t pid, const void* callback, AXObserverRef* out) { return createObserver(callback, out); }
++AXError AXObserverCreateWithInfoCallback(pid_t pid, const void* callback, AXObserverRef* out) { return createObserver(callback, out); }
++CFRunLoopSourceRef AXObserverGetRunLoopSource(AXObserverRef observer) { return observer != NULL ? observer->source : NULL; }
++// "Unsupported" and not "cannot complete", after which programs try again and again
++AXError AXObserverAddNotification(AXObserverRef observer, AXUIElementRef e, CFStringRef name, void* info)
++{
++	AXError error = observer == NULL || name == NULL ? kAXErrorIllegalArgument : check(e);
++	return error != kAXErrorSuccess ? error : kAXErrorNotificationUnsupported;
++}
++AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef e, CFStringRef name)
++{
++	AXError error = observer == NULL || name == NULL ? kAXErrorIllegalArgument : check(e);
++	return error != kAXErrorSuccess ? error : kAXErrorNotificationNotRegistered;
++}
++
++AXValueRef AXValueCreate(AXValueType type, const void* data)
++{
++	size_t size = valueSize(type);
++	struct __AXValue* value = size != 0 && data != NULL ? CREATE(struct __AXValue*, AXValueGetTypeID()) : NULL;
++	if (value != NULL) {
++		memset(&value->u, 0, sizeof(value->u));
++		value->type = type;
++		memcpy(&value->u, data, size);
++	}
++	return value;
++}
++AXValueType AXValueGetType(AXValueRef value)
++{
++	return value != NULL && CFGetTypeID(value) == AXValueGetTypeID() ? value->type : kAXValueTypeIllegal;
++}
++Boolean AXValueGetValue(AXValueRef value, AXValueType type, void* data)
++{
++	if (data == NULL || type == kAXValueTypeIllegal || AXValueGetType(value) != type)
++		return false;
++	memcpy(data, &value->u, valueSize(type));
++	return true;
++}
+diff --git a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
+index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad80b219d7 100644
+--- a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
++++ b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
+@@ -67,72 +67,12 @@ Boolean GetApplicationIsDaemon(void)
+     return g_isDaemon;
+ }
+ 
+-void* AXAPIEnabled(void)
+-{
+-    if (verbose) puts("STUB: AXAPIEnabled called");
+-    return NULL;
+-}
+-
+-void* AXIsProcessTrusted(void)
+-{
+-    if (verbose) puts("STUB: AXIsProcessTrusted called");
+-    return NULL;
+-}
+-
+-void* AXIsProcessTrustedWithOptions(void)
+-{
+-    if (verbose) puts("STUB: AXIsProcessTrustedWithOptions called");
+-    return NULL;
+-}
+-
+-void* AXMakeProcessTrusted(void)
+-{
+-    if (verbose) puts("STUB: AXMakeProcessTrusted called");
+-    return NULL;
+-}
+-
+-void* AXObserverAddNotification(void)
+-{
+-    if (verbose) puts("STUB: AXObserverAddNotification called");
+-    return NULL;
+-}
+-
+ void* AXObserverAddNotificationAsync(void)
+ {
+     if (verbose) puts("STUB: AXObserverAddNotificationAsync called");
+     return NULL;
+ }
+ 
+-void* AXObserverCreate(void)
+-{
+-    if (verbose) puts("STUB: AXObserverCreate called");
+-    return NULL;
+-}
+-
+-void* AXObserverCreateWithInfoCallback(void)
+-{
+-    if (verbose) puts("STUB: AXObserverCreateWithInfoCallback called");
+-    return NULL;
+-}
+-
+-void* AXObserverGetRunLoopSource(void)
+-{
+-    if (verbose) puts("STUB: AXObserverGetRunLoopSource called");
+-    return NULL;
+-}
+-
+-void* AXObserverGetTypeID(void)
+-{
+-    if (verbose) puts("STUB: AXObserverGetTypeID called");
+-    return NULL;
+-}
+-
+-void* AXObserverRemoveNotification(void)
+-{
+-    if (verbose) puts("STUB: AXObserverRemoveNotification called");
+-    return NULL;
+-}
+-
+ void* AXObserverRemoveNotificationAsync(void)
+ {
+     if (verbose) puts("STUB: AXObserverRemoveNotificationAsync called");
+@@ -151,156 +91,18 @@ void* AXTextMarkerRangeCreateWithBytes(void)
+     return NULL;
+ }
+ 
+-void* AXUIElementCopyActionDescription(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyActionNames(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyActionNames called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyAttributeNames(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyAttributeValue(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyAttributeValues(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyElementAtPosition(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
+-    return NULL;
+-}
+-
+ void* AXUIElementCopyHierarchy(void)
+ {
+     if (verbose) puts("STUB: AXUIElementCopyHierarchy called");
+     return NULL;
+ }
+ 
+-void* AXUIElementCopyMultipleAttributeValues(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyParameterizedAttributeNames(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCopyParameterizedAttributeValue(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCreateApplication(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCreateApplication called");
+-    return NULL;
+-}
+-
+-void* AXUIElementCreateSystemWide(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementCreateSystemWide called");
+-    return NULL;
+-}
+-
+-void* AXUIElementGetAttributeValueCount(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
+-    return NULL;
+-}
+-
+-void* AXUIElementGetPid(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementGetPid called");
+-    return NULL;
+-}
+-
+-void* AXUIElementGetTypeID(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementGetTypeID called");
+-    return NULL;
+-}
+-
+-void* AXUIElementIsAttributeSettable(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
+-    return NULL;
+-}
+-
+-void* AXUIElementPerformAction(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementPerformAction called");
+-    return NULL;
+-}
+-
+-void* AXUIElementPostKeyboardEvent(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementPostKeyboardEvent called");
+-    return NULL;
+-}
+-
+-void* AXUIElementSetAttributeValue(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
+-    return NULL;
+-}
+-
+-void* AXUIElementSetMessagingTimeout(void)
+-{
+-    if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
+-    return NULL;
+-}
+-
+ void* AXUnserializeCFType(void)
+ {
+     if (verbose) puts("STUB: AXUnserializeCFType called");
+     return NULL;
+ }
+ 
+-void* AXValueCreate(void)
+-{
+-    if (verbose) puts("STUB: AXValueCreate called");
+-    return NULL;
+-}
+-
+-void* AXValueGetType(void)
+-{
+-    if (verbose) puts("STUB: AXValueGetType called");
+-    return NULL;
+-}
+-
+-void* AXValueGetTypeID(void)
+-{
+-    if (verbose) puts("STUB: AXValueGetTypeID called");
+-    return NULL;
+-}
+-
+-void* AXValueGetValue(void)
+-{
+-    if (verbose) puts("STUB: AXValueGetValue called");
+-    return NULL;
+-}
+-
+ void* ApplicationTypeGet(void)
+ {
+     if (verbose) puts("STUB: ApplicationTypeGet called");
+@@ -2209,12 +2011,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
+     return NULL;
+ }
+ 
+-void* _AXUIElementGetWindow(void)
+-{
+-    if (verbose) puts("STUB: _AXUIElementGetWindow called");
+-    return NULL;
+-}
+-
+ void* _AXUIElementNotifyProcessSuspendStatus(void)
+ {
+     if (verbose) puts("STUB: _AXUIElementNotifyProcessSuspendStatus called");
 diff --git a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h b/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
 index 9eba0797fb53d389d7645f51b25293a5bd74349f..8534cc7244b27caee8c984e60acd6dba1070dcdc 100644
 --- a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationOpenIDRequest.h
@@ -4072,6 +4570,18 @@ index 968f97f71323142e3b76a95f7c161f62f5abf344..55fa15d35bb868f49fe8ccec87611b46
 +	const struct __float2 v = __sincospif_stret(x);
 +	return v.__sinval / v.__cosval;
 +}
+diff --git a/src/native/CMakeLists.txt b/src/native/CMakeLists.txt
+index 39f85f2737cc6b0b86e4704ce73f592be16f42a3..e96832fbdeae0fb66956ade0c1229ce379ce0d90 100644
+--- a/src/native/CMakeLists.txt
++++ b/src/native/CMakeLists.txt
+@@ -42,6 +42,7 @@ if (COMPONENT_gui)
+ 	wrap_elf(XRandR libXrandr.so)
+ 	wrap_elf(Xi libXi.so)
+ 	wrap_elf(Xcursor libXcursor.so)
++	wrap_elf(Xfixes libXfixes.so)
+ 	wrap_elf(xkbfile libxkbfile.so)
+ 
+ 	# Wayland stack: wayland-client, wayland-cursor and xkbcommon form an indivisible
 diff --git a/src/private-frameworks/CMakeLists.txt b/src/private-frameworks/CMakeLists.txt
 index 530bb79b5c07120605687191245bda6c5a1a0c51..248ee65dc2e82ad85fe3927ca89b53dda2ce406a 100644
 --- a/src/private-frameworks/CMakeLists.txt
@@ -4745,10 +5255,18 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bc
  
  	lr->kernfd = __mldr_create_rpc_socket();
 diff --git a/src/usernoted/usernoted.m b/src/usernoted/usernoted.m
-index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..163dbc9d31e6a21530dce4788205d30dbeb58358 100644
+index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..3cb9522cd46d49d99e46882fbe1dbe8f4f31a1c1 100644
 --- a/src/usernoted/usernoted.m
 +++ b/src/usernoted/usernoted.m
-@@ -167,6 +167,35 @@ static void setup_dbus(void)
+@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ #include <dispatch/dispatch.h>
+ #include <darling_dbus.h>
+ #include <spawn.h>
++#include <sys/stat.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+ #include "usernoted_protocol.h"
+@@ -167,6 +168,42 @@ static void setup_dbus(void)
  #endif
  }
  
@@ -4778,13 +5296,20 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..163dbc9d31e6a21530dce4788205d30d
 +	path = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
 +	if ([path hasPrefix:host_root])
 +		return [path substringFromIndex:[host_root length] - 1];
++	/* The host's own directory of that name, as /home is */
++	NSString* top = [@"/" stringByAppendingString:[path pathComponents][1]];
++	struct stat guest, host;
++	if (stat([top fileSystemRepresentation], &guest) == 0
++		&& stat([[@"/Volumes/SystemRoot" stringByAppendingString:top] fileSystemRepresentation], &host) == 0
++		&& guest.st_dev == host.st_dev && guest.st_ino == host.st_ino)
++		return path;
 +	return prefix != NULL ? [[NSString stringWithUTF8String:prefix] stringByAppendingString:path] : nil;
 +}
 +
  static void launch_app(const char* bundle_path, const char* exec_path, const char* bundle_id)
  {
  	pid_t pid;
-@@ -324,16 +353,19 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
+@@ -324,16 +361,19 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
  	}
  
  	uint32_t host_id = 0;
@@ -4807,7 +5332,7 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..163dbc9d31e6a21530dce4788205d30d
  			(with_sound && r.soundFile) ? [r.soundFile UTF8String] : NULL,
  			r.urgency, -1);
  
-@@ -530,7 +562,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+@@ -530,7 +570,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
  		UNRecord* r = [[UNRecord alloc] init];
  		r.identifier = ident ? [NSString stringWithUTF8String:ident] : [[NSUUID UUID] UUIDString];
  		r.bundleID = bundle_id ? [NSString stringWithUTF8String:bundle_id] : @"";
@@ -4816,7 +5341,7 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..163dbc9d31e6a21530dce4788205d30d
  		r.execPath = exec_path ? [NSString stringWithUTF8String:exec_path] : nil;
  		r.title = title ? [NSString stringWithUTF8String:title] : nil;
  		r.subtitle = subtitle ? [NSString stringWithUTF8String:subtitle] : nil;
-@@ -794,6 +826,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+@@ -794,6 +834,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
  	}
  }
  
@@ -4853,7 +5378,7 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..163dbc9d31e6a21530dce4788205d30d
  int main(int argc, const char** argv)
  {
  	@autoreleasepool {
-@@ -813,7 +875,7 @@ int main(int argc, const char** argv)
+@@ -813,7 +883,7 @@ int main(int argc, const char** argv)
  		dispatch_source_set_event_handler(dbus_timer, ^{
  			if (s_dbus_ready && s_dbus_conn != NULL)
  			{
@@ -5504,14 +6029,15 @@ index 0000000000000000000000000000000000000000..4dd287d7e965ed5c6f42e1f72e6fce45
 +}
 diff --git a/tests/src/dyld_weak_coalescing.c b/tests/src/dyld_weak_coalescing.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..5b38f78d18343a359ecd2d9feb1e02821b13c4e8
+index 0000000000000000000000000000000000000000..71f73421c1b91c28181b390b32eaa4d95517bfe4
 --- /dev/null
 +++ b/tests/src/dyld_weak_coalescing.c
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,46 @@
 +// Several libraries of a program that define the same weak symbol share one definition, the first in load order: C++ type
 +// information depends on it (dynamic_cast and catch compare its addresses across libraries), as do inline variables. Symbols that
-+// only one image has are bound to its own. dyld_weak_coalescing.sh builds this file three times as a library and once as the
-+// program, and runs it.
++// only one image has are bound to its own. The libraries have 8000 weak symbols more, not in the order of their names, as large
++// programs do: sorting them takes more memory than dyld's own pool gives. dyld_weak_coalescing.sh builds this file three times
++// as a library and once as the program, and runs it.
 +#include <stdio.h>
 +
 +#define WEAK __attribute__((weak, visibility("default")))
@@ -5519,6 +6045,12 @@ index 0000000000000000000000000000000000000000..5b38f78d18343a359ecd2d9feb1e0282
 +WEAK int d_shared = 2;
 +
 +#ifdef PART
++#define EACH(m, p) m(p##9) m(p##8) m(p##7) m(p##6) m(p##5) m(p##4) m(p##3) m(p##2) m(p##1) m(p##0)
++#define MANY0(p) WEAK int p = 1; static __attribute__((used)) int *use_##p = &p;
++#define ALL3(p) ALL2(p##9) ALL2(p##8) ALL2(p##7) ALL2(p##6) ALL2(p##5) ALL2(p##4) ALL2(p##3) ALL2(p##2) ALL2(p##1) ALL2(p##0)
++#define ALL2(p) ALL1(p##9) ALL1(p##8) ALL1(p##7) ALL1(p##6) ALL1(p##5) ALL1(p##4) ALL1(p##3) ALL1(p##2) ALL1(p##1) ALL1(p##0)
++#define ALL1(p) EACH(MANY0, p)
++ALL3(many_1) ALL3(many_0) ALL3(many_3) ALL3(many_2) ALL3(many_5) ALL3(many_4) ALL3(many_7) ALL3(many_6)
 +#define JOIN2(a, b) a##b
 +#define JOIN(a, b) JOIN2(a, b)
 +WEAK int JOIN(c_own_, PART) = PART;
@@ -5660,6 +6192,48 @@ index 0000000000000000000000000000000000000000..11de6966e878026bebd643c332c95867
 +	if (g_failures == 0)
 +		printf("PASS: fsevents_exclusion_paths\n");
 +	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/hiservices_ax_elements.c b/tests/src/hiservices_ax_elements.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4af014ba57f295eff11e161ca377895eb2efa20
+--- /dev/null
++++ b/tests/src/hiservices_ax_elements.c
+@@ -0,0 +1,36 @@
++// The accessibility API answers with documented errors, never with success and no value, and its values keep what is put in.
++// cc hiservices_ax_elements.c -framework ApplicationServices
++#include <ApplicationServices/ApplicationServices.h>
++#include <stdio.h>
++typedef const struct __AXValue* Value;
++extern AXUIElementRef AXUIElementCreateApplication(pid_t), AXUIElementCreateSystemWide(void);
++extern AXError AXUIElementGetPid(AXUIElementRef, pid_t*), AXUIElementCopyAttributeValue(AXUIElementRef, CFStringRef, CFTypeRef*);
++extern AXError AXObserverCreate(pid_t, void (*)(void), CFTypeRef*), AXObserverAddNotification(CFTypeRef, AXUIElementRef, CFStringRef, void*);
++extern CFRunLoopSourceRef AXObserverGetRunLoopSource(CFTypeRef);
++extern CFTypeID AXUIElementGetTypeID(void);
++extern Value AXValueCreate(uint32_t, const void*);
++extern Boolean AXValueGetValue(Value, uint32_t, void*), AXIsProcessTrusted(void);
++static int bad;
++#define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); bad = 1; } } while (0)
++static void called(void) {}
++int main(void) {
++	AXUIElementRef app = AXUIElementCreateApplication(4242), again = AXUIElementCreateApplication(4242), all = AXUIElementCreateSystemWide();
++	pid_t pid = 0;
++	CHECK(app && all && CFGetTypeID(app) == AXUIElementGetTypeID() && CFEqual(app, again) && CFHash(app) == CFHash(again) && !CFEqual(app, all));
++	CHECK(AXUIElementGetPid(app, &pid) == kAXErrorSuccess && pid == 4242);
++	CFTypeRef value = (CFTypeRef) 1;
++	CHECK(AXUIElementCopyAttributeValue(app, CFSTR("AXWindows"), &value) == kAXErrorCannotComplete && value == NULL);
++	CHECK(AXUIElementCopyAttributeValue(all, CFSTR("AXFocusedApplication"), &value) == kAXErrorNoValue && value == NULL);
++	CHECK(AXUIElementCopyAttributeValue(all, NULL, &value) == kAXErrorIllegalArgument);
++	CFTypeRef observer = NULL;
++	CHECK(AXObserverCreate(4242, called, &observer) == kAXErrorSuccess && observer);
++	CHECK(AXObserverGetRunLoopSource(observer) != NULL);
++	CHECK(AXObserverAddNotification(observer, app, CFSTR("AXWindowCreated"), NULL) == kAXErrorNotificationUnsupported);
++	CGRect in = CGRectMake(1, 2, 3, 4), out;
++	Value rect = AXValueCreate(3, &in);
++	CHECK(rect && AXValueGetValue(rect, 3, &out) && CGRectEqualToRect(in, out) && !AXValueGetValue(rect, 1, &out));
++	CHECK(AXValueCreate(9, &in) == NULL && AXIsProcessTrusted());
++	CFRelease(observer); CFRelease(rect); CFRelease(app); CFRelease(again); CFRelease(all);
++	puts(bad ? "FAIL" : "PASS");
++	return bad;
 +}
 diff --git a/tests/src/main_thread_stack_alignment.c b/tests/src/main_thread_stack_alignment.c
 new file mode 100644

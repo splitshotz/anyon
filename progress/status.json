@@ -1,14 +1,14 @@
 {
  "apps": [
   ["LÖVE", "draws", ""], ["Obsidian", "draws", "Chromium sandbox off"], ["VS Code", "draws", "Chromium sandbox off"], ["Zed", "draws", ""],
-  ["Godot", "draws", ""], ["Transmission", "draws", ""], ["Rectangle", "draws", ""], ["Audacity", "draws", "up to its plugin dialog"],
+  ["Godot", "draws", ""], ["Transmission", "draws", ""], ["Rectangle", "partly", "starts into the tray, moving windows not tried"], ["Audacity", "draws", "up to its plugin dialog"],
   ["osu! lazer", "draws", "first-run screen"], ["Taisei", "draws", "story scene"], ["Ruffle", "draws", "no Flash file tried"],
   ["Factorio demo", "draws", "first three objectives of the tutorial played"],
   ["Dolphin", "draws", "its window, no game tried"], ["PCSX2", "draws", "its window, no game tried"],
   ["DuckStation", "draws", "its window, no game tried"], ["Cemu", "draws", "its window, no game tried"],
   ["Thrive", "draws", "main menu and new game setup, then stays at loading shaders"], ["GZDoom", "partly", "start screen draws"], ["YARG (Unity 6)", "draws", "main menu"],
   ["GravityMark", "partly", "opens, then an initialisation error"],
-  ["Stats", "partly", "gauges in the tray, network speeds missing"], ["IINA", "draws", "plays video with sound, opens files"], ["Veloren", "no", "crashes at start"], ["Jumpy", "no", "one unsupported shader construct"],
+  ["Stats", "partly", "gauges in the tray, network speeds missing"], ["IINA", "draws", "plays video with sound, opens files"], ["Veloren", "no", "crashes at start"], ["Jumpy", "draws", "main menu, no game played"],
   ["Daggerfall Unity", "draws", "3D scene and setup screen, no game files tried"], ["RetroArch", "draws", "its menu, no game tried"], ["Blender", "no", "needs argument buffers tier 2"],
   ["Firefox", "draws", "welcome page"], ["Telegram", "draws", "welcome page"], ["KeePassXC", "draws", "first-start question"], ["LocalSend", "draws", "no transfer tried"],
   ["Inkscape", "draws", "opens files, drawing works"], ["Sublime Text", "draws", "opens files, typing works"], ["iTerm2", "draws", "runs commands"]

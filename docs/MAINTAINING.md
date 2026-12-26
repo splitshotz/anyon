@@ -2,7 +2,7 @@
 ## Every week
 - Tasks: turn reports into tasks, settle plans, mark them `ready` only with a "Done when" that a test or picture can settle. Free those without news for 14 days.
   Keep some `ready` tasks for people without the full engine (`mslc`, manager).
-- Order: broken main, then what blocks many (the build on other PCs), then the roadmap, then the rest.
+- Order: broken main, then what blocks many (such as a setup that fails on some PC), then the roadmap, then the rest.
 
 ## Review
 Read in this order and stop at the first no. Is it the task? Is the cause shown? Right layer? Does the test fail without it? Could it be smaller?
@@ -15,7 +15,7 @@ Merge with "squash". Do not merge your own large change without a second pair of
 
 ## Release
 1. `tools/engine.sh sync`, then `tools/build.sh`.
-2. `tools/checkall.sh` and look at the pictures; `tests/desktop/run.sh`, `cargo test`, `ctest` of mslc, `tests/msl/run.sh`.
+2. `tools/release-check.sh` and look at its picture; `ctest` of mslc, `tests/msl/run.sh`. Every line must pass: read the output whole, not only its end.
 3. `tools/engine.sh save` folds the queue in; `tools/engine.sh check` must say "same" for every part.
 4. Update `progress/status.json` and `docs/COMPAT.md` with what was seen, then `tools/progress.py --measure`.
 5. Commit, `tools/promote.sh`, push.

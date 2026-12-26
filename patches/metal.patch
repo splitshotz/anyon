@@ -382,10 +382,73 @@ index 8a48a4785ed9eb8d1e8ae27e14176df6c08f9304..11acb773348231aa8e05816c402b91f9
  	auto func = MTLCallIndium(error, MTLLibraryErrorCompileFailure, [&]() {
  		return _library->newFunction(functionName.UTF8String, values, &message);
 diff --git a/src/Metal/MTLMSLReflection.mm b/src/Metal/MTLMSLReflection.mm
-index 7855678a0553214613bbdd77fb4ce275ce929031..66534be13f234ae953f02fe773f733526020ee7f 100644
+index 7855678a0553214613bbdd77fb4ce275ce929031..557800feec05e23516e8f07ea4f8fe8da99980d4 100644
 --- a/src/Metal/MTLMSLReflection.mm
 +++ b/src/Metal/MTLMSLReflection.mm
-@@ -622,6 +622,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
+@@ -172,6 +172,44 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
+ 	return true;
+ }
+ 
++// The Metal index of a buffer, texture or sampler, and the function constant that gates it. For an index that comes from
++// a function constant (metal_index_constant) it is a placeholder, which indium replaces when the function gets its constants.
++static bool MTLReadResourceIndex(NSDictionary* object, Indium::FunctionReflection& function, size_t& index, std::string& gate) {
++	if (!MTLReadOptionalString(object, @"function_constant", gate)) {
++		return false;
++	}
++	id from = [object objectForKey: @"metal_index_constant"];
++	if (from == nil) {
++		return MTLReadIndex([object objectForKey: @"metal_index"], index);
++	}
++	size_t specializationID = 0;
++	if ([object objectForKey: @"metal_index"] != nil || ![from isKindOfClass: [NSDictionary class]] ||
++		!MTLReadIndex([(NSDictionary*)from objectForKey: @"spec_id"], specializationID) || specializationID > UINT32_MAX)
++	{
++		return false;
++	}
++	id offset = [(NSDictionary*)from objectForKey: @"offset"];
++	if (![offset isKindOfClass: [NSNumber class]] || CFNumberIsFloatType((CFNumberRef)offset)) {
++		return false;
++	}
++	Indium::IndexConstant constant;
++	constant.specializationID = (uint32_t)specializationID;
++	constant.offset = [offset longLongValue];
++	// resources with one constant and offset have one index
++	size_t position = 0;
++	for (const auto& known: function.indexConstants) {
++		if (known.specializationID == constant.specializationID && known.offset == constant.offset) {
++			break;
++		}
++		position++;
++	}
++	if (position == function.indexConstants.size()) {
++		function.indexConstants.push_back(constant);
++	}
++	index = Indium::IndexConstant::placeholderIndex(position);
++	return true;
++}
++
+ // An ArgumentBuffer entry (mslc's docs/argument-buffers.md): a parameter whose members indium binds one by one from
+ // what the app encoded with an MTLArgumentEncoder.
+ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflection& function, NSString*& outError) {
+@@ -180,7 +218,7 @@ static bool MTLReadArgumentBuffer(NSDictionary* object, Indium::FunctionReflecti
+ 	Indium::ArgumentBufferInfo info;
+ 	id members = [object objectForKey: @"members"];
+ 	if (!MTLReadOptionalString(object, @"name", info.name) ||
+-		!MTLReadIndex([object objectForKey: @"metal_index"], info.index) ||
++		!MTLReadResourceIndex(object, function, info.index, info.functionConstant) ||
+ 		!MTLReadIndex([object objectForKey: @"encoded_length"], info.encodedLength) ||
+ 		!MTLReadIndex([object objectForKey: @"alignment"], info.alignment) ||
+ 		![members isKindOfClass: [NSArray class]])
+@@ -465,7 +503,7 @@ static bool MTLReadBindings(NSArray* bindings, Indium::FunctionReflection& outFu
+ 				return false;
+ 			}
+ 			binding.index = SIZE_MAX;
+-		} else if (!MTLReadIndex([object objectForKey: @"metal_index"], binding.index)) {
++		} else if (!MTLReadResourceIndex(object, outFunction, binding.index, binding.functionConstant)) {
+ 			outError = MTLReflectionError(@"binding '%@' has no integer metal_index", kind);
+ 			return false;
+ 		}
+@@ -622,6 +660,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
  		entryPoints = (NSArray*)ep;
  	}
  
@@ -410,7 +473,7 @@ index 7855678a0553214613bbdd77fb4ce275ce929031..66534be13f234ae953f02fe773f73352
  	for (id entry in entryPoints) {
  		if (![entry isKindOfClass: [NSDictionary class]]) {
  			outError = MTLReflectionError(@"mslc's reflection has an entry point that is not an object");
-@@ -786,4 +804,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
+@@ -786,4 +842,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
  	return true;
  }
  
@@ -495,6 +558,113 @@ index 78d37875cdcc225de87d9da91fe03356ba2d02bd..5ac30e53c04dbd33817c4dbfd7ccbe01
  	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
  		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
  done
+diff --git a/test/guest/function_constant_indices.m b/test/guest/function_constant_indices.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..3bb30bfbe43505bf268c7a4afb5d4da113726b39
+--- /dev/null
++++ b/test/guest/function_constant_indices.m
+@@ -0,0 +1,101 @@
++// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-License-Identifier: MPL-2.0
++// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
++
++// Function constants in the [[buffer]], [[texture]] and [[sampler]] indices of a kernel compiled from source (Metal Shading
++// Language specification 5.8.1.4): the resources are found at the indices the values give, one whose gate is off needs none,
++// and a kernel whose index has no value or is too large has no pipeline.
++// Exits 77 when there is no Metal device.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static NSString* const kSource =
++	@"#include <metal_stdlib>\nusing namespace metal;\n"
++	"constant int base [[function_constant(0)]];\n"
++	"constant bool extra [[function_constant(1)]];\n"
++	"constant uint slot [[function_constant(2)]];\n"
++	"kernel void k(device float* out [[buffer(base)]], constant float* a [[buffer(base + 1)]],\n"
++	"	constant float* b [[buffer(slot), function_constant(extra)]],\n"
++	"	texture2d<float> t [[texture(base + 3)]], sampler s [[sampler(base)]]) {\n"
++	"	out[0] = a[0]; out[1] = extra ? b[0] : -1.0f; out[2] = t.sample(s, float2(1.25f, 0.5f)).r;\n"
++	"}\n";
++
++static id<MTLFunction> specialized(id<MTLLibrary> library, const int* base, const bool* extra, const uint* slot) {
++	MTLFunctionConstantValues* values = [[MTLFunctionConstantValues new] autorelease];
++	if (base) [values setConstantValue: base type: MTLDataTypeInt atIndex: 0];
++	if (extra) [values setConstantValue: extra type: MTLDataTypeBool atIndex: 1];
++	if (slot) [values setConstantValue: slot type: MTLDataTypeUInt atIndex: 2];
++	NSError* error = nil;
++	return [[library newFunctionWithName: @"k" constantValues: values error: &error] autorelease];
++}
++
++static void run(id<MTLDevice> device, id<MTLFunction> function, int base, int slot, float expectedB) {
++	NSError* error = nil;
++	id<MTLComputePipelineState> pso = function ? [[device newComputePipelineStateWithFunction: function error: &error] autorelease] : nil;
++	CHECK(pso != nil);
++	if (pso == nil) {
++		printf("pipeline: %s\n", error.localizedDescription.UTF8String);
++		return;
++	}
++	const float a = 5, b = 7;
++	id<MTLBuffer> out = [[device newBufferWithLength: 16 options: MTLResourceStorageModeShared] autorelease];
++	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatR32Float width: 2 height: 1 mipmapped: NO];
++	id<MTLTexture> texture = [[device newTextureWithDescriptor: descriptor] autorelease];
++	const float texels[] = { 3, 9 };
++	[texture replaceRegion: MTLRegionMake2D(0, 0, 2, 1) mipmapLevel: 0 withBytes: texels bytesPerRow: 8];
++	// repeat: 1.25 reads the first texel, and clamping (the default) would read the second
++	MTLSamplerDescriptor* repeat = [[MTLSamplerDescriptor new] autorelease];
++	repeat.sAddressMode = MTLSamplerAddressModeRepeat;
++	id<MTLSamplerState> sampler = [[device newSamplerStateWithDescriptor: repeat] autorelease];
++
++	id<MTLCommandBuffer> commands = [[[device newCommandQueue] autorelease] commandBuffer];
++	id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
++	[encoder setComputePipelineState: pso];
++	[encoder setBuffer: out offset: 0 atIndex: base];
++	[encoder setBytes: &a length: 4 atIndex: base + 1];
++	if (slot >= 0) [encoder setBytes: &b length: 4 atIndex: slot];
++	[encoder setTexture: texture atIndex: base + 3];
++	[encoder setSamplerState: sampler atIndex: base];
++	[encoder dispatchThreadgroups: MTLSizeMake(1, 1, 1) threadsPerThreadgroup: MTLSizeMake(1, 1, 1)];
++	[encoder endEncoding];
++	[commands commit];
++	[commands waitUntilCompleted];
++	const float* got = out.contents;
++	printf("base %d slot %d: %g %g %g\n", base, slot, got[0], got[1], got[2]);
++	CHECK(got[0] == 5 && got[1] == expectedB && got[2] == 3);
++}
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (device == nil) {
++			printf("SKIP: no Metal device\n");
++			return 77;
++		}
++		NSError* error = nil;
++		id<MTLLibrary> library = [[device newLibraryWithSource: kSource options: nil error: &error] autorelease];
++		CHECK(library != nil);
++		if (library == nil) {
++			printf("library: %s\nFAILED: %d\n", error.localizedDescription.UTF8String, failures + 1);
++			return 1;
++		}
++		const bool on = true, off = false;
++		const uint slot = 9;
++		int base = 4;
++		run(device, specialized(library, &base, &on, &slot), base, slot, 7);
++		base = 0;
++		run(device, specialized(library, &base, &off, NULL), base, -1, -1);
++
++		// an index without a value, and one past the last buffer
++		id<MTLFunction> function = specialized(library, NULL, &off, NULL);
++		CHECK(function == nil || [device newComputePipelineStateWithFunction: function error: &error] == nil);
++		base = 31;
++		function = specialized(library, &base, &off, NULL);
++		CHECK(function == nil || [device newComputePipelineStateWithFunction: function error: &error] == nil);
++		printf(failures ? "FAILED: %d\n" : "PASS\n", failures);
++	}
++	return failures != 0;
++}
 diff --git a/test/guest/mismatched_attachment_sizes.m b/test/guest/mismatched_attachment_sizes.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..129e50081e0d5bb662b4401ab2dd2994229c26fa
@@ -580,6 +750,172 @@ index 0000000000000000000000000000000000000000..129e50081e0d5bb662b4401ab2dd2994
 +			CHECK(p[3] == 255);
 +		}
 +		if (!failures) printf("PASS\n");
++	}
++	return failures != 0;
++}
+diff --git a/test/guest/msl_class_shaders.m b/test/guest/msl_class_shaders.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..d644c1bcb445be68901c327dbf40884f13c28959
+--- /dev/null
++++ b/test/guest/msl_class_shaders.m
+@@ -0,0 +1,160 @@
++// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-License-Identifier: MPL-2.0
++// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
++
++// A kernel compiled from source whose work is in classes, as some engines write shaders for several languages: an object holds
++// pointers to textures, samplers and buffers beside values, a class template wraps a texture, its member templates are chosen
++// by enable_if, sample options are passed as arguments, and functions overload the library's. Members have default values, a
++// struct in a buffer is under #pragma pack, and an enum in the class names its type. Every value is checked.
++// Exits 77 when there is no Metal device.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static NSString* const kSource =
++	@"#include <metal_stdlib>\nusing namespace metal;\n"
++	"using sampler_ptr = thread sampler*;\n"
++	"constexpr sampler texels(address::clamp_to_zero, filter::nearest, coord::pixel);\n"
++	"float distance(float a, float b) { return abs(b - a) + 100; }\n"
++	"template<typename T, int S> vec<T, S> mix(vec<T, S> a, vec<T, S> b, float k) { return a * (1 - k) + b * k + 10; }\n"
++	"struct Block { float scale; float2 at; };\n"
++	"template<typename T, typename TextureT, int Array> struct Wrap {\n"
++	"	using Coord = typename metal::conditional<Array == 1, float3, float2>::type;\n"
++	"	thread TextureT* texture;\n"
++	"	sampler_ptr samp;\n"
++	"	template<int A = Array, typename = typename metal::enable_if<A == 0>::type>\n"
++	"	vec<T, 4> sample(Coord c, level l) const { return texture->sample(*samp, c, l); }\n"
++	"	template<int A = Array, typename = typename metal::enable_if<A == 0>::type>\n"
++	"	vec<T, 4> fetch(int2 c, int2 offset = {0}) const { return texture->sample(texels, float2(c), offset); }\n"
++	"	template<int A = Array, typename = typename metal::enable_if<A == 1>::type>\n"
++	"	vec<T, 4> layer(Coord c) const { return texture->sample(texels, c.xy, uint(c.z)); }\n"
++	"};\n"
++	"#pragma pack(push, 4)\n"
++	"struct Row { uint first; float4 v; uint last; };\n"
++	"#pragma pack(pop)\n"
++	"static_assert(sizeof(Row) == 24, \"packed to 4\");\n"
++	"struct Defaults {\n"
++	"	float a = 5;\n"
++	"	float b = a * 2;\n"
++	"	Defaults() = default;\n"
++	"	Defaults(float a) : b(a) {}\n"
++	"};\n"
++	"struct Holder { Defaults inner; float2 pair { 3, 4 }; };\n"
++	"class Shader {\n"
++	"public:\n"
++	"	enum Flag : uint { SET = 1u << 3u, REST = ~SET, };\n"
++	"	constant Row* rows;\n"
++	"	struct Pair { float a; float b; };\n"
++	"	thread Wrap<float, texture2d<float>, 0> image;\n"
++	"	Wrap<float, texture2d_array<float>, 1> layers;\n"
++	"	constant Block* block;\n"
++	"	device float* out;\n"
++	"	float seen;\n"
++	"	Pair pair(float x) { return {x, x * block->scale}; }\n"
++	"	void put(int i, float v) { out[i] = v; seen += 1; }\n"
++	"	void main() {\n"
++	"		seen = 0;\n"
++	"		put(0, image.sample(block->at, level(0)).r);\n"
++	"		put(1, image.sample(block->at, level(1)).r);\n"
++	"		put(2, image.fetch(int2(1, 1)).r);\n"
++	"		put(3, image.fetch(int2(0, 1), int2(1, -1)).r);\n"
++	"		put(4, image.fetch(int2(-1, 0)).r);\n"
++	"		put(5, image.fetch(int2(2, 0)).r);\n"
++	"		put(6, layers.layer(float3(1, 0, 1)).r);\n"
++	"		put(7, pair(3).b);\n"
++	"		put(8, distance(1.0f, 4.0f));\n"
++	"		put(9, distance(float2(0, 0), float2(3, 4)));\n"
++	"		put(10, mix(float2(2), float2(4), 0.5f).x);\n"
++	"		put(11, mix(2.0f, 4.0f, 0.5f));\n"
++	"		block += 1;\n"
++	"		put(12, block->scale);\n"
++	"		out[13] = seen;\n"
++	"		Defaults plain, given(30);\n"
++	"		Holder holder;\n"
++	"		put(14, plain.a * 100 + plain.b);\n"
++	"		put(15, given.a * 100 + given.b);\n"
++	"		put(16, holder.inner.b * 100 + holder.pair.y);\n"
++	"		put(17, float(uint(SET)) + 0.5f);\n"
++	"		put(18, rows[1].v.w * 10 + float(rows[1].last));\n"
++	"		put(19, float(REST & 15u));\n"
++	"	}\n"
++	"};\n"
++	"kernel void k(device float* out [[buffer(0)]], constant Block* block [[buffer(1)]], constant Row* rows [[buffer(2)]],\n"
++	"	texture2d<float> image [[texture(0)]], texture2d_array<float> layers [[texture(1)]], sampler samp [[sampler(0)]]) {\n"
++	"	Shader shader;\n"
++	"	shader.image.texture = &image;\n"
++	"	shader.image.samp = &samp;\n"
++	"	shader.layers.texture = &layers;\n"
++	"	shader.layers.samp = &samp;\n"
++	"	shader.block = block;\n"
++	"	shader.rows = rows;\n"
++	"	shader.out = out;\n"
++	"	shader.main();\n"
++	"}\n";
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (device == nil) {
++			printf("SKIP: no Metal device\n");
++			return 77;
++		}
++		NSError* error = nil;
++		id<MTLLibrary> library = [[device newLibraryWithSource: kSource options: nil error: &error] autorelease];
++		if (library == nil) {
++			printf("library: %s\nFAILED\n", error.localizedDescription.UTF8String);
++			return 1;
++		}
++		id<MTLComputePipelineState> pso = [[device newComputePipelineStateWithFunction: [[library newFunctionWithName: @"k"] autorelease] error: &error] autorelease];
++		if (pso == nil) {
++			printf("pipeline: %s\nFAILED\n", error.localizedDescription.UTF8String);
++			return 1;
++		}
++		MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatR32Float width: 2 height: 2 mipmapped: YES];
++		id<MTLTexture> image = [[device newTextureWithDescriptor: descriptor] autorelease];
++		const float base[] = { 1, 2, 3, 4 }, small = 50;
++		[image replaceRegion: MTLRegionMake2D(0, 0, 2, 2) mipmapLevel: 0 withBytes: base bytesPerRow: 8];
++		[image replaceRegion: MTLRegionMake2D(0, 0, 1, 1) mipmapLevel: 1 withBytes: &small bytesPerRow: 4];
++		descriptor.textureType = MTLTextureType2DArray;
++		descriptor.arrayLength = 2;
++		descriptor.mipmapLevelCount = 1;
++		id<MTLTexture> layers = [[device newTextureWithDescriptor: descriptor] autorelease];
++		for (NSUInteger slice = 0; slice < 2; slice++) {
++			const float texels[] = { 10 * slice + 5, 10 * slice + 6, 10 * slice + 7, 10 * slice + 8 };
++			[layers replaceRegion: MTLRegionMake2D(0, 0, 2, 2) mipmapLevel: 0 slice: slice withBytes: texels bytesPerRow: 8 bytesPerImage: 16];
++		}
++		MTLSamplerDescriptor* state = [[MTLSamplerDescriptor new] autorelease];
++		state.mipFilter = MTLSamplerMipFilterNearest;
++		id<MTLSamplerState> sampler = [[device newSamplerStateWithDescriptor: state] autorelease];
++		const float blocks[] = { 7, 0, 0.75f, 0.25f, 9, 0, 0, 0 };
++		struct Row { uint32_t first; float v[4]; uint32_t last; } rows[] = { { 1, { 2, 3, 4, 5 }, 6 }, { 7, { 8, 9, 10, 11 }, 12 } };
++		id<MTLBuffer> out = [[device newBufferWithLength: 128 options: MTLResourceStorageModeShared] autorelease];
++
++		id<MTLCommandBuffer> commands = [[[device newCommandQueue] autorelease] commandBuffer];
++		id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
++		[encoder setComputePipelineState: pso];
++		[encoder setBuffer: out offset: 0 atIndex: 0];
++		[encoder setBytes: blocks length: sizeof(blocks) atIndex: 1];
++		[encoder setBytes: rows length: sizeof(rows) atIndex: 2];
++		[encoder setTexture: image atIndex: 0];
++		[encoder setTexture: layers atIndex: 1];
++		[encoder setSamplerState: sampler atIndex: 0];
++		[encoder dispatchThreadgroups: MTLSizeMake(1, 1, 1) threadsPerThreadgroup: MTLSizeMake(1, 1, 1)];
++		[encoder endEncoding];
++		[commands commit];
++		[commands waitUntilCompleted];
++
++		const float expected[] = { 2, 50, 4, 2, 0, 0, 16, 21, 103, 5, 13, 3, 9, 13, 510, 530, 1004, 8.5f, 122, 7 };
++		const float* got = out.contents;
++		for (int i = 0; i < 20; i++) {
++			if (got[i] != expected[i]) {
++				printf("FAIL value %d: %g, expected %g\n", i, got[i], expected[i]);
++				failures++;
++			}
++		}
++		printf(failures ? "FAILED: %d\n" : "PASS\n", failures);
 +	}
 +	return failures != 0;
 +}

@@ -62,7 +62,7 @@ index 831670edd70f0c3444878473698a925d2db6db78..13bc957e61ef9ec284c2bb90bc846822
  	SystemSymbols/tabler-filter.svg SystemSymbols/tabler-filter.svg
  	SystemSymbols/tabler-ruler-2.svg SystemSymbols/tabler-ruler-2.svg
 diff --git a/AppKit/DarlingDisplay.m b/AppKit/DarlingDisplay.m
-index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..f78255e932b2b1e702f58d507637d85d87d2e136 100644
+index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..d4fd6b12b9477b1a29f4ce76c3632ef0375fcf93 100644
 --- a/AppKit/DarlingDisplay.m
 +++ b/AppKit/DarlingDisplay.m
 @@ -23,6 +23,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -74,7 +74,7 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..f78255e932b2b1e702f58d507637d85d
  #import <AppKit/NSGraphicsContext.h>
  #import <AppKit/NSImage.h>
  #import <AppKit/NSFontManager.h>
-@@ -60,46 +62,212 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+@@ -60,46 +62,215 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
      return valid && value;
  }
  
@@ -113,7 +113,10 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..f78255e932b2b1e702f58d507637d85d
 +//     of Linux. A terminal is a program that declares the Shell role for a document type (CFBundleTypeRole);
 +//   - in any other program, such as a game, Control is a key like any other: a player who holds it and presses W must not
 +//     close the window.
++// Some programs (Sublime Text) give their items titles and keys only when the menu opens; the standard action is there before.
 +static BOOL itemPastes(NSMenuItem *item) {
++    if ([[item keyEquivalent] length] == 0 && sel_isEqual([item action], @selector(paste:)))
++        return YES;
 +    return ([item keyEquivalentModifierMask] & NSEventModifierFlagDeviceIndependentFlagsMask) == NSCommandKeyMask &&
 +           [[item keyEquivalent] isEqualToString: @"v"];
 +}
@@ -307,7 +310,7 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..f78255e932b2b1e702f58d507637d85d
  }
  
  - (void) dealloc {
-@@ -170,7 +338,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+@@ -170,7 +341,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
          return dynamicMenuColor(colorName, [NSColor colorWithSRGBRed: 246.0f / 255 green: 246.0f / 255 blue: 246.0f / 255 alpha: 1.0f],
                                  [NSColor colorWithSRGBRed: 55.0f / 255 green: 55.0f / 255 blue: 55.0f / 255 alpha: 1.0f]);
      if ([colorName isEqual: @"mainMenuBarColor"])
@@ -319,10 +322,19 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..f78255e932b2b1e702f58d507637d85d
          return [NSColor darkGrayColor];
      if ([colorName isEqual: @"controlLightHighlightColor"])
 diff --git a/AppKit/DarlingPortalFileChooser.m b/AppKit/DarlingPortalFileChooser.m
-index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..e44d6fbf2d90011bd6d98e6909e32a179122c3e5 100644
+index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..0d8c493adb9a97d92213f4d9d4eec2768266669d 100644
 --- a/AppKit/DarlingPortalFileChooser.m
 +++ b/AppKit/DarlingPortalFileChooser.m
-@@ -81,12 +81,13 @@ static void DarlingPortalFileChooserEnabledInit(void) {
+@@ -52,8 +52,6 @@
+ // The most results taken from one response.
+ #define MAX_RESULT_URIS 4096
+ 
+-static NSString *const HostRoot = @"/Volumes/SystemRoot";
+-
+ @interface NSObject (DarlingPortalUTType)
+ - (id) preferredFilenameExtension;
+ - (id) preferredMIMEType;
+@@ -81,12 +79,13 @@ static void DarlingPortalFileChooserEnabledInit(void) {
      if (!valid)
          flag = CFPreferencesGetAppBooleanValue(
                  key, CFSTR("org.darlinghq.AppKit"), &valid);
@@ -338,6 +350,19 @@ index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..e44d6fbf2d90011bd6d98e6909e32a17
  BOOL DarlingPortalFileChooserEnabled(void) {
      pthread_once(&DarlingPortalFileChooserEnabledOnce, DarlingPortalFileChooserEnabledInit);
      return portalFileChooserEnabled;
+@@ -511,10 +510,9 @@ static void applyChoices(NSArray *choices, NSDictionary *answers) {
+ #pragma mark - Paths
+ 
+ NSString *DarlingPortalHostPathForGuestPath(NSString *path) {
+-    NSString *boundary = [HostRoot stringByAppendingString: @"/"];
+-    if (![path hasPrefix: boundary])
++    NSString *host = DarlingHostPathForGuestPath(path);
++    if (host == nil)
+         return nil;
+-    NSString *host = [path substringFromIndex: [HostRoot length]];
+     if ([host length] > 1 && [host hasSuffix: @"/"])
+         host = [host substringToIndex: [host length] - 1];
+     if ([host rangeOfString: @"\0"].location != NSNotFound ||
 diff --git a/AppKit/MacWorkspace.m b/AppKit/MacWorkspace.m
 index 43022895f15d705dc22bde03afe9def02b2c6535..b0be3a4e0601c4e35e96fe078bb53540c333fb8c 100644
 --- a/AppKit/MacWorkspace.m
@@ -920,16 +945,28 @@ index 22abb1371961d5d2febfb45844b1b2aa9d6dc22c..530412dbce07c4752c7ac99783a8085c
  
  - (NSFont *) fontWithSize: (CGFloat) fontSize {
 diff --git a/AppKit/NSGlassEffectView.m b/AppKit/NSGlassEffectView.m
-index afaef6e0eeff1bcac864c74c236620c6b659046a..ca3386bf55a8256cb6bbfc38de75d9eeb7d51872 100644
+index afaef6e0eeff1bcac864c74c236620c6b659046a..fb34a7344f89b1d7d775f0bba82dd6a16156ecbc 100644
 --- a/AppKit/NSGlassEffectView.m
 +++ b/AppKit/NSGlassEffectView.m
-@@ -20,6 +20,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -18,8 +18,40 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
  #import <AppKit/NSGlassEffectView.h>
++#import <AppKit/NSAppearance.h>
  #import <AppKit/NSColor.h>
  #import <AppKit/NSPrivateConstants.h>
 +#import <AppKit/NSBezierPath.h>
 +#import <AppKit/NSLayoutConstraint.h>
 +#import <AppKit/NSLayoutAnchor.h>
++#import <AppKit/NSWindow.h>
++#import <QuartzCore/CALayer.h>
++
++// Private classes of QuartzCore.
++@interface CABackdropLayer : CALayer
++@end
++@interface CAFilter : NSObject
+++ (instancetype) filterWithType: (NSString *) type;
++@end
 +
 +// "The glass effect view ties its geometry to the contentView using Auto Layout", and "the container and its content view are
 +// also constrained together" (https://developer.apple.com/videos/play/wwdc2025/310/).
@@ -952,7 +989,73 @@ index afaef6e0eeff1bcac864c74c236620c6b659046a..ca3386bf55a8256cb6bbfc38de75d9ee
  
  @implementation NSGlassEffectView
  
-@@ -46,8 +68,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -35,9 +67,65 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+     _style = NSGlassEffectViewStyleRegular;
+     _cornerRadius = 8.0;
++    // The glass is drawn by CARenderer, which has what lies behind the layer.
++    [self setWantsLayer: YES];
+     return self;
+ }
+ 
++- (CALayer *) makeBackingLayer
++{
++    return [CABackdropLayer layer];
++}
++
++- (BOOL) wantsUpdateLayer
++{
++    return YES;
++}
++
++- (CGFloat) _usedCornerRadius
++{
++    NSSize size = [self bounds].size;
++    return MAX(0, MIN(_cornerRadius, MIN(size.width, size.height) / 2));
++}
++
++- (NSColor *) _plateColor
++{
++    NSColor *color = [NSColor windowBackgroundColor];
++
++    if (_tintColor != nil)
++        color = [color blendedColorWithFraction: 0.5 ofColor: _tintColor] ?: _tintColor;
++    return [color colorWithAlphaComponent: _style == NSGlassEffectViewStyleClear ? 0.4 : 0.85];
++}
++
++- (void) updateLayer
++{
++    // "_cocotronGlass" is known to CARenderer only (see its glassFilter()).
++    CAFilter *glass = [CAFilter filterWithType: @"_cocotronGlass"];
++    NSAppearanceName name = [[self effectiveAppearance]
++            bestMatchFromAppearancesWithNames: @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
++    NSColor *tint = [_tintColor colorUsingColorSpaceName: NSDeviceRGBColorSpace];
++
++    [glass setValue: @([self _usedCornerRadius]) forKey: @"inputCornerRadius"];
++    [glass setValue: @(_style == NSGlassEffectViewStyleClear) forKey: @"inputClear"];
++    [glass setValue: @([name isEqualToString: NSAppearanceNameDarkAqua]) forKey: @"inputDark"];
++    [glass setValue: (id) [[self _plateColor] CGColor] forKey: @"inputPlateColor"];
++    if (tint != nil)
++        [glass setValue: (id) [tint CGColor] forKey: @"inputTintColor"];
++    [[self layer] setBackgroundFilters: @[ glass ]];
++}
++
++- (void) setFrameSize: (NSSize) size
++{
++    [super setFrameSize: size];
++    [self setNeedsDisplay: YES]; // the corners depend on it
++}
++
++- (void) viewDidChangeEffectiveAppearance
++{
++    [super viewDidChangeEffectiveAppearance];
++    [self setNeedsDisplay: YES];
++}
++
+ - (void) setContentView: (NSView *) view
+ {
+     if (_glassContentView == view)
+@@ -46,8 +134,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
      [_glassContentView removeFromSuperview];
      [_glassContentView release];
      _glassContentView = [view retain];
@@ -964,7 +1067,7 @@ index afaef6e0eeff1bcac864c74c236620c6b659046a..ca3386bf55a8256cb6bbfc38de75d9ee
  }
  
  - (NSColor *) tintColor
-@@ -60,6 +84,34 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -60,6 +150,29 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
      color = [color copy];
      [_tintColor release];
      _tintColor = color;
@@ -983,23 +1086,18 @@ index afaef6e0eeff1bcac864c74c236620c6b659046a..ca3386bf55a8256cb6bbfc38de75d9ee
 +    [self setNeedsDisplay: YES];
 +}
 +
-+// Stands in for the glass, which is not rendered (what is behind is neither blurred nor refracted): a translucent plate that
-+// keeps the content legible. GUESS: how opaque it is.
++// Only where the view is drawn without its layer (printing, a picture of the view): a translucent plate that keeps the content
++// legible stands in for the glass. GUESS: how opaque it is.
 +- (void) drawRect: (NSRect) rect
 +{
-+    NSRect bounds = [self bounds];
-+    CGFloat radius = MIN(_cornerRadius, MIN(NSWidth(bounds), NSHeight(bounds)) / 2);
-+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect: bounds xRadius: radius yRadius: radius];
-+    NSColor *color = [NSColor windowBackgroundColor];
++    CGFloat radius = [self _usedCornerRadius];
 +
-+    if (_tintColor != nil)
-+        color = [color blendedColorWithFraction: 0.5 ofColor: _tintColor] ?: _tintColor;
-+    [[color colorWithAlphaComponent: _style == NSGlassEffectViewStyleClear ? 0.4 : 0.85] setFill];
-+    [path fill];
++    [[self _plateColor] setFill];
++    [[NSBezierPath bezierPathWithRoundedRect: [self bounds] xRadius: radius yRadius: radius] fill];
  }
  
  - (void) dealloc
-@@ -85,8 +137,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -85,8 +198,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
      [_containerContentView removeFromSuperview];
      [_containerContentView release];
      _containerContentView = [view retain];
@@ -2802,10 +2900,39 @@ index 4e67c39b966e300b6e8223477a83570d70737a07..45a03ca23e6e3ab20ff70b411495be13
          }
  
 diff --git a/AppKit/NSMenu.subproj/NSMenuItem.m b/AppKit/NSMenu.subproj/NSMenuItem.m
-index d7b2e15eb2347d0f332d71a2f96f1d2de4de189a..f2c951472957f4dff261ac691c3dc1bb731d3903 100644
+index d7b2e15eb2347d0f332d71a2f96f1d2de4de189a..7d8b6ef8d6d00c27e1691b33204f08cced2429fa 100644
 --- a/AppKit/NSMenu.subproj/NSMenuItem.m
 +++ b/AppKit/NSMenu.subproj/NSMenuItem.m
-@@ -379,6 +379,57 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
+@@ -43,6 +43,7 @@ NSString *const NSMenuItemImportFromDeviceIdentifier = @"NSMenuItemImportFromDev
+ @end
+ 
+ static char kMenuItemSubtitleKey;
++static char kMenuItemSeparatorKey;
+ static char kMenuItemAutoLocKey;
+ static char kMenuItemAutoMirrorKey;
+ static char kMenuItemMatchImageKey;
+@@ -71,9 +72,10 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenuItem, badge, _badge, NSMenuItemBadge *, badge,
+     NSMenuItem *item = [[self alloc] initWithTitle: @""
+                                             action: NULL
+                                      keyEquivalent: @""];
+-    // A separator is the item without a title (see -isSeparatorItem).
++    // A separator is the item without a title (see -isSeparatorItem). It stays one when a title is set, as Qt does with "".
+     [item->_title release];
+     item->_title = nil;
++    objc_setAssociatedObject(item, &kMenuItemSeparatorKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+     return [item autorelease];
+ }
+ 
+@@ -259,6 +261,8 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
+     if (subtitle != nil)
+         objc_setAssociatedObject(copy, &kMenuItemSubtitleKey, subtitle,
+                                  OBJC_ASSOCIATION_COPY_NONATOMIC);
++    if (objc_getAssociatedObject(self, &kMenuItemSeparatorKey) != nil)
++        objc_setAssociatedObject(copy, &kMenuItemSeparatorKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+     NSNumber *autoLoc = objc_getAssociatedObject(self, &kMenuItemAutoLocKey);
+     if (autoLoc != nil)
+         objc_setAssociatedObject(copy, &kMenuItemAutoLocKey, autoLoc,
+@@ -379,6 +383,57 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
      return NS_EXTRA(NSMenuItem, self)->_keyEquivalentModifierMask;
  }
  
@@ -2863,7 +2990,16 @@ index d7b2e15eb2347d0f332d71a2f96f1d2de4de189a..f2c951472957f4dff261ac691c3dc1bb
  - (NSImage *) image {
      return NS_EXTRA(NSMenuItem, self)->_image;
  }
-@@ -577,7 +628,8 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
+@@ -417,7 +472,7 @@ static void setMenuItemDefaults(NSMenuItem *self, NSString *title, SEL action, N
+ }
+ 
+ - (BOOL) isSeparatorItem {
+-    return _title == nil;
++    return _title == nil || objc_getAssociatedObject(self, &kMenuItemSeparatorKey) != nil;
+ }
+ 
+ - (BOOL) isEnabled {
+@@ -577,7 +632,8 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
                  @"Enter", @"\x03", @"Esc", @"\x1b", @"Backspace", @"\x08",
                  @"Backspace", @"\x7f", @"Delete", DARLING_USTR("\uF728"), @"Home", DARLING_USTR("\uF729"),
                  @"End", DARLING_USTR("\uF72B"), @"PgUp", DARLING_USTR("\uF72C"), @"PgDn", DARLING_USTR("\uF72D"),
@@ -2873,7 +3009,7 @@ index d7b2e15eb2347d0f332d71a2f96f1d2de4de189a..f2c951472957f4dff261ac691c3dc1bb
      }
  
      NSString *name = symbols ? [glyphs objectForKey: key] : [names objectForKey: key];
-@@ -597,36 +649,38 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
+@@ -597,36 +653,38 @@ static NSString *keyEquivalentKeyName(NSString *key, BOOL symbols) {
  // The shortcut as the user types it on this system. The modifiers shown are the
  // ones the input side delivers for those keys: Command is the Super key and is
  // shown as the Command symbol, unless the display delivers Control as Command
@@ -2945,10 +3081,10 @@ index 343c0679d01a9dd79657b19c1e3758803f463066..0df61ae1a07520b8e9519109419e43cc
      return result;
  }
 diff --git a/AppKit/NSMenuBarController.m b/AppKit/NSMenuBarController.m
-index 6608275469fa405e80cb5618d2f67b6555884539..c252294088a6151e5f26f8e1551840b4f1850c30 100644
+index 6608275469fa405e80cb5618d2f67b6555884539..8237b45f532dd8232c842cc6aef2143cc1edad51 100644
 --- a/AppKit/NSMenuBarController.m
 +++ b/AppKit/NSMenuBarController.m
-@@ -31,6 +31,10 @@
+@@ -31,8 +31,14 @@
  #include <unistd.h>
  #import "NSNotifyRunLoop.h"
  
@@ -2958,8 +3094,12 @@ index 6608275469fa405e80cb5618d2f67b6555884539..c252294088a6151e5f26f8e1551840b4
 +
  @interface NSWindow (NSMenuBarControllerStrip)
  - (BOOL) hasMainMenu;
++- (BOOL) _hasHeaderMenuButton;
+++ (void) _updateHeaderMenuButtons;
  + (void) _updateMainWindowMenuStrips;
-@@ -220,6 +224,16 @@ static NSString *applicationName(void) {
+ @end
+ 
+@@ -220,6 +226,16 @@ static NSString *applicationName(void) {
      [self update];
  }
  
@@ -2976,7 +3116,7 @@ index 6608275469fa405e80cb5618d2f67b6555884539..c252294088a6151e5f26f8e1551840b4
  // Whether the application asks for the menu bar to be out of the way: through
  // its presentation options, or because a window of it is in full screen mode
  // (it has the full screen style), where the menu bar is hidden as well.
-@@ -230,8 +244,7 @@ static BOOL menuBarHiddenByApplication(void) {
+@@ -230,8 +246,7 @@ static BOOL menuBarHiddenByApplication(void) {
                     NSApplicationPresentationAutoHideMenuBar))
          return YES;
  
@@ -2986,7 +3126,16 @@ index 6608275469fa405e80cb5618d2f67b6555884539..c252294088a6151e5f26f8e1551840b4
  }
  
  // Whether a visible window of the application carries the menu strip, so the
-@@ -278,7 +291,7 @@ static const NSTimeInterval barHideDelay = 0.5;
+@@ -246,7 +261,7 @@ static BOOL visibleWindowCarriesMenuStrip(void) {
+     for (NSWindow *window in [NSApp windows]) {
+         if ([window isKindOfClass: [NSMenuBarWindow class]])
+             continue;
+-        if ([window isVisible] && [window hasMainMenu]) {
++        if ([window isVisible] && ([window hasMainMenu] || [window _hasHeaderMenuButton])) {
+             carried = YES;
+             break;
+         }
+@@ -278,7 +293,7 @@ static const NSTimeInterval barHideDelay = 0.5;
  // Whether the bar would be wanted if the application were active.
  - (BOOL) barWantedWhileActive {
      // A menu bar window of the Menu Manager of a Carbon application in the same process is the process's bar already
@@ -2995,7 +3144,15 @@ index 6608275469fa405e80cb5618d2f67b6555884539..c252294088a6151e5f26f8e1551840b4
             ![_delegate menuBarControllerDesktopShowsMenu: self] &&
             !visibleWindowCarriesMenuStrip() && !menuBarHiddenByApplication() &&
             !_CGSMenuBarWindowShownByOthers(self);
-@@ -399,3 +412,56 @@ static void ownershipNotified(void *controller) {
+@@ -355,6 +370,7 @@ static void redrawBar(CFRunLoopObserverRef observer, CFRunLoopActivity activity,
+     // With the strip in the main window only, the window that carries it follows the main window, the windows that are
+     // shown and the windows of the other frameworks of the process (which wake the run loop when that changes).
+     [NSWindow _updateMainWindowMenuStrips];
++    [NSWindow _updateHeaderMenuButtons];
+     if ([controller barWanted] != [controller barShown])
+         [controller update];
+     [[controller bar] displayIfNeeded];
+@@ -399,3 +415,56 @@ static void ownershipNotified(void *controller) {
      [(NSMenuBarController *) controller update];
  }
  #endif
@@ -3657,6 +3814,258 @@ index ded55c9cb50b2edf90478fa3282a7a3af305fffb..0a6c5ce8cce5d14734adaf380d7ca7eb
  }
  
  - (NSDictionary *) markedTextAttributes {
+diff --git a/AppKit/NSThemeFrame.h b/AppKit/NSThemeFrame.h
+index 3dadaedfe47a334c5a1526956994ec90d7baa399..67274770eb764db99826dca1938fc284f3ae0724 100644
+--- a/AppKit/NSThemeFrame.h
++++ b/AppKit/NSThemeFrame.h
+@@ -25,10 +25,13 @@ typedef enum {
+     NSWindowToolTipBorderType,
+ } NSWindowBorderType;
+ 
++@class NSButton;
++
+ @interface NSThemeFrame : NSView {
+     NSWindowBorderType _borderType;
+     NSView *_titlebarContainer;
+     BOOL _updatingStandardButtons;
++    NSButton *_headerMenuButton; // a subview
+ }
+ - (NSWindowBorderType) windowBorderType;
+ - (void) setWindowBorderType: (NSWindowBorderType) borderType;
+@@ -40,4 +43,6 @@ typedef enum {
+ // Private: rebuilds the window's mouse tracking after a change of the window (see the QUIRK in NSThemeFrame.m).
+ - (void) _updateMouseTracking;
+ 
++- (void) _updateHeaderMenuButton;
++
+ @end
+diff --git a/AppKit/NSThemeFrame.m b/AppKit/NSThemeFrame.m
+index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c8ba2647d 100644
+--- a/AppKit/NSThemeFrame.m
++++ b/AppKit/NSThemeFrame.m
+@@ -16,13 +16,18 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
++#import <AppKit/NSApplication.h>
++#import <AppKit/NSBezierPath.h>
+ #import <AppKit/NSButton.h>
+ #import <AppKit/NSColor.h>
+ #import <AppKit/NSGraphics.h>
+ #import <AppKit/NSImage.h>
+ #import <AppKit/NSMainMenuView.h>
+ #import <AppKit/NSMenuView.h>
++#import <AppKit/NSMenu.h>
++#import <AppKit/NSMenuItem.h>
+ #import <AppKit/NSThemeFrame.h>
++#import <AppKit/NSTrackingArea.h>
+ #import <AppKit/NSToolbarView.h>
+ #import <AppKit/NSWindow-Private.h>
+ #import <AppKit/NSWindow.h>
+@@ -55,6 +60,89 @@ static void fillThemeBackground(NSWindow *window, NSRect rect) {
+     }
+ }
+ 
++// The button that opens the main menu in a window whose application draws the header itself: three lines, in a grey that can
++// be seen on a light and on a dark header, as the window cannot know what the application draws there.
++@interface NSHeaderMenuButton : NSButton {
++    BOOL _hovered;
++    NSTrackingArea *_area;
++}
++@end
++
++@implementation NSHeaderMenuButton
++
++- (instancetype) initWithFrame: (NSRect) frame {
++    if ((self = [super initWithFrame: frame]) != nil) {
++        [self setBordered: NO];
++        [self setTitle: @""];
++        [self setAccessibilityLabel: @"Menu"];
++        _area = [[NSTrackingArea alloc] initWithRect: NSZeroRect
++                                             options: NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
++                                               owner: self
++                                            userInfo: nil];
++        [self addTrackingArea: _area];
++    }
++    return self;
++}
++
++- (void) dealloc {
++    [_area release];
++    [super dealloc];
++}
++
++- (BOOL) mouseDownCanMoveWindow {
++    return NO;
++}
++
++- (BOOL) acceptsFirstMouse: (NSEvent *) event {
++    return YES;
++}
++
++- (void) setHovered: (BOOL) hovered {
++    _hovered = hovered;
++    [self setNeedsDisplay: YES];
++}
++
++- (void) mouseEntered: (NSEvent *) event {
++    [self setHovered: YES];
++}
++
++- (void) mouseExited: (NSEvent *) event {
++    [self setHovered: NO];
++}
++
++- (void) drawRect: (NSRect) rect {
++    NSRect bounds = [self bounds];
++    NSColor *grey = [NSColor colorWithDeviceWhite: 0.5 alpha: 1];
++
++    if (_hovered) {
++        [[grey colorWithAlphaComponent: 0.25] setFill];
++        [[NSBezierPath bezierPathWithRoundedRect: bounds xRadius: 5 yRadius: 5] fill];
++    }
++    [grey setFill];
++    for (int line = -1; line <= 1; line++)
++        [NSBezierPath fillRect: NSMakeRect(NSMidX(bounds) - 7, NSMidY(bounds) + 4 * line - 0.75, 14, 1.5)];
++}
++
++- (void) mouseDown: (NSEvent *) event {
++    NSMenu *menu = [NSApp mainMenu];
++    // The first item stands for the application; menu bars show its name, whatever the title is.
++    NSMenuItem *first = [menu numberOfItems] > 0 ? [menu itemAtIndex: 0] : nil;
++    NSString *title = [[first title] retain];
++    NSString *name = [[NSBundle mainBundle] objectForInfoDictionaryKey: @"CFBundleName"];
++
++    if ([name length] > 0)
++        [first setTitle: name];
++    [menu popUpMenuPositioningItem: nil
++                        atLocation: NSMakePoint(0, [self isFlipped] ? NSMaxY([self bounds]) + 2 : -2)
++                            inView: self];
++    if ([name length] > 0)
++        [first setTitle: title];
++    [title release];
++    [self setHovered: NO];
++}
++
++@end
++
+ // Defined in NSTitlebarAccessoryViewController.m
+ @interface NSTitlebarContainerView : NSView
+ @end
+@@ -209,8 +297,7 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+ // frame view, also when the window manager draws the title bar: -[NSView superview] of a standard button is not nil.
+ // Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2): the three buttons of a titled window share
+ // the superview of class NSTitlebarView, whose superview is an NSTitlebarContainerView in the frame view.
+-// Here that container is hidden while the window manager shows the title bar, because its place is outside the client
+-// area. Test: tests/appkit-window-standard-button-superview.m
++// Here that container is always hidden: the title bar is the desktop's, outside the client area. Test: tests/appkit-window-standard-button-superview.m
+ - (NSView *) _hiddenTitlebarView {
+     if (_titlebarContainer == nil) {
+         NSRect bounds = [self bounds];
+@@ -227,45 +314,52 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+     return [[_titlebarContainer subviews] objectAtIndex: 0];
+ }
+ 
++// The desktop draws the title bar with its buttons: the window's own wait in the hidden title bar view, where applications
++// find and move them. One that the application took elsewhere stays there.
+ - (void) _updateStandardWindowButtons {
+     NSWindow *window = [self window];
+     if (window == nil || _updatingStandardButtons)
+         return;
+     _updatingStandardButtons = YES;
+-    BOOL shown = [window _hasInvisibleTitlebarForStyleMask: [window styleMask]];
+-    NSView *holder = nil;
+-    // Below the menu strip, where the window has one. A strip that comes or goes later resizes the frame view
+-    // without moving its subviews.
+-    NSRect area = [self bounds];
+-    if (shown && [window hasMainMenu])
+-        area.size.height -= [NSMainMenuView menuHeight];
+-
+     for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++) {
+         NSButton *button = [window standardWindowButton: kind];
+-        if (button == nil)
++        if (button == nil || ([button superview] != nil && [button superview] != self))
+             continue;
+-        NSView *superview = [button superview];
+-        if (!shown) {
+-            // The window manager shows the title bar: the buttons wait in the hidden title bar view.
+-            if (superview == nil || superview == self) {
+-                if (holder == nil)
+-                    holder = [self _hiddenTitlebarView];
+-                [button setFrame: standardButtonFrame(kind, [holder bounds])];
+-                [button setAutoresizingMask: NSViewMaxXMargin | NSViewMinYMargin];
+-                [holder addSubview: button];
+-            }
+-        } else if (superview == nil || (_titlebarContainer != nil && [superview isDescendantOf: _titlebarContainer])) {
+-            // Placed once: the application may move them afterwards.
+-            [button setFrame: standardButtonFrame(kind, area)];
+-            [button setAutoresizingMask: NSViewMaxXMargin | NSViewMinYMargin];
+-            [self addSubview: button positioned: NSWindowAbove relativeTo: nil];
+-        }
++        NSView *holder = [self _hiddenTitlebarView];
++        [button setFrame: standardButtonFrame(kind, [holder bounds])];
++        [button setAutoresizingMask: NSViewMaxXMargin | NSViewMinYMargin];
++        [holder addSubview: button];
+     }
+     _updatingStandardButtons = NO;
++    [self _updateHeaderMenuButton];
+ }
+ 
+-// The buttons stay in front of the content, also of a content view set after
+-// they were shown.
++// Shows or hides the button for the main menu, around the place where the application put (or expects) the close button.
++- (void) _updateHeaderMenuButton {
++    NSWindow *window = [self window];
++    if (window == nil || _updatingStandardButtons)
++        return;
++    if (![window _hasHeaderMenuButton]) {
++        [_headerMenuButton removeFromSuperview];
++        _headerMenuButton = nil;
++        return;
++    }
++    if (_headerMenuButton == nil) {
++        _headerMenuButton = [[[NSHeaderMenuButton alloc] initWithFrame: NSZeroRect] autorelease];
++        [_headerMenuButton setAutoresizingMask: NSViewMaxXMargin | NSViewMinYMargin];
++        [self addSubview: _headerMenuButton positioned: NSWindowAbove relativeTo: nil];
++    }
++    NSButton *close = [window standardWindowButton: NSWindowCloseButton];
++    NSRect place = close != nil && [close superview] != nil ? [self convertRect: [close bounds] fromView: close] : NSZeroRect;
++    if (NSIsEmptyRect(place) || !NSContainsRect([self bounds], place))
++        place = standardButtonFrame(NSWindowCloseButton, [self bounds]);
++    // Wider than the button it stands for, in the room of all three.
++    place = NSIntegralRect(NSMakeRect(NSMinX(place), NSMidY(place) - 11, 30, 22));
++    if (!NSEqualRects(place, [_headerMenuButton frame]))
++        [_headerMenuButton setFrame: place];
++}
++
++// The menu button stays in front of the content, also of a content view set after it was shown.
+ // QUIRK: the frame view answers the private -_updateMouseTracking, which applications send to it after they change the
+ // window. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2, runtime queries only): NSThemeFrame
+ // responds to it, the frame view of a titled window is an NSThemeFrame, and the message returns normally. Here it makes the
+@@ -278,12 +372,8 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+ - (void) didAddSubview: (NSView *) subview {
+     [super didAddSubview: subview];
+ 
+-    Class buttonClass = NSClassFromString(@"NSStandardWindowButton");
+-    if ([subview isKindOfClass: buttonClass])
+-        return;
+-    for (NSView *view in [[_subviews copy] autorelease])
+-        if ([view isKindOfClass: buttonClass])
+-            [self addSubview: view positioned: NSWindowAbove relativeTo: nil];
++    if (_headerMenuButton != nil && subview != _headerMenuButton)
++        [self addSubview: _headerMenuButton positioned: NSWindowAbove relativeTo: nil];
+ }
+ 
+ 
+@@ -307,7 +397,7 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+ 
+     NSPoint point = [self convertPoint: location fromView: nil];
+     CGFloat strip = [window hasMainMenu] ? [NSMainMenuView menuHeight] : 0;
+-    return [window _hasInvisibleTitlebarForStyleMask: [window styleMask]] &&
++    return [window _hasTransparentTitlebarForStyleMask: [window styleMask]] &&
+            point.y >= NSMaxY([self bounds]) - strip - NSThemeFrameTitlebarHeight;
+ }
+ 
 diff --git a/AppKit/NSTrackingArea.m b/AppKit/NSTrackingArea.m
 index f022c1df55f663f053904886060ab791f61ea859..3939a93cfbdbf4b9b88cbf3a057e27d72fd7f620 100644
 --- a/AppKit/NSTrackingArea.m
@@ -3785,10 +4194,20 @@ index 82488a0001994634168f782697fc12f22bfe7ffd..679e8faa0b21ee964c1b6f9c7624ff32
  
  - (NSPoint) convertPointToBacking: (NSPoint) point {
 diff --git a/AppKit/NSWindow-Private.h b/AppKit/NSWindow-Private.h
-index c88db47de3b967fa1d192923c6cec062b86ee507..d7ef170efba653bbfce73d7f67e04465ecb9cf86 100644
+index c88db47de3b967fa1d192923c6cec062b86ee507..3000c853f79a231fe725a6f93bebeb4892bc302c 100644
 --- a/AppKit/NSWindow-Private.h
 +++ b/AppKit/NSWindow-Private.h
-@@ -67,6 +67,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -44,6 +44,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ // Whether a window with this style mask shows nothing of a title bar of its
+ // own; the window system then gives it no frame either.
+ - (BOOL) _hasInvisibleTitlebarForStyleMask: (NSUInteger) styleMask;
++- (BOOL) _hasTransparentTitlebarForStyleMask: (NSUInteger) styleMask;
++- (BOOL) _hasHeaderMenuButton;
+++ (void) _updateHeaderMenuButtons;
+ // Whether a window with this style mask has a title bar at all: a titled
+ // window, or a resizable one in a program built against an SDK older than
+ // 10.7 (see the QUIRK in NSWindow.m).
+@@ -67,6 +70,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
  - (BOOL) _isHiddenForDeactivation;
  // Whether the window is being closed on behalf of the user (see
  // -_closeOnBehalfOfUser) at this moment.
@@ -3797,7 +4216,7 @@ index c88db47de3b967fa1d192923c6cec062b86ee507..d7ef170efba653bbfce73d7f67e04465
  - (void) _closeOnBehalfOfUser;
  - (void) _setVisible: (BOOL) visible;
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165574198c7 100644
+index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..12e9ac36f4af8656dd19fc322d745b51b47b7507 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -3819,7 +4238,15 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
  @interface NSWindow ()
  
  - (NSRect) zoomedFrame;
-@@ -543,27 +548,35 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
+@@ -204,6 +209,7 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
+ 
+ - (BOOL) hasMainMenu;
+ - (BOOL) _menuStripPossible;
++- (BOOL) _menuGoesInHeader;
+ - (BOOL) _hasMenuItemsToShow;
+ - (void) _updateMenuViewForInvisibleTitlebar;
+ - (NSRect) _restoredFrameFromSavedFrame: (NSRect) saved;
+@@ -543,27 +549,35 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
      _kind = kind;
  }
  
@@ -3874,16 +4301,67 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
  }
  
  @end
-@@ -938,7 +951,7 @@ static BOOL menuStripMainTouched;
+@@ -577,6 +591,21 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
+     return [NSStandardWindowButtonCell class];
+ }
+ 
++// Whether the window has the desktop's title bar depends on its buttons (-_hasInvisibleTitlebarForStyleMask:).
++- (void) setHidden: (BOOL) hidden {
++    BOOL changed = hidden != [self isHidden];
++    [super setHidden: hidden];
++    if (changed)
++        [[self window] _titlebarVisibilityChanged];
++}
++
++- (void) setEnabled: (BOOL) enabled {
++    BOOL changed = enabled != [self isEnabled];
++    [super setEnabled: enabled];
++    if (changed)
++        [[self window] _titlebarVisibilityChanged];
++}
++
+ @end
+ 
+ // The SPI protocol of views that register with -registerScrollViewSeparatorTrackingAdapter:.
+@@ -938,12 +967,35 @@ static BOOL menuStripMainTouched;
  - (BOOL) _hasMenuItemsToShow {
      NSMenu *menu = NS_EXTRA(NSWindow, self)->_menuView != nil ? NS_EXTRA(NSWindow, self)->_menu : [NSApp mainMenu];
  
 -    return [menu numberOfItems] > 0;
 +    return [menu numberOfItems] > 0 && [menu _offersMoreThanTheDesktop];
++}
++
++// Where the content reaches under the title bar, the application leaves a gap at the top left for the close, miniaturize
++// and zoom buttons. The desktop draws those (-_hasInvisibleTitlebarForStyleMask:), so the gap has room for a button that
++// opens the main menu, as Linux programs with a header of their own have. A strip would change the size of a window
++// whose application takes the frame and the content to be the same.
++- (BOOL) _menuGoesInHeader {
++    NSUInteger mask = NS_EXTRA(NSWindow, self)->_styleMask;
++
++    return [NSWindow _usesInWindowMenuBar] && !(mask & NSWindowStyleMaskFullScreen) && ![self isKindOfClass: [NSPanel class]] &&
++           (mask & NSWindowStyleMaskTitled) &&
++           ((mask & NSWindowStyleMaskFullSizeContentView) || [self _hasTransparentTitlebarForStyleMask: mask]) &&
++           ![self _hasInvisibleTitlebarForStyleMask: mask];
++}
++
++- (BOOL) _hasHeaderMenuButton {
++    return [self _menuGoesInHeader] && [[NSApp mainMenu] numberOfItems] > 0 && [[NSApp mainMenu] _offersMoreThanTheDesktop];
++}
++
+++ (void) _updateHeaderMenuButtons {
++    for (NSWindow *window in [NSApp windows])
++        if ([window->_backgroundView isKindOfClass: [NSThemeFrame class]])
++            [(NSThemeFrame *) window->_backgroundView _updateHeaderMenuButton];
  }
  
  // Whether the window's style leaves room for the strip, with or without a menu to put in it.
-@@ -963,7 +976,7 @@ static BOOL menuStripMainTouched;
+ - (BOOL) _menuStripPossible {
+-    return [[self class] hasMainMenuForStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] &&
++    return [[self class] hasMainMenuForStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] && ![self _menuGoesInHeader] &&
+            ([NSWindow _menuStripIsOnlyMenu] ||
+             ![self _hasInvisibleTitlebarForStyleMask: NS_EXTRA(NSWindow, self)->_styleMask]);
+ }
+@@ -963,7 +1015,7 @@ static BOOL menuStripMainTouched;
  // window only, a window starts without it (it is not the main window yet) and grows when it gets it.
  + (BOOL) _reservesMenuStripForStyleMask: (NSWindowStyleMask) styleMask {
      return ![NSWindow _menuStripOnMainWindowOnly] && [self hasMainMenuForStyleMask: styleMask] &&
@@ -3892,7 +4370,7 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
  }
  
  + (NSRect) frameRectForContentRect: (NSRect) contentRect
-@@ -1229,6 +1242,8 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -1229,6 +1281,8 @@ static NSArray *onScreenWindowDescriptions(void) {
  
          NS_EXTRA(NSWindow, self)->_menuView = [[NSMainMenuView alloc] initWithFrame: menuFrame
                                                       menu: NS_EXTRA(NSWindow, self)->_menu];
@@ -3901,7 +4379,7 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
          [NS_EXTRA(NSWindow, self)->_menuView setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
          [_backgroundView addSubview: NS_EXTRA(NSWindow, self)->_menuView];
          // The strip is there for a menu set later, and takes no room until there are items to show.
-@@ -2502,16 +2517,27 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2502,16 +2556,27 @@ static NSArray *onScreenWindowDescriptions(void) {
      }
  }
  
@@ -3930,7 +4408,55 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
  }
  
  - (NSEventModifierFlags) resizeFlags {
-@@ -4188,13 +4214,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -2565,6 +2630,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+     if (NS_EXTRA(NSWindow, self)->_standardWindowButtons[value] == nil) {
+         NSButton *button = [[[self class] standardWindowButton: value
+                                                  forStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] retain];
++        // This style has none (a splash screen).
++        if (button == nil)
++            return nil;
+         // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
+         // their target is the window).
+         [button setTarget: self];
+@@ -2916,25 +2984,25 @@ static NSArray *onScreenWindowDescriptions(void) {
+ 
+ // A titled window shows nothing of a title bar of its own when the title bar
+ // is transparent and either the content view extends under it or there is
+-// nothing in it to show: the title is hidden and so are the close, miniaturize
+-// and zoom buttons. The application then draws whatever header the window
+-// has, so the window system must not add a title bar around it either. A
+-// window with a hidden title that keeps a button, and no full-size content
+-// view, keeps its frame: the button would otherwise have nowhere to go.
++// nothing in it to show: the title is hidden. The application then draws whatever header the window has.
++- (BOOL) _hasTransparentTitlebarForStyleMask: (NSUInteger) styleMask {
++    return (styleMask & NSWindowStyleMaskTitled) && NS_EXTRA(NSWindow, self)->_titlebarAppearsTransparent &&
++           ((styleMask & NSWindowStyleMaskFullSizeContentView) || NS_EXTRA(NSWindow, self)->_titleVisibility == NSWindowTitleHidden);
++}
++
++// Such a window goes without the title bar of the desktop only if it shows no close, miniaturize or zoom button either (a
++// splash screen, an application with buttons of its own). The buttons are the desktop's to draw, in the style, order and
++// place its user knows, and on a desktop whose windows have none there are none here.
+ - (BOOL) _hasInvisibleTitlebarForStyleMask: (NSUInteger) styleMask {
+-    if (!(styleMask & NSWindowStyleMaskTitled) ||
+-        !NS_EXTRA(NSWindow, self)->_titlebarAppearsTransparent)
+-        return NO;
+-    if (styleMask & NSWindowStyleMaskFullSizeContentView)
+-        return YES;
+-    if (NS_EXTRA(NSWindow, self)->_titleVisibility != NSWindowTitleHidden)
++    if (![self _hasTransparentTitlebarForStyleMask: styleMask])
+         return NO;
+     for (NSWindowButton b = NSWindowCloseButton; b <= NSWindowZoomButton; b++) {
+         NSButton *button = NS_EXTRA(NSWindow, self)->_standardWindowButtons[b];
+         // A button that was never asked for is created visible.
+         if (button == nil)
+             button = [self standardWindowButton: b];
+-        if (button != nil && ![button isHidden])
++        // Over full-size content a disabled button is no reason for a title bar.
++        if (button != nil && ![button isHidden] && ([button isEnabled] || !(styleMask & NSWindowStyleMaskFullSizeContentView)))
+             return NO;
+     }
+     return YES;
+@@ -4188,13 +4256,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      BOOL wasVisible = NS_EXTRA(NSWindow, self)->_isVisible;
      NSArray *appearance = nil;
  
@@ -3944,7 +4470,7 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
      switch (place) {
      case NSWindowAbove:
          [self _willOrderOnScreen: YES];
-@@ -5098,8 +5117,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -5098,8 +5159,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -3961,7 +4487,7 @@ index 89047590a3803bf7aef6dcbcb1cf977a20d9507d..61db2321d161634222028593aa230165
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -6124,6 +6150,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6124,6 +6192,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -12525,7 +13051,7 @@ index dd21e4815ad8d8fc64e7cf2c4ac85c04415ba1b5..14326ebe3dccb56dc1418374d7b72151
  + (null_unspecified NSArray *) preferredFontNames;
  + (void) setPreferredFontNames: (null_unspecified NSArray *) fontNames;
 diff --git a/AppKit/include/AppKit/NSGlassEffectView.h b/AppKit/include/AppKit/NSGlassEffectView.h
-index e04b594a0d4b75946537c007c57193fa85aef074..4711cf4994c63c40192dffcaba632fdba7647f63 100644
+index e04b594a0d4b75946537c007c57193fa85aef074..fc86bf2a7d987dd54d1227d578e3dea66312949e 100644
 --- a/AppKit/include/AppKit/NSGlassEffectView.h
 +++ b/AppKit/include/AppKit/NSGlassEffectView.h
 @@ -28,8 +28,8 @@ typedef NS_ENUM(NSInteger, NSGlassEffectViewStyle) {
@@ -12534,8 +13060,8 @@ index e04b594a0d4b75946537c007c57193fa85aef074..4711cf4994c63c40192dffcaba632fdb
  
 -// A view that embeds its content view in a glass effect. The glass is not rendered; the view
 -// holds its content like any other NSView and lays it out as its subview.
-+// A view that embeds its content view in a glass effect. The glass is not rendered; a
-+// translucent plate stands in for it. The view and its content view are constrained to each other.
++// A view that embeds its content view in a glass effect. The glass blurs and bends what
++// is behind it in the window. The view and its content view are constrained to each other.
  
  APPKIT_EXPORT
  @interface NSGlassEffectView : NSView {
@@ -13132,6 +13658,99 @@ index 94bfb1f3fafaa48a8bc3bafbe328dfe7fc3be2e5..0e8a6145fa317b062c3ec7962781ff7d
  
  @implementation CGWindow
  
+diff --git a/CoreGraphics/DarlingFileURIList.m b/CoreGraphics/DarlingFileURIList.m
+index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe23040507 100644
+--- a/CoreGraphics/DarlingFileURIList.m
++++ b/CoreGraphics/DarlingFileURIList.m
+@@ -19,7 +19,11 @@
+  SOFTWARE. */
+ 
+ #import <CoreGraphics/DarlingFileURIList.h>
++#include <limits.h>
++#include <stdlib.h>
+ #include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
+ 
+ static const NSUInteger DarlingURITransferLimit = 16 * 1024 * 1024;
+ static const NSUInteger DarlingURIRecordLimit = 4096;
+@@ -27,6 +31,50 @@ static const NSUInteger DarlingURIRecordLimit = 4096;
+ // file agree on its name whichever backend delivered it.
+ static NSString *const DarlingURIHostRoot = @"/Volumes/SystemRoot";
+ 
++// Whether the guest's /TOP that the path begins with is the host's /TOP.
++static BOOL DarlingPathIsBelowHostLink(NSString *path) {
++    NSArray *parts = [path componentsSeparatedByString: @"/"];
++    if ([parts count] < 2 || [[parts objectAtIndex: 0] length] != 0 || [[parts objectAtIndex: 1] length] == 0)
++        return NO;
++    NSString *top = [@"/" stringByAppendingString: [parts objectAtIndex: 1]];
++    struct stat guest, host;
++    return stat([top fileSystemRepresentation], &guest) == 0 &&
++           stat([[DarlingURIHostRoot stringByAppendingString: top] fileSystemRepresentation], &host) == 0 &&
++           guest.st_dev == host.st_dev && guest.st_ino == host.st_ino;
++}
++
++NSString *DarlingGuestPathForHostPath(NSString *host) {
++    return DarlingPathIsBelowHostLink(host) ? host : [DarlingURIHostRoot stringByAppendingString: host];
++}
++
++static NSString *DarlingHostPathByName(NSString *guest) {
++    if ([guest hasPrefix: [DarlingURIHostRoot stringByAppendingString: @"/"]])
++        return [guest substringFromIndex: [DarlingURIHostRoot length]];
++    return DarlingPathIsBelowHostLink(guest) ? guest : nil;
++}
++
++NSString *DarlingHostPathForGuestPath(NSString *guest) {
++    if (![guest hasPrefix: @"/"])
++        return nil;
++    NSString *host = DarlingHostPathByName(guest);
++    if (host != nil)
++        return host;
++    // A file that is not there yet is in a directory that is; the name itself is kept, also when it is a link.
++    char real[PATH_MAX];
++    NSString *name = [guest lastPathComponent];
++    if ([name length] == 0 || [name isEqualToString: @"/"] || [name isEqualToString: @".."] ||
++        realpath([[guest stringByDeletingLastPathComponent] fileSystemRepresentation], real) == NULL)
++        return nil;
++    NSString *directory = [[NSFileManager defaultManager] stringWithFileSystemRepresentation: real length: strlen(real)];
++    host = DarlingHostPathByName(directory);
++    if (host != nil)
++        return [host stringByAppendingPathComponent: name];
++    // the link itself: ~/Documents
++    if (realpath([guest fileSystemRepresentation], real) == NULL)
++        return nil;
++    return DarlingHostPathByName([[NSFileManager defaultManager] stringWithFileSystemRepresentation: real length: strlen(real)]);
++}
++
+ static BOOL DarlingURILiteralByte(unsigned char c) {
+     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' ||
+@@ -121,7 +169,7 @@ NSArray *DarlingFilenamesFromURIList(NSData *data) {
+         if (![line length] || [line hasPrefix: @"#"]) continue;
+         NSString *host = DarlingURIHostPathFromLine(line);
+         if (!host) return nil; // All or nothing: a partial list would drop files.
+-        [files addObject: [DarlingURIHostRoot stringByAppendingString: host]];
++        [files addObject: DarlingGuestPathForHostPath(host)];
+     }
+     return [files count] ? files : nil;
+ }
+@@ -131,13 +179,12 @@ NSData *DarlingURIListFromFilenames(NSArray *filenames) {
+         [filenames count] > DarlingURIRecordLimit)
+         return nil;
+     NSMutableData *result = [NSMutableData data];
+-    NSString *boundary = [DarlingURIHostRoot stringByAppendingString: @"/"];
+     static const char hex[] = "0123456789ABCDEF";
+     for (id filename in filenames) {
+-        if (![filename isKindOfClass: [NSString class]] || ![filename hasPrefix: boundary])
++        if (![filename isKindOfClass: [NSString class]] || [[filename componentsSeparatedByString: @"/"] containsObject: @".."])
+             return nil;
+-        NSString *host = [filename substringFromIndex: [DarlingURIHostRoot length]];
+-        if (!DarlingURIValidHostPath(host)) return nil;
++        NSString *host = DarlingHostPathForGuestPath(filename);
++        if (host == nil || !DarlingURIValidHostPath(host)) return nil;
+         NSData *bytes = [host dataUsingEncoding: NSUTF8StringEncoding];
+         if ([result length] + 9 + 3 * [bytes length] > DarlingURITransferLimit) return nil;
+         [result appendBytes: "file://" length: 7];
 diff --git a/CoreGraphics/X11.backend/CGSConnectionX11.m b/CoreGraphics/X11.backend/CGSConnectionX11.m
 index 567de5de059047386fdc5dac794cb560be836076..a6149896e63f246570dc17b07cc81c11ebe13dc2 100644
 --- a/CoreGraphics/X11.backend/CGSConnectionX11.m
@@ -13183,6 +13802,133 @@ index 567de5de059047386fdc5dac794cb560be836076..a6149896e63f246570dc17b07cc81c11
  }
  
  static CGFloat backingScaleFactor(void);
+diff --git a/CoreGraphics/X11.backend/CGSX11Selection.m b/CoreGraphics/X11.backend/CGSX11Selection.m
+index 153383c90cad57ef33f02009b73ca67e81c93b80..f6345bfc5749d93a056bda24df8ea5ab3053e11f 100644
+--- a/CoreGraphics/X11.backend/CGSX11Selection.m
++++ b/CoreGraphics/X11.backend/CGSX11Selection.m
+@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ #import <Foundation/Foundation.h>
+ #import "CGSConnectionX11.h"
+ #import <X11/Xatom.h>
++#import <X11/extensions/Xfixes.h>
+ #ifdef __BLOCKS__
+ #import <dispatch/dispatch.h>
+ #endif
+@@ -80,6 +81,10 @@ static size_t MaximumPropertyBytes(Display *display) {
+ @interface CGSX11Selection ()
+ - (void) selectionRequest: (XSelectionRequestEvent *) event;
+ - (void) selectionNotify: (XSelectionEvent *) event;
++#ifdef __BLOCKS__
++- (void) hostOwnerSet: (Window) owner;
++- (void) pollHostOwner;
++#endif
+ - (void) selectionClear: (XSelectionClearEvent *) event;
+ - (void) propertyNotify: (XPropertyEvent *) event;
+ - (Window) windowHandleValue;
+@@ -127,7 +132,18 @@ static NSArray<CGSX11Selection *> *allSelections(void) {
+     return selections;
+ }
+ 
++// The first event number of the XFIXES extension, once a selection asked for its events.
++static int xfixesEventBase = -1;
++
+ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
++#ifdef __BLOCKS__
++    if (xfixesEventBase >= 0 && event->type == xfixesEventBase + XFixesSelectionNotify) {
++        XFixesSelectionNotifyEvent *change = (XFixesSelectionNotifyEvent *) event;
++        CGSX11Selection *selection = selectionForWindow(change->window);
++        [selection hostOwnerSet: change->owner];
++        return selection != nil;
++    }
++#endif
+     switch (event->type) {
+     case SelectionClear: {
+         CGSX11Selection *selection = selectionForWindow(event->xselectionclear.window);
+@@ -837,9 +853,24 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
+ - (void) setHostChangeHandler: (void (^)(void)) handler {
+     [_hostChangeHandler release];
+     _hostChangeHandler = [handler copy];
+-    if (_hostWatcher != nil || handler == nil)
++    if (_hostWatcher != nil || xfixesEventBase >= 0 || handler == nil)
+         return;
+ 
++    // The X server tells every time the selection is set, also by the window that has it already: the next copy
++    // of the same program, or any copy that a clipboard manager or the X server of a Wayland desktop passes on.
++    int eventBase, errorBase;
++    if (XFixesQueryExtension(_display, &eventBase, &errorBase)) {
++        xfixesEventBase = eventBase;
++        XFixesSelectSelectionInput(_display, _window, _selectionName, XFixesSetSelectionOwnerNotifyMask);
++        XFlush(_display);
++        // What is on the clipboard already
++        dispatch_async(dispatch_get_main_queue(), ^{
++          [self pollHostOwner];
++        });
++        return;
++    }
++
++    // Without the extension only another owner is noticed.
+     _hostWatcher = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+     dispatch_source_set_timer(_hostWatcher, dispatch_time(DISPATCH_TIME_NOW, 0), 200 * NSEC_PER_MSEC,
+                               50 * NSEC_PER_MSEC);
+@@ -849,6 +880,18 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
+     dispatch_resume(_hostWatcher);
+ }
+ 
++- (void) hostOwnerSet: (Window) owner {
++    // The process' own copy, or one that the process has replaced since
++    if (_owned || owner == None || owner == _window)
++        return;
++    _watchedOwner = owner;
++    [self discardRemoteTypes];
++    _remoteOwner = owner;
++    _changeCount++;
++    if (_hostChangeHandler != nil)
++        _hostChangeHandler();
++}
++
+ // Another client having taken the selection is noticed by its owner changing. The owner is not looked at
+ // while this endpoint believes it owns the selection: the X server's SelectionClear tells it first.
+ - (void) pollHostOwner {
+diff --git a/CoreGraphics/X11.backend/CMakeLists.txt b/CoreGraphics/X11.backend/CMakeLists.txt
+index 2441e87f04f5ea1449b7f1fd533ab1ba11c49f7a..f71735d8b5fb94cbf5b7d3f3f733ae48e06f9ce3 100644
+--- a/CoreGraphics/X11.backend/CMakeLists.txt
++++ b/CoreGraphics/X11.backend/CMakeLists.txt
+@@ -35,6 +35,7 @@ add_backend(X11
+ 		Xi
+ 		XRandR
+ 		Xcursor
++		Xfixes
+ 		fontconfig
+ 		xkbfile
+ )
+diff --git a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
+index 0f3f3408164febbee72a123f1e19c9126dbc32e9..e80b6b25fb9dac5f1becf9e70538a8efad7c03db 100644
+--- a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
++++ b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
+@@ -24,13 +24,20 @@
+ // Conversion between an RFC 2483 text/uri-list and the guest-visible file paths an
+ // AppKit pasteboard (NSFilenamesPboardType) carries, shared by the window-system
+ // backends' clipboard and drag-and-drop code. Host paths are visible in the guest
+-// below /Volumes/SystemRoot. Both functions are pure, never touch the filesystem
+-// and are all-or-nothing: one entry that is not well formed rejects the whole list.
++// below /Volumes/SystemRoot, and those below a top-level link of the guest to its host
++// directory (/home) by the same name as on the host. Both list functions
++// are all-or-nothing: one entry that is not well formed rejects the whole list.
++
++// The name a host path has in the guest.
++NSString *DarlingGuestPathForHostPath(NSString *host);
++// The host path of a guest path, links followed (~/Documents is a directory of the host), or nil if it exists only
++// in the guest.
++NSString *DarlingHostPathForGuestPath(NSString *guest);
+ 
+ // The guest paths of a text/uri-list, or nil if the list is not entirely well formed.
+ NSArray *DarlingFilenamesFromURIList(NSData *data);
+ 
+-// A text/uri-list for guest paths below /Volumes/SystemRoot, or nil if any entry is
++// A text/uri-list for guest paths that are files of the host, or nil if any entry is
+ // not a host-visible absolute path (a path that exists only in the guest cannot be
+ // named to another process) or the list is empty or too large.
+ NSData *DarlingURIListFromFilenames(NSArray *filenames);
 diff --git a/CoreGraphics/src/CPS.c b/CoreGraphics/src/CPS.c
 index ff51d385df01ced3e033c6ddede0c7ce765a6a16..8684cda6a297727c7e1194b79373df292968c76c 100644
 --- a/CoreGraphics/src/CPS.c
@@ -13610,6 +14356,130 @@ index 7c4d3506707b792764e2bad08cd719ad4ecb260f..1483216b9425191c04c8f0257af2177f
 +}
 +
  @end
+diff --git a/QuartzCore/CAGlassShader.h b/QuartzCore/CAGlassShader.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ae8ae888ac00eba36c71e7b1bdb572ff07dc91e
+--- /dev/null
++++ b/QuartzCore/CAGlassShader.h
+@@ -0,0 +1,118 @@
++/*
++ Liquid Glass: what is behind is bent at the rim, frosted inside the shape and given the tone of the glass; a thin light line
++ lies on the inner edge, a dark hairline and a faint shadow outside. Ported from the "liquid-glass" shader (glass.agsl) given to
++ this project by its author, whose constants were fitted to screenshots. Lengths are in points, except those named px.
++*/
++static const char kGlassFragmentShader[] =
++#define GLSL(...) "#version 120\n" #__VA_ARGS__
++GLSL(
++uniform sampler2D page; /* what is behind, sharp */
++uniform sampler2D diffusion; /* blurred widely */
++uniform sampler2D softPage; /* blurred a little, for large glass */
++uniform vec4 capture; /* the part of the drawable the textures show, px */
++uniform vec4 shape; /* centre and half size, px */
++uniform vec3 look; /* share of diffusion, offset and gain of the face */
++uniform vec4 tint;
++uniform float radius; /* px */
++uniform float scale; /* px per point */
++uniform float dark;
++uniform float large;
++uniform float opacity;
++uniform float up; /* 1 when larger rows are higher in the picture, else -1 */
++
++float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
++float sat(float x) { return clamp(x, 0.0, 1.0); }
++float circ(float t) { float u = 1.0 - sat(t); return 1.0 - sqrt(max(1.0 - u * u, 0.0)); }
++vec3 behind(vec2 px) {
++    vec2 uv = (px - capture.xy) / capture.zw;
++    return large > 0.5 ? texture2D(softPage, uv).rgb : texture2D(page, uv).rgb;
++}
++
++/* Distance and outward normal. Capsules have circular ends, larger shapes continuous corners. */
++vec3 box(vec2 p, vec2 h, float r) {
++    float m = min(h.x, h.y);
++    r = min(r, m);
++    float cont = sat((m - r) / max(0.35 * r, 0.001));
++    float e = mix(2.0, 2.6, cont);
++    float R = min(r * mix(1.0, 1.25, cont), m);
++    vec2 s = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
++    vec2 q = abs(p) - h + R;
++    if (q.x > 0.0 && q.y > 0.0) {
++        float f = pow(pow(q.x, e) + pow(q.y, e), 1.0 / e);
++        vec2 g = pow(q / max(f, 0.001), vec2(e - 1.0));
++        float l = max(length(g), 0.001);
++        return vec3((f - R) / l, s * g / l);
++    }
++    return q.x > q.y ? vec3(q.x - R, s.x, 0.0) : vec3(q.y - R, 0.0, s.y);
++}
++
++float keyFill(float s, float height, float spread, float bias, float curve, float k, float aa) {
++    float t = sat(s / height);
++    float w = mix(t < 1.0 ? 1.0 : 0.0, 1.0 - t, curve) * sat(s / aa + 0.5) * sat((k - spread) / (1.0 - spread));
++    return w / (1.0 + (1.0 - w) * bias);
++}
++
++/* Compresses the brightness and keeps the saturation. */
++vec3 face(vec3 c) {
++    vec3 l = vec3(dot(c, vec3(0.8633, -0.3262, -0.0328)), dot(c, vec3(-0.0969, 0.6338, -0.0330)),
++                  dot(c, vec3(-0.0970, -0.3262, 0.9272))) * look.z + look.y;
++    vec3 d = vec3(dot(c, vec3(1.2360, -0.2146, -0.0216)), dot(c, vec3(-0.0638, 1.0860, -0.0217)),
++                  dot(c, vec3(-0.0638, -0.2145, 1.2780))) * look.z + look.y;
++    float L = luma(d);
++    d -= max(L - L / (1.0 + max(L - 0.30, 0.0) * 1.35), 0.0);
++    return clamp(mix(l - max(luma(l) - 0.976, 0.0), d, dark), 0.0, 1.0);
++}
++
++void main() {
++    vec2 fc = gl_FragCoord.xy;
++    vec4 under = texture2D(page, (fc - capture.xy) / capture.zw);
++    vec4 o = under;
++    float aa = 1.0 / scale;
++    vec3 b = box(fc - shape.xy, shape.zw, radius);
++    float d = b.x / scale;
++    vec2 n = b.yz;
++    float hs = min(shape.z, shape.w) / scale;
++    float H = 2.0 * hs;
++    float big = sat((H - 64.0) / 96.0);
++
++    float sg = mix(4.0, 10.0, big);
++    float shadow = mix(0.0155, 0.085, big) * (1.0 + 0.6 * dark) / (1.0 + exp(1.7 * (d + up * n.y * mix(4.0, 8.0, big)) / sg));
++    float side = abs(n.x * n.x * n.x);
++    float hairline = mix((0.66 - 0.53 * sat(luma(o.rgb) - 0.31)) * mix(0.28, 1.0, side), 0.58, tint.a) *
++                     sat((0.5333 - d) / aa + 0.5);
++    float k = (1.0 - (1.0 - shadow) * (1.0 - hairline)) * sat(d / aa + 0.5);
++    o = vec4(o.rgb * (1.0 - k), o.a + (1.0 - o.a) * k);
++
++    float cover = sat(0.5 - d / aa);
++    if (cover > 0.0) {
++        float s = max(-d, 0.0);
++        /* The rim shows what lies deeper inside, folded back; its last point looks outwards. */
++        vec3 c = behind(fc - n * min(hs, 60.0) * circ(s / min(H * 0.25, 20.0)) * scale);
++        vec3 F = texture2D(diffusion, (fc - capture.xy) / capture.zw).rgb;
++        c = mix(mix(c, mix(max(c, F), min(c, F), dark), 0.9 * sat(look.x * 2.0)), F, look.x);
++        float outer = max(16.0, H * 0.25);
++        c = mix(c, behind(fc + n * outer * circ(s / max(16.0, 0.2 * H)) * scale), 0.6 * sat(1.0 - s));
++        c = face(c);
++        if (big > 0.0) {
++            float reach = min(0.35 * H, 40.0);
++            vec3 e = behind(fc + n * reach * 0.8 * scale);
++            float L = luma(e);
++            vec3 bleed = mix(clamp(e * 0.35 + 0.66, 0.0, 1.0), clamp(e * 0.9 + 0.125, 0.0, 1.0), dark);
++            c = mix(c, bleed, big * circ(s / reach) * mix(0.5 * (0.35 + 0.65 * L * L), 0.55 * L * L, dark));
++        }
++        float ring = (s - 8.0 * max(up * n.y, 0.0)) / 5.0;
++        c *= 1.0 - 0.022 * exp(-ring * ring) * (1.0 - big) * (1.0 - dark);
++        c = mix(c, tint.rgb * mix(0.57 + 0.43 * sat(luma(c) + 0.05), 0.98, dark), tint.a);
++        float spread = 0.1736 * sat(2.0 - hs / 48.0);
++        float light = keyFill(s, 1.0, spread, 0.0, 0.75, abs(n.y), aa) +
++                      0.15 * keyFill(s, 8.0, cos(0.65 * acos(spread)), 11.333, 1.0, abs(n.y), aa);
++        float L = luma(c);
++        float fade = 1.0 - sat(s / 11.0);
++        c += light * mix(mix(0.24, 0.05, smoothstep(0.62, 0.95, L)), 0.19, dark) +
++             0.008 * (1.0 - dark) * smoothstep(0.7, 0.95, L) * abs(n.y) * fade * fade;
++        o = vec4(mix(o.rgb, clamp(c, 0.0, 1.0), cover), o.a + (1.0 - o.a) * cover);
++    }
++    gl_FragColor = mix(under, o, opacity);
++}
++);
++#undef GLSL
 diff --git a/QuartzCore/CAKeyframeAnimation.m b/QuartzCore/CAKeyframeAnimation.m
 index e56130f5649721817176e459a8aafca2b6d36f36..d1479c1d5a2c92620b5cb03232a318ce159336c3 100644
 --- a/QuartzCore/CAKeyframeAnimation.m
@@ -14643,7 +15513,7 @@ index a6059272d438f0eb710a6da6652b99e0c2eb84e8..bd7f96ecd02dcd632660c66cea05eec6
 +
  @end
 diff --git a/QuartzCore/CARenderer.m b/QuartzCore/CARenderer.m
-index 6273517247560d2002e1b89922b1930824bbde9f..f09930dee501ca35c8f9ad27dcf779c020d7928d 100644
+index 6273517247560d2002e1b89922b1930824bbde9f..f693a55f4f1301f1b7b4faed33f1acecc31ac296 100644
 --- a/QuartzCore/CARenderer.m
 +++ b/QuartzCore/CARenderer.m
 @@ -15,6 +15,7 @@
@@ -14654,7 +15524,16 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f09930dee501ca35c8f9ad27dcf779c0
  #import "CALayerInternal.h"
  #import "CAAnimationInternal.h"
  
-@@ -417,7 +418,8 @@ static BOOL animationForProperty(CALayer *layer, NSString *property,
+@@ -149,6 +150,8 @@ NS_EXTRA_SYNTHESIZE_RETAIN(CARenderer, layer, _rootLayer, CALayer *, layer, setL
+     NS_EXTRA(CARenderer, self)->_cglContext = cglContext;
+     NS_EXTRA(CARenderer, self)->_backdropBlurProgram = 0;
+     NS_EXTRA(CARenderer, self)->_backdropBlurUnavailable = NO;
++    NS_EXTRA(CARenderer, self)->_glassProgram = 0;
++    NS_EXTRA(CARenderer, self)->_glassUnavailable = NO;
+     NS_EXTRA(CARenderer, self)->_bounds = CGRectZero;
+     NS_EXTRA(CARenderer, self)->_rootLayer = nil;
+     return self;
+@@ -417,7 +420,8 @@ static BOOL animationForProperty(CALayer *layer, NSString *property,
              *result = list[i];
              return YES;
          }
@@ -14664,7 +15543,7 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f09930dee501ca35c8f9ad27dcf779c0
              *result = list[i];
              found = YES;
          }
-@@ -959,42 +961,126 @@ static CATransform3D blendTransforms(CATransform3D from, CATransform3D to,
+@@ -959,42 +963,126 @@ static CATransform3D blendTransforms(CATransform3D from, CATransform3D to,
      return result;
  }
  
@@ -14811,6 +15690,239 @@ index 6273517247560d2002e1b89922b1930824bbde9f..f09930dee501ca35c8f9ad27dcf779c0
      for (NSUInteger i = 0; i < count; i++) {
          CAAnimation *part = list[i].animation;
          if (![part isKindOfClass: [CAPropertyAnimation class]])
+@@ -2364,8 +2452,8 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
+ // The first backdrop path supports rectangles aligned with the drawable.
+ // Restrict the capture to this application framebuffer and draw the result
+ // only where the layer intersects the inherited clip.
+-static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
+-                                 const CARendererClip *clip) {
++// The unclipped place of a layer of that size, or an empty one when it is not aligned.
++static CGRect alignedRectangle(CGSize size, const GLint viewport[4]) {
+     GLdouble model[16], projection[16], origin[2], right[2], top[2], corner[2];
+     glGetDoublev(GL_MODELVIEW_MATRIX, model);
+     glGetDoublev(GL_PROJECTION_MATRIX, projection);
+@@ -2382,8 +2470,13 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
+           fabs(corner[1] - top[1]) < tolerance))
+         return CGRectZero;
+ 
+-    CGRect rect = CGRectMake(fmin(origin[0], right[0]), fmin(origin[1], top[1]),
+-                             fabs(right[0] - origin[0]), fabs(top[1] - origin[1]));
++    return CGRectMake(fmin(origin[0], right[0]), fmin(origin[1], top[1]),
++                      fabs(right[0] - origin[0]), fabs(top[1] - origin[1]));
++}
++
++static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
++                                 const CARendererClip *clip) {
++    CGRect rect = alignedRectangle(size, viewport);
+     if (CGRectIsEmpty(rect))
+         return CGRectZero;
+     CGRect drawable = CGRectMake(viewport[0], viewport[1], viewport[2], viewport[3]);
+@@ -2548,6 +2641,185 @@ restore:
+     glDeleteTextures(2, textures);
+ }
+ 
++#include "CAGlassShader.h"
++
++// The glass of NSGlassEffectView. The filter type is private to this implementation; its inputs are inputCornerRadius,
++// inputClear, inputDark, inputTintColor and inputPlateColor.
++static CAFilter *glassFilter(CALayer *layer) {
++    for (id object in layer.backgroundFilters)
++        if ([object isKindOfClass: [CAFilter class]] && [object isEnabled] &&
++            [[object type] isEqualToString: @"_cocotronGlass"])
++            return object;
++    return nil;
++}
++
++- (GLuint) _glassProgram {
++    if (NS_EXTRA(CARenderer, self)->_glassProgram == 0 && !NS_EXTRA(CARenderer, self)->_glassUnavailable) {
++        GLuint program = linkShaders(kBackdropVertexShader, kGlassFragmentShader);
++        NS_EXTRA(CARenderer, self)->_glassProgram = program;
++        NS_EXTRA(CARenderer, self)->_glassUnavailable = program == 0;
++    }
++    return NS_EXTRA(CARenderer, self)->_glassProgram;
++}
++
++// Blurs source (with mipmaps) into two smaller textures one after the other; the second has the result.
++static BOOL blurSmaller(GLuint program, GLuint source, const GLuint targets[2], GLuint framebuffer,
++                        GLsizei width, GLsizei height, float sigma) {
++    glUseProgram(program);
++    glUniform1i(glGetUniformLocation(program, "backdrop"), 0);
++    glUniform1f(glGetUniformLocation(program, "sigma"), sigma);
++    glUniform1i(glGetUniformLocation(program, "samples"), (GLint) ceilf(2.5f * sigma));
++    glViewport(0, 0, width, height);
++    for (int pass = 0; pass < 2; pass++) {
++        configureBackdropTexture(targets[pass]);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, targets[pass], 0);
++        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++            return NO;
++        glBindTexture(GL_TEXTURE_2D, pass == 0 ? source : targets[0]);
++        glUniform2f(glGetUniformLocation(program, "pixelStep"), pass == 0 ? 1.0f / width : 0, pass == 0 ? 0 : 1.0f / height);
++        drawBackdropQuad(CGRectMake(-1, -1, 2, 2), CGRectMake(0, 0, 1, 1));
++    }
++    return YES;
++}
++
++// Draws the glass over what the frame has so far, and its shadow around it. NO when it cannot be drawn here.
++- (BOOL) _drawGlass: (CAFilter *) glass
++             bounds: (CGRect) bounds
++            opacity: (CGFloat) opacity
++               clip: (const CARendererClip *) clip
++             matrix: (const GLdouble *) matrix
++              frame: (CARendererFrameState *) frame {
++    GLint drawFramebuffer, readFramebuffer, viewport[4];
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
++    if (clip->planes != 0 || drawFramebuffer != NS_EXTRA(CARenderer, self)->_backdropDestination)
++        return NO;
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
++    glGetIntegerv(GL_VIEWPORT, viewport);
++    ensureModelviewLoaded(frame, matrix);
++    CGRect shape = alignedRectangle(bounds.size, viewport);
++    CGFloat scale = pixelsPerUnit(matrix, frame);
++    if (CGRectIsEmpty(shape) || !(scale > 0) || !isfinite(scale))
++        return NO;
++
++    // Up in the picture is towards larger rows, unless it is drawn upside down to be read back.
++    GLdouble projection[16];
++    glGetDoublev(GL_PROJECTION_MATRIX, projection);
++    CGRect drawable = CGRectMake(viewport[0], viewport[1], viewport[2], viewport[3]);
++    CGRect target = CGRectIntersection(CGRectIntegral(CGRectInset(shape, -40 * scale, -40 * scale)), drawable);
++    if (clip->scissor)
++        target = CGRectIntersection(target, CGRectMake(clip->box[0], clip->box[1], clip->box[2], clip->box[3]));
++    if (CGRectIsEmpty(target))
++        return YES;
++    CGRect capture = CGRectIntersection(CGRectIntegral(CGRectInset(shape, -48 * scale, -48 * scale)), drawable);
++    GLint width = capture.size.width, height = capture.size.height, maximumTextureSize;
++    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumTextureSize);
++    GLuint blur = [self _backdropBlurProgram], program = [self _glassProgram];
++    if (blur == 0 || program == 0 || width <= 0 || height <= 0 || width > maximumTextureSize || height > maximumTextureSize)
++        return NO;
++
++    GLint previousProgram, previousUnit, previousTexture;
++    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
++    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousUnit);
++    glActiveTexture(GL_TEXTURE0);
++    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
++    glPushAttrib(GL_ENABLE_BIT | GL_SCISSOR_BIT | GL_VIEWPORT_BIT | GL_COLOR_BUFFER_BIT);
++    glPushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
++
++    BOOL drawn = NO;
++    GLuint textures[5] = {0}, framebuffer = 0;
++    glGenTextures(5, textures);
++    configureBackdropTexture(textures[0]);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, drawFramebuffer);
++    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLint) capture.origin.x, (GLint) capture.origin.y, width, height, 0);
++    glGenerateMipmap(GL_TEXTURE_2D);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
++
++    glClientActiveTexture(GL_TEXTURE0);
++    glEnableClientState(GL_VERTEX_ARRAY);
++    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
++    glDisable(GL_ALPHA_TEST);
++    glDisable(GL_SCISSOR_TEST);
++    glDisable(GL_STENCIL_TEST);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_BLEND);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++
++    // Large glass lies over a page that is blurred a little already; both blurs are drawn small, where they cost little.
++    CGFloat shortSide = fmin(shape.size.width, shape.size.height) / scale;
++    BOOL large = shortSide > 64;
++    glGenFramebuffers(1, &framebuffer);
++    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
++    GLsizei smallWidth = MAX(width / 4, 1), smallHeight = MAX(height / 4, 1);
++    if (!blurSmaller(blur, textures[0], &textures[1], framebuffer, smallWidth, smallHeight, (large ? 12.8 : 9.1) * scale / 4) ||
++        (large && !blurSmaller(blur, textures[0], &textures[3], framebuffer, smallWidth, smallHeight, 7 * scale / 4)))
++        goto restore;
++
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
++    // The enables and masks the layer is drawn with, but the shader does the blending: it has what is behind.
++    glPopAttrib();
++    glPushAttrib(GL_ENABLE_BIT | GL_SCISSOR_BIT | GL_VIEWPORT_BIT | GL_COLOR_BUFFER_BIT);
++    glDisable(GL_ALPHA_TEST);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_BLEND);
++
++    glUseProgram(program);
++    const char *samplers[] = { "page", "diffusion", "softPage" };
++    const GLuint sampled[] = { textures[0], textures[2], large ? textures[4] : textures[0] };
++    for (int i = 0; i < 3; i++) {
++        glActiveTexture(GL_TEXTURE0 + i);
++        glBindTexture(GL_TEXTURE_2D, sampled[i]);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glUniform1i(glGetUniformLocation(program, samplers[i]), i);
++    }
++    BOOL dark = [[glass valueForKey: @"inputDark"] boolValue], clear = [[glass valueForKey: @"inputClear"] boolValue];
++    CGFloat big = fmax(0, fmin((shortSide - 64) / 96, 1)), radius = [[glass valueForKey: @"inputCornerRadius"] doubleValue];
++    // Share of diffusion, offset and gain of the face, for a control and for a large plate.
++    const CGFloat control[3] = { clear ? 0.12 : 0.5, dark ? (clear ? 0.11 : 0.125) : (clear ? 0.425 : 0.52), dark || !clear ? 1 : 1.09 };
++    const CGFloat plate[3] = { 0.6, dark ? 0.125 : 0.7, dark ? 0.75 : 0.54 };
++    GLfloat look[3], tint[4] = {0};
++    for (int i = 0; i < 3; i++)
++        look[i] = clear ? control[i] : control[i] + (plate[i] - control[i]) * big;
++    CGColorRef color = (CGColorRef) [glass valueForKey: @"inputTintColor"];
++    if (color != NULL && CGColorGetNumberOfComponents(color) == 4)
++        for (int i = 0; i < 4; i++)
++            tint[i] = CGColorGetComponents(color)[i];
++    glUniform4f(glGetUniformLocation(program, "capture"), capture.origin.x, capture.origin.y, width, height);
++    glUniform4f(glGetUniformLocation(program, "shape"), CGRectGetMidX(shape), CGRectGetMidY(shape),
++                shape.size.width / 2, shape.size.height / 2);
++    glUniform3f(glGetUniformLocation(program, "look"), look[0], look[1], look[2]);
++    glUniform4fv(glGetUniformLocation(program, "tint"), 1, tint);
++    glUniform1f(glGetUniformLocation(program, "radius"), fmax(radius, 0) * scale);
++    glUniform1f(glGetUniformLocation(program, "scale"), scale);
++    glUniform1f(glGetUniformLocation(program, "dark"), dark);
++    glUniform1f(glGetUniformLocation(program, "large"), large);
++    glUniform1f(glGetUniformLocation(program, "opacity"), opacity);
++    glUniform1f(glGetUniformLocation(program, "up"), projection[5] < 0 ? -1 : 1);
++    drawBackdropQuad(CGRectMake(2 * (target.origin.x - viewport[0]) / viewport[2] - 1,
++                                2 * (target.origin.y - viewport[1]) / viewport[3] - 1,
++                                2 * target.size.width / viewport[2], 2 * target.size.height / viewport[3]),
++                     CGRectMake(0, 0, 1, 1));
++    for (int i = 2; i > 0; i--) {
++        glActiveTexture(GL_TEXTURE0 + i);
++        glBindTexture(GL_TEXTURE_2D, 0);
++    }
++    glActiveTexture(GL_TEXTURE0);
++    drawn = YES;
++
++restore:
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
++    glUseProgram(previousProgram);
++    glBindTexture(GL_TEXTURE_2D, previousTexture);
++    glActiveTexture(previousUnit);
++    glPopClientAttrib();
++    glPopAttrib();
++    glDeleteFramebuffers(1, &framebuffer);
++    glDeleteTextures(5, textures);
++    return drawn;
++}
++
+ // The depth of a sublayer as used for ordering siblings. A NaN counts as 0, the default
+ // zPosition, so every layer has a comparable depth.
+ static CGFloat siblingDepth(CALayer *child, CFTimeInterval currentTime) {
+@@ -2802,8 +3074,17 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+ 
+     if (!isTransformLayer) {
+         if ([layer isKindOfClass: [CABackdropLayer class]])
+-            [self _blurBackdropOfLayer: layer bounds: bounds opacity: opacity clip: clip
+-                                matrix: localMatrix frame: frame];
++        {
++            CAFilter *glass = glassFilter(layer);
++            if (glass == nil)
++                [self _blurBackdropOfLayer: layer bounds: bounds opacity: opacity clip: clip
++                                    matrix: localMatrix frame: frame];
++            else if (![self _drawGlass: glass bounds: bounds opacity: opacity clip: clip matrix: localMatrix frame: frame])
++                // Nothing to look through here (a group drawn on its own, a turned layer): a plate keeps the content legible.
++                [self _drawBackgroundOfLayer: layer color: (CGColorRef) [glass valueForKey: @"inputPlateColor"]
++                                cornerRadius: [[glass valueForKey: @"inputCornerRadius"] doubleValue]
++                                      bounds: bounds opacity: opacity matrix: localMatrix frame: frame];
++        }
+         CGColorRef background = interpolateColorInLayerKey(
+                 layer, @"backgroundColor", hasAnims, layer.backgroundColor, currentTime);
+         if (background != NULL)
 diff --git a/QuartzCore/CASpringAnimation.m b/QuartzCore/CASpringAnimation.m
 index 8ca7197e395d2361d742f1b92a327e487eac1114..894493c438c41dedb2babfa181875bcf2f9178ce 100644
 --- a/QuartzCore/CASpringAnimation.m
@@ -14930,6 +16042,19 @@ index 0ac9d91950df79399c2854a5397148004febbfca..d96fc0f70cf181ef6fef543a3e374759
  
  - (BOOL) canDrawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts;
  - (void) drawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts;
+diff --git a/QuartzCore/include/QuartzCore/CARenderer.h b/QuartzCore/include/QuartzCore/CARenderer.h
+index 530cd6ae475284b2058ea5b14b02a96b9c9c0a3c..2b4be2232035c49d2467f7e99281d39a21ca7844 100644
+--- a/QuartzCore/include/QuartzCore/CARenderer.h
++++ b/QuartzCore/include/QuartzCore/CARenderer.h
+@@ -21,6 +21,8 @@ CA_EXPORT NSString *const kCARendererMetalCommandQueue;
+         BOOL _roundedClipUnavailable;
+         unsigned int _backdropBlurProgram;
+         BOOL _backdropBlurUnavailable;
++        unsigned int _glassProgram;
++        BOOL _glassUnavailable;
+         int _backdropDestination;
+         BOOL _compositesOnly;
+     NS_EXTRA_IVARS_END(CARenderer)
 diff --git a/tests/appkit-appearance-frame-view.m b/tests/appkit-appearance-frame-view.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..7c90bf455aab7f295004150dd257e9139afc311f
@@ -15174,7 +16299,7 @@ index 3bd348251fe6877639f0f096e63fa0aa254a6cb8..7b888ba011ca202f95f41c4c36d97ea2
  wait $pid
  status=$?
 diff --git a/tests/appkit-control-acts-as-command.m b/tests/appkit-control-acts-as-command.m
-index 043c071df0eb200247d9fdcc7f04d34226de118c..151443780ea68adb3ae2e38c057484affbbf4d31 100644
+index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693ff869c63c 100644
 --- a/tests/appkit-control-acts-as-command.m
 +++ b/tests/appkit-control-acts-as-command.m
 @@ -1,11 +1,14 @@
@@ -15190,7 +16315,7 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..151443780ea68adb3ae2e38c057484af
 +// chords arrive as Command chords, Control+Y as Command+Shift+Z (redo), Control+Left as Option+Left (a word). A Control chord
 +// that the menu has itself stays, and so does Control+H when Command+H hides the program. In a program without Command+V, such as
 +// a game, Control stays Control. ControlKeyActsAsCommand (a boolean of org.darlinghq.AppKit) decides instead when it is set.
-+// Run with "paste" for a program with such a menu, "ctrl" to set the preference to true, "off" for the menu and false, and
++// Run with "paste" for a program with such a menu, "late" for one that gives its items their keys only when the menu opens, "ctrl" to set the preference to true, "off" for the menu and false, and
 +// without an argument for a program without a menu. Prints READY, then "KEY <key> <modifiers>" for each key down of the window
 +// "control-acts-as-command". A driver (tests/appkit-control-acts-as-command-wayland.sh, -x11.sh) types Ctrl+C, V, A, Y, H, G,
 +// Left and Ctrl+Alt+F, which is Command+Option+F where the menu has that; the program ends after 12 seconds and checks them.
@@ -15210,13 +16335,13 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..151443780ea68adb3ae2e38c057484af
      [keys addObject: line];
      printf("KEY %s\n", [line UTF8String]);
      fflush(stdout);
-@@ -30,14 +35,27 @@ static NSMutableArray *keys;
+@@ -30,14 +35,33 @@ static NSMutableArray *keys;
  
  int main(int argc, char **argv) {
      @autoreleasepool {
 -        BOOL ctrlMode = argc > 1 && strcmp(argv[1], "ctrl") == 0;
 +        const char *mode = argc > 1 ? argv[1] : "";
-+        BOOL ctrlMode = strcmp(mode, "ctrl") == 0, offMode = strcmp(mode, "off") == 0, pasteMode = strcmp(mode, "paste") == 0;
++        BOOL ctrlMode = strcmp(mode, "ctrl") == 0, offMode = strcmp(mode, "off") == 0, pasteMode = strcmp(mode, "paste") == 0, lateMode = strcmp(mode, "late") == 0;
          // The preference lives in the user's defaults, so the plain mode clears what an earlier run left.
 -        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), ctrlMode ? kCFBooleanTrue : NULL,
 +        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), ctrlMode ? kCFBooleanTrue : offMode ? kCFBooleanFalse : NULL,
@@ -15237,10 +16362,16 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..151443780ea68adb3ae2e38c057484af
 +            [[menu addItemWithTitle: @"Edit" action: NULL keyEquivalent: @""] setSubmenu: edit];
 +            [app setMainMenu: menu];
 +        }
++        if (lateMode) {
++            NSMenu *menu = [[[NSMenu alloc] initWithTitle: @""] autorelease], *edit = [[[NSMenu alloc] initWithTitle: @"Edit"] autorelease];
++            [edit addItemWithTitle: @"" action: @selector(paste:) keyEquivalent: @""];
++            [[menu addItemWithTitle: @"Edit" action: NULL keyEquivalent: @""] setSubmenu: edit];
++            [app setMainMenu: menu];
++        }
          NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 300, 200)
                                                         styleMask: NSWindowStyleMaskTitled
                                                           backing: NSBackingStoreBuffered
-@@ -59,9 +77,11 @@ int main(int argc, char **argv) {
+@@ -59,9 +83,11 @@ int main(int argc, char **argv) {
              if (event != nil)
                  [app sendEvent: event];
          }
@@ -15248,21 +16379,39 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..151443780ea68adb3ae2e38c057484af
 +        // What the driver typed, in this order
          int failures = 0;
 -        NSArray *expected = ctrlMode ? @[@"c 0 1", @"v 0 1", @"a 1 0"] : @[@"c 1 0", @"v 1 0", @"a 1 0"];
-+        NSArray *expected = ctrlMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h @", @"g @", @"Left ~", @"f ^~"]
++        NSArray *expected = ctrlMode || lateMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h @", @"g @", @"Left ~", @"f ^~"]
 +                          : pasteMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h ^", @"g ^", @"Left ~", @"f ~@"]
 +                                      : @[@"c ^", @"v ^", @"a ^", @"y ^", @"h ^", @"g ^", @"Left ^", @"f ^~"];
          if (![keys isEqualToArray: expected]) {
              printf("FAIL: got %s, expected %s\n", [[keys description] UTF8String], [[expected description] UTF8String]);
              failures++;
-@@ -69,7 +89,7 @@ int main(int argc, char **argv) {
+@@ -69,7 +95,7 @@ int main(int argc, char **argv) {
          CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), NULL, CFSTR("org.darlinghq.AppKit"));
          CFPreferencesAppSynchronize(CFSTR("org.darlinghq.AppKit"));
          if (failures == 0)
 -            printf("PASS: control %s\n", ctrlMode ? "acts as command" : "stays control");
-+            printf("PASS: control %s\n", ctrlMode || pasteMode ? "acts as command" : "stays control");
++            printf("PASS: control %s\n", ctrlMode || pasteMode || lateMode ? "acts as command" : "stays control");
          return failures != 0;
      }
  }
+diff --git a/tests/appkit-file-uri-list.m b/tests/appkit-file-uri-list.m
+index bfb662e7ff91a7d1632110915a76f17a489b487f..a91387f2b2554cab2cd1bbd14da69a0fe57e74d1 100644
+--- a/tests/appkit-file-uri-list.m
++++ b/tests/appkit-file-uri-list.m
+@@ -47,6 +47,13 @@ int main(void) {
+         }
+ 
+         expect(DarlingURIListFromFilenames(@[@"/tmp/guest-only"]) == nil, "guest-only path refused");
++        // The guest's /home is the host's, so files there have one name.
++        expect([DarlingFilenamesFromURIList(bytes(@"file:///home/me/a%20b\r\n")) isEqual: @[@"/home/me/a b"]], "a file in /home keeps its name");
++        expect([DarlingURIListFromFilenames(@[@"/home/me/a b"]) isEqual: bytes(@"file:///home/me/a%20b\r\n")], "and is offered by it");
++        // ~/LinuxHome is a link to the host's home directory.
++        NSString *linked = [NSHomeDirectory() stringByAppendingPathComponent: @"LinuxHome/not there yet"];
++        NSString *offered = [[[NSString alloc] initWithData: DarlingURIListFromFilenames(@[linked]) ?: [NSData data] encoding: NSUTF8StringEncoding] autorelease];
++        expect([offered hasPrefix: @"file:///home/"] && [offered hasSuffix: @"/not%20there%20yet\r\n"], "a file reached through a link of the guest");
+         expect(DarlingURIListFromFilenames(@[@"/Volumes/SystemRoot/tmp/ok", @"/tmp/guest-only"]) == nil,
+                "a mixed export is all or nothing");
+         expect(DarlingURIListFromFilenames(@[@"/Volumes/SystemRooted/tmp/no"]) == nil, "host boundary is exact");
 diff --git a/tests/appkit-font-descriptor-text-transform.m b/tests/appkit-font-descriptor-text-transform.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..fe3e7acc7b81204baee53877d0ee610f8e787f28
@@ -15352,6 +16501,77 @@ index 0000000000000000000000000000000000000000..41c899e53f5f16cdfa8121f302ac6130
 +    }
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
++}
+diff --git a/tests/appkit-glass-effect-look.m b/tests/appkit-glass-effect-look.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..cde46326873f2fbed8681ae83919fe2d811afb0c
+--- /dev/null
++++ b/tests/appkit-glass-effect-look.m
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: MIT
++// CFLAGS: -framework AppKit -framework QuartzCore
++// Glass shows what is behind it: frosted and toned in the middle, bent at the rim, untouched outside its shape. Prints PASS or
++// FAIL lines. With "hold" it stays open for a picture, with a
++// further argument on a page that has no layer itself.
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++#include <stdio.h>
++#include <string.h>
++static int bad;
++#define CHECK(ok, what) do { BOOL r_ = (ok); printf("%s: %s\n", r_ ? "PASS" : "FAIL", what); bad += !r_; } while (0)
++@interface Page : NSView
++@end
++@implementation Page
++- (BOOL) isFlipped { return YES; }
++- (void) drawRect: (NSRect) r {
++    NSRect b = [self bounds]; CGFloat w = b.size.width / 4;
++    NSColor *colors[] = { [NSColor whiteColor], [NSColor blackColor], [NSColor redColor], [NSColor blueColor] };
++    for (int i = 0; i < 4; i++) { [colors[i] setFill]; NSRectFill(NSMakeRect(i * w, 0, w, b.size.height)); }
++    for (int y = 0; y < b.size.height; y += 22)
++        [@"The quick brown fox jumps over the lazy dog, and then once more, and again until the line is full." drawAtPoint: NSMakePoint(6, y)
++            withAttributes: @{ NSForegroundColorAttributeName: [NSColor grayColor], NSFontAttributeName: [NSFont systemFontOfSize: 14] }];
++}
++@end
++static NSGlassEffectView *glass(NSView *page, NSRect f, CGFloat radius, NSString *label, NSString *look, NSColor *tint, NSGlassEffectViewStyle style) {
++    NSGlassEffectView *g = [[NSGlassEffectView alloc] initWithFrame: f];
++    g.cornerRadius = radius; g.tintColor = tint; g.style = style;
++    g.appearance = [NSAppearance appearanceNamed: look];
++    NSTextField *t = [NSTextField labelWithString: label];
++    t.alignment = NSTextAlignmentCenter;
++    t.font = [NSFont systemFontOfSize: 15 weight: NSFontWeightMedium];
++    NSView *c = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, f.size.width, f.size.height)];
++    t.frame = NSMakeRect(0, f.size.height / 2 - 11, f.size.width, 22);
++    [c addSubview: t];
++    g.contentView = c;
++    [page addSubview: g];
++    return g;
++}
++int main(int argc, char **argv) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++        NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(20, 20, 800, 500) styleMask: NSWindowStyleMaskTitled backing: NSBackingStoreBuffered defer: NO];
++        Page *page = [[Page alloc] initWithFrame: NSMakeRect(0, 0, 800, 500)];
++        if (argc < 3) [page setWantsLayer: YES];
++        [w setContentView: page];
++        NSString *light = NSAppearanceNameAqua, *dark = NSAppearanceNameDarkAqua;
++        glass(page, NSMakeRect(60, 20, 48, 48), 24, @"+", light, nil, 0);
++        glass(page, NSMakeRect(120, 20, 260, 48), 24, @"Light capsule", light, nil, 0);
++        glass(page, NSMakeRect(420, 20, 260, 48), 24, @"Dark capsule", dark, nil, 0);
++        glass(page, NSMakeRect(60, 90, 260, 48), 24, @"Clear", light, nil, NSGlassEffectViewStyleClear);
++        glass(page, NSMakeRect(420, 90, 260, 48), 24, @"Tinted", dark, [NSColor systemGreenColor], 0);
++        glass(page, NSMakeRect(40, 170, 340, 300), 34, @"Large, light", light, nil, 0);
++        glass(page, NSMakeRect(420, 170, 340, 300), 34, @"Large, dark", dark, nil, 0);
++        [w makeKeyAndOrderFront: nil];
++        [NSApp finishLaunching];
++        for (NSView *v in page.subviews)
++            if (![[v layer] isKindOfClass: NSClassFromString(@"CABackdropLayer")]) bad++;
++        CHECK(bad == 0, "glass views have a layer that sees what is behind it");
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: argc > 1 && !strcmp(argv[1], "hold") ? 12 : 1]];
++        NSArray *filters = [[[page.subviews firstObject] layer] backgroundFilters];
++        CHECK([filters count] == 1 && [[[filters firstObject] valueForKey: @"inputCornerRadius"] doubleValue] == 24, "and a filter with its corners");
++    }
++    return bad;
 +}
 diff --git a/tests/appkit-grid-view-layout.m b/tests/appkit-grid-view-layout.m
 new file mode 100644
@@ -15861,6 +17081,35 @@ index 72cd31503c90ba1e638adf8e73772905b6cd1026..1086a31f697ef004a8d50ffd3f159aca
      }
      CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), NULL, CFSTR("org.darlinghq.AppKit"));
      if (failures)
+diff --git a/tests/appkit-menuitem-separator-title.m b/tests/appkit-menuitem-separator-title.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..705f151fac113aeb19676dbefd6bd6c8b1e4a196
+--- /dev/null
++++ b/tests/appkit-menuitem-separator-title.m
+@@ -0,0 +1,23 @@
++// SPDX-License-Identifier: MIT
++// CFLAGS: -framework AppKit
++// A separator stays one when a title is set on it (Qt sets "" on every item), also for a subclass and in a copy.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++@interface Item : NSMenuItem @end
++@implementation Item @end
++static int bad;
++static void expect(BOOL ok, const char *what) { printf("%s: %s\n", ok ? "PASS" : "FAIL", what); bad += !ok; }
++int main(void) {
++    @autoreleasepool {
++        NSMenuItem *item = [Item separatorItem];
++        expect([item isKindOfClass: [Item class]] && [item isSeparatorItem], "a subclass makes a separator of its own class");
++        [item setTitle: @""];
++        expect([item isSeparatorItem], "with an empty title");
++        expect([[[item copy] autorelease] isSeparatorItem], "in a copy");
++        [item setTitle: @"x"];
++        expect([item isSeparatorItem], "with a title");
++        NSMenuItem *plain = [[[NSMenuItem alloc] initWithTitle: @"" action: NULL keyEquivalent: @""] autorelease];
++        expect(![plain isSeparatorItem], "an item with an empty title is none");
++    }
++    return bad;
++}
 diff --git a/tests/appkit-menuitem-user-key-equivalent.m b/tests/appkit-menuitem-user-key-equivalent.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..3fbaefcba4777edc6939ece26432f30d656882cb
@@ -15914,6 +17163,61 @@ index 0000000000000000000000000000000000000000..3fbaefcba4777edc6939ece26432f30d
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-pasteboard-own-then-host-x11.sh b/tests/appkit-pasteboard-own-then-host-x11.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..b74e31a8ec6dfdf497e6b19391670adb6f033e7a
+--- /dev/null
++++ b/tests/appkit-pasteboard-own-then-host-x11.sh
+@@ -0,0 +1,8 @@
++#!/bin/bash
++# <runner...> <binary>: see appkit-pasteboard-own-then-host.m. Needs DISPLAY and xclip.
++"$@" | while read -r line; do
++	echo "$line"
++	[ "$line" = COPIED ] && { echo "the host sees: $(timeout 5 xclip -selection clipboard -o)"; printf 'from the host' | xclip -selection clipboard -i >/dev/null 2>&1; }
++	[ "$line" = PASS ] && touch "/tmp/own-then-host.$$"
++done
++[ -e "/tmp/own-then-host.$$" ] && rm "/tmp/own-then-host.$$"
+diff --git a/tests/appkit-pasteboard-own-then-host.m b/tests/appkit-pasteboard-own-then-host.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae3e60a24225df1e31ae402b724ce3f01be792a5
+--- /dev/null
++++ b/tests/appkit-pasteboard-own-then-host.m
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: MIT
++// CFLAGS: -framework AppKit
++// A program that copied something itself pastes what another program of the desktop copies after that.
++// Run by appkit-pasteboard-own-then-host-x11.sh, which copies "from the host" once this prints COPIED.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp finishLaunching];
++        NSPasteboard *board = [NSPasteboard generalPasteboard];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 100) styleMask: NSWindowStyleMaskTitled backing: NSBackingStoreBuffered defer: NO];
++        [window makeKeyAndOrderFront: nil];
++        __block NSString *last = nil;
++        __block int ticks = 0;
++        [NSTimer scheduledTimerWithTimeInterval: 1 repeats: YES block: ^(NSTimer *timer) {
++            ticks++;
++            if (ticks == 2) {
++                [board clearContents];
++                [board setString: @"from the program" forType: NSPasteboardTypeString];
++            }
++            last = [board stringForType: NSPasteboardTypeString];
++            printf("%d: %ld %s\n", ticks, (long)[board changeCount], [last UTF8String]);
++            if (ticks == 4) puts("COPIED");
++            fflush(stdout);
++            BOOL ok = [last isEqual: @"from the host"];
++            if (ok || ticks == 12) {
++                puts(ok ? "PASS" : "FAIL");
++                exit(!ok);
++            }
++        }];
++        [NSApp run];
++    }
++}
 diff --git a/tests/appkit-pattern-color-empty-image.m b/tests/appkit-pattern-color-empty-image.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..384d9a14add8e2ae75b1431e370e02bb91fc9725
@@ -15944,6 +17248,27 @@ index 0000000000000000000000000000000000000000..384d9a14add8e2ae75b1431e370e02bb
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-portal-file-chooser-mapping.m b/tests/appkit-portal-file-chooser-mapping.m
+index dc97d15966bad1a164a4239c75c718714a474a5a..c598396f41dd5da48b7982b827a4a39e6590ae56 100644
+--- a/tests/appkit-portal-file-chooser-mapping.m
++++ b/tests/appkit-portal-file-chooser-mapping.m
+@@ -101,6 +101,7 @@ int main(void) {
+         CHECK([DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/home/x/") isEqual: @"/home/x"]);
+         CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/a/../b") == nil);
+         CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot") == nil);
++        CHECK([DarlingPortalHostPathForGuestPath(@"/home/x/") isEqual: @"/home/x"]);
+ 
+         // Save panel.
+         NSSavePanel *save = [NSSavePanel savePanel];
+@@ -254,7 +255,7 @@ int main(void) {
+ 
+         // Response URIs.
+         NSArray *paths = DarlingPortalPathsFromURIs(@[ @"file:///tmp/a%20b.txt", @"file:///home/x/%E6%97%A5" ]);
+-        CHECK([paths isEqual: (@[ @"/Volumes/SystemRoot/tmp/a b.txt", @"/Volumes/SystemRoot/home/x/日" ])]);
++        CHECK([paths isEqual: (@[ @"/Volumes/SystemRoot/tmp/a b.txt", @"/home/x/日" ])]);
+         CHECK(DarlingPortalPathsFromURIs(@[]) == nil);
+         CHECK(DarlingPortalPathsFromURIs(nil) == nil);
+         CHECK(DarlingPortalPathsFromURIs(@[ @"http://example.com/a" ]) == nil);
 diff --git a/tests/appkit-portal-file-chooser.m b/tests/appkit-portal-file-chooser.m
 index 876879b4e5ca3ffeb1ef72e3a81378af31a74366..c34be428fa76d739e91c145c18be5439f1e21b5e 100644
 --- a/tests/appkit-portal-file-chooser.m
@@ -16712,18 +18037,18 @@ index 0000000000000000000000000000000000000000..caf4803795709629a78cfcb3bc476f18
 +}
 diff --git a/tests/appkit-window-buttons-over-nested-layer.m b/tests/appkit-window-buttons-over-nested-layer.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..3fb593cd39261e8607c384cbd2c52c7e56ff303d
+index 0000000000000000000000000000000000000000..c783d0a8a85380f36d775fe6c03caec9dd2c8b78
 --- /dev/null
 +++ b/tests/appkit-window-buttons-over-nested-layer.m
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,60 @@
 +/*
 + Copyright (C) 2026 The Anyon contributors
 +
 + Licensed under the MIT license, the same as the rest of this project.
 +*/
-+// A window whose content fills the title bar area shows its close, miniaturize and zoom buttons over it, also when the content
++// A window whose content fills the title bar area shows the button for the main menu over it, also when the content
 +// is a plain view and only a view inside it has a layer (as in programs that draw their whole window with Metal). That layer has
-+// a native window of its own, so the buttons need layers to be above it. A button away from every layer needs none.
++// a native window of its own, so the button needs a layer to be above it. A button away from every layer needs none.
 +// Prints PASS or FAIL lines. Needs a display.
 +// CFLAGS: -framework AppKit -framework QuartzCore
 +#import <AppKit/AppKit.h>
@@ -16747,17 +18072,113 @@ index 0000000000000000000000000000000000000000..3fb593cd39261e8607c384cbd2c52c7e
 +    return window;
 +}
 +
++static NSView *menuButton(NSWindow *window) {
++    for (NSView *view in [[[window contentView] superview] subviews])
++        if ([NSStringFromClass([view class]) isEqual: @"NSHeaderMenuButton"])
++            return view;
++    return nil;
++}
++
 +int main(void) {
 +    @autoreleasepool {
 +        [NSApplication sharedApplication];
++        NSMenu *bar = [[NSMenu alloc] initWithTitle: @""];
++        for (NSString *title in @[ @"App", @"File" ]) {
++            NSMenu *menu = [[NSMenu alloc] initWithTitle: title];
++            [menu addItemWithTitle: @"Do something" action: @selector(doSomething:) keyEquivalent: @""];
++            [[bar addItemWithTitle: title action: NULL keyEquivalent: @""] setSubmenu: menu];
++        }
++        [NSApp setMainMenu: bar];
 +        NSWindow *covered = makeWindow(NSMakeRect(0, 0, 300, 200));
 +        CHECK([[covered contentView] layer] == nil, "the content view has no layer");
-+        CHECK([[covered standardWindowButton: NSWindowCloseButton] layer] != nil, "the close button over the layer has one");
-+        CHECK([[covered standardWindowButton: NSWindowZoomButton] layer] != nil, "the zoom button over the layer has one");
++        if (menuButton(covered) == nil) {
++            puts("SKIP: the menu is not in the windows here");
++            return 0;
++        }
++        CHECK([menuButton(covered) layer] != nil, "the menu button over the layer has one");
 +        NSWindow *apart = makeWindow(NSMakeRect(0, 0, 300, 100));
-+        CHECK([[apart standardWindowButton: NSWindowCloseButton] layer] == nil, "a button beside the layer has none");
++        CHECK([menuButton(apart) layer] == nil, "a button beside the layer has none");
 +    }
 +    return failures != 0;
++}
+diff --git a/tests/appkit-window-desktop-titlebar.m b/tests/appkit-window-desktop-titlebar.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..59cf50261b1c2d36ec9565d40662d461e4ffb734
+--- /dev/null
++++ b/tests/appkit-window-desktop-titlebar.m
+@@ -0,0 +1,73 @@
++// SPDX-License-Identifier: MIT
++// CFLAGS: -framework AppKit
++// The close, miniaturize and zoom buttons are the desktop's: a window that shows any of them has the desktop's title bar, also
++// when the application draws its own header under a transparent one, and then the main menu is behind a button in that header.
++// Only a window that shows none of them goes without.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++@interface NSWindow (Tested)
++- (BOOL) _hasInvisibleTitlebarForStyleMask: (NSUInteger) mask;
++- (BOOL) _hasHeaderMenuButton;
++- (BOOL) hasMainMenu;
++@end
++static int bad;
++#define CHECK(ok, what) do { BOOL r_ = (ok); printf("%s: %s\n", r_ ? "PASS" : "FAIL", what); bad += !r_; } while (0)
++static const NSUInteger all = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
++static NSWindow *make(NSUInteger mask, BOOL transparent) {
++    NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(50, 50, 400, 300) styleMask: mask backing: NSBackingStoreBuffered defer: NO];
++    [w setTitlebarAppearsTransparent: transparent];
++    return w;
++}
++static BOOL bare(NSWindow *w) { return [w _hasInvisibleTitlebarForStyleMask: [w styleMask]]; }
++static NSView *menuButton(NSWindow *w) {
++    for (NSView *v in [[[w contentView] superview] subviews])
++        if ([NSStringFromClass([v class]) isEqual: @"NSHeaderMenuButton"]) return v;
++    return nil;
++}
++static BOOL drawn(NSWindow *w) { return ![[w standardWindowButton: NSWindowCloseButton] isHiddenOrHasHiddenAncestor]; }
++static void spin(double s) {
++    NSDate *until = [NSDate dateWithTimeIntervalSinceNow: s];
++    while ([until timeIntervalSinceNow] > 0) {
++        NSEvent *e = [NSApp nextEventMatchingMask: NSUIntegerMax untilDate: until inMode: NSDefaultRunLoopMode dequeue: YES];
++        if (e) [NSApp sendEvent: e];
++    }
++}
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++        NSMenu *bar = [[NSMenu alloc] initWithTitle: @""];
++        for (NSString *t in @[ @"App", @"File", @"View" ]) {
++            NSMenuItem *item = [bar addItemWithTitle: t action: NULL keyEquivalent: @""];
++            NSMenu *menu = [[NSMenu alloc] initWithTitle: t];
++            [menu addItemWithTitle: @"Do something" action: @selector(doSomething:) keyEquivalent: @""];
++            [item setSubmenu: menu];
++        }
++        [NSApp setMainMenu: bar];
++        [NSApp finishLaunching];
++
++        NSWindow *w = make(all | NSWindowStyleMaskFullSizeContentView, YES);
++        [w makeKeyAndOrderFront: nil];
++        spin(1);
++        CHECK(!bare(w), "own header: the desktop's title bar");
++        CHECK(!drawn(w), "own header: no buttons drawn in the window");
++        CHECK([w _hasHeaderMenuButton] == (menuButton(w) != nil), "the button for the menu is there when it should be");
++        CHECK(![w hasMainMenu], "own header: no menu strip");
++        CHECK([[w contentView] frame].size.height == [w frame].size.height, "own header: the content is the whole frame");
++        if (menuButton(w) != nil) { // not where the desktop shows the menu itself
++            [w setContentView: [[[NSView alloc] init] autorelease]];
++            CHECK([[[[w contentView] superview] subviews] lastObject] == menuButton(w), "the menu button stays in front of a new content view");
++        }
++        for (NSWindowButton b = NSWindowCloseButton; b <= NSWindowZoomButton; b++) [[w standardWindowButton: b] setHidden: YES];
++        spin(0.3);
++        CHECK(bare(w) && menuButton(w) == nil, "all buttons hidden: no title bar and no menu button");
++        [[w standardWindowButton: NSWindowCloseButton] setHidden: NO];
++        spin(0.3);
++        CHECK(!bare(w), "one button shown again: the title bar is back");
++
++        CHECK(bare(make(NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView, YES)), "a splash screen without buttons has no title bar");
++        CHECK(!bare(make(all, NO)) && !bare(make(all | NSWindowStyleMaskFullSizeContentView, NO)), "ordinary windows have one");
++        CHECK(!bare(make(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView, YES)), "one that can only be closed has one");
++    }
++    return bad;
 +}
 diff --git a/tests/appkit-window-saved-frame-menu-strip.m b/tests/appkit-window-saved-frame-menu-strip.m
 new file mode 100644
@@ -16885,38 +18306,366 @@ index 0000000000000000000000000000000000000000..6719da2234204d5b95b2b87ef0e55c37
 +        return moves != 0;
 +    }
 +}
+diff --git a/tests/appkit-window-standard-buttons-wayland.sh b/tests/appkit-window-standard-buttons-wayland.sh
+deleted file mode 100755
+index 7abf0a1caf507cd6125cede982c59b21a4df5fbf..0000000000000000000000000000000000000000
+--- a/tests/appkit-window-standard-buttons-wayland.sh
++++ /dev/null
+@@ -1,73 +0,0 @@
+-#!/bin/bash
+-# SPDX-License-Identifier: MIT
+-# Copyright (C) 2026 Lubos Dolezel
+-#
+-# Runs tests/appkit-window-standard-buttons.m on a headless sway compositor, then clicks the close,
+-# miniaturize and zoom buttons of three windows with a virtual pointer where the program says they are
+-# (relative to the window, whose position comes from the compositor), and checks that each click did what
+-# the button is for. Usage:
+-#   appkit-window-standard-buttons-wayland.sh <command that runs "appkit-window-standard-buttons <seconds>">
+-# with DARLING_APPKIT_BACKEND=wayland and WAYLAND_DISPLAY in the command's environment. Needs swaymsg,
+-# python3, SWAYSOCK and WAYLAND_DISPLAY for the compositor, and VIRTUAL_POINTER, the path of a built
+-# tests/wayland-virtual-pointer.c. Windows must be floating (for_window [shell=".*"] floating enable).
+-# The program keeps its windows for <seconds> and then exits on its own; killing the launcher when the checks are
+-# done does not end it. Pass a short <seconds> (8 is enough), or run `darling shutdown` before the next GUI test, so
+-# that its windows are gone when the next test starts.
+-set -u
+-pointer=${VIRTUAL_POINTER:?path of the built wayland-virtual-pointer helper}
+-work=$(mktemp -d)
+-out=$work/out vpout=$work/pointer
+-mkfifo "$work/fifo"
+-"$pointer" < "$work/fifo" > "$vpout" 2>&1 &
+-vp=$!
+-exec 3> "$work/fifo"
+-"$@" > "$out" 2>&1 < /dev/null &
+-pid=$!
+-trap 'exec 3>&-; kill $pid $vp 2>/dev/null; rm -rf "$work"' EXIT
+-for _ in $(seq 50); do grep -q '^READY' "$vpout" && break; sleep 0.1; done
+-grep -q '^READY' "$vpout" || { echo "FAIL: no virtual pointer"; cat "$vpout"; exit 1; }
+-for _ in $(seq 300); do grep -q '^READY' "$out" && break; sleep 0.1; done
+-grep -q '^READY' "$out" || { echo "FAIL: the test never became ready"; cat "$out"; exit 1; }
+-sleep 1
+-
+-rect() { # print "x y" of the window with this title, in layout coordinates
+-    swaymsg -t get_tree | python3 -I -c '
+-import json, sys
+-def walk(n):
+-    if n.get("name") == sys.argv[1] and n.get("shell") == "xdg_shell":
+-        r = n["rect"]
+-        print(r["x"], r["y"])
+-        return True
+-    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+-walk(json.load(sys.stdin))' "$1"
+-}
+-
+-# A client cannot place its windows: spread them out so that none covers another.
+-for spec in "btn-close 20 100" "btn-mini 420 100" "btn-zoom 820 100" "btn-closable 20 500" \
+-            "btn-hidden 420 500" "btn-titled 820 500"; do
+-    set -- $spec
+-    swaymsg -q "[title=\"$1\"] move position $2 $3"
+-done
+-sleep 0.5
+-
+-status=0
+-grep -q '^READY 0$' "$out" || status=1
+-for spec in "btn-close close CLOSED" "btn-mini miniaturize MINIATURIZING" "btn-zoom zoom ZOOMED"; do
+-    set -- $spec
+-    name=$1 kind=$2 want=$3
+-    pos=$(rect "$name")
+-    [ -n "$pos" ] || { echo "FAIL: $name: no window"; status=1; continue; }
+-    set -- $pos; X=$1 Y=$2
+-    set -- $(grep "^BUTTON $name $kind " "$out")
+-    clicked=$(grep -c '^CLICKED' "$vpout")
+-    echo "$((X + $4 + $6 / 2)) $((Y + $5 + $7 / 2))" >&3
+-    for _ in $(seq 50); do [ "$(grep -c '^CLICKED' "$vpout")" -gt "$clicked" ] && break; sleep 0.1; done
+-    for _ in $(seq 30); do grep -q "^$want $name\$" "$out" && break; sleep 0.1; done
+-    if grep -q "^$want $name\$" "$out"; then echo "PASS: $name: the $kind button: $want"
+-    else echo "FAIL: $name: clicking the $kind button did nothing"; status=1; fi
+-done
+-kill $pid 2>/dev/null
+-wait $pid 2>/dev/null
+-grep '^PASS\|^FAIL' "$out"
+-[ $status = 0 ] || { echo "--- test output:"; cat "$out"; }
+-exit $status
+diff --git a/tests/appkit-window-standard-buttons-x11.sh b/tests/appkit-window-standard-buttons-x11.sh
+deleted file mode 100755
+index f5348502c233a3400d47a1e84b118868df5598dd..0000000000000000000000000000000000000000
+--- a/tests/appkit-window-standard-buttons-x11.sh
++++ /dev/null
+@@ -1,43 +0,0 @@
+-#!/bin/bash
+-# SPDX-License-Identifier: MIT
+-# Copyright (C) 2026 Lubos Dolezel
+-#
+-# Runs tests/appkit-window-standard-buttons.m on $DISPLAY (with a window manager), then clicks the close,
+-# miniaturize and zoom buttons of three windows with XTest (xdotool) where the program says they are, and
+-# checks that each click did what the button is for. Usage:
+-#   appkit-window-standard-buttons-x11.sh <command that runs "appkit-window-standard-buttons <seconds>">
+-# Needs xdotool.
+-# The program keeps its windows for <seconds> and then exits on its own; killing the launcher when the checks are
+-# done does not end it. Pass a short <seconds> (8 is enough), or run `darling shutdown` before the next GUI test, so
+-# that its windows are gone when the next test starts.
+-set -u
+-out=$(mktemp)
+-"$@" > "$out" 2>&1 < /dev/null &
+-pid=$!
+-trap 'kill $pid 2>/dev/null; rm -f "$out"' EXIT
+-
+-for _ in $(seq 300); do grep -q '^READY' "$out" && break; sleep 0.1; done
+-grep -q '^READY' "$out" || { echo "FAIL: the test never became ready"; cat "$out"; exit 1; }
+-sleep 1
+-
+-status=0
+-grep -q '^READY 0$' "$out" || status=1
+-for spec in "btn-close close CLOSED" "btn-mini miniaturize MINIATURIZING" "btn-zoom zoom ZOOMED"; do
+-    set -- $spec
+-    name=$1 kind=$2 want=$3
+-    id=$(xdotool search --name "^$name\$" | head -1)
+-    [ -n "$id" ] || { echo "FAIL: $name: no window"; status=1; continue; }
+-    eval "$(xdotool getwindowgeometry --shell "$id")"
+-    set -- $(grep "^BUTTON $name $kind " "$out")
+-    xdotool mousemove $((X + $4 + $6 / 2)) $((Y + $5 + $7 / 2))
+-    sleep 0.3
+-    xdotool click 1
+-    for _ in $(seq 30); do grep -q "^$want $name\$" "$out" && break; sleep 0.1; done
+-    if grep -q "^$want $name\$" "$out"; then echo "PASS: $name: the $kind button: $want"
+-    else echo "FAIL: $name: clicking the $kind button did nothing"; status=1; fi
+-done
+-kill $pid 2>/dev/null
+-wait $pid 2>/dev/null
+-grep '^PASS\|^FAIL' "$out"
+-[ $status = 0 ] || { echo "--- test output:"; cat "$out"; }
+-exit $status
 diff --git a/tests/appkit-window-standard-buttons.m b/tests/appkit-window-standard-buttons.m
-index bcf412974b9eb3240c7e111277dcef78c3546524..d2d88cc001f43a63ccd0240f05f1b233381335b9 100644
+deleted file mode 100644
+index bcf412974b9eb3240c7e111277dcef78c3546524..0000000000000000000000000000000000000000
 --- a/tests/appkit-window-standard-buttons.m
-+++ b/tests/appkit-window-standard-buttons.m
-@@ -13,7 +13,7 @@
- //     47 points from the left and 3 below the top, as on Mac OS X 10.14.4);
- //   - their target is the window; each is enabled when the style mask has the
- //     matching bit (closable, miniaturizable, resizable);
++++ /dev/null
+@@ -1,197 +0,0 @@
+-/*
+- Copyright (C) 2026 Lubos Dolezel
+-
+- Licensed under the MIT license, the same as the rest of this project.
+-*/
+-// A titled window whose content fills the title bar area and whose title bar
+-// is transparent (NSWindowStyleMaskFullSizeContentView and
+-// titlebarAppearsTransparent) shows no title bar, but still shows its close,
+-// miniaturize and zoom buttons over the content, unless they are hidden. With
+-// no window manager frame around such a window, AppKit shows them itself:
+-//   - -standardWindowButton: returns buttons in the window's frame view, in
+-//     front of the content view, at the top left (14 by 16 points, 7, 27 and
+-//     47 points from the left and 3 below the top, as on Mac OS X 10.14.4);
+-//   - their target is the window; each is enabled when the style mask has the
+-//     matching bit (closable, miniaturizable, resizable);
 -//   - they draw (a coloured disc), and a hidden one does not;
-+//   - they draw (a mark on a faint disc), and a hidden one does not;
- //   - clicking them closes, miniaturizes or zooms the window (checked by the
- //     -x11.sh and -wayland.sh harnesses, which click them for real).
- // A window that keeps the window manager's title bar does not show them
-@@ -148,7 +148,8 @@ static void checkButtons(NSWindow *window, NSUInteger mask, BOOL closeHidden) {
-         CHECK(hidden ? hit != button : hit == button, "%s %s: %s clicks", name, kinds[kind],
-               hidden ? "hidden, does not take" : "in front of the content, takes");
-         NSColor *c = pixel(frameView, centre);
+-//   - clicking them closes, miniaturizes or zooms the window (checked by the
+-//     -x11.sh and -wayland.sh harnesses, which click them for real).
+-// A window that keeps the window manager's title bar does not show them
+-// itself. Prints "PASS ..."/"FAIL ..." lines for the checks it can make,
+-// "BUTTON <window> <kind> <x> <y> <w> <h>" (from the window's top left,
+-// y downwards) for the harness, then READY, and reports what the clicks did
+-// as CLOSED, MINIATURIZING or ZOOMED lines. The argument is how long to run.
+-#import <AppKit/AppKit.h>
+-#include <stdio.h>
+-#include <stdlib.h>
+-
+-// One pixel per point on any display: -bitmapImageRepForCachingDisplayInRect: sizes the bitmap in backing pixels
+-// (twice the points with backing scale 2), and the checks below name pixels as points.
+-static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
+-    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
+-                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
+-                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
+-                                                bitsPerSample: 8
+-                                              samplesPerPixel: 4
+-                                                     hasAlpha: YES
+-                                                     isPlanar: NO
+-                                               colorSpaceName: NSDeviceRGBColorSpace
+-                                                  bytesPerRow: 0
+-                                                 bitsPerPixel: 0] autorelease];
+-}
+-
+-static int failures;
+-#define CHECK(cond, ...) do { if (cond) printf("PASS "); else { printf("FAIL "); failures++; } printf(__VA_ARGS__); printf("\n"); } while (0)
+-
+-@interface FillView : NSView
+-@end
+-
+-@implementation FillView
+-- (void) drawRect: (NSRect) rect {
+-    [[NSColor blueColor] setFill];
+-    NSRectFill([self bounds]);
+-}
+-@end
+-
+-@interface Watcher : NSObject <NSWindowDelegate>
+-@end
+-
+-@implementation Watcher
+-- (void) windowWillClose: (NSNotification *) note {
+-    printf("CLOSED %s\n", [[[note object] title] UTF8String]);
+-    fflush(stdout);
+-}
+-// The window system may not confirm miniaturization (a compositor with no
+-// minimized state never does), so this checks that the button asked for it.
+-- (void) windowWillMiniaturize: (NSNotification *) note {
+-    printf("MINIATURIZING %s\n", [[[note object] title] UTF8String]);
+-    fflush(stdout);
+-}
+-- (void) windowDidResize: (NSNotification *) note {
+-    NSWindow *window = [note object];
+-    if ([window frame].size.width > 600) {
+-        printf("ZOOMED %s\n", [[window title] UTF8String]);
+-        fflush(stdout);
+-    }
+-}
+-@end
+-
+-static void spin(NSTimeInterval seconds) {
+-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: seconds];
+-    while ([deadline timeIntervalSinceNow] > 0) {
+-        NSEvent *event = [NSApp nextEventMatchingMask: NSAnyEventMask
+-                                            untilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]
+-                                               inMode: NSDefaultRunLoopMode
+-                                              dequeue: YES];
+-        if (event != nil)
+-            [NSApp sendEvent: event];
+-    }
+-}
+-
+-static const NSUInteger standard = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+-                                   NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+-
+-static NSWindow *makeWindow(NSString *title, NSUInteger mask, NSRect frame, Watcher *watcher) {
+-    NSWindow *window = [[NSWindow alloc] initWithContentRect: frame
+-                                                   styleMask: mask
+-                                                     backing: NSBackingStoreBuffered
+-                                                       defer: NO];
+-    [window setTitle: title];
+-    [window setReleasedWhenClosed: NO];
+-    [window setDelegate: watcher];
+-    [window setContentView: [[FillView alloc] initWithFrame: NSMakeRect(0, 0, frame.size.width, frame.size.height)]];
+-    if (mask & NSWindowStyleMaskFullSizeContentView) {
+-        [window setTitlebarAppearsTransparent: YES];
+-        [window setTitleVisibility: NSWindowTitleHidden];
+-    }
+-    return window;
+-}
+-
+-static NSColor *pixel(NSView *view, NSPoint point) {
+-    NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([view bounds]);
+-    [view cacheDisplayInRect: [view bounds] toBitmapImageRep: rep];
+-    NSPoint p = [view convertPoint: point fromView: nil];
+-    // bitmap rows go downwards
+-    NSInteger y = (NSInteger) (NSHeight([view bounds]) - p.y);
+-    if (p.x < 0 || p.x >= [rep pixelsWide] || y < 0 || y >= [rep pixelsHigh])
+-        return [NSColor blackColor];
+-    return [[rep colorAtX: (NSInteger) p.x y: y] colorUsingColorSpace: [NSColorSpace deviceRGBColorSpace]];
+-}
+-
+-static void checkButtons(NSWindow *window, NSUInteger mask, BOOL closeHidden) {
+-    const char *name = [[window title] UTF8String];
+-    NSView *frameView = [[window contentView] superview];
+-    static const char *kinds[] = {"close", "miniaturize", "zoom"};
+-    static const NSUInteger enabling[] = {NSWindowStyleMaskClosable, NSWindowStyleMaskMiniaturizable,
+-                                          NSWindowStyleMaskResizable};
+-    static const char *actions[] = {"performClose:", "miniaturize:", "zoom:"};
+-    NSRect frame = [window frame];
+-
+-    for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++) {
+-        NSButton *button = [window standardWindowButton: kind];
+-        CHECK(button != nil, "%s %s: has the button", name, kinds[kind]);
+-        if (button == nil)
+-            continue;
+-        NSRect r = [button convertRect: [button bounds] toView: nil];
+-        CHECK([button superview] == frameView, "%s %s: in the frame view", name, kinds[kind]);
+-        CHECK(NSEqualRects(r, NSMakeRect(7 + 20 * kind, NSHeight(frame) - 19, 14, 16)),
+-              "%s %s: at %g,%g %gx%g in the window", name, kinds[kind], r.origin.x, r.origin.y, r.size.width,
+-              r.size.height);
+-        CHECK([button target] == window, "%s %s: targets the window", name, kinds[kind]);
+-        CHECK([button action] != NULL && !strcmp(sel_getName([button action]), actions[kind]), "%s %s: action %s",
+-              name, kinds[kind], [button action] ? sel_getName([button action]) : "NULL");
+-        CHECK([button isEnabled] == ((mask & enabling[kind]) != 0), "%s %s: enabled %d", name, kinds[kind],
+-              [button isEnabled]);
+-        NSPoint centre = NSMakePoint(NSMidX(r), NSMidY(r));
+-        BOOL hidden = kind == NSWindowCloseButton && closeHidden;
+-        NSView *hit = [frameView hitTest: [frameView convertPoint: centre fromView: nil]];
+-        CHECK(hidden ? hit != button : hit == button, "%s %s: %s clicks", name, kinds[kind],
+-              hidden ? "hidden, does not take" : "in front of the content, takes");
+-        NSColor *c = pixel(frameView, centre);
 -        BOOL blue = [c blueComponent] > 0.8 && [c redComponent] < 0.2 && [c greenComponent] < 0.2;
-+        // the disc only tints the content
-+        BOOL blue = [c blueComponent] > 0.99 && [c redComponent] < 0.01 && [c greenComponent] < 0.01;
-         CHECK(hidden ? blue : !blue, "%s %s: %s (pixel %.2f %.2f %.2f)", name, kinds[kind],
-               hidden ? "not drawn" : "drawn over the content", [c redComponent], [c greenComponent],
-               [c blueComponent]);
-@@ -185,7 +186,7 @@ int main(int argc, char **argv) {
-         [close setContentView: [[FillView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200)]];
-         checkButtons(close, fullSize, NO);
-         for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++)
+-        CHECK(hidden ? blue : !blue, "%s %s: %s (pixel %.2f %.2f %.2f)", name, kinds[kind],
+-              hidden ? "not drawn" : "drawn over the content", [c redComponent], [c greenComponent],
+-              [c blueComponent]);
+-        printf("BUTTON %s %s %d %d %d %d\n", name, kinds[kind], (int) r.origin.x,
+-               (int) (NSHeight(frame) - NSMaxY(r)), (int) r.size.width, (int) r.size.height);
+-    }
+-}
+-
+-int main(int argc, char **argv) {
+-    @autoreleasepool {
+-        double seconds = argc > 1 ? atof(argv[1]) : 30;
+-        [NSApplication sharedApplication];
+-        Watcher *watcher = [Watcher new];
+-        NSUInteger fullSize = standard | NSWindowStyleMaskFullSizeContentView;
+-        NSUInteger closableOnly = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView;
+-
+-        NSWindow *close = makeWindow(@"btn-close", fullSize, NSMakeRect(40, 600, 300, 200), watcher);
+-        NSWindow *mini = makeWindow(@"btn-mini", fullSize, NSMakeRect(400, 600, 300, 200), watcher);
+-        NSWindow *zoom = makeWindow(@"btn-zoom", fullSize, NSMakeRect(760, 600, 300, 200), watcher);
+-        NSWindow *partial = makeWindow(@"btn-closable", closableOnly, NSMakeRect(40, 250, 300, 200), watcher);
+-        NSWindow *hidden = makeWindow(@"btn-hidden", fullSize, NSMakeRect(400, 250, 300, 200), watcher);
+-        [[hidden standardWindowButton: NSWindowCloseButton] setHidden: YES];
+-        NSWindow *titled = makeWindow(@"btn-titled", standard, NSMakeRect(760, 250, 300, 200), watcher);
+-        for (NSWindow *window in @[close, mini, zoom, partial, hidden, titled])
+-            [window orderFront: nil];
+-        spin(1);
+-
+-        checkButtons(close, fullSize, NO);
+-        checkButtons(mini, fullSize, NO);
+-        checkButtons(zoom, fullSize, NO);
+-        checkButtons(partial, closableOnly, NO);
+-        checkButtons(hidden, fullSize, YES);
+-        // A content view set later goes behind the buttons too.
+-        [close setContentView: [[FillView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200)]];
+-        checkButtons(close, fullSize, NO);
+-        for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++)
 -            CHECK([[titled standardWindowButton: kind] superview] == nil,
-+            CHECK([[titled standardWindowButton: kind] isHiddenOrHasHiddenAncestor],
-                   "btn-titled: button %d left to the window manager's title bar", (int) kind);
- 
-         printf("READY %d\n", failures);
+-                  "btn-titled: button %d left to the window manager's title bar", (int) kind);
+-
+-        printf("READY %d\n", failures);
+-        fflush(stdout);
+-        spin(seconds);
+-        printf("DONE\n");
+-    }
+-    return failures != 0;
+-}
+diff --git a/tests/appkit-window-transparent-titlebar-chrome.m b/tests/appkit-window-transparent-titlebar-chrome.m
+index aec97d0cd0348ae50e7eeccc15fd573bb8e5656b..07d4e5804eae3e96618b5ec38d72f7e3942466c0 100644
+--- a/tests/appkit-window-transparent-titlebar-chrome.m
++++ b/tests/appkit-window-transparent-titlebar-chrome.m
+@@ -1,8 +1,8 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// A window with a full-size content view and a transparent title bar has no title bar of its own to
+-// show, so the platform must not put a title bar around it either; a titled window, or one whose
+-// title bar is not transparent, keeps its frame. With the window shown the program prints, for each
++// A window with a full-size content view, a transparent title bar and no button it could show has no title bar of its own,
++// so the platform must not put a title bar around it either; a titled window, one whose title bar is not transparent, or one
++// with a button keeps its frame. With the window shown the program prints, for each
+ // window, whether its native frame is decorated; the X11 harness compares this with the window
+ // manager's view (see the comment at the end of main). Usage: tests prints "decorated: <title> yes|no".
+ #import <AppKit/AppKit.h>
+@@ -24,10 +24,10 @@ int main(int argc, char **argv)
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+         NSUInteger base = NSWindowStyleMaskTitled | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+-        NSWindow *a = make(@"chromeless", base | NSWindowStyleMaskFullSizeContentView, YES, 100);
++        NSWindow *a = make(@"chromeless", NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView, YES, 100);
+         NSWindow *b = make(@"plain", base, NO, 450);
+         NSWindow *c = make(@"fullsize-opaque-bar", base | NSWindowStyleMaskFullSizeContentView, NO, 800);
+-        NSWindow *d = make(@"late-transparent", base | NSWindowStyleMaskFullSizeContentView, NO, 1150);
++        NSWindow *d = make(@"late-transparent", NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView, NO, 1150);
+         [NSApp activateIgnoringOtherApps:YES];
+         NSDate *until = [NSDate dateWithTimeIntervalSinceNow:2];
+         while ([until timeIntervalSinceNow] > 0) {
 diff --git a/tests/appkit-workspace-launch-and-handlers.m b/tests/appkit-workspace-launch-and-handlers.m
 index 636ec06b2fdc29352a3a2369ca493c251bdc35ce..e1acae7d267e4f8ed259fdc9068bbc169785a17c 100644
 --- a/tests/appkit-workspace-launch-and-handlers.m
@@ -17953,3 +19702,138 @@ index 33e0e710ff63dc5f827857f9a9e49793f8bd64e2..ab43038c88e34c31c27da2a574389bf0
          glViewport(0, 0, 32, 32);
          glMatrixMode(GL_PROJECTION);
          glLoadIdentity();
+diff --git a/tests/quartzcore-renderer-glass.m b/tests/quartzcore-renderer-glass.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..1292120d3b2447883da402f5574be47b02cc8915
+--- /dev/null
++++ b/tests/quartzcore-renderer-glass.m
+@@ -0,0 +1,129 @@
++/*
++ * Copyright (C) 2026 The Anyon contributors
++ * Glass, as NSGlassEffectView asks the renderer for it.
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++// CFLAGS: -framework QuartzCore -framework OpenGL
++#define GL_GLEXT_PROTOTYPES 1
++#define GL_SILENCE_DEPRECATION 1
++#import <Foundation/Foundation.h>
++#import <OpenGL/OpenGL.h>
++#import <OpenGL/gl.h>
++#import <OpenGL/glext.h>
++#import <QuartzCore/QuartzCore.h>
++
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++@interface CAFilter : NSObject
+++ (instancetype) filterWithType: (NSString *) type;
++- (void) setEnabled: (BOOL) enabled;
++@end
++
++enum {
++    Width = 240,
++    Height = 120
++};
++
++static uint8_t pixels[Width * Height * 4];
++
++static void expect(BOOL passed, const char *reason) {
++    if (!passed) {
++        fprintf(stderr, "FAIL: %s\n", reason);
++        exit(1);
++    }
++}
++
++static CALayer *colorLayer(CGRect frame, CGFloat red, CGFloat green, CGFloat blue) {
++    CALayer *layer = [CALayer layer];
++    layer.frame = frame;
++    CGColorRef color = CGColorCreateGenericRGB(red, green, blue, 1);
++    layer.backgroundColor = color;
++    CGColorRelease(color);
++    return layer;
++}
++
++static const uint8_t *pixel(int x, int y) {
++    return &pixels[4 * (y * Width + x)];
++}
++
++static void render(CARenderer *renderer) {
++    [CATransaction flush];
++    glViewport(0, 0, Width, Height);
++    glMatrixMode(GL_PROJECTION);
++    glLoadIdentity();
++    glOrtho(0, Width, 0, Height, -1, 1);
++    glMatrixMode(GL_MODELVIEW);
++    glLoadIdentity();
++    [renderer beginFrameAtTime: CACurrentMediaTime() timeStamp: NULL];
++    [renderer render];
++    [renderer endFrame];
++    glFinish();
++    glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++}
++
++int main(void) {
++    @autoreleasepool {
++        CGLPixelFormatAttribute attributes[] = {0};
++        CGLPixelFormatObj format = NULL;
++        CGLContextObj context = NULL;
++        GLint screenCount = 0;
++        expect(CGLChoosePixelFormat(attributes, &format, &screenCount) == kCGLNoError &&
++               format != NULL, "OpenGL pixel format");
++        expect(CGLCreateContext(format, NULL, &context) == kCGLNoError && context != NULL,
++               "OpenGL context");
++        CGLReleasePixelFormat(format);
++        expect(CGLSetCurrentContext(context) == kCGLNoError, "make OpenGL context current");
++
++        GLuint framebuffer, colorBuffer;
++        glGenFramebuffers(1, &framebuffer);
++        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
++        glGenRenderbuffers(1, &colorBuffer);
++        glBindRenderbuffer(GL_RENDERBUFFER, colorBuffer);
++        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, Width, Height);
++        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorBuffer);
++        expect(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE, "color buffer");
++
++        CALayer *root = [CALayer layer];
++        root.frame = CGRectMake(0, 0, Width, Height);
++        [root addSublayer: colorLayer(CGRectMake(0, 0, Width / 2, Height), 1, 0, 0)];
++        [root addSublayer: colorLayer(CGRectMake(Width / 2, 0, Width / 2, Height), 0, 0, 1)];
++
++        CALayer *glass = [NSClassFromString(@"CABackdropLayer") layer];
++        glass.frame = CGRectMake(40, 36, 160, 48);
++        CAFilter *filter = [NSClassFromString(@"CAFilter") filterWithType: @"_cocotronGlass"];
++        [filter setValue: @24 forKey: @"inputCornerRadius"];
++        [filter setValue: @YES forKey: @"inputDark"];
++        CGColorRef plate = CGColorCreateGenericRGB(0, 1, 0, 1);
++        [filter setValue: (id) plate forKey: @"inputPlateColor"];
++        glass.backgroundFilters = @[filter];
++        [root addSublayer: glass];
++
++        CARenderer *renderer = [CARenderer rendererWithCGLContext: context options: nil];
++        renderer.bounds = root.bounds;
++        renderer.layer = root;
++        render(renderer);
++        const uint8_t *seam = pixel(121, 60), *body = pixel(70, 60), *corner = pixel(42, 38);
++        printf("seam %u %u %u, body %u %u %u, corner %u %u %u\n", seam[0], seam[1], seam[2], body[0], body[1], body[2],
++               corner[0], corner[1], corner[2]);
++        expect(seam[0] > 40 && seam[2] > 40, "the colors behind mix inside the glass");
++        expect(body[0] > 150 && body[2] < 90 && body[1] < 90, "the glass takes the color behind it, not the plate's");
++        expect(corner[0] > 200 && corner[2] < 20, "outside the rounded corner the page is as it was");
++        expect(pixel(5, 5)[0] > 245 && pixel(5, 5)[2] < 10, "far from the glass nothing changes");
++
++        // The shader works along the axes of the drawable only.
++        glass.transform = CATransform3DMakeRotation(0.3, 0, 0, 1);
++        render(renderer);
++        expect(pixel(120, 60)[1] > 200, "a turned glass falls back to its plate");
++        CGColorRelease(plate);
++
++        renderer.layer = nil;
++        glDeleteFramebuffers(1, &framebuffer);
++        glDeleteRenderbuffers(1, &colorBuffer);
++        CGLSetCurrentContext(NULL);
++        CGLReleaseContext(context);
++        puts("PASS: glass frosts and tones what is behind it, inside its shape");
++    }
++    return 0;
++}
