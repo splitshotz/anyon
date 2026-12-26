@@ -160,6 +160,7 @@ void Backend::next()
         else if (!m_cancelled)
             emit failed(tr("%1 wasn't added").arg(m_current.fileName()),
                         end["error"].toString(tr("Installing stopped before it was done.")), end["details"].toString());
+        if (m_cancelled) ask({"tidy"}, tr("The unfinished files weren't removed"));
         next();
     };
     connect(p, &QProcess::readyReadStandardOutput, this, [this, p] {

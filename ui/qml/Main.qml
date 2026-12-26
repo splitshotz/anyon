@@ -134,7 +134,7 @@ ApplicationWindow {
                 if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(e.key)) { currentItem.opened(); e.accepted = true }
                 else if (e.key === Qt.Key_Menu || e.key === Qt.Key_F10 && e.modifiers & Qt.ShiftModifier) { menu.show(app, currentItem); e.accepted = true }
                 else if (e.key === Qt.Key_Delete) { removeSheet.ask(app); e.accepted = true }
-                else if (search.visible && e.text.trim() && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier))) { search.text += e.text; search.forceActiveFocus(); e.accepted = true }
+                else if (search.visible && e.text > " " && e.text !== "\x7f" && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier))) { search.text += e.text; search.forceActiveFocus(); e.accepted = true }
             }
             Text {
                 visible: grid.count === 0 && Backend.apps.filter

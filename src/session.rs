@@ -214,7 +214,7 @@ fn explain(name: &str, code: i32, windowed: bool, ran: Duration, log: &str) -> O
     let after = |mark: &str| log.lines().rev().find_map(|l| Some(l.split_once(mark)?.1.trim().to_owned()));
     let title = if windowed { format!("{name} closed unexpectedly") } else { format!("{name} didn't start") };
     let part = |p: &str| p.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_end_matches(".dylib").trim_start_matches('_').to_owned();
-    let missing = after("Library not loaded:").or_else(|| after("Symbol not found:")).map(|p| part(&p)).filter(|p| !p.is_empty());
+    let missing = after("Library not loaded:").or_else(|| after("Symbol not found:").map(|s| after("Expected in:").unwrap_or(s))).map(|p| part(&p)).filter(|p| !p.is_empty());
     let message = if let Some(m) = missing {
         format!("It needs a part of macOS that Anyon doesn't have yet ({m}).")
     } else if log.contains("unrecognized selector") {
@@ -245,6 +245,7 @@ mod tests {
         let (t, m) = e(134, true, LONG, "dyld: Library not loaded: @rpath/Foo.framework/Versions/A/Foo\n  Referenced from: x").unwrap();
         assert!(t.contains("closed unexpectedly") && m.contains("(Foo)"), "{t} {m}");
         assert!(e(134, false, LONG, "Symbol not found: _MTLNewThing").unwrap().1.contains("(MTLNewThing)"));
+        assert!(e(134, false, LONG, "Symbol not found: _$s4Body\n  Referenced from: /a/B\n  Expected in: /System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI\n").unwrap().1.contains("(SwiftUI)"));
         assert!(e(139, false, LONG, "").unwrap().1.contains("crashed"));
     }
     #[test]

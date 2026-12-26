@@ -132,7 +132,14 @@ impl Anyon {
     }
 
     fn app_dir(&self, id: &str) -> PathBuf { self.home.join("apps").join(id) }
-    pub fn prefix(&self, id: &str) -> PathBuf { self.home.join("prefixes").join(id) }
+    /// The app's own environment, named after its id. The engine keeps sockets inside, and Linux allows those paths 107 bytes, so
+    /// an id too long for that is shortened, with a checksum that keeps it unique.
+    pub fn prefix(&self, id: &str) -> PathBuf {
+        let full = self.home.join("prefixes").join(id);
+        if full.as_os_str().len() + "/var/run/shellspawn.sock".len() <= 107 { return full }
+        let start: String = id.chars().filter(char::is_ascii_alphanumeric).take(6).collect();
+        self.home.join("prefixes").join(format!("{start}-{:016x}", checksum(id)))
+    }
 
     pub fn list(&self) -> Result<Vec<App>> {
         let mut apps: Vec<App> = fs::read_dir(self.home.join("apps"))?.flatten()
@@ -251,6 +258,12 @@ impl Anyon {
         Ok(app)
     }
 
+    /// Clears what a cancelled install left behind, unless another is running (which does the same when it starts).
+    pub fn tidy(&self) -> Result<()> {
+        if let Some(_one) = Lock::try_new(&self.home.join("install.lock"))? { self.sweep() }
+        Ok(())
+    }
+
     /// Clears what an interrupted install left behind. Call it only while holding the install lock.
     fn sweep(&self) {
         for e in fs::read_dir(self.home.join("tmp")).into_iter().flatten().flatten() {
@@ -308,6 +321,9 @@ impl Anyon {
         Ok(c)
     }
 }
+
+/// FNV-1a: the same in every version, as it names files on disk.
+fn checksum(s: &str) -> u64 { s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)) }
 
 fn file_name(p: &Path) -> String { p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned() }
 
@@ -562,11 +578,18 @@ mod tests {
         assert_eq!(a.list().unwrap().len(), 1);
     }
     #[test]
+    fn long_ids_still_fit_the_engines_socket_paths() {
+        let a = Anyon { home: "/home/someone/.local/share/anyon".into(), menu: None, engine: None };
+        assert!(a.prefix("org.example.demo").ends_with("org.example.demo"));
+        let (x, y) = (a.prefix(&format!("com.{}.one", "x".repeat(90))), a.prefix(&format!("com.{}.two", "x".repeat(90))));
+        assert!(x != y && x.as_os_str().len() + 24 <= 107, "{x:?}");
+    }
+    #[test]
     fn leftovers_of_a_killed_install_are_cleared() {
-        let (t, a) = anyon();
+        let (_t, a) = anyon();
         let (dead, alive) = (a.home.join("tmp/4194999-1"), a.home.join("tmp/1-1"));
         for d in [&dead, &alive] { fs::create_dir(d).unwrap(); }
-        a.install(&bundle(&t.0, "org.example.demo", "demo")).unwrap();
+        a.tidy().unwrap();
         assert!(!dead.exists() && alive.exists());
     }
     #[test]

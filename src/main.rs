@@ -93,6 +93,11 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
             anyon.remove(&app, words.len() == 3)?;
             say(json!({"removed": app.id}), format!("Removed {}", app.name));
         }
+        // for the window, after it has cancelled an install
+        ["tidy"] => {
+            Anyon::open()?.tidy()?;
+            say(json!({"tidy": true}), String::new());
+        }
         ["menu"] => {
             Anyon::open()?.refresh_menu()?;
             say(json!({"menu": true}), String::new());

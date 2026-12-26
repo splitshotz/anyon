@@ -11,8 +11,7 @@ const SIZES: [u32; 5] = [512, 256, 128, 64, 32];
 fn stem(id: &str) -> String {
     let plain: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect();
     if plain == id { return format!("anyon-{id}") }
-    let sum = id.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    format!("anyon-{plain}-{sum:016x}")
+    format!("anyon-{plain}-{:016x}", crate::checksum(id))
 }
 
 /// One line of text for a .desktop value: names come from the app and must not add lines of their own.
