@@ -22,6 +22,97 @@ index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de344
 @@ -0,0 +1 @@
 +A
 \ No newline at end of file
+diff --git a/cmake/darling_framework.cmake b/cmake/darling_framework.cmake
+index f7a50b6c8d8f57338a1935d889f051079f94fcb8..3d25c3860b9c767201d235a2895127fc5b34acb3 100644
+--- a/cmake/darling_framework.cmake
++++ b/cmake/darling_framework.cmake
+@@ -7,10 +7,78 @@ include(InstallSymlink)
+ define_property(TARGET PROPERTY DYLIB_INSTALL_NAME BRIEF_DOCS "Stores the DYLIB_INSTALL_NAME of the framework's main binary"
+ 	FULL_DOCS "Used to make reexporting child frameworks less painful.")
+ 
++# The bundle identifiers of frameworks that have no Info.plist of their own. Programs find a framework with them
++# (CFBundleGetBundleWithIdentifier), OpenGL loaders above all, and use the result without a check. Every one listed is
++# the identifier crash reports of macOS name in their list of images; a framework that is not here has none.
++# Test: tests/framework-bundle-identifiers.m
++#
++# Adds such an Info.plist to FRAMEWORK_RESOURCES of the calling function.
++function(darling_framework_info_plist name)
++	set(identifiers
++		ApplicationServices com.apple.ApplicationServices
++		AudioToolbox com.apple.audio.toolbox.AudioToolbox
++		AudioUnit com.apple.audio.units.AudioUnit
++		AVFoundation com.apple.avfoundation
++		Carbon com.apple.Carbon
++		CFNetwork com.apple.CFNetwork
++		Cocoa com.apple.Cocoa
++		CoreAudio com.apple.audio.CoreAudio
++		CoreData com.apple.CoreData
++		CoreGraphics com.apple.CoreGraphics
++		CoreImage com.apple.CoreImage
++		CoreMedia com.apple.CoreMedia
++		CoreText com.apple.CoreText
++		CoreVideo com.apple.CoreVideo
++		DiskArbitration com.apple.DiskArbitration
++		HIServices com.apple.HIServices
++		HIToolbox com.apple.HIToolbox
++		ImageIO com.apple.ImageIO
++		IOKit com.apple.framework.IOKit
++		IOSurface com.apple.IOSurface
++		LaunchServices com.apple.LaunchServices
++		Metal com.apple.Metal
++		MetalKit com.apple.MetalKit
++		OpenAL com.apple.audio.OpenAL
++		OpenGL com.apple.opengl
++		QuartzCore com.apple.QuartzCore
++		Security com.apple.security
++		SkyLight com.apple.SkyLight
++		SystemConfiguration com.apple.SystemConfiguration
++		VideoToolbox com.apple.VideoToolbox
++	)
++	list(FIND identifiers "${name}" index)
++	if (index EQUAL -1 OR FRAMEWORK_IOSSUPPORT OR "Info.plist" IN_LIST FRAMEWORK_RESOURCES)
++		return()
++	endif()
++	math(EXPR index "${index} + 1")
++	list(GET identifiers ${index} identifier)
++	set(plist "${CMAKE_CURRENT_BINARY_DIR}/${name}-Info.plist")
++	file(CONFIGURE OUTPUT "${plist}" @ONLY CONTENT [[<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>CFBundleExecutable</key>
++	<string>@name@</string>
++	<key>CFBundleIdentifier</key>
++	<string>@identifier@</string>
++	<key>CFBundleName</key>
++	<string>@name@</string>
++	<key>CFBundlePackageType</key>
++	<string>FMWK</string>
++	<key>CFBundleVersion</key>
++	<string>1</string>
++</dict>
++</plist>
++]])
++	set(FRAMEWORK_RESOURCES ${FRAMEWORK_RESOURCES} Info.plist "${plist}" PARENT_SCOPE)
++endfunction()
++
+ function(add_framework name)
+ 	cmake_parse_arguments(FRAMEWORK "CURRENT_VERSION;FAT;PRIVATE;IOSSUPPORT;IOSSUPPORT_ALIAS;CIRCULAR;NO_INSTALL" "VERSION;LINK_FLAGS;PARENT;PARENT_VERSION;TARGET_NAME;PARENT_COMPONENT;PARENT_DIR"
+ 		"SOURCES;DEPENDENCIES;CIRCULAR_DEPENDENCIES;RESOURCES;UPWARD_DEPENDENCIES;OBJECTS;STRONG_DEPENDENCIES" ${ARGN})
+ 
++	darling_framework_info_plist(${name})
++
+ 	if (FRAMEWORK_NO_INSTALL)
+ 		set(EXCLUDE_FROM_ALL_ARG "EXCLUDE_FROM_ALL")
+ 	else()
+@@ -239,6 +307,7 @@ endfunction(darling_iossupport_swift_alias)
+ 
+ function(add_separated_framework name)
+ 	cmake_parse_arguments(FRAMEWORK "CURRENT_VERSION;PRIVATE;IOSSUPPORT;IOSSUPPORT_ALIAS" "VERSION;LINK_FLAGS" "SOURCES;ARCHS;DEPENDENCIES;CIRCULAR_DEPENDENCIES;UPWARD_DEPENDENCIES;OBJECTS;STRONG_DEPENDENCIES;RESOURCES" ${ARGN})
++	darling_framework_info_plist(${name})
+ 	if (FRAMEWORK_CURRENT_VERSION)
+ 		set(my_name "${name}")
+ 	else (FRAMEWORK_CURRENT_VERSION)
 diff --git a/src/CoreAudio/AudioToolbox/AUAudioUnit.m b/src/CoreAudio/AudioToolbox/AUAudioUnit.m
 index 5ea08ffa62f17d0186ea37ed281b026613f46fd6..f0978253a028701f7c8c30e41dcc10a8dee9b168 100644
 --- a/src/CoreAudio/AudioToolbox/AUAudioUnit.m
@@ -410,6 +501,27 @@ index 0000000000000000000000000000000000000000..3c4c153e0a2b8e870d46bca4f78ea778
 +@end
 +
 +#endif // __OBJC2__
+diff --git a/src/CoreAudio/AudioToolbox/AudioComponentManager.mm b/src/CoreAudio/AudioToolbox/AudioComponentManager.mm
+index fb4125216515fc906a3342189ef696956765ebe6..68ad2cd32ef506e49b37dca1768288f50ec9efd3 100644
+--- a/src/CoreAudio/AudioToolbox/AudioComponentManager.mm
++++ b/src/CoreAudio/AudioToolbox/AudioComponentManager.mm
+@@ -373,6 +373,8 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
+ 
+ 	m_componentInstances.insert({ *out, cid });
+ 
++	// counted before it is opened: dispose(), which a failure to open calls, counts it off again
++	regd.instances++;
+ 	OSStatus status = cid.object->Open(cid.object, *out);
+ 	if (status != noErr)
+ 	{
+@@ -380,7 +382,6 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
+ 		*out = nullptr;
+ 		return status;
+ 	}
+-	regd.instances++;
+ 
+ 	return status;
+ }
 diff --git a/src/CoreAudio/AudioToolbox/AudioConverter.cpp b/src/CoreAudio/AudioToolbox/AudioConverter.cpp
 index ffc49f4b1edc998b1f04da83414d7c4b32ea0365..24f644ceb5008fb3ee823f38d975df47f19d0455 100644
 --- a/src/CoreAudio/AudioToolbox/AudioConverter.cpp
@@ -489,10 +601,18 @@ index 25ba6d4915413bf6e23b371849f98da9a615345e..bd9915650f7c7c5f12c78be80da4ef5a
  	OSStatus fillComplex(AudioConverterComplexInputDataProc dataProc, void* opaque, UInt32* ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription* outPacketDescription);
  	
 diff --git a/src/CoreAudio/AudioToolbox/CMakeLists.txt b/src/CoreAudio/AudioToolbox/CMakeLists.txt
-index 85dbfc0dbf6e90107348beb7ce494560b1ebfc7b..4eaa2ea752696720028789e18a7f314d4c782019 100644
+index 85dbfc0dbf6e90107348beb7ce494560b1ebfc7b..4b99dab266c8b21f1ff088ca0c64cf7b1f87b48f 100644
 --- a/src/CoreAudio/AudioToolbox/CMakeLists.txt
 +++ b/src/CoreAudio/AudioToolbox/CMakeLists.txt
-@@ -43,6 +43,7 @@ set(audiotoolbox_sources
+@@ -24,6 +24,7 @@ set(audiotoolbox_sources
+ 	AudioComponent.mm
+ 	AudioComponentManager.mm
+ 	AudioCodec.cpp
++	CoreAudioClock.cpp
+ 	AudioFileComponent.cpp
+ 	AudioFileFormatManager.cpp
+ 	AudioFileStream.cpp
+@@ -43,6 +44,7 @@ set(audiotoolbox_sources
  	AUParameters.m
  	ATAudioTap.m
  	AUAudioUnit.m
@@ -500,6 +620,303 @@ index 85dbfc0dbf6e90107348beb7ce494560b1ebfc7b..4eaa2ea752696720028789e18a7f314d
  	AudioUnitUtilities.cpp
  )
  
+diff --git a/src/CoreAudio/AudioToolbox/ComponentDispatch.h b/src/CoreAudio/AudioToolbox/ComponentDispatch.h
+index 64343cf6677a64f72b963b1b1d6e3941ca0865db..c17c9cc528ca70d1b580a54150a3e7a6ae0ed961 100644
+--- a/src/CoreAudio/AudioToolbox/ComponentDispatch.h
++++ b/src/CoreAudio/AudioToolbox/ComponentDispatch.h
+@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ #define _COMPONENT_DISPATCH_H
+ #include "AudioComponentManager.h"
+ #include <CarbonCore/Components.h>
++#include <CarbonCore/MacErrors.h>
+ 
+ template <typename First, typename... Rest>
+ void assignParams(ComponentParameters* cp, size_t totalArgs, size_t argumentIndex, First arg, Rest... rest)
+@@ -41,6 +42,9 @@ OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
+     if (AudioComponentManager::isOurInstance(inUnit))
+     {
+         AudioComponentPlugInInterface* iface = AudioComponentManager::instance()->instanceInterface(inUnit);
++        // an instance that was disposed of, which players stop and dispose of again when setting up their output fails
++        if (iface == nullptr)
++            return badComponentInstance;
+         AudioComponentMethod method = iface->Lookup(sel);
+         if (method != nullptr)
+             {
+diff --git a/src/CoreAudio/AudioToolbox/CoreAudioClock.cpp b/src/CoreAudio/AudioToolbox/CoreAudioClock.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..c29fadd2e6b8193ff4eb853a8e1fd8339ad1c835
+--- /dev/null
++++ b/src/CoreAudio/AudioToolbox/CoreAudioClock.cpp
+@@ -0,0 +1,269 @@
++/*
++This file is part of Darling.
++
++Copyright (C) 2026 Lubos Dolezel
++
++Darling is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Darling is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// Clocks (CoreAudioClock.h): a position in seconds that advances while the clock runs.
++//
++// The clock runs by its own timebase only. Following MIDI (the other sync modes), beats with a tempo map, samples and
++// SMPTE times are not there, and asking for them gives the error of the header for it.
++//
++// GUESS: a clock whose timebase is an audio device or output unit advances with the host clock too. The two differ by the
++// drift of the device, and macOS may hold the position while the unit is stopped.
++
++#include <AudioToolbox/CoreAudioClock.h>
++#include <CarbonCore/MacErrors.h>
++#include <CoreAudio/HostTime.h>
++#include <cmath>
++#include <cstring>
++#include <mutex>
++#include <new>
++
++struct OpaqueCAClock
++{
++	std::mutex mutex;
++	CAClockTimebase timebase = kCAClockTimebase_HostTime;
++	void* source = nullptr; // an AudioUnit, or an AudioDeviceID in its first bytes
++	bool running = false;
++	double rate = 1;
++	double start = 0; // where the clock started or will start, in seconds
++	double anchor = 0; // the position at anchorHost
++	UInt64 anchorHost = 0;
++
++	double positionAt(UInt64 host) const
++	{
++		return running ? anchor + rate * (double(AudioConvertHostTimeToNanos(host - anchorHost)) / 1e9) : anchor;
++	}
++
++	void setAnchor()
++	{
++		const UInt64 now = AudioGetCurrentHostTime();
++		anchor = positionAt(now);
++		anchorHost = now;
++	}
++
++	UInt32 sourceSize() const { return timebase == kCAClockTimebase_AudioDevice ? sizeof(UInt32) : sizeof(void*); }
++};
++
++namespace
++{
++
++OSStatus checkFormat(CAClockTimeFormat format)
++{
++	switch (format)
++	{
++	case kCAClockTimeFormat_Seconds:
++		return noErr;
++	case kCAClockTimeFormat_Samples:
++		return kCAClock_InvalidUnitError;
++	default:
++		return kCAClock_InvalidTimeFormatError;
++	}
++}
++
++void setSeconds(CAClockTime* time, double seconds)
++{
++	std::memset(time, 0, sizeof(*time));
++	time->format = kCAClockTimeFormat_Seconds;
++	time->time.seconds = seconds;
++}
++
++}
++
++OSStatus CAClockNew(UInt32 flags, CAClockRef* outClock)
++{
++	if (flags != 0 || !outClock)
++		return paramErr;
++	*outClock = new (std::nothrow) OpaqueCAClock;
++	return *outClock ? noErr : memFullErr;
++}
++
++OSStatus CAClockDispose(CAClockRef clock)
++{
++	if (!clock)
++		return paramErr;
++	delete clock;
++	return noErr;
++}
++
++OSStatus CAClockGetPropertyInfo(CAClockRef clock, CAClockPropertyID property, UInt32* outSize, Boolean* outWritable)
++{
++	if (!clock)
++		return paramErr;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	UInt32 size;
++	switch (property)
++	{
++	case kCAClockProperty_InternalTimebase:
++	case kCAClockProperty_SyncMode:
++		size = sizeof(UInt32);
++		break;
++	case kCAClockProperty_TimebaseSource:
++		if (clock->timebase == kCAClockTimebase_HostTime)
++			return kCAClock_InvalidTimebaseSourceError;
++		size = clock->sourceSize();
++		break;
++	default:
++		return kCAClock_UnknownPropertyError;
++	}
++	if (outSize)
++		*outSize = size;
++	if (outWritable)
++		*outWritable = true;
++	return noErr;
++}
++
++OSStatus CAClockGetProperty(CAClockRef clock, CAClockPropertyID property, UInt32* ioSize, void* outData)
++{
++	UInt32 size;
++	if (!ioSize || !outData)
++		return paramErr;
++	OSStatus status = CAClockGetPropertyInfo(clock, property, &size, nullptr);
++	if (status != noErr)
++		return status;
++	if (*ioSize < size)
++		return kCAClock_InvalidPropertySizeError;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	const UInt32 mode = kCAClockSyncMode_Internal;
++	const void* value = property == kCAClockProperty_InternalTimebase ? static_cast<const void*>(&clock->timebase)
++		: property == kCAClockProperty_SyncMode ? static_cast<const void*>(&mode) : &clock->source;
++	std::memcpy(outData, value, size);
++	*ioSize = size;
++	return noErr;
++}
++
++OSStatus CAClockSetProperty(CAClockRef clock, CAClockPropertyID property, UInt32 size, const void* data)
++{
++	UInt32 expected;
++	if (!data)
++		return paramErr;
++	OSStatus status = CAClockGetPropertyInfo(clock, property, &expected, nullptr);
++	if (status != noErr)
++		return status;
++	if (size != expected)
++		return kCAClock_InvalidPropertySizeError;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	if (property == kCAClockProperty_TimebaseSource)
++	{
++		clock->source = nullptr;
++		std::memcpy(&clock->source, data, size);
++		return noErr;
++	}
++	UInt32 value;
++	std::memcpy(&value, data, sizeof(value));
++	if (property == kCAClockProperty_SyncMode)
++		return value == kCAClockSyncMode_Internal ? noErr : kCAClock_InvalidSyncModeError;
++	if (value != kCAClockTimebase_HostTime && value != kCAClockTimebase_AudioDevice && value != kCAClockTimebase_AudioOutputUnit)
++		return kCAClock_InvalidTimebaseError;
++	if (value != clock->timebase)
++		clock->source = nullptr;
++	clock->timebase = value;
++	return noErr;
++}
++
++OSStatus CAClockSetCurrentTime(CAClockRef clock, const CAClockTime* time)
++{
++	if (!clock || !time)
++		return paramErr;
++	if (time->format != kCAClockTimeFormat_Seconds)
++		return kCAClock_InvalidTimeFormatError;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	if (clock->running)
++		return kCAClock_CannotSetTimeError;
++	clock->start = clock->anchor = time->time.seconds;
++	return noErr;
++}
++
++OSStatus CAClockGetCurrentTime(CAClockRef clock, CAClockTimeFormat format, CAClockTime* outTime)
++{
++	if (!clock || !outTime)
++		return paramErr;
++	if (format == kCAClockTimeFormat_HostTime)
++	{
++		std::memset(outTime, 0, sizeof(*outTime));
++		outTime->format = format;
++		outTime->time.hostTime = AudioGetCurrentHostTime();
++		return noErr;
++	}
++	OSStatus status = checkFormat(format);
++	if (status != noErr)
++		return status;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	setSeconds(outTime, clock->positionAt(AudioGetCurrentHostTime()));
++	return noErr;
++}
++
++OSStatus CAClockGetStartTime(CAClockRef clock, CAClockTimeFormat format, CAClockTime* outTime)
++{
++	if (!clock || !outTime)
++		return paramErr;
++	OSStatus status = checkFormat(format);
++	if (status != noErr)
++		return status;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	setSeconds(outTime, clock->start);
++	return noErr;
++}
++
++OSStatus CAClockStart(CAClockRef clock)
++{
++	if (!clock)
++		return paramErr;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	if (clock->running)
++		return noErr;
++	clock->start = clock->anchor;
++	clock->anchorHost = AudioGetCurrentHostTime();
++	clock->running = true;
++	return noErr;
++}
++
++// GUESS: the position stays where the clock stopped, and it starts again from there.
++OSStatus CAClockStop(CAClockRef clock)
++{
++	if (!clock)
++		return paramErr;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	if (!clock->running)
++		return noErr;
++	clock->setAnchor();
++	clock->running = false;
++	clock->start = clock->anchor;
++	return noErr;
++}
++
++OSStatus CAClockSetPlayRate(CAClockRef clock, Float64 rate)
++{
++	if (!clock)
++		return paramErr;
++	if (!std::isfinite(rate) || rate <= 0)
++		return kCAClock_InvalidPlayRateError;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	if (clock->running)
++		clock->setAnchor();
++	clock->rate = rate;
++	return noErr;
++}
++
++OSStatus CAClockGetPlayRate(CAClockRef clock, Float64* outRate)
++{
++	if (!clock || !outRate)
++		return paramErr;
++	std::lock_guard<std::mutex> guard(clock->mutex);
++	*outRate = clock->rate;
++	return noErr;
++}
 diff --git a/src/CoreAudio/CoreAudio/AudioHardware.cpp b/src/CoreAudio/CoreAudio/AudioHardware.cpp
 index d6288b1c29cdfdc17c47645f4ccf8ce49d257f47..b26d10db950d5d875479924186f912c6ae20971e 100644
 --- a/src/CoreAudio/CoreAudio/AudioHardware.cpp
@@ -637,6 +1054,165 @@ index d6288b1c29cdfdc17c47645f4ccf8ce49d257f47..b26d10db950d5d875479924186f912c6
 +
 +	return kAudioHardwareUnsupportedOperationError;
 +}
+diff --git a/src/CoreAudio/CoreAudioComponent/AUHAL.cpp b/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
+index 637ddf38eb03a1cc29b3eda0b27876b605437a9f..a55763ccafefef2743c2e2ac4be19a1793673501 100644
+--- a/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
++++ b/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
+@@ -319,6 +319,20 @@ static OSStatus setDeviceFormat(AudioDeviceID device, bool isInput, const CAStre
+ 	return status;
+ }
+ 
++// The map of the playback side, element 0. Not for the recording side, which has none here.
++OSStatus AUHAL::checkChannelMap(AudioUnitScope inScope, AudioUnitElement inElement) const
++{
++	if (inElement == kInputBus)
++		return kAudioUnitErr_InvalidProperty;
++	return inElement == kOutputBus ? noErr : kAudioUnitErr_InvalidElement;
++}
++
++UInt32 AUHAL::channelMapSize()
++{
++	const size_t channels = m_channelMap.empty() ? GetStreamFormat(kAudioUnitScope_Output, kOutputBus).mChannelsPerFrame : m_channelMap.size();
++	return UInt32(channels * sizeof(SInt32));
++}
++
+ OSStatus AUHAL::Start()
+ {
+ 	if (m_running)
+@@ -344,8 +358,24 @@ OSStatus AUHAL::Start()
+ 
+ 		const CAStreamBasicDescription& client = GetStreamFormat(kAudioUnitScope_Input, kOutputBus);
+ 		m_convertPlayback = false;
+-		status = setDeviceFormat(m_outputDevice, false, client);
+-		if (status == kAudioDeviceUnsupportedFormatError)
++		m_playbackMap = m_channelMap;
++		bool plain = m_playbackMap.size() == client.mChannelsPerFrame;
++		for (size_t c = 0; plain && c < m_playbackMap.size(); c++)
++			plain = m_playbackMap[c] == SInt32(c);
++		if (plain)
++			m_playbackMap.clear();
++
++		if (!m_playbackMap.empty())
++		{
++			// The channels are arranged in doPlayback(), into as many as the map has
++			CAStreamBasicDescription mapped = floatFormat(client);
++			mapped.mChannelsPerFrame = UInt32(m_playbackMap.size());
++			status = setDeviceFormat(m_outputDevice, false, mapped);
++			m_convertPlayback = status == noErr;
++		}
++		else
++			status = setDeviceFormat(m_outputDevice, false, client);
++		if (m_playbackMap.empty() && status == kAudioDeviceUnsupportedFormatError)
+ 		{
+ 			// A device that takes one sample format only (interleaved float32 on PipeWire) leaves the conversion
+ 			// of the client's format, rate and channels kept, to the unit, as the HAL output units of macOS do.
+@@ -513,6 +543,21 @@ OSStatus AUHAL::SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, Au
+ 
+ 			return noErr;
+ 		}
++		case kAudioOutputUnitProperty_ChannelMap:
++		{
++			const OSStatus status = checkChannelMap(inScope, inElement);
++			if (status != noErr)
++				return status;
++			// GUESS: a map cannot change while the unit runs, as the number of channels of the device follows it
++			if (m_running)
++				return kAudioUnitErr_Initialized;
++			ca_require(inData && inDataSize && inDataSize % sizeof(SInt32) == 0 && inDataSize / sizeof(SInt32) <= 32, InvalidPropertyValue);
++
++			const SInt32* map = static_cast<const SInt32*>(inData);
++			m_channelMap.assign(map, map + inDataSize / sizeof(SInt32));
++			PropertyChanged(inID, inScope, inElement);
++			return noErr;
++		}
+ 		case kAudioOutputUnitProperty_CurrentDevice:
+ 		{
+ 			ca_require(inDataSize == sizeof(AudioDeviceID), InvalidPropertyValue);
+@@ -593,6 +638,15 @@ OSStatus AUHAL::GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScope
+ 			outWritable = false;
+ 			return noErr;
+ 		}
++		case kAudioOutputUnitProperty_ChannelMap:
++		{
++			const OSStatus status = checkChannelMap(inScope, inElement);
++			if (status != noErr)
++				return status;
++			outDataSize = channelMapSize();
++			outWritable = !m_running;
++			return noErr;
++		}
+ 		case kAudioOutputUnitProperty_CurrentDevice:
+ 		{
+ 			outDataSize = sizeof(AudioDeviceID);
+@@ -663,6 +717,17 @@ OSStatus AUHAL::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, Au
+ 			memcpy(outData, &value, sizeof(value));
+ 			return noErr;
+ 		}
++		case kAudioOutputUnitProperty_ChannelMap:
++		{
++			const OSStatus status = checkChannelMap(inScope, inElement);
++			if (status != noErr)
++				return status;
++			// GUESS: each channel plays its own before a map is set
++			SInt32* map = static_cast<SInt32*>(outData);
++			for (UInt32 c = 0; c < channelMapSize() / sizeof(SInt32); c++)
++				map[c] = m_channelMap.empty() ? SInt32(c) : m_channelMap[c];
++			return noErr;
++		}
+ 		case kAudioOutputUnitProperty_CurrentDevice:
+ 		{
+ 			if (inElement == kOutputBus && m_enableInput && !m_enableOutput)
+@@ -734,7 +799,8 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
+ 	// The device's frame: the client's, unless the device takes interleaved float32 only
+ 	const bool convert = m_convertPlayback;
+ 	const bool planar = (desc.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+-	const UInt32 deviceFrameBytes = convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes;
++	const UInt32 deviceChannels = m_playbackMap.empty() ? desc.mChannelsPerFrame : UInt32(m_playbackMap.size());
++	const UInt32 deviceFrameBytes = convert ? deviceChannels * sizeof(Float32) : frameBytes;
+ 	const UInt32 nFrames = outOutputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
+ 
+ 	if (planar || convert)
+@@ -778,8 +844,14 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
+ 			const bool isFloat = (desc.mFormatFlags & kAudioFormatFlagIsFloat) != 0;
+ 			for (UInt32 f = 0; f < nFrames; f++)
+ 			{
+-				for (UInt32 c = 0; c < desc.mChannelsPerFrame; c++)
++				for (UInt32 d = 0; d < deviceChannels; d++)
+ 				{
++					const SInt32 c = m_playbackMap.empty() ? SInt32(d) : m_playbackMap[d];
++					if (c < 0 || c >= SInt32(desc.mChannelsPerFrame))
++					{
++						out[size_t(f) * deviceChannels + d] = 0;
++						continue;
++					}
+ 					const uint8_t* sample = static_cast<const uint8_t*>(rendered->mBuffers[planar ? c : 0].mData)
+ 						+ (planar ? size_t(f) * sampleBytes : size_t(f) * frameBytes + c * sampleBytes);
+ 					Float32 value;
+@@ -799,7 +871,7 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
+ 						memcpy(&integer, sample, sizeof(integer));
+ 						value = Float32(double(integer) / 2147483648.0);
+ 					}
+-					out[size_t(f) * desc.mChannelsPerFrame + c] = value;
++					out[size_t(f) * deviceChannels + d] = value;
+ 				}
+ 			}
+ 		}
+diff --git a/src/CoreAudio/CoreAudioComponent/AUHAL.h b/src/CoreAudio/CoreAudioComponent/AUHAL.h
+index 777408cab6a6d36fe79e422d38bb0bb15155e8d8..d7790c255b2dd38db0a2b4bc10acce26b8f3b6c5 100644
+--- a/src/CoreAudio/CoreAudioComponent/AUHAL.h
++++ b/src/CoreAudio/CoreAudioComponent/AUHAL.h
+@@ -116,6 +116,11 @@ protected:
+ 	// The device takes only the interleaved float32 format (the PipeWire HAL) and the client format is another one: the
+ 	// samples are converted from the client format in doPlayback(). Set in Start().
+ 	bool m_convertPlayback = false;
++	// kAudioOutputUnitProperty_ChannelMap for playback: the client's channel each output channel plays, or -1 for none. Empty
++	// until it is set. m_playbackMap is the one in use since Start(), empty when it changes nothing.
++	std::vector<SInt32> m_channelMap, m_playbackMap;
++	OSStatus checkChannelMap(AudioUnitScope inScope, AudioUnitElement inElement) const;
++	UInt32 channelMapSize();
+ 	// The same for recording: the device delivers float32, doRecord() converts to the client's sample type. Set in Start().
+ 	bool m_convertRecord = false;
+ 	std::vector<unsigned char> m_recordConverted;
 diff --git a/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h b/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h
 index 20013154ab6508fef8c1561dfea852dcb3235694..ea37fda524303df559c587090b0be39ca29c7027 100644
 --- a/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h
@@ -674,6 +1250,146 @@ index 20013154ab6508fef8c1561dfea852dcb3235694..ea37fda524303df559c587090b0be39c
  @interface AUAudioUnitBus : NSObject
  - (nullable instancetype)initWithFormat:(AVAudioFormat *)format error:(NSError **)outError;
  @property (nonatomic, readonly) AVAudioFormat *format;
+diff --git a/src/CoreAudio/include/AudioToolbox/AudioToolbox.h b/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
+index 2d88b6f05b13cbd7f03edf68ae3aea155dbf6036..94eae82760fc9098388ce9017024bc7a33ae844b 100644
+--- a/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
++++ b/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
+@@ -15,6 +15,7 @@
+ #include <AudioToolbox/MusicDevice.h>
+ #include <AudioToolbox/MusicPlayer.h>
+ #include <AudioToolbox/AudioCodec.h>
++#include <AudioToolbox/CoreAudioClock.h>
+ #include <AudioToolbox/AudioHardwareService.h>
+ #include <AudioToolbox/AUParameters.h>
+ #include <AudioToolbox/AUAudioUnit.h>
+diff --git a/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h b/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..17dbe7c501bedd3635e70ce3914559f16ed28aa8
+--- /dev/null
++++ b/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h
+@@ -0,0 +1,122 @@
++/*
++This file is part of Darling.
++
++Copyright (C) 2026 Lubos Dolezel
++
++Darling is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++Darling is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++
++You should have received a copy of the GNU General Public License
++along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#ifndef AudioToolbox_CoreAudioClock_h
++#define AudioToolbox_CoreAudioClock_h
++
++#include <CoreAudio/CoreAudioTypes.h>
++#include <CoreFoundation/CoreFoundation.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef UInt32 CAClockPropertyID;
++enum {
++	kCAClockProperty_InternalTimebase = 'intb',
++	kCAClockProperty_TimebaseSource = 'itbs',
++	kCAClockProperty_SyncMode = 'synm',
++	kCAClockProperty_SyncSource = 'syns',
++	kCAClockProperty_SMPTEFormat = 'smpf',
++	kCAClockProperty_SMPTEOffset = 'smpo',
++	kCAClockProperty_MIDIClockDestinations = 'mbcd',
++	kCAClockProperty_MTCDestinations = 'mtcd',
++	kCAClockProperty_MTCFreewheelTime = 'mtfw',
++	kCAClockProperty_TempoMap = 'tmpo',
++	kCAClockProperty_MeterTrack = 'metr',
++	kCAClockProperty_Name = 'name',
++	kCAClockProperty_SendMIDISPP = 'mspp',
++};
++
++typedef UInt32 CAClockTimebase;
++enum {
++	kCAClockTimebase_HostTime = 'host',
++	kCAClockTimebase_AudioDevice = 'audi',
++	kCAClockTimebase_AudioOutputUnit = 'auou',
++};
++
++typedef UInt32 CAClockSyncMode;
++enum {
++	kCAClockSyncMode_Internal = 'intr',
++	kCAClockSyncMode_MIDIClockTransport = 'mclk',
++	kCAClockSyncMode_MTCTransport = 'mmtc',
++};
++
++typedef UInt32 CAClockTimeFormat;
++enum {
++	kCAClockTimeFormat_HostTime = 'host',
++	kCAClockTimeFormat_Samples = 'samp',
++	kCAClockTimeFormat_Beats = 'beat',
++	kCAClockTimeFormat_Seconds = 'secs',
++	kCAClockTimeFormat_SMPTESeconds = 'smps',
++	kCAClockTimeFormat_SMPTETime = 'smpt',
++};
++
++enum {
++	kCAClock_UnknownPropertyError = -66816,
++	kCAClock_InvalidPropertySizeError = -66815,
++	kCAClock_InvalidTimeFormatError = -66814,
++	kCAClock_InvalidSyncModeError = -66813,
++	kCAClock_InvalidSyncSourceError = -66812,
++	kCAClock_InvalidTimebaseError = -66811,
++	kCAClock_InvalidTimebaseSourceError = -66810,
++	kCAClock_InvalidSMPTEFormatError = -66809,
++	kCAClock_InvalidSMPTEOffsetError = -66808,
++	kCAClock_InvalidUnitError = -66807,
++	kCAClock_InvalidPlayRateError = -66806,
++	kCAClock_CannotSetTimeError = -66805,
++};
++
++typedef struct OpaqueCAClock* CAClockRef;
++typedef Float64 CAClockBeats;
++typedef Float64 CAClockTempo;
++typedef Float64 CAClockSamples;
++typedef Float64 CAClockSeconds;
++
++struct CAClockTime {
++	CAClockTimeFormat format;
++	UInt32 reserved;
++	union {
++		UInt64 hostTime;
++		CAClockSamples samples;
++		CAClockBeats beats;
++		CAClockSeconds seconds;
++		SMPTETime smpte;
++	} time;
++};
++typedef struct CAClockTime CAClockTime;
++
++extern OSStatus CAClockNew(UInt32 inReservedFlags, CAClockRef* outCAClock);
++extern OSStatus CAClockDispose(CAClockRef inCAClock);
++extern OSStatus CAClockGetPropertyInfo(CAClockRef inCAClock, CAClockPropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);
++extern OSStatus CAClockGetProperty(CAClockRef inCAClock, CAClockPropertyID inPropertyID, UInt32* ioPropertyDataSize, void* outPropertyData);
++extern OSStatus CAClockSetProperty(CAClockRef inCAClock, CAClockPropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData);
++extern OSStatus CAClockSetCurrentTime(CAClockRef inCAClock, const CAClockTime* inTime);
++extern OSStatus CAClockGetCurrentTime(CAClockRef inCAClock, CAClockTimeFormat inTimeFormat, CAClockTime* outTime);
++extern OSStatus CAClockGetStartTime(CAClockRef inCAClock, CAClockTimeFormat inTimeFormat, CAClockTime* outTime);
++extern OSStatus CAClockStart(CAClockRef inCAClock);
++extern OSStatus CAClockStop(CAClockRef inCAClock);
++extern OSStatus CAClockSetPlayRate(CAClockRef inCAClock, Float64 inPlayRate);
++extern OSStatus CAClockGetPlayRate(CAClockRef inCAClock, Float64* outPlayRate);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
 diff --git a/src/external/clapack/BLAS/caxpy.c b/src/external/clapack/BLAS/caxpy.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..fe01b4ecd744d6cf8cecb4e4282601ed5636a41d
@@ -688926,6 +689642,60 @@ index 94d4cc88877cc16ebad30efdf2fdb61410533e49..35b087aefd1aaab307c57230bbfc2920
  	[self _queueEventForPath: [self _pathRelativeToMount: path]
  					flags: flags
  					eventID: _FSEventsAllocateEventID()];
+diff --git a/src/frameworks/CoreVideo/src/CVPixelBuffer.c b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
+index 33ad2f98b52812dc5bc22ba73daf856d3986b81d..59f7f92e87218a180dc41a873ac9c417d64fe15d 100644
+--- a/src/frameworks/CoreVideo/src/CVPixelBuffer.c
++++ b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
+@@ -9,7 +9,8 @@
+ 
+ // CVPixelBuffer: packed and planar pixel buffers, in memory or in an IOSurface.
+ // A buffer is backed by an IOSurface when its attributes contain
+-// kCVPixelBufferIOSurfacePropertiesKey (also with an empty dictionary) or when it is created
++// kCVPixelBufferIOSurfacePropertiesKey (also with an empty dictionary) or ask for a surface that OpenGL
++// or Core Animation can use (kCVPixelBufferIOSurface...CompatibilityKey), or when it is created
+ // with CVPixelBufferCreateWithIOSurface; the surface then holds the pixels, which are shared
+ // with other processes and with OpenGL through the surface. All other buffers are in memory.
+ // Rows start on 64-byte boundaries (or the kCVPixelBufferBytesPerRowAlignmentKey value), the
+@@ -230,6 +231,29 @@ Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType)
+ 	return false;
+ }
+ 
++// A boolean, or a number other than 0.
++static bool attributeIsTrue(CFDictionaryRef attributes, CFStringRef key)
++{
++	CFTypeRef value = CFDictionaryGetValue(attributes, key);
++	int number = 0;
++	if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID())
++		CFNumberGetValue((CFNumberRef) value, kCFNumberIntType, &number);
++	return value == kCFBooleanTrue || number != 0;
++}
++
++static bool attributesAskForSurface(CFDictionaryRef attributes)
++{
++	if (attributes == NULL)
++		return false;
++	// The key makes the buffer IOSurface-backed, also with an empty dictionary.
++	if (CFDictionaryContainsKey(attributes, kCVPixelBufferIOSurfacePropertiesKey))
++		return true;
++	// GTK gives only the Core Animation key, and shows the buffer's surface as the contents of a layer
++	// (GdkQuartzView.c). GUESS: the OpenGL key does the same.
++	return attributeIsTrue(attributes, kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey)
++		|| attributeIsTrue(attributes, kCVPixelBufferIOSurfaceOpenGLTextureCompatibilityKey);
++}
++
+ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t height, OSType pixelFormatType,
+ 	CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef* pixelBufferOut)
+ {
+@@ -268,8 +292,7 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
+ 	buffer->dataSize = total;
+ 
+ 	CFTypeRef surfaceProperties = pixelBufferAttributes ? CFDictionaryGetValue(pixelBufferAttributes, kCVPixelBufferIOSurfacePropertiesKey) : NULL;
+-	if (pixelBufferAttributes && CFDictionaryContainsKey(pixelBufferAttributes, kCVPixelBufferIOSurfacePropertiesKey)) {
+-		// The key makes the buffer IOSurface-backed, also with an empty dictionary.
++	if (attributesAskForSurface(pixelBufferAttributes)) {
+ 		CFDictionaryRef properties = createSurfaceProperties(
+ 			(surfaceProperties && CFGetTypeID(surfaceProperties) == CFDictionaryGetTypeID()) ? (CFDictionaryRef) surfaceProperties : NULL,
+ 			buffer, format);
 diff --git a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 index 559b82c37dca4f537ba1ce3e885b0c2c1d0858ac..f7635343278fd8f050f9d1868f5cda64accc3a79 100644
 --- a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
@@ -689055,6 +689825,32 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..8da259122439f63486c1a467bfd2bb21
  uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
  {
  	if (!buffer)
+diff --git a/src/frameworks/ImageIO/src/CGImageSource.m b/src/frameworks/ImageIO/src/CGImageSource.m
+index 5ab24db3283f58277136d14e7be02877f78478e2..026c6b7718dc51e57eaf42759b585a7de29930c6 100644
+--- a/src/frameworks/ImageIO/src/CGImageSource.m
++++ b/src/frameworks/ImageIO/src/CGImageSource.m
+@@ -9,6 +9,7 @@
+ #import "ImageIOASTC.h"
+ #import "ImageIOHEIF.h"
+ #include <math.h>
++#include <objc/runtime.h>
+ #include <pthread.h>
+ #include <CarbonCore/MacErrors.h>
+ #include <string.h>
+@@ -214,7 +215,12 @@ size_t CGImageSourceGetCount(CGImageSourceRef self) {
+ }
+ 
+ CGImageRef CGImageSourceCreateImageAtIndex(CGImageSourceRef self,size_t index,CFDictionaryRef options) {
+-   return (CGImageRef)[self createImageAtIndex:index options:options];
++   CGImageRef image = (CGImageRef)[self createImageAtIndex:index options:options];
++   // The decoders give device RGB, where macOS gives the image's profile or sRGB. The mark tells MetalKit that the pixels are
++   // gamma encoded (MTKTextureLoader.m reads it).
++   if (image != NULL)
++      objc_setAssociatedObject((id)image, @selector(_gammaEncodedImageFile), (id)kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
++   return image;
+ }
+ 
+ CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef self, size_t index,CFDictionaryRef options) {
 diff --git a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
 index 5b101412355d7ea69d3af27b482999f42d90696e..7c5d1290cfe161ab8769614b1c5369ef3793ca9f 100644
 --- a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
@@ -690782,7 +691578,7 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bc
  
  	lr->kernfd = __mldr_create_rpc_socket();
 diff --git a/src/usernoted/usernoted.m b/src/usernoted/usernoted.m
-index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..17b6b6aaf14f209ec802f1a75ea4d179993d267b 100644
+index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..163dbc9d31e6a21530dce4788205d30dbeb58358 100644
 --- a/src/usernoted/usernoted.m
 +++ b/src/usernoted/usernoted.m
 @@ -167,6 +167,35 @@ static void setup_dbus(void)
@@ -690853,11 +691649,73 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..17b6b6aaf14f209ec802f1a75ea4d179
  		r.execPath = exec_path ? [NSString stringWithUTF8String:exec_path] : nil;
  		r.title = title ? [NSString stringWithUTF8String:title] : nil;
  		r.subtitle = subtitle ? [NSString stringWithUTF8String:subtitle] : nil;
+@@ -794,6 +826,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+ 	}
+ }
+ 
++/*
++ * The programs follow the theme of the desktop while they run, the way a Mac announces a change of its own: the
++ * setting AppleInterfaceStyle and a distributed notification, which AppKit (NSApplication.m) and programs listen to.
++ * This service runs as root, and the setting is one of the user, who is whoever has a home in /Users.
++ */
++static void on_color_scheme(int dark, void* context)
++{
++	CFStringRef key = CFSTR("AppleInterfaceStyle");
++	BOOL changed = NO;
++
++	for (NSString* user in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@"/Users" error:NULL])
++	{
++		CFStringRef name = (CFStringRef) user;
++		if ([user hasPrefix:@"."] || [user isEqualToString:@"Shared"])
++			continue;
++		CFPropertyListRef now = CFPreferencesCopyValue(key, kCFPreferencesAnyApplication, name, kCFPreferencesAnyHost);
++		BOOL was_dark = now != NULL;
++		if (now != NULL)
++			CFRelease(now);
++		if (was_dark == (dark != 0))
++			continue;
++		CFPreferencesSetValue(key, dark ? CFSTR("Dark") : NULL, kCFPreferencesAnyApplication, name, kCFPreferencesAnyHost);
++		CFPreferencesSynchronize(kCFPreferencesAnyApplication, name, kCFPreferencesAnyHost);
++		changed = YES;
++	}
++	if (changed)
++		CFNotificationCenterPostNotification(CFNotificationCenterGetDistributedCenter(),
++			CFSTR("AppleInterfaceThemeChangedNotification"), NULL, NULL, TRUE);
++}
++
+ int main(int argc, const char** argv)
+ {
+ 	@autoreleasepool {
+@@ -813,7 +875,7 @@ int main(int argc, const char** argv)
+ 		dispatch_source_set_event_handler(dbus_timer, ^{
+ 			if (s_dbus_ready && s_dbus_conn != NULL)
+ 			{
+-				_UNHostDBusProcessMessages(&s_dbus_api, s_dbus_conn, on_action_invoked, on_notification_closed, NULL);
++				_UNHostDBusProcessMessages(&s_dbus_api, s_dbus_conn, on_action_invoked, on_notification_closed, on_color_scheme, NULL);
+ 			}
+ 		});
+ 		dispatch_resume(dbus_timer);
 diff --git a/src/usernoted/usernoted_dbus.c b/src/usernoted/usernoted_dbus.c
-index 02b2857b2c442f3347e2b280944b18b89bbb3f68..f4e428a875f701e250d2b10a1349ac52dd8bc710 100644
+index 02b2857b2c442f3347e2b280944b18b89bbb3f68..acf227349d903bf35ac2dcdfcb22d6b79012370c 100644
 --- a/src/usernoted/usernoted_dbus.c
 +++ b/src/usernoted/usernoted_dbus.c
-@@ -247,6 +247,11 @@ uint32_t _UNHostDBusNotify(const struct usernoted_dbus* api,
+@@ -31,6 +31,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ 
+ #define PORTAL_NAME "org.freedesktop.portal.Desktop"
+ #define PORTAL_PATH "/org/freedesktop/portal/desktop"
++#define SETTINGS_INTERFACE "org.freedesktop.portal.Settings"
+ #define PORTAL_INTERFACE "org.freedesktop.portal.Notification"
+ 
+ static int session_address_allowed(const char* address)
+@@ -107,6 +108,7 @@ DBusConnection* _UNHostDBusConnect(const struct usernoted_dbus* api)
+ 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'", &error);
+ 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'", &error);
+ 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'", &error);
++	api->bus_add_match(conn, "type='signal',interface='" SETTINGS_INTERFACE "',member='SettingChanged',arg0='org.freedesktop.appearance'", &error);
+ 
+ 	api->error_free(&error);
+ 	return conn;
+@@ -247,6 +249,11 @@ uint32_t _UNHostDBusNotify(const struct usernoted_dbus* api,
  		append_hint_byte(api, &hints_iter, "urgency", (unsigned char) urgency);
  	}
  
@@ -690869,6 +691727,119 @@ index 02b2857b2c442f3347e2b280944b18b89bbb3f68..f4e428a875f701e250d2b10a1349ac52
  	/* Image hint */
  	if (image_path != NULL && image_path[0] != '\0')
  	{
+@@ -464,6 +471,7 @@ int _UNHostDBusProcessMessages(const struct usernoted_dbus* api,
+ 	DBusConnection* conn,
+ 	UNActionInvokedCallback action_cb,
+ 	UNNotificationClosedCallback closed_cb,
++	UNColorSchemeCallback scheme_cb,
+ 	void* context)
+ {
+ 	int processed = 0;
+@@ -517,6 +525,33 @@ int _UNHostDBusProcessMessages(const struct usernoted_dbus* api,
+ 			}
+ 			processed++;
+ 		}
++		else if (api->message_is_signal(msg, SETTINGS_INTERFACE, "SettingChanged"))
++		{
++			DBusMessageIter it, value;
++			const char* space = NULL;
++			const char* key = NULL;
++			uint32_t scheme = 0;
++
++			if (api->message_iter_init(msg, &it) && api->message_iter_get_arg_type(&it) == DBUS_TYPE_STRING)
++			{
++				api->message_iter_get_basic(&it, &space);
++				if (api->message_iter_next(&it) && api->message_iter_get_arg_type(&it) == DBUS_TYPE_STRING)
++				{
++					api->message_iter_get_basic(&it, &key);
++					if (strcmp(space, "org.freedesktop.appearance") == 0 && strcmp(key, "color-scheme") == 0
++						&& api->message_iter_next(&it) && api->message_iter_get_arg_type(&it) == DBUS_TYPE_VARIANT)
++					{
++						api->message_iter_recurse(&it, &value);
++						if (api->message_iter_get_arg_type(&value) == DBUS_TYPE_UINT32 && scheme_cb != NULL)
++						{
++							api->message_iter_get_basic(&value, &scheme);
++							scheme_cb(scheme == 1, context); /* 0: no preference, 2: light */
++						}
++					}
++				}
++			}
++			processed++;
++		}
+ 		else if (api->message_is_signal(msg, PORTAL_INTERFACE, "ActionInvoked"))
+ 		{
+ 			DBusMessageIter it;
+diff --git a/src/usernoted/usernoted_dbus.h b/src/usernoted/usernoted_dbus.h
+index 1d10176b4d08e37ced5b4a8aa7445531646da656..f01e119a1fa88ed3f0db72b57f3f7a7fbd3128a5 100644
+--- a/src/usernoted/usernoted_dbus.h
++++ b/src/usernoted/usernoted_dbus.h
+@@ -76,6 +76,8 @@ struct usernoted_dbus
+ 
+ typedef void (*UNActionInvokedCallback)(uint32_t id, const char* action_key, void* context);
+ typedef void (*UNNotificationClosedCallback)(uint32_t id, uint32_t reason, void* context);
++/* The desktop's theme became dark, or not. */
++typedef void (*UNColorSchemeCallback)(int dark, void* context);
+ 
+ char* _UNHostDBusSessionAddress(const struct usernoted_dbus* api);
+ DBusConnection* _UNHostDBusConnect(const struct usernoted_dbus* api);
+@@ -128,6 +130,7 @@ int _UNHostDBusProcessMessages(const struct usernoted_dbus* api,
+ 	DBusConnection* conn,
+ 	UNActionInvokedCallback action_cb,
+ 	UNNotificationClosedCallback closed_cb,
++	UNColorSchemeCallback scheme_cb,
+ 	void* context);
+ 
+ #ifdef __cplusplus
+diff --git a/tests/framework-bundle-identifiers.m b/tests/framework-bundle-identifiers.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..14dd33617ab9539a48ad354ec60db603f5152366
+--- /dev/null
++++ b/tests/framework-bundle-identifiers.m
+@@ -0,0 +1,44 @@
++// System frameworks are found by their bundle identifiers once they are loaded, and functions by name in what is found: the
++// way video players and OpenGL loaders get at OpenGL (CFBundleGetBundleWithIdentifier(CFSTR("com.apple.opengl"))). The
++// identifiers are those crash reports of macOS name in their list of images.
++#import <AppKit/AppKit.h>
++#import <AudioToolbox/AudioToolbox.h>
++#import <Carbon/Carbon.h>
++#import <Metal/Metal.h>
++#import <OpenGL/gl.h>
++#import <QuartzCore/QuartzCore.h>
++#include <dlfcn.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expect(CFStringRef identifier, const char *symbol)
++{
++    CFBundleRef bundle = CFBundleGetBundleWithIdentifier(identifier);
++    void *function = NULL;
++    if (bundle != NULL) {
++        CFStringRef name = CFStringCreateWithCString(NULL, symbol, kCFStringEncodingUTF8);
++        function = CFBundleGetFunctionPointerForName(bundle, name);
++        CFRelease(name);
++    }
++    BOOL ok = function != NULL && function == dlsym(RTLD_DEFAULT, symbol);
++    printf("%s: %s, %s\n", ok ? "PASS" : "FAIL", [(NSString *) identifier UTF8String],
++           bundle == NULL ? "no bundle" : function == NULL ? "no function" : symbol);
++    if (!ok)
++        failures++;
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        expect(CFSTR("com.apple.opengl"), "glClear");
++        expect(CFSTR("com.apple.HIToolbox"), "GetApplicationEventTarget");
++        expect(CFSTR("com.apple.audio.toolbox.AudioToolbox"), "AudioQueueStart");
++        expect(CFSTR("com.apple.CoreGraphics"), "CGMainDisplayID");
++        expect(CFSTR("com.apple.QuartzCore"), "CACurrentMediaTime");
++        expect(CFSTR("com.apple.Metal"), "MTLCreateSystemDefaultDevice");
++        expect(CFSTR("com.apple.CoreFoundation"), "CFRetain");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/src/accelerate_blas_lapack.c b/tests/src/accelerate_blas_lapack.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..1bff76a57aba9d2a0d5c3e362975c0eebe0050fc
@@ -691051,6 +692022,177 @@ index 0000000000000000000000000000000000000000..b4de0b8902922561d64d10d9ba5b4ec4
 +		printf("PASS: app_linked_constants\n");
 +	return g_failures ? 1 : 0;
 +}
+diff --git a/tests/src/audiotoolbox_clock.c b/tests/src/audiotoolbox_clock.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..8944977b59fde672b4a1e78502c6019a5b57a66d
+--- /dev/null
++++ b/tests/src/audiotoolbox_clock.c
+@@ -0,0 +1,56 @@
++// CAClock (CoreAudioClock.h): the position of a clock in seconds, its start and stop, and the errors of the header.
++#include <AudioToolbox/AudioToolbox.h>
++#include <stdio.h>
++#include <unistd.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static double now(CAClockRef clock) {
++	CAClockTime time;
++	CHECK(CAClockGetCurrentTime(clock, kCAClockTimeFormat_Seconds, &time) == noErr);
++	CHECK(time.format == kCAClockTimeFormat_Seconds);
++	return time.time.seconds;
++}
++
++int main(void) {
++	CAClockRef clock = NULL;
++	CHECK(CAClockNew(0, NULL) != noErr);
++	CHECK(CAClockNew(0, &clock) == noErr && clock != NULL);
++
++	UInt32 value = kCAClockTimebase_AudioOutputUnit, size = sizeof(value);
++	void *unit = &value;
++	CHECK(CAClockSetProperty(clock, kCAClockProperty_InternalTimebase, sizeof(value), &value) == noErr);
++	CHECK(CAClockSetProperty(clock, kCAClockProperty_TimebaseSource, sizeof(unit), &unit) == noErr);
++	value = 0;
++	CHECK(CAClockGetProperty(clock, kCAClockProperty_InternalTimebase, &size, &value) == noErr && value == kCAClockTimebase_AudioOutputUnit);
++	value = kCAClockSyncMode_Internal;
++	CHECK(CAClockSetProperty(clock, kCAClockProperty_SyncMode, sizeof(value), &value) == noErr);
++	CHECK(CAClockSetProperty(clock, kCAClockProperty_SyncMode, 1, &value) == kCAClock_InvalidPropertySizeError);
++	CHECK(CAClockSetProperty(clock, 'none', sizeof(value), &value) == kCAClock_UnknownPropertyError);
++
++	CHECK(now(clock) == 0);
++	CAClockTime time = {.format = kCAClockTimeFormat_Seconds, .time.seconds = 5};
++	CHECK(CAClockSetCurrentTime(clock, &time) == noErr);
++	usleep(20000);
++	CHECK(now(clock) == 5);
++	CHECK(CAClockStart(clock) == noErr);
++	usleep(200000);
++	double running = now(clock);
++	CHECK(running >= 5.19 && running < 6);
++	CHECK(CAClockSetCurrentTime(clock, &time) == kCAClock_CannotSetTimeError);
++	CHECK(CAClockGetStartTime(clock, kCAClockTimeFormat_Seconds, &time) == noErr && time.time.seconds == 5);
++	CHECK(CAClockSetPlayRate(clock, 0.5) == noErr);
++	running = now(clock);
++	usleep(200000);
++	CHECK(now(clock) - running >= 0.095 && now(clock) - running < 0.5);
++	CHECK(CAClockStop(clock) == noErr);
++	running = now(clock);
++	usleep(20000);
++	CHECK(now(clock) == running);
++	time.format = kCAClockTimeFormat_HostTime;
++	CHECK(CAClockSetCurrentTime(clock, &time) == kCAClock_InvalidTimeFormatError);
++	CHECK(CAClockDispose(clock) == noErr);
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
+diff --git a/tests/src/audiotoolbox_disposed_unit.c b/tests/src/audiotoolbox_disposed_unit.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3aa317b8ac814aca878cd6dc177597078b7759f
+--- /dev/null
++++ b/tests/src/audiotoolbox_disposed_unit.c
+@@ -0,0 +1,33 @@
++// CFLAGS: -framework AudioToolbox
++// Calls on an audio unit that was disposed of give an error, badComponentInstance, as calls on any component instance that
++// does not exist do (Inside Macintosh: More Macintosh Toolbox, chapter 6). Players do that: when setting up their output
++// fails they dispose of the unit, and then stop, uninitialize and dispose of it with the rest of what they made.
++#include <AudioToolbox/AudioToolbox.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++int main(void) {
++	AudioComponentDescription description = { kAudioUnitType_Output, kAudioUnitSubType_GenericOutput, kAudioUnitManufacturer_Apple, 0, 0 };
++	AudioComponent component = AudioComponentFindNext(NULL, &description);
++	AudioUnit unit = NULL;
++	UInt32 value = 0, size = sizeof value;
++
++	if (component == NULL) {
++		// any other audio unit does
++		description.componentType = description.componentSubType = 0;
++		component = AudioComponentFindNext(NULL, &description);
++	}
++	CHECK(component != NULL);
++	CHECK(AudioComponentInstanceNew(component, &unit) == noErr && unit != NULL);
++	if (failures == 0) {
++		CHECK(AudioComponentInstanceDispose(unit) == noErr);
++		CHECK(AudioOutputUnitStop(unit) == badComponentInstance);
++		CHECK(AudioUnitUninitialize(unit) == badComponentInstance);
++		CHECK(AudioUnitGetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &value, &size) == badComponentInstance);
++		CHECK(AudioComponentInstanceDispose(unit) == badComponentInstance);
++	}
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
+diff --git a/tests/src/auhal_channel_map.c b/tests/src/auhal_channel_map.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..59f889ba7c472aa06a40e9ccf802564e47ffac1f
+--- /dev/null
++++ b/tests/src/auhal_channel_map.c
+@@ -0,0 +1,64 @@
++// CFLAGS: -framework AudioToolbox
++// kAudioOutputUnitProperty_ChannelMap on the default output unit (AudioUnitProperties.h; Technical Note TN2091): one SInt32 for
++// each output channel, the channel of the client that is played there or -1 for silence. Plays a tone in the client's channel
++// 1 of 2 and silence in the other, mapped to the outputs as the arguments say, for the seconds the last one says:
++//   auhal_channel_map [<map entry>... <seconds>]
++// With no argument it checks the property, and that a mapped unit renders; the caller can record what is played otherwise.
++#include <AudioToolbox/AudioToolbox.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static volatile int calls, wrong;
++
++static OSStatus render(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time, UInt32 bus, UInt32 frames, AudioBufferList *data) {
++	static double phase;
++	if (data->mNumberBuffers != 2) { wrong++; return noErr; }
++	for (UInt32 f = 0; f < frames; f++) {
++		((float *) data->mBuffers[0].mData)[f] = 0;
++		((float *) data->mBuffers[1].mData)[f] = 0.5 * sin(phase);
++		phase += 2 * M_PI * 440 / 48000;
++	}
++	calls++;
++	return noErr;
++}
++
++int main(int argc, char **argv) {
++	AudioComponentDescription description = { kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0 };
++	AudioUnit unit = NULL;
++	setbuf(stdout, NULL);
++	if (AudioComponentInstanceNew(AudioComponentFindNext(NULL, &description), &unit) != noErr) { puts("FAIL no unit"); return 1; }
++
++	AudioStreamBasicDescription format = { 48000, kAudioFormatLinearPCM, kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved, 4, 1, 4, 2, 32, 0 };
++	AURenderCallbackStruct callback = { render, NULL };
++	CHECK(AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format, sizeof format) == noErr);
++	CHECK(AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof callback) == noErr);
++
++	SInt32 map[8] = { 1, -1 }, got[8] = { 7, 7, 7 };
++	UInt32 size = 2 * sizeof *map;
++	for (int i = 1; i + 1 < argc && i <= 8; i++) { map[i - 1] = atoi(argv[i]); size = i * sizeof *map; }
++	CHECK(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Output, 0, map, size) == noErr);
++	CHECK(AudioUnitSetProperty(unit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Output, 0, map, 3) != noErr);
++	UInt32 gotSize = 0;
++	CHECK(AudioUnitGetPropertyInfo(unit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Output, 0, &gotSize, NULL) == noErr && gotSize == size);
++	gotSize = sizeof got;
++	CHECK(AudioUnitGetProperty(unit, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Output, 0, got, &gotSize) == noErr);
++	CHECK(gotSize == size && got[0] == map[0] && got[1] == map[1]);
++
++	CHECK(AudioUnitInitialize(unit) == noErr);
++	OSStatus status = AudioOutputUnitStart(unit);
++	if (status != noErr)
++		printf("no output device (%d): what is played was not checked\n", (int) status);
++	else {
++		usleep(argc > 2 ? atof(argv[argc - 1]) * 1e6 : 1000000);
++		CHECK(calls > 2 && wrong == 0);
++	}
++	AudioOutputUnitStop(unit);
++	AudioComponentInstanceDispose(unit);
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
 diff --git a/tests/src/avfaudio_input_mute_handler.m b/tests/src/avfaudio_input_mute_handler.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..d843c89155d147dc1c46d1e571b6d42549bb935f
@@ -691086,6 +692228,49 @@ index 0000000000000000000000000000000000000000..d843c89155d147dc1c46d1e571b6d425
 +		puts(failures ? "FAIL" : "PASS");
 +		return failures != 0;
 +	}
++}
+diff --git a/tests/src/corevideo_surface_compatible_buffer.c b/tests/src/corevideo_surface_compatible_buffer.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b462cfacca27258460e9884345da19a9f19e4ac
+--- /dev/null
++++ b/tests/src/corevideo_surface_compatible_buffer.c
+@@ -0,0 +1,37 @@
++// CFLAGS: -framework CoreVideo -framework CoreFoundation -framework IOSurface
++// A pixel buffer that has to work with Core Animation (or, a guess, OpenGL) has an IOSurface behind it, without the
++// IOSurface properties key. GTK makes the contents of its windows so (GdkQuartzView.c), with a number for the value.
++#include <CoreFoundation/CoreFoundation.h>
++#include <CoreVideo/CoreVideo.h>
++#include <IOSurface/IOSurface.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expectSurface(CFStringRef key, CFTypeRef value, bool expected, int line)
++{
++	CFDictionaryRef attributes = CFDictionaryCreate(NULL, (const void **) &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
++		&kCFTypeDictionaryValueCallBacks);
++	CVPixelBufferRef buffer = NULL;
++	CVReturn result = CVPixelBufferCreate(NULL, 64, 16, kCVPixelFormatType_32BGRA, attributes, &buffer);
++	if (result != kCVReturnSuccess || (CVPixelBufferGetIOSurface(buffer) != NULL) != expected) {
++		printf("FAIL line %d: result %d, surface %p\n", line, result, buffer ? (void *) CVPixelBufferGetIOSurface(buffer) : NULL);
++		failures++;
++	}
++	CVPixelBufferRelease(buffer);
++	CFRelease(attributes);
++}
++
++int main(void)
++{
++	int one = 1, zero = 0;
++	CFNumberRef yes = CFNumberCreate(NULL, kCFNumberIntType, &one), no = CFNumberCreate(NULL, kCFNumberIntType, &zero);
++	expectSurface(kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey, yes, true, __LINE__);
++	expectSurface(kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey, kCFBooleanTrue, true, __LINE__);
++	expectSurface(kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey, no, false, __LINE__);
++	expectSurface(kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey, kCFBooleanFalse, false, __LINE__);
++	expectSurface(kCVPixelBufferIOSurfaceOpenGLTextureCompatibilityKey, kCFBooleanTrue, true, __LINE__);
++	expectSurface(kCVPixelBufferCGImageCompatibilityKey, kCFBooleanTrue, false, __LINE__);
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
 +}
 diff --git a/tests/src/dyld_weak_bind_own_definition.c b/tests/src/dyld_weak_bind_own_definition.c
 new file mode 100644
@@ -691150,6 +692335,75 @@ index 0000000000000000000000000000000000000000..4dd287d7e965ed5c6f42e1f72e6fce45
 +		puts("FAIL the copy crashed");
 +	return status != 0;
 +}
+diff --git a/tests/src/dyld_weak_coalescing.c b/tests/src/dyld_weak_coalescing.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b38f78d18343a359ecd2d9feb1e02821b13c4e8
+--- /dev/null
++++ b/tests/src/dyld_weak_coalescing.c
+@@ -0,0 +1,39 @@
++// Several libraries of a program that define the same weak symbol share one definition, the first in load order: C++ type
++// information depends on it (dynamic_cast and catch compare its addresses across libraries), as do inline variables. Symbols that
++// only one image has are bound to its own. dyld_weak_coalescing.sh builds this file three times as a library and once as the
++// program, and runs it.
++#include <stdio.h>
++
++#define WEAK __attribute__((weak, visibility("default")))
++WEAK int b_shared = 1;
++WEAK int d_shared = 2;
++
++#ifdef PART
++#define JOIN2(a, b) a##b
++#define JOIN(a, b) JOIN2(a, b)
++WEAK int JOIN(c_own_, PART) = PART;
++struct pointers { int *b, *c, *d; };
++struct pointers JOIN(part, PART) = { &b_shared, &JOIN(c_own_, PART), &d_shared };
++#else
++struct pointers { int *b, *c, *d; };
++extern struct pointers part1, part2, part3;
++extern int c_own_1, c_own_2, c_own_3;
++
++int main(void)
++{
++	struct pointers *parts[] = { &part1, &part2, &part3 };
++	int *own[] = { &c_own_1, &c_own_2, &c_own_3 }, failures = 0;
++	for (int i = 0; i < 3; i++) {
++		if (parts[i]->b != &b_shared || parts[i]->d != &d_shared) {
++			printf("FAIL library %d has its own copy of a shared weak symbol\n", i + 1);
++			failures++;
++		}
++		if (parts[i]->c != own[i] || *own[i] != i + 1) {
++			printf("FAIL library %d does not have its own weak symbol\n", i + 1);
++			failures++;
++		}
++	}
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
++#endif
+diff --git a/tests/src/dyld_weak_coalescing.sh b/tests/src/dyld_weak_coalescing.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..f320b273bcc9a19dd718852576e5e657e236c299
+--- /dev/null
++++ b/tests/src/dyld_weak_coalescing.sh
+@@ -0,0 +1,18 @@
++#!/bin/bash
++# Builds and runs dyld_weak_coalescing.c, see there. MACBUILD builds a Mac program from a source file and linker flags and prints
++# its path; MACRUN runs one.
++here=$(cd "$(dirname "$0")" && pwd); tools=$here/../../../tools
++MACBUILD=${MACBUILD:-$tools/macbuild.sh} MACRUN=${MACRUN:-$tools/run.sh}
++work=$(mktemp -d) || exit 2
++trap 'rm -rf "$work"' EXIT
++libs=()
++for part in 1 2 3; do
++	name=weak_coalescing_part$part
++	cp "$here/dyld_weak_coalescing.c" "$work/$name.c"
++	lib=$(MBFLAGS="-DPART=$part" "$MACBUILD" "$work/$name.c" -dylib) || exit 2
++	# the program looks for its libraries beside it
++	lib=$(MBFLAGS="-DPART=$part" "$MACBUILD" "$work/$name.c" -dylib -install_name "@rpath/${lib##*/}") || exit 2
++	libs+=("$lib")
++done
++program=$("$MACBUILD" "$here/dyld_weak_coalescing.c" "${libs[@]}" -rpath @loader_path) || exit 2
++exec "$MACRUN" "$program"
 diff --git a/tests/src/fsevents_exclusion_paths.c b/tests/src/fsevents_exclusion_paths.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..11de6966e878026bebd643c332c9586767fa1a14

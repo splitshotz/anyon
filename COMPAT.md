@@ -26,10 +26,10 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
 | Ice | SwiftUI | permission window draws |
 | AltTab | AppKit | permission window draws, with a grey band, and the "Quit" button's label cut off |
 | Stats | AppKit | runs in the menu bar only; its setup window was seen in an earlier run |
-| Sublime Text | OpenGL | window draws, typing two lines of text works; the first menu is called "Apple Menu" |
+| Sublime Text | OpenGL | window draws, typing two lines of text works, opens files |
 | RetroArch | Metal | main menu draws, the arrow keys move in it; no game was tried |
 | LocalSend | Flutter (Metal) | all three pages draw and answer to clicks; tried without a network, so nothing was sent |
-| Inkscape | GTK | welcome window and a new document draw, shapes can be drawn with the mouse; its first window is very low, and takes keys only after a click; started with a file it stops |
+| Inkscape | GTK | welcome window and a new document draw, shapes can be drawn with the mouse, files open and keys work at once; its first window is very low |
 | iTerm2 | AppKit, Metal | terminal draws, typed commands run in the shell |
 | Blender | own toolkit | stops at start: no graphics backend |
 | Maccy | SwiftUI, SwiftData | stops at start |

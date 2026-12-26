@@ -1478,10 +1478,10 @@ index 33be3c20291d74d7c689d8418ea280d1d65686d0..fc9a04bc0da0bb4142129c95dbfa77d2
  }
 diff --git a/src/unpack_structs.cpp b/src/unpack_structs.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..210f49aa38097af2b154e9cdcfd6e043cce83ae0
+index 0000000000000000000000000000000000000000..9cb4539261023b6ad5c9c0c624cd8b2d77cae085
 --- /dev/null
 +++ b/src/unpack_structs.cpp
-@@ -0,0 +1,529 @@
+@@ -0,0 +1,1109 @@
 +#include "unpack_structs.h"
 +
 +#include <algorithm>
@@ -1996,6 +1996,570 @@ index 0000000000000000000000000000000000000000..210f49aa38097af2b154e9cdcfd6e043
 +	std::map<const std::string*, std::map<std::string, size_t>> _reached;
 +};
 +
++// Splits the variables of structs that hold buffer pointers, textures or samplers into one variable per member. Unlike the
++// Unpacker it takes locals that change, references, structs in structs and copies: a member stays a variable, only of its own.
++// Skia's shaders keep everything in such a struct:
++//     struct sampler2D { texture2d<half> tex; sampler smp; };
++//     struct Globals { sampler2D image; constant Uniforms* uniforms; float4 color; };
++//     half4 f(thread Globals& g) { g.color = g.uniforms->tint; return sample(g.image, g.color.xy); }
++//     ... Globals g{{t, s}, &uniforms, {}}; return f(g);
++// becomes the locals g.image.tex, g.image.smp, g.uniforms and g.color, and a parameter each, where g.color is a reference.
++class Splitter {
++public:
++	Splitter(TranslationUnit& unit, std::map<std::string, const StructDecl*> parts): _unit(unit), _parts(std::move(parts)) {}
++
++	// Goes through everything without changing it first, so that a struct used in another way is left as it is.
++	void run() {
++		survey();
++		for (_apply = false;; _apply = true) {
++			for (FunctionDecl* function: _users) {
++				split(*function);
++			}
++			if (_apply) {
++				return;
++			}
++			requireDistinct();
++		}
++	}
++
++private:
++	// A member that is not such a struct itself: where it is ("image.tex") and its type.
++	struct Leaf {
++		std::string path;
++		Type type;
++	};
++	struct Variable {
++		const StructDecl* decl = nullptr;
++		// A parameter's pointers, textures and samplers are the caller's values.
++		bool isReference = false;
++	};
++	// What an expression made of names and members stands for: a leaf, or a whole struct (decl).
++	struct Place {
++		const StructDecl* decl = nullptr;
++		std::string path;
++		Type type;
++		bool isReference = false;
++	};
++
++	const StructDecl* partOf(const Type& type) const {
++		const auto found = _parts.find(type.namedType);
++		return found == _parts.end() || type.namedType.empty() ? nullptr : found->second;
++	}
++
++	void addLeaves(const StructDecl& decl, const std::string& prefix, std::vector<Leaf>& leaves) const {
++		for (const StructField& field: decl.fields) {
++			if (const StructDecl* nested = partOf(field.type)) {
++				addLeaves(*nested, prefix + field.name + ".", leaves);
++			} else {
++				leaves.push_back({ prefix + field.name, field.type });
++			}
++		}
++	}
++
++	std::vector<Leaf> leavesOf(const StructDecl& decl) const {
++		std::vector<Leaf> leaves;
++		addLeaves(decl, "", leaves);
++		return leaves;
++	}
++
++	void requireNotSpelled(const std::vector<Token>& tokens) const {
++		require(std::none_of(tokens.begin(), tokens.end(), [this](const Token& token) { return _parts.count(std::string(token.text)); }));
++	}
++
++	// A variable of a function's own; not one in memory.
++	static void requireValue(const Type& type) {
++		require(!type.isPointer && !type.arrayLength && !type.isVolatile && !type.isStatic
++			&& (type.addressSpace == AddressSpace::None || type.addressSpace == AddressSpace::Thread));
++	}
++
++	void survey() {
++		for (const VariableDeclaration& global: _unit.globals) {
++			require(!partOf(global.type));
++		}
++		for (const auto* templates: { &_unit.templates, &_unit.entryTemplates }) {
++			for (const FunctionTemplate& pattern: *templates) {
++				requireNotSpelled(pattern.tokens);
++			}
++		}
++		for (const ExplicitSpecialization& specialization: _unit.specializations) {
++			requireNotSpelled(specialization.declaration.tokens);
++		}
++		for (FunctionDecl& function: _unit.helpers) {
++			surveyFunction(function);
++		}
++		for (FunctionDecl& function: _unit.functions) {
++			surveyFunction(function);
++		}
++	}
++
++	void surveyFunction(FunctionDecl& function) {
++		require(!partOf(function.returnType));
++		const size_t scope = function.name.rfind("::");
++		require(scope == std::string::npos || !_parts.count(function.name.substr(0, scope)));
++		bool mentioned = false, takes = false;
++		std::set<std::string> names;
++		bool repeated = false;
++		for (const Parameter& parameter: function.parameters) {
++			repeated |= !parameter.name.empty() && !names.insert(parameter.name).second;
++			if (partOf(parameter.type)) {
++				requireValue(parameter.type);
++				require(function.isHelper() && !parameter.hasDefault);
++				mentioned = takes = true;
++			}
++		}
++		std::set<std::string> variables;
++		StatementVisitor find;
++		find.declared = [&](VariableDeclaration& declaration) {
++			if (partOf(declaration.type)) {
++				mentioned = true;
++				require(variables.insert(declaration.name).second);
++			} else {
++				repeated |= !names.insert(declaration.name).second;
++			}
++			names.insert(declaration.bindings.begin(), declaration.bindings.end());
++		};
++		find.expression = [&](ExpressionPtr& expression) {
++			mentioned |= expression->constructType && partOf(*expression->constructType);
++			return false;
++		};
++		find(function.body.get());
++		if (!mentioned) {
++			return;
++		}
++		// A name of one of these variables is that variable everywhere in the function.
++		for (const std::string& name: variables) {
++			require(!names.count(name));
++		}
++		require(!repeated || !takes);
++		// Copies of a template's function share a body, and a lambda is a body apart.
++		require((!function.body || function.body.use_count() == 1) && !function.lambdas && !function.decltypeReturn);
++		require(!function.isHelper() || !_unit.functionTemplates.count(function.name));
++		_users.push_back(&function);
++	}
++
++	// The overloads of one name take the same of these structs in the same places: a call could mean another one of them
++	// after the split otherwise, f(p, q) an f(S) whose members are two pointers.
++	void requireDistinct() const {
++		std::map<std::string, std::map<size_t, const StructDecl*>> taken;
++		for (const FunctionDecl& helper: _unit.helpers) {
++			std::map<size_t, const StructDecl*> own;
++			for (size_t i = 0; i < helper.parameters.size(); ++i) {
++				if (const StructDecl* decl = partOf(helper.parameters[i].type)) {
++					own.emplace(i, decl);
++				}
++			}
++			const auto [slot, inserted] = taken.emplace(helper.name, own);
++			require(inserted || slot->second == own);
++			splitParameters(helper);
++		}
++	}
++
++	std::vector<Parameter> splitParameters(const FunctionDecl& function) const {
++		std::vector<Parameter> parameters;
++		for (const Parameter& parameter: function.parameters) {
++			const StructDecl* decl = partOf(parameter.type);
++			if (!decl) {
++				parameters.push_back(parameter);
++				continue;
++			}
++			for (const Leaf& leaf: leavesOf(*decl)) {
++				require(!leaf.type.arrayLength);
++				Parameter part;
++				part.type = leaf.type;
++				part.name = parameter.name + "." + leaf.path;
++				if (!isHandle(leaf.type)) {
++					part.type.isConst |= parameter.type.isConst;
++					// A const reference is read only, so it is the value.
++					part.isReference = parameter.isReference && !parameter.type.isConst;
++					if (part.isReference) {
++						part.type.addressSpace = AddressSpace::Thread;
++					}
++				}
++				parameters.push_back(std::move(part));
++			}
++		}
++		return parameters;
++	}
++
++	void split(FunctionDecl& function) {
++		_variables.clear();
++		for (const Parameter& parameter: function.parameters) {
++			if (const StructDecl* decl = partOf(parameter.type)) {
++				_variables[parameter.name] = { decl, parameter.isReference };
++			}
++		}
++		StatementVisitor find;
++		find.expression = [](ExpressionPtr&) { return true; };
++		find.declared = [&](VariableDeclaration& declaration) {
++			if (const StructDecl* decl = partOf(declaration.type)) {
++				_variables[declaration.name] = { decl, false };
++			}
++		};
++		find(function.body.get());
++
++		if (function.body) {
++			require(function.body->kind == StatementKind::Compound);
++			splitStatements(function.body->children);
++		}
++		if (_apply) {
++			function.parameters = splitParameters(function);
++		}
++	}
++
++	std::optional<Place> placeOf(const Expression& expression) const {
++		if (expression.kind == ExpressionKind::Identifier) {
++			const auto found = expression.fileScope ? _variables.end() : _variables.find(expression.name);
++			if (found == _variables.end()) {
++				return std::nullopt;
++			}
++			return Place { found->second.decl, expression.name, {}, found->second.isReference };
++		}
++		if (expression.kind != ExpressionKind::Member || !expression.left) {
++			return std::nullopt;
++		}
++		std::optional<Place> place = placeOf(*expression.left);
++		// A member of a leaf is not a place of its own.
++		if (!place || !place->decl) {
++			return std::nullopt;
++		}
++		require(!expression.isArrow);
++		for (const StructField& field: place->decl->fields) {
++			if (field.name == expression.memberName) {
++				place->path += "." + field.name;
++				place->type = field.type;
++				place->decl = partOf(field.type);
++				return place;
++			}
++		}
++		throw NotUnpacked();
++	}
++
++	static ExpressionPtr named(const std::string& name, size_t line) {
++		auto expression = std::make_unique<Expression>();
++		expression->kind = ExpressionKind::Identifier;
++		expression->name = name;
++		expression->line = line;
++		return expression;
++	}
++
++	// The struct a braced list builds, if it says; expected otherwise. Null for anything that is no struct of ours.
++	const StructDecl* builtBy(const Expression& expression, const StructDecl* expected) const {
++		if (expression.kind != ExpressionKind::InitList) {
++			return nullptr;
++		}
++		return expression.constructType ? partOf(*expression.constructType) : expected;
++	}
++
++	bool isWhole(const Expression& expression, const StructDecl* expected) const {
++		const std::optional<Place> place = placeOf(expression);
++		return place ? place->decl != nullptr : builtBy(expression, expected) != nullptr;
++	}
++
++	// The values of a struct's leaves, in order: null for a member a braced list leaves out.
++	void addValues(ExpressionPtr& expression, const StructDecl& decl, std::vector<ExpressionPtr>& values) {
++		if (const std::optional<Place> place = placeOf(*expression)) {
++			require(place->decl == &decl);
++			for (const Leaf& leaf: leavesOf(decl)) {
++				values.push_back(named(place->path + "." + leaf.path, expression->line));
++			}
++			return;
++		}
++		require(builtBy(*expression, &decl) == &decl);
++		std::vector<ExpressionPtr*> given(decl.fields.size());
++		size_t next = 0;
++		for (InitializerElement& element: expression->elements) {
++			size_t field = next;
++			if (!element.fieldName.empty()) {
++				for (field = 0; field < decl.fields.size() && decl.fields[field].name != element.fieldName;) {
++					++field;
++				}
++			}
++			require(field < given.size() && !given[field]);
++			given[field] = &element.value;
++			next = field + 1;
++		}
++		for (size_t i = 0; i < given.size(); ++i) {
++			const StructDecl* nested = partOf(decl.fields[i].type);
++			if (nested) {
++				if (given[i]) {
++					addValues(*given[i], *nested, values);
++				} else {
++					for (size_t missing = leavesOf(*nested).size(); missing > 0; --missing) {
++						values.push_back(nullptr);
++					}
++				}
++				continue;
++			}
++			if (!given[i]) {
++				values.push_back(nullptr);
++				continue;
++			}
++			splitExpression(*given[i]);
++			values.push_back(_apply ? std::move(*given[i]) : named("", 0));
++		}
++	}
++
++	void splitExpression(ExpressionPtr& expression) {
++		if (!expression) {
++			return;
++		}
++		if (const std::optional<Place> place = placeOf(*expression)) {
++			require(!place->decl);
++			if (_apply) {
++				expression = named(place->path, expression->line);
++			}
++			return;
++		}
++		require(!expression->constructType || !partOf(*expression->constructType));
++		if (expression->kind == ExpressionKind::Assign || expression->kind == ExpressionKind::Unary) {
++			// The caller's pointer cannot be given another value through the parameter that stands for it.
++			const std::optional<Place> changed = placeOf(*expression->left);
++			require(!changed || changed->decl || !changed->isReference || !isHandle(changed->type));
++		}
++		if (expression->kind == ExpressionKind::Call) {
++			splitArguments(*expression);
++			return;
++		}
++		splitExpression(expression->left);
++		splitExpression(expression->right);
++		for (ExpressionPtr& argument: expression->arguments) {
++			splitExpression(argument);
++		}
++		for (InitializerElement& element: expression->elements) {
++			splitExpression(element.value);
++		}
++	}
++
++	void splitArguments(Expression& call) {
++		splitExpression(call.left);
++		std::vector<ExpressionPtr> arguments;
++		for (size_t i = 0; i < call.arguments.size(); ++i) {
++			ExpressionPtr& argument = call.arguments[i];
++			if (!isWhole(*argument, nullptr)) {
++				splitExpression(argument);
++				arguments.push_back(_apply ? std::move(argument) : nullptr);
++				continue;
++			}
++			const std::optional<Place> place = placeOf(*argument);
++			const StructDecl* decl = place ? place->decl : builtBy(*argument, nullptr);
++			// Later the functions split before this one no longer take it.
++			if (!_apply) {
++				requireTaken(*call.left, i, *decl);
++			}
++			const size_t first = arguments.size();
++			addValues(argument, *decl, arguments);
++			require(std::none_of(arguments.begin() + first, arguments.end(), [](const ExpressionPtr& value) { return !value; }));
++		}
++		if (_apply) {
++			call.arguments = std::move(arguments);
++		}
++	}
++
++	// Some function of the called name takes the struct as this argument.
++	void requireTaken(const Expression& callee, size_t argument, const StructDecl& decl) const {
++		require(callee.kind == ExpressionKind::Identifier && !callee.hasTemplateArguments);
++		const auto& names = callee.overloadNames;
++		require(std::any_of(_unit.helpers.begin(), _unit.helpers.end(), [&](const FunctionDecl& helper) {
++			return (helper.name == callee.name || std::find(names.begin(), names.end(), helper.name) != names.end())
++				&& argument < helper.parameters.size() && partOf(helper.parameters[argument].type) == &decl;
++		}));
++	}
++
++	void splitStatements(std::vector<StatementPtr>& statements) {
++		std::vector<StatementPtr> result;
++		for (StatementPtr& statement: statements) {
++			if (!splitStatement(*statement, result) && _apply) {
++				result.push_back(std::move(statement));
++			}
++		}
++		if (_apply) {
++			statements = std::move(result);
++		}
++	}
++
++	// Answers whether result has what takes the statement's place.
++	bool splitStatement(Statement& statement, std::vector<StatementPtr>& result) {
++		if (statement.declaration && partOf(statement.declaration->type)) {
++			splitDeclaration(statement, result);
++			return true;
++		}
++		if (statement.kind == StatementKind::ExpressionStatement && statement.expression) {
++			Expression& expression = *statement.expression;
++			// "(void)g;"
++			const ExpressionPtr* dropped = expression.kind == ExpressionKind::Construct && expression.constructType
++				&& expression.constructType->scalar == ScalarKind::Void && expression.constructType->namedType.empty()
++				? expression.left ? &expression.left : expression.arguments.size() == 1 ? &expression.arguments[0] : nullptr
++				: nullptr;
++			if (dropped) {
++				const std::optional<Place> place = placeOf(**dropped);
++				if (place && place->decl) {
++					return true;
++				}
++			}
++			if (expression.kind == ExpressionKind::Assign) {
++				const std::optional<Place> to = placeOf(*expression.left);
++				if (to && to->decl) {
++					splitCopy(expression, *to, result);
++					return true;
++				}
++			}
++		}
++		require(!statement.forInitializer || !partOf(statement.forInitializer->type));
++		for (ExpressionPtr* part: { &statement.assertCondition, &statement.expression, &statement.forCondition,
++				&statement.forIncrement, &statement.whileCondition }) {
++			splitExpression(*part);
++		}
++		for (std::optional<VariableDeclaration>* declaration: { &statement.declaration, &statement.forInitializer }) {
++			if (*declaration) {
++				splitExpression((*declaration)->initializer);
++				for (ExpressionPtr& length: (*declaration)->deferredLengths) {
++					splitExpression(length);
++				}
++			}
++		}
++		splitStatements(statement.children);
++		for (StatementPtr* part: { &statement.thenBranch, &statement.elseBranch, &statement.forBody, &statement.whileBody }) {
++			splitBranch(*part);
++		}
++		splitStatements(statement.switchPreamble);
++		for (SwitchCase& branch: statement.switchCases) {
++			splitExpression(branch.value);
++			splitStatements(branch.body);
++		}
++		return false;
++	}
++
++	// A branch is one statement.
++	void splitBranch(StatementPtr& branch) {
++		std::vector<StatementPtr> result;
++		if (!branch || !splitStatement(*branch, result) || !_apply) {
++			return;
++		}
++		const size_t line = branch->line;
++		branch = std::make_unique<Statement>();
++		branch->kind = StatementKind::Compound;
++		branch->line = line;
++		branch->children = std::move(result);
++	}
++
++	void splitDeclaration(Statement& statement, std::vector<StatementPtr>& result) {
++		VariableDeclaration& declaration = *statement.declaration;
++		requireValue(declaration.type);
++		require(!declaration.isReference && !declaration.alignment && !declaration.gnuAligned && declaration.bindings.empty());
++		const std::vector<Leaf> leaves = leavesOf(*partOf(declaration.type));
++		std::vector<ExpressionPtr> values;
++		if (declaration.initializer) {
++			addValues(declaration.initializer, *partOf(declaration.type), values);
++			require(values.size() == leaves.size());
++		}
++		if (!_apply) {
++			return;
++		}
++		for (size_t i = 0; i < leaves.size(); ++i) {
++			const Leaf& leaf = leaves[i];
++			// A texture or pointer that was given nothing cannot be used.
++			if (leaf.type.resource != ResourceKind::None && (values.empty() || !values[i])) {
++				continue;
++			}
++			auto part = std::make_unique<Statement>();
++			part->kind = StatementKind::DeclarationStatement;
++			part->line = statement.line;
++			part->declaration.emplace();
++			part->declaration->type = leaf.type;
++			(leaf.type.isPointer ? part->declaration->type.isPointerConst : part->declaration->type.isConst) |= declaration.type.isConst;
++			part->declaration->name = declaration.name + "." + leaf.path;
++			if (!values.empty()) {
++				part->declaration->initializer = std::move(values[i]);
++				if (!part->declaration->initializer) {
++					// What a braced list leaves out is zero, a pointer null.
++					part->declaration->initializer = std::make_unique<Expression>();
++					part->declaration->initializer->kind = leaf.type.isPointer ? ExpressionKind::IntLiteral : ExpressionKind::InitList;
++					part->declaration->initializer->isWritten = true;
++					part->declaration->initializer->line = statement.line;
++				}
++			}
++			result.push_back(std::move(part));
++		}
++	}
++
++	// "a = b;" is an assignment for each member.
++	void splitCopy(Expression& copy, const Place& to, std::vector<StatementPtr>& result) {
++		require(!copy.compoundOperator);
++		std::vector<ExpressionPtr> values;
++		const std::vector<Leaf> leaves = leavesOf(*to.decl);
++		// Not from a list, whose values may read what the assignments before them have changed.
++		require(placeOf(*copy.right).has_value());
++		addValues(copy.right, *to.decl, values);
++		for (size_t i = 0; i < leaves.size(); ++i) {
++			require(!isHandle(leaves[i].type));
++			if (!_apply) {
++				continue;
++			}
++			auto part = std::make_unique<Statement>();
++			part->kind = StatementKind::ExpressionStatement;
++			part->line = copy.line;
++			part->expression = std::make_unique<Expression>();
++			part->expression->kind = ExpressionKind::Assign;
++			part->expression->line = copy.line;
++			part->expression->height = 2;
++			part->expression->left = named(to.path + "." + leaves[i].path, copy.line);
++			part->expression->right = std::move(values[i]);
++			result.push_back(std::move(part));
++		}
++	}
++
++	TranslationUnit& _unit;
++	const std::map<std::string, const StructDecl*> _parts;
++	std::vector<FunctionDecl*> _users;
++	std::map<std::string, Variable> _variables;
++	bool _apply = false;
++};
++
++bool isPlainStruct(const StructDecl& decl) {
++	return !decl.pixel && !decl.lambda && !decl.interpolant && !decl.isUnion && !decl.unionCount && !decl.hasConstructors
++		&& !decl.fields.empty() && std::none_of(decl.fields.begin(), decl.fields.end(), [](const StructField& field) {
++			return field.attributes.id || field.attributes.bufferIndex || field.attributes.textureIndex || field.attributes.samplerIndex;
++		});
++}
++
++// The structs that hold what a value cannot, themselves or in a struct in them, and those that belong together with decl.
++std::map<std::string, const StructDecl*> structsToSplit(const TranslationUnit& unit, const StructDecl& decl) {
++	std::map<std::string, const StructDecl*> held;
++	for (bool changed = true; changed;) {
++		changed = false;
++		for (const StructDecl& candidate: unit.structs) {
++			changed |= std::any_of(candidate.fields.begin(), candidate.fields.end(), [&](const StructField& field) {
++				// Nothing but texture and sampler pointers makes a resource struct, which the emitter has.
++				return (isHandle(field.type) && !(field.type.isPointer && field.type.resource != ResourceKind::None))
++					|| held.count(field.type.namedType);
++			}) && held.emplace(candidate.name, &candidate).second;
++		}
++	}
++	std::map<std::string, const StructDecl*> parts;
++	if (!held.count(decl.name)) {
++		return parts;
++	}
++	parts.emplace(decl.name, &decl);
++	for (bool changed = true; changed;) {
++		changed = false;
++		for (const auto& [name, candidate]: held) {
++			for (const StructField& field: candidate->fields) {
++				const auto inner = held.find(field.type.namedType);
++				if (inner == held.end() || (!parts.count(name) && !parts.count(inner->first))) {
++					continue;
++				}
++				require(!field.type.arrayLength && !field.type.isPointer);
++				changed |= parts.insert(*inner).second;
++				changed |= parts.emplace(name, candidate).second;
++			}
++		}
++	}
++	for (const auto& [name, part]: parts) {
++		require(isPlainStruct(*part));
++	}
++	return parts;
++}
++
 +}
 +
 +void unpackResourceStructs(TranslationUnit& unit) {
@@ -2008,15 +2572,31 @@ index 0000000000000000000000000000000000000000..210f49aa38097af2b154e9cdcfd6e043
 +		} catch (const NotUnpacked&) {
 +		}
 +	}
++	std::set<std::string> tried;
++	for (const StructDecl& decl: unit.structs) {
++		if (tried.count(decl.name)) {
++			continue;
++		}
++		try {
++			auto parts = structsToSplit(unit, decl);
++			for (const auto& part: parts) {
++				tried.insert(part.first);
++			}
++			if (!parts.empty()) {
++				Splitter(unit, std::move(parts)).run();
++			}
++		} catch (const NotUnpacked&) {
++		}
++	}
 +}
 +
 +}
 diff --git a/src/unpack_structs.h b/src/unpack_structs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..6f4ca3b14d81a144054563559fbf98104ae5ad0f
+index 0000000000000000000000000000000000000000..a78f55668250d5438e70ba3b324305769761d56b
 --- /dev/null
 +++ b/src/unpack_structs.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,24 @@
 +#pragma once
 +
 +#include "ast.h"
@@ -2033,7 +2613,11 @@ index 0000000000000000000000000000000000000000..6f4ca3b14d81a144054563559fbf9810
 +//     }
 +//
 +// A helper's parameter of such a struct becomes one parameter per field that it or a helper it calls reads, vars.data is that
-+// parameter, and the local is gone. A struct used in any other way keeps its form, and what the emitter says about it.
++// parameter, and the local is gone.
++//
++// Such a struct that changes, is copied or is taken by reference, or that is in another one, as Skia writes them, is split:
++// each member becomes a variable of its own, and a parameter for each function that takes the struct. A struct used in any
++// other way keeps its form, and what the emitter says about it.
 +void unpackResourceStructs(TranslationUnit& unit);
 +
 +}
@@ -2090,6 +2674,15 @@ index 0000000000000000000000000000000000000000..2a56c7c30caf4ea02fbdf76a8529556f
 +using namespace metal;
 +struct D { constant void *pad [[id(0)]]; constant float4 *a [[id(1)]]; };
 +kernel void k(constant D &d [[buffer(0)]], device float4 *o [[buffer(1)]]) { o[0] = *d.a; }
+diff --git a/tests/probes/construct/brace_local_pointer_field.metal b/tests/probes/construct/brace_local_pointer_field.metal
+index a4df548692e34fe93fa4d9a6ee00af60fd984e1e..4f4d2538ed50efb60d5089c5bdd42d0ae45c9b72 100644
+--- a/tests/probes/construct/brace_local_pointer_field.metal
++++ b/tests/probes/construct/brace_local_pointer_field.metal
+@@ -1,3 +1,3 @@
+-// EXPECT: error a pointer field in value struct
++// EXPECT: valid
+ struct S { device float* p; };
+ kernel void k(device float* out [[buffer(0)]], constant float* in [[buffer(1)]]) { S s {}; out[0] = 0; }
 diff --git a/tests/probes/fold/empty_vector_list.metal b/tests/probes/fold/empty_vector_list.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..757d1851a0afb615a972a7724072de7d01f15937
@@ -2319,6 +2912,107 @@ index 0000000000000000000000000000000000000000..0a295115023531830830002357008848
 +#include <metal_stdlib>
 +using namespace metal;
 +kernel void k(device uint *o [[buffer(0)]], uint i [[thread_index_in_threadgroup]]) { threadgroup uint a[4] = {}; a[i & 3] = i; threadgroup_barrier(mem_flags::mem_threadgroup); o[i] = a[i & 3]; }
+diff --git a/tests/probes/struct_params/split_local_struct.metal b/tests/probes/struct_params/split_local_struct.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..08a10aa2afe59d237cc6f0d4341cbddc9ac4ea92
+--- /dev/null
++++ b/tests/probes/struct_params/split_local_struct.metal
+@@ -0,0 +1,45 @@
++// EXPECT: valid
++// A local struct with a texture, a sampler and a buffer pointer beside plain members, as Skia's shaders pass to every
++// function: each member is a variable of its own, a reference parameter writes the caller's plain members, and the struct
++// itself is never a value.
++// DISASM-NOT: Globals
++#include <metal_stdlib>
++using namespace metal;
++
++struct sampler2D { texture2d<half> tex; sampler smp; };
++half4 sample(sampler2D i, float2 p, float b = -0.475) { return i.tex.sample(i.smp, p, bias(b)); }
++half4 sample(sampler2D i, float3 p, float b = -0.475) { return i.tex.sample(i.smp, p.xy / p.z, bias(b)); }
++
++struct Uniforms { float4 tint; float2 scale; };
++struct Globals {
++	sampler2D image;
++	constant Uniforms* uniforms;
++	float4 color;
++	int count;
++};
++
++void declared(thread Globals& globals);
++half4 look(const thread Globals& globals, float2 at) { return sample(globals.image, at * globals.uniforms->scale); }
++void declared(thread Globals& globals) {
++	globals.color += globals.uniforms->tint;
++	globals.color.x = 1.0;
++	globals.count++;
++}
++void twice(thread Globals& globals) {
++	for (int i = 0; i < 2; i++)
++		declared(globals);
++}
++
++fragment half4 main_fragment(float4 at [[position]], texture2d<half> t [[texture(0)]], sampler s [[sampler(0)]],
++	constant Uniforms& uniforms [[buffer(0)]]) {
++	Globals globals{{t, s}, &uniforms};
++	(void)globals;
++	Globals before = globals;
++	twice(globals);
++	{
++		sampler2D image = globals.image;
++		if (globals.count > 1)
++			return sample(image, at.xyz) + half4(globals.color - before.color) + look(globals, at.xy);
++	}
++	return half4(globals.color);
++}
+diff --git a/tests/probes/struct_params/split_local_struct_values.metal b/tests/probes/struct_params/split_local_struct_values.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..be5e21c2035661d0a845b1e211a616985c84daa0
+--- /dev/null
++++ b/tests/probes/struct_params/split_local_struct_values.metal
+@@ -0,0 +1,27 @@
++// EXPECT: valid
++// The members of a split struct keep their values: those left out of the braces are zero, a copy is apart from the
++// original, a by-value parameter from the argument, and a reference is the argument.
++#include <metal_stdlib>
++using namespace metal;
++
++struct Inner { device uint* out; uint add; };
++struct Outer { Inner inner; float2 scale; uint left; };
++
++void byValue(Outer outer) { outer.left = 90; outer.inner.out[0] += outer.left; }
++void byReference(thread Outer& outer, uint by) { outer.left += by; outer.inner.add = by; outer.scale.y *= 2; }
++void store(Inner inner, uint at, uint value) { inner.out[at] = value + inner.add; }
++
++kernel void main_kernel(device uint* out [[buffer(0)]], uint id [[thread_position_in_grid]]) {
++	Outer a = { { out + id * 8, 1 }, float2(2, 3) };
++	const Outer unchanged = a;
++	byValue(a);
++	byReference(a, 5);
++	Outer b{ .left = 7, .inner = a.inner };
++	b.inner.add += 10;
++	byReference(b, b.left);
++	store(a.inner, 1, a.left);
++	store(b.inner, 2, b.left);
++	store(unchanged.inner, 3, unchanged.left);
++	store(Inner{ out + id * 8, 100 }, 4, uint(a.scale.x * 10 + a.scale.y));
++	store(a.inner, 5, uint(b.scale.y));
++}
+diff --git a/tests/probes/struct_params/split_struct_assigned_pointer_rejected.metal b/tests/probes/struct_params/split_struct_assigned_pointer_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b7335ba96d5c7e4da198001f1bc1c71cc661166
+--- /dev/null
++++ b/tests/probes/struct_params/split_struct_assigned_pointer_rejected.metal
+@@ -0,0 +1,11 @@
++// EXPECT: error a pointer field in value struct "Globals" is not lowered yet
++// A function that gives the caller's struct another pointer, which its parameter for the pointer cannot do.
++#include <metal_stdlib>
++using namespace metal;
++struct Globals { device uint* out; uint n; };
++void next(thread Globals& g) { g.out = g.out + 1; g.n++; }
++kernel void main_kernel(device uint* out [[buffer(0)]]) {
++	Globals g{ out, 0 };
++	next(g);
++	g.out[0] = g.n;
++}
 diff --git a/tests/probes/types/array_member_brace_init_elision.metal b/tests/probes/types/array_member_brace_init_elision.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..f70c5666a4a847b8f22a4cec535410116f17140e
@@ -2400,13 +3094,13 @@ index 0000000000000000000000000000000000000000..d98ccedd47f77446c3ec4ce1bfb22379
 +using namespace metal;
 +struct MTLDrawPrimitivesIndirectArguments { uint other; };
 +kernel void k(device MTLDrawPrimitivesIndirectArguments* draws [[buffer(0)]], uint i [[thread_position_in_grid]]) { draws[i].other = i; }
-diff --git a/tests/probes/types/struct_of_resources_changed_source_rejected.metal b/tests/probes/types/struct_of_resources_changed_source_rejected.metal
+diff --git a/tests/probes/types/struct_of_resources_changed_source.metal b/tests/probes/types/struct_of_resources_changed_source.metal
 new file mode 100644
-index 0000000000000000000000000000000000000000..d160fad2cc2f951aa74bfa616e914517c078047f
+index 0000000000000000000000000000000000000000..5d5d361e85d93be4a69cb30e40b5eb40c281f7de
 --- /dev/null
-+++ b/tests/probes/types/struct_of_resources_changed_source_rejected.metal
++++ b/tests/probes/types/struct_of_resources_changed_source.metal
 @@ -0,0 +1,10 @@
-+// EXPECT: error a pointer field in value struct "Vars" is not lowered yet
++// EXPECT: valid
 +// The struct holds the pointer a had, not the one it has when the field is read.
 +struct Vars { device float* a; float scale; };
 +float f(Vars v) { return v.a[0] * v.scale; }
@@ -2458,24 +3152,25 @@ index 0000000000000000000000000000000000000000..1569b3d25ab2281b9707737eae1497ae
 +  float4 const r = outer(2.0f, vars);
 +  return r + float4((*vars.uv), 0.0f, 0.0f);
 +}
-diff --git a/tests/probes/types/struct_of_resources_missing_field_rejected.metal b/tests/probes/types/struct_of_resources_missing_field_rejected.metal
+diff --git a/tests/probes/types/struct_of_resources_missing_field.metal b/tests/probes/types/struct_of_resources_missing_field.metal
 new file mode 100644
-index 0000000000000000000000000000000000000000..6a03e9cfb19c0ffc0c85734c65f6aeed606334ff
+index 0000000000000000000000000000000000000000..38d0a26f7ffe4e7d56fdafe90bcb3b6f25d68e6e
 --- /dev/null
-+++ b/tests/probes/types/struct_of_resources_missing_field_rejected.metal
-@@ -0,0 +1,5 @@
-+// EXPECT: error a pointer field in value struct "Vars" is not lowered yet
-+// A helper reads a pointer the entry point gave no value: null on Apple's, so not taken for another one.
++++ b/tests/probes/types/struct_of_resources_missing_field.metal
+@@ -0,0 +1,6 @@
++// EXPECT: valid
++// DISASM: OpConvertUToPtr %_ptr_PhysicalStorageBuffer_float %ulong_0
++// A helper reads a pointer the entry point gave no value: null on Apple's, and here.
 +struct Vars { device float* a; device float* b; };
 +float f(Vars v) { return v.b[0]; }
 +kernel void struct_of_resources_missing_field_rejected(device float* a [[buffer(0)]]) { Vars const v = Vars{.a=a}; a[0] = f(v); }
-diff --git a/tests/probes/types/struct_of_resources_shadowed_rejected.metal b/tests/probes/types/struct_of_resources_shadowed_rejected.metal
+diff --git a/tests/probes/types/struct_of_resources_shadowed.metal b/tests/probes/types/struct_of_resources_shadowed.metal
 new file mode 100644
-index 0000000000000000000000000000000000000000..4c31b5425b4a796c7212e5dcb768f55a887d6545
+index 0000000000000000000000000000000000000000..ac8fe7bef68e170eef24a98aa666fe66b2fda92c
 --- /dev/null
-+++ b/tests/probes/types/struct_of_resources_shadowed_rejected.metal
++++ b/tests/probes/types/struct_of_resources_shadowed.metal
 @@ -0,0 +1,7 @@
-+// EXPECT: error a pointer field in value struct "Vars" is not lowered yet
++// EXPECT: valid
 +// Where the field is read, the name it was given is another variable.
 +struct Vars { device float* a; };
 +kernel void struct_of_resources_shadowed_rejected(device float* a [[buffer(0)]], device float* b [[buffer(1)]]) {
@@ -2503,3 +3198,30 @@ index 0000000000000000000000000000000000000000..3eebf45f7c136340ea4afd95e9c88357
 +  Vars const vars = {.shared_=g, .count=c, .image=t};
 +  work(i, vars);
 +}
+diff --git a/tests/probes/types/struct_pointer_member_nested_rejected.metal b/tests/probes/types/struct_pointer_member_nested.metal
+similarity index 55%
+rename from tests/probes/types/struct_pointer_member_nested_rejected.metal
+rename to tests/probes/types/struct_pointer_member_nested.metal
+index 6fea89922713151b8d734a65895b00e671997d33..52b70b8f3434d4c2c4365d7142a087a59b8aad42 100644
+--- a/tests/probes/types/struct_pointer_member_nested_rejected.metal
++++ b/tests/probes/types/struct_pointer_member_nested.metal
+@@ -1,5 +1,5 @@
+-// EXPECT: error a pointer field in value struct "S" is not lowered yet
+-// Pins the existing value-path refusal of a pointer member in a struct nested in a local struct.
++// EXPECT: valid
++// A pointer member in a struct nested in a local struct: each member is a variable of its own.
+ struct S { device float *p; float q; };
+ struct N { S s; float r; };
+ kernel void struct_pointer_member_nested_rejected(device float *o [[buffer(0)]], uint i [[thread_position_in_grid]])
+diff --git a/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal b/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal
+index 59d3478c2b1366269824cd767ffe6b69354bb04f..8aaa34bd50d59f50c8bc09051a98d62155ce24ce 100644
+--- a/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal
++++ b/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal
+@@ -1,5 +1,5 @@
+-// EXPECT: error a pointer field in value struct "S" is not lowered yet
+-// Pins the existing value-path refusal of a threadgroup pointer member of a local struct.
++// EXPECT: error the pointer "s.p" has no initialiser
++// A threadgroup pointer member of a local struct is a threadgroup pointer local, which has to be initialised.
+ struct S { threadgroup float *p; float q; };
+ kernel void struct_pointer_member_threadgroup_rejected(device float *o [[buffer(0)]],
+     uint i [[thread_position_in_grid]])

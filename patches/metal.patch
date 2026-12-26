@@ -435,6 +435,53 @@ index 7855678a0553214613bbdd77fb4ce275ce929031..66534be13f234ae953f02fe773f73352
 +}
 +
  #endif // DARLING_METAL_ENABLED
+diff --git a/src/MetalKit/MTKTextureLoader.m b/src/MetalKit/MTKTextureLoader.m
+index eebc2f3121652d72f0c8e2099bebb64cac6ed7d2..d20f353b879165e685281937f13d9751ba23f9b2 100644
+--- a/src/MetalKit/MTKTextureLoader.m
++++ b/src/MetalKit/MTKTextureLoader.m
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: MPL-2.0
+ 
+ #import <MetalKit/MTKTextureLoader.h>
++#include <objc/runtime.h>
+ #include <string.h>
+ #import <ModelIO/MDLTexture.h>
+ #include <simd/simd.h>
+@@ -226,6 +227,20 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
+ 	[super dealloc];
+ }
+ 
++// an image of a file (CGImageSource.m marks these), or one in a named color space that is not linear
++static BOOL isGammaCorrected(CGImageRef image) {
++	if (objc_getAssociatedObject((id)image, @selector(_gammaEncodedImageFile)) != nil) {
++		return YES;
++	}
++	CGColorSpaceRef space = CGImageGetColorSpace(image);
++	CFStringRef name = space != NULL ? CGColorSpaceCopyName(space) : NULL;
++	BOOL result = name != NULL && [(NSString*)name rangeOfString: @"Linear"].location == NSNotFound;
++	if (name != NULL) {
++		CFRelease(name);
++	}
++	return result;
++}
++
+ - (id<MTLTexture>)newTextureWithCGImage: (CGImageRef)cgImage
+                                 options: (NSDictionary<MTKTextureLoaderOption, id>*)options
+                                   error: (NSError**)error
+@@ -277,9 +292,10 @@ static id<MTLTexture> MTKTextureLoaderBuild(id<MTLDevice> device, MTLTextureDesc
+ 	// here has premultiplied alpha, whatever the source file used.
+ 	//
+ 	// Onyx2D does no color management either: the bytes it writes are the decoder's own samples,
+-	// and those are gamma encoded for the formats anyone loads textures from. so default to an
+-	// sRGB pixel format and let MTKTextureLoaderOptionSRGB opt out.
+-	BOOL srgb = YES;
++	// and those are gamma encoded for the formats anyone loads textures from. without
++	// MTKTextureLoaderOptionSRGB the documentation says that a gamma corrected image becomes an sRGB
++	// texture. an image drawn in device RGB is not one (iTerm2 stops for an sRGB texture of it).
++	BOOL srgb = isGammaCorrected(cgImage);
+ 	NSNumber* srgbOption = options[MTKTextureLoaderOptionSRGB];
+ 	if (srgbOption != nil) {
+ 		srgb = srgbOption.boolValue;
 diff --git a/test/guest/build.sh b/test/guest/build.sh
 index 78d37875cdcc225de87d9da91fe03356ba2d02bd..5ac30e53c04dbd33817c4dbfd7ccbe01261e644e 100755
 --- a/test/guest/build.sh
@@ -534,5 +581,202 @@ index 0000000000000000000000000000000000000000..129e50081e0d5bb662b4401ab2dd2994
 +		}
 +		if (!failures) printf("PASS\n");
 +	}
++	return failures != 0;
++}
+diff --git a/test/guest/msl_split_structs.m b/test/guest/msl_split_structs.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4563c3e4748c2af118f458a2eb274bf468a3b3a
+--- /dev/null
++++ b/test/guest/msl_split_structs.m
+@@ -0,0 +1,131 @@
++// SPDX-License-Identifier: MPL-2.0
++// Shaders whose local structs hold buffer pointers, textures and samplers beside plain members, the form of everything Skia
++// generates: the struct is given to functions by value and by reference, copied, and built in place.
++// Exits 77 when there is no Metal device.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static NSString *const source = @"#include <metal_stdlib>\n"
++	"using namespace metal;\n"
++	"struct Inner { device uint* out; uint add; };\n"
++	"struct Outer { Inner inner; float2 scale; uint left; };\n"
++	"void byValue(Outer outer) { outer.left = 90; outer.inner.out[0] += outer.left; }\n"
++	"void byReference(thread Outer& outer, uint by) { outer.left += by; outer.inner.add = by; outer.scale.y *= 2; }\n"
++	"void store(Inner inner, uint at, uint value) { inner.out[at] = value + inner.add; }\n"
++	"kernel void compute(device uint* out [[buffer(0)]], uint id [[thread_position_in_grid]]) {\n"
++	"	Outer a = { { out + id * 8, 1 }, float2(2, 3) };\n"
++	"	const Outer unchanged = a;\n"
++	"	byValue(a);\n"
++	"	byReference(a, 5);\n"
++	"	Outer b{ .inner = a.inner, .left = 7 };\n"
++	"	b.inner.add += 10;\n"
++	"	byReference(b, b.left);\n"
++	"	store(a.inner, 1, a.left);\n"
++	"	store(b.inner, 2, b.left);\n"
++	"	store(unchanged.inner, 3, unchanged.left);\n"
++	"	store(Inner{ out + id * 8, 100 }, 4, uint(a.scale.x * 10 + a.scale.y));\n"
++	"	store(a.inner, 5, uint(b.scale.y));\n"
++	"}\n"
++	"struct sampler2D { texture2d<half> tex; sampler smp; };\n"
++	"half4 sample(sampler2D i, float2 p, float b = -0.475) { return i.tex.sample(i.smp, p, bias(b)); }\n"
++	"half4 sample(sampler2D i, float3 p, float b = -0.475) { return i.tex.sample(i.smp, p.xy / p.z, bias(b)); }\n"
++	"struct Uniforms { float4 adjust; half4 tint; };\n"
++	"struct Globals { sampler2D image; constant Uniforms* uniforms; half4 color; };\n"
++	"struct VertexGlobals { constant Uniforms* uniforms; };\n"
++	"void look(thread Globals& globals, float2 at) { globals.color = sample(globals.image, float3(at * 2, 2)) * globals.uniforms->tint; }\n"
++	"vertex float4 corners(uint id [[vertex_id]], constant Uniforms& uniforms [[buffer(0)]]) {\n"
++	"	VertexGlobals globals{&uniforms};\n"
++	"	(void)globals;\n"
++	"	return float4(float2(id & 1, id >> 1) * globals.uniforms->adjust.xz + globals.uniforms->adjust.yw, 0, 1);\n"
++	"}\n"
++	"fragment half4 image(float4 at [[position]], texture2d<half> t [[texture(0)]], sampler s [[sampler(0)]],\n"
++	"		constant Uniforms& uniforms [[buffer(0)]]) {\n"
++	"	Globals globals{{t, s}, &uniforms, {}};\n"
++	"	look(globals, at.xy / 4);\n"
++	"	return globals.color;\n"
++	"}\n";
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (device == nil) {
++			printf("SKIP: no Metal device\n");
++			return 77;
++		}
++		NSError *error = nil;
++		id<MTLLibrary> library = [device newLibraryWithSource: source options: nil error: &error];
++		if (library == nil) {
++			printf("FAIL %s\n", error.localizedDescription.UTF8String);
++			return 1;
++		}
++		id<MTLCommandQueue> queue = [device newCommandQueue];
++
++		id<MTLComputePipelineState> compute = [device newComputePipelineStateWithFunction: [library newFunctionWithName: @"compute"] error: &error];
++		CHECK(compute != nil);
++		id<MTLBuffer> out = [device newBufferWithLength: 16 * sizeof(uint32_t) options: MTLResourceStorageModeShared];
++		memset(out.contents, 0, out.length);
++		id<MTLCommandBuffer> commands = [queue commandBuffer];
++		id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
++		[encoder setComputePipelineState: compute];
++		[encoder setBuffer: out offset: 0 atIndex: 0];
++		[encoder dispatchThreads: MTLSizeMake(2, 1, 1) threadsPerThreadgroup: MTLSizeMake(1, 1, 1)];
++		[encoder endEncoding];
++		[commands commit];
++		[commands waitUntilCompleted];
++		const uint32_t expected[8] = { 90, 10, 21, 1, 126, 5, 0, 0 };
++		for (int i = 0; i < 16; i++) {
++			const uint32_t value = ((uint32_t *) out.contents)[i];
++			if (value != expected[i % 8])
++				printf("out[%d] is %u, not %u\n", i, value, expected[i % 8]);
++			CHECK(value == expected[i % 8]);
++		}
++
++		MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
++		descriptor.vertexFunction = [library newFunctionWithName: @"corners"];
++		descriptor.fragmentFunction = [library newFunctionWithName: @"image"];
++		descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
++		id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor: descriptor error: &error];
++		CHECK(pipeline != nil);
++		MTLTextureDescriptor *form = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: MTLPixelFormatRGBA8Unorm width: 4 height: 4 mipmapped: NO];
++		form.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
++		form.storageMode = MTLStorageModeShared;
++		id<MTLTexture> from = [device newTextureWithDescriptor: form], to = [device newTextureWithDescriptor: form];
++		uint8_t pixels[4][4][4], drawn[4][4][4];
++		for (int y = 0; y < 4; y++)
++			for (int x = 0; x < 4; x++)
++				memcpy(pixels[y][x], (uint8_t[4]) { x * 80, y * 80, 200, 255 }, 4);
++		[from replaceRegion: MTLRegionMake2D(0, 0, 4, 4) mipmapLevel: 0 withBytes: pixels bytesPerRow: 16];
++		struct { float adjust[4]; __fp16 tint[4]; } uniforms = { { 2, -1, 2, -1 }, { 1, 1, 0.5, 1 } };
++		id<MTLSamplerState> sampler = [device newSamplerStateWithDescriptor: [[MTLSamplerDescriptor alloc] init]];
++		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
++		pass.colorAttachments[0].texture = to;
++		pass.colorAttachments[0].loadAction = MTLLoadActionClear;
++		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++		commands = [queue commandBuffer];
++		id<MTLRenderCommandEncoder> render = [commands renderCommandEncoderWithDescriptor: pass];
++		[render setRenderPipelineState: pipeline];
++		[render setVertexBytes: &uniforms length: sizeof uniforms atIndex: 0];
++		[render setFragmentBytes: &uniforms length: sizeof uniforms atIndex: 0];
++		[render setFragmentTexture: from atIndex: 0];
++		[render setFragmentSamplerState: sampler atIndex: 0];
++		[render drawPrimitives: MTLPrimitiveTypeTriangleStrip vertexStart: 0 vertexCount: 4];
++		[render endEncoding];
++		[commands commit];
++		[commands waitUntilCompleted];
++		[to getBytes: drawn bytesPerRow: 16 fromRegion: MTLRegionMake2D(0, 0, 4, 4) mipmapLevel: 0];
++		for (int y = 0; y < 4; y++)
++			for (int x = 0; x < 4; x++) {
++				const uint8_t *p = drawn[y][x];
++				if (abs(p[0] - x * 80) > 1 || abs(p[1] - y * 80) > 1 || abs(p[2] - 100) > 1 || p[3] != 255) {
++					printf("FAIL pixel %d,%d is %d %d %d %d\n", x, y, p[0], p[1], p[2], p[3]);
++					failures++;
++				}
++			}
++	}
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
+diff --git a/test/guest/texture_loader_srgb.m b/test/guest/texture_loader_srgb.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..4156caa8d2e5a4ace1d8f6d08e30cf38bb567667
+--- /dev/null
++++ b/test/guest/texture_loader_srgb.m
+@@ -0,0 +1,54 @@
++// SPDX-FileCopyrightText: 2026 Lubos Dolezel
++// SPDX-License-Identifier: MPL-2.0
++//
++// MTKTextureLoader without MTKTextureLoaderOptionSRGB: an image file and an image in the sRGB color space become an sRGB
++// texture, an image drawn in device RGB, which has no gamma information, does not. Exits 77 when there is no Metal device.
++#import <Foundation/Foundation.h>
++#import <CoreGraphics/CoreGraphics.h>
++#import <ImageIO/ImageIO.h>
++#import <Metal/Metal.h>
++#import <MetalKit/MetalKit.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
++
++static CGImageRef makeImage(CGColorSpaceRef colorSpace) {
++	CGContextRef context = CGBitmapContextCreate(NULL, 4, 4, 8, 0, colorSpace, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
++	CGImageRef image = CGBitmapContextCreateImage(context);
++	CGContextRelease(context);
++	return image;
++}
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (device == nil) {
++			printf("no Metal device\n");
++			return 77;
++		}
++		MTKTextureLoader* loader = [[[MTKTextureLoader alloc] initWithDevice: device] autorelease];
++		CGColorSpaceRef deviceRGB = CGColorSpaceCreateDeviceRGB(), sRGB = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++		CGImageRef drawn = makeImage(deviceRGB), tagged = makeImage(sRGB);
++		NSError* error = nil;
++
++		id<MTLTexture> texture = [loader newTextureWithCGImage: drawn options: nil error: &error];
++		CHECK(texture.pixelFormat == MTLPixelFormatBGRA8Unorm, "device RGB: format %lu", (unsigned long)texture.pixelFormat);
++		texture = [loader newTextureWithCGImage: drawn options: @{MTKTextureLoaderOptionSRGB: @YES} error: &error];
++		CHECK(texture.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB, "asked for: format %lu", (unsigned long)texture.pixelFormat);
++		texture = [loader newTextureWithCGImage: tagged options: nil error: &error];
++		CHECK(texture.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB, "sRGB: format %lu", (unsigned long)texture.pixelFormat);
++
++		NSMutableData* data = [NSMutableData data];
++		CGImageDestinationRef destination = CGImageDestinationCreateWithData((CFMutableDataRef)data, CFSTR("public.png"), 1, NULL);
++		CGImageDestinationAddImage(destination, drawn, NULL);
++		CGImageDestinationFinalize(destination);
++		texture = [loader newTextureWithData: data options: nil error: &error];
++		CHECK(texture.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB, "file: format %lu", (unsigned long)texture.pixelFormat);
++		CGImageSourceRef source = CGImageSourceCreateWithData((CFDataRef)data, NULL);
++		texture = [loader newTextureWithCGImage: CGImageSourceCreateImageAtIndex(source, 0, NULL) options: nil error: &error];
++		CHECK(texture.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB, "image of a file: format %lu", (unsigned long)texture.pixelFormat);
++	}
++	puts(failures ? "FAIL" : "PASS");
 +	return failures != 0;
 +}

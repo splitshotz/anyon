@@ -72,9 +72,10 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Translated code kept between starts
 - [ ] One Apple-silicon-only game playable
 
-**Daily use**: 1 of 4
+**Daily use**: 2 of 5
 
 - [x] App menu entries and icons
+- [x] "Open with" for files and links
 - [ ] Sound checked in real apps
 - [ ] Clipboard, drag and drop
 - [ ] Native Wayland and sharp scaling
@@ -108,13 +109,20 @@ Measured 2026-12-26. What the numbers mean:
 | GZDoom | Partly | start screen draws |
 | YARG (Unity 6) | Draws | main menu |
 | GravityMark | Partly | opens, then an initialisation error |
-| Stats | Not yet | no window |
-| IINA | Draws | start window, no video tried |
+| Stats | Partly | gauges in the tray, network speeds missing |
+| IINA | Draws | plays video with sound, opens files |
 | Veloren | Not yet | crashes at start |
 | Jumpy | Not yet | one unsupported shader construct |
 | Daggerfall Unity | Draws | 3D scene and setup screen, no game files tried |
-| RetroArch | Partly | opens an empty window |
-| Blender | Not yet | crashes at start |
+| RetroArch | Draws | its menu, no game tried |
+| Blender | Not yet | needs argument buffers tier 2 |
+| Firefox | Draws | welcome page |
+| Telegram | Draws | welcome page |
+| KeePassXC | Draws | first-start question |
+| LocalSend | Draws | no transfer tried |
+| Inkscape | Draws | opens files, drawing works |
+| Sublime Text | Draws | opens files, typing works |
+| iTerm2 | Draws | runs commands |
 <!-- /progress -->
 
 More: [METAL.md](METAL.md), [KNOWN-ISSUES.md](KNOWN-ISSUES.md), [PLAN.md](PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
