@@ -687990,6 +687990,33 @@ index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb9
  @implementation ASAuthorizationOpenIDRequest
  
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+diff --git a/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c b/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
+index 4a58a8e5914d485270ff97b4290eb320d006bd65..e8790ea75140f0297dca8db1962361adb3d00e82 100644
+--- a/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
++++ b/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
+@@ -30,14 +30,16 @@ static CFTypeRef valueOfType(CFDictionaryRef dict, CFStringRef key, CFTypeID typ
+ TISInputSourceRef TISCopyCurrentKeyboardLayoutInputSource(void)
+ {
+ 	CFDictionaryRef info = copyBackendKeyboardLayout();
+-	if (!info)
+-		return NULL;
+-
+-	CFDataRef data = (CFDataRef) CFDictionaryGetValue(info, CFSTR("data"));
++	CFDataRef data = info ? (CFDataRef) CFDictionaryGetValue(info, CFSTR("data")) : NULL;
+ 	if (!data)
+ 	{
+-		CFRelease(info);
+-		return NULL;
++		if (info)
++			CFRelease(info);
++		// There is always a current source on a Mac, and programs release it unchecked (SDL 3): the last one known
++		pthread_mutex_lock(&g_keyboardLock);
++		TISInputSourceRef last = g_lastKeyboardLayout ? (TISInputSourceRef) CFRetain((CFDictionaryRef) g_lastKeyboardLayout) : NULL;
++		pthread_mutex_unlock(&g_keyboardLock);
++		return last;
+ 	}
+ 
+ 	pthread_mutex_lock(&g_keyboardLock);
 diff --git a/src/frameworks/CoreDisplay/CMakeLists.txt b/src/frameworks/CoreDisplay/CMakeLists.txt
 index b36a94d0fc1d708e5ba4974228c9b2f28cce2c00..b819a5cdd7056a13e509476d93b78e01e9fd5569 100644
 --- a/src/frameworks/CoreDisplay/CMakeLists.txt

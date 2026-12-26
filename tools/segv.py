@@ -69,18 +69,9 @@ def report(pid,t,sg):
         if n<=fp: break
         fp=n
     sys.stdout.flush()
-def main():
-    t=sys.argv[1]
-    if os.path.isfile(t): ex=os.path.abspath(t); t=os.path.basename(t); a=None  # a single Mac program
-    else: a=[p for p in sp.run(['find',f'{A}/testapps/{t}/x','-maxdepth','5','-name','*.app','-not','-path','*.app/*'],capture_output=True,text=True).stdout.split('\n') if p][0]
-    if a: ex=f"{a}/Contents/MacOS/{plistlib.load(open(a+'/Contents/Info.plist','rb'))['CFBundleExecutable']}"
-    os.makedirs(A+'/runs',exist_ok=True); log=f'{A}/runs/{t}.trace.log'
-    env={k:os.environ[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH') if k in os.environ}; env.update(DPREFIX=f'{A}/testhome/prefixes/t-{t}',DARLING_ROOTLESS='1',PULSE_SERVER='unix:/nonexistent'); env.update(e.split('=',1) for e in os.environ.get('ANYON_ENV','').split())
-    lc.prctl(36,1,0,0,0) # PR_SET_CHILD_SUBREAPER: daemonised engine processes stay our descendants
-    sp.run([D,'shutdown'],env=env,capture_output=True)
-    sp.Popen(['gamescope','--backend','headless','-W','1280','-H','800','--','sh','-c','unset WAYLAND_DISPLAY GAMESCOPE_WAYLAND_DISPLAY; "$@"','x',D,'exec',ex,*sys.argv[2:]],env=env,stdout=open(log,'wb'),stderr=sp.STDOUT)
-    seen={}; hits=0; t0=time.time(); tail=('/Contents/MacOS/' if a else '/')+os.path.basename(ex)
-    while time.time()-t0<LIM and hits<MAXH:
+def trace(a,ex,runner=None):
+    seen={}; hits=0; t0=time.time()
+    while time.time()-t0<LIM and (hits<MAXH or runner) and not (runner and runner.returncode is not None):
         for p in glob.glob('/proc/[0-9]*'):
             pid=int(p[6:])
             if pid in seen: continue
@@ -94,6 +85,7 @@ def main():
             except ChildProcessError: break
             if not w: break
             if not os.WIFSTOPPED(st):
+                if runner and w==runner.pid: runner.returncode=st; break
                 if seen.pop(w,None)==w: print(f'process {w} ended, status {st:#x}',flush=True)
                 continue
             sg=os.WSTOPSIG(st); ev=st>>16; send=0
@@ -109,5 +101,19 @@ def main():
                     except Exception as x: print('report failed',repr(x))
             lc.ptrace(CONT,w,None,C.c_void_p(send))
         time.sleep(.003)
+def main():
+    t=sys.argv[1]
+    follow=t=='-c'  # segv.py -c <part of the Mac program's path> <command...>: run a command (tools/play.sh) and trace the program it starts
+    if follow:
+        lc.prctl(36,1,0,0,0); a=None; ex=sys.argv[2]; runner=sp.Popen(sys.argv[3:]); return trace(a,ex,runner)
+    if os.path.isfile(t): ex=os.path.abspath(t); t=os.path.basename(t); a=None  # a single Mac program
+    else: a=[p for p in sp.run(['find',f'{A}/testapps/{t}/x','-maxdepth','5','-name','*.app','-not','-path','*.app/*'],capture_output=True,text=True).stdout.split('\n') if p][0]
+    if a: ex=f"{a}/Contents/MacOS/{plistlib.load(open(a+'/Contents/Info.plist','rb'))['CFBundleExecutable']}"
+    os.makedirs(A+'/runs',exist_ok=True); log=f'{A}/runs/{t}.trace.log'
+    env={k:os.environ[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH') if k in os.environ}; env.update(DPREFIX=f'{A}/testhome/prefixes/t-{t}',DARLING_ROOTLESS='1',PULSE_SERVER='unix:/nonexistent'); env.update(e.split('=',1) for e in os.environ.get('ANYON_ENV','').split())
+    lc.prctl(36,1,0,0,0) # PR_SET_CHILD_SUBREAPER: daemonised engine processes stay our descendants
+    sp.run([D,'shutdown'],env=env,capture_output=True)
+    sp.Popen(['gamescope','--backend','headless','-W','1280','-H','800','--','sh','-c','unset WAYLAND_DISPLAY GAMESCOPE_WAYLAND_DISPLAY; "$@"','x',D,'exec',ex,*sys.argv[2:]],env=env,stdout=open(log,'wb'),stderr=sp.STDOUT)
+    trace(a,ex)
     sp.run([D,'shutdown'],env=env,capture_output=True)
 main()

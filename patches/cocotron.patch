@@ -1173,6 +1173,41 @@ index e0a1f7a465ff7c7f4e457dd55d244efefa0df1b6..5d81f0f1b51b7c405980d36359a23f5b
  - initWithFrame: (NSRect) frame {
      if ((self = [super initWithFrame: frame]) == nil)
          return nil;
+diff --git a/AppKit/X11.backend/X11Display.m b/AppKit/X11.backend/X11Display.m
+index ecf991805a88f56314969fda75c2c61ebe87bc9b..e8c56e732b290a2ae38f2b1b0de3456d50f2d456 100644
+--- a/AppKit/X11.backend/X11Display.m
++++ b/AppKit/X11.backend/X11Display.m
+@@ -267,18 +267,20 @@ static int errorHandler(Display *display, XErrorEvent *errorEvent) {
+     if (XkbGetState(_display, XkbUseCoreKbd, &state) != Success)
+         return;
+ 
+-    XkbDescPtr desc =
+-            XkbGetKeyboard(_display, XkbAllComponentsMask, XkbUseCoreKbd);
+-    if (!desc)
+-        return;
+-
+     if (fullName != NULL) {
+-        char *group = XGetAtomName(_display, desc->names->groups[state.group]);
+-
+-        if (group != NULL) {
+-            *fullName = [NSString stringWithUTF8String: group];
+-            XFree(group);
++        // not XkbGetKeyboard(), which has the server run xkbcomp
++        XkbDescPtr desc = XkbAllocKeyboard();
++        if (desc != NULL && XkbGetNames(_display, XkbGroupNamesMask, desc) == Success && desc->names != NULL
++            && desc->names->groups[state.group] != None) {
++            char *group = XGetAtomName(_display, desc->names->groups[state.group]);
++
++            if (group != NULL) {
++                *fullName = [NSString stringWithUTF8String: group];
++                XFree(group);
++            }
+         }
++        if (desc != NULL)
++            XkbFreeKeyboard(desc, XkbAllComponentsMask, True);
+     }
+ 
+     XkbRF_VarDefsRec vd;
 diff --git a/AppKit/include/AppKit/NSGridView.h b/AppKit/include/AppKit/NSGridView.h
 index 238d9284c992a1cc3a5a265c755bae3ea7446e43..8a530bc4cad353d86364281b520d7799d88fb2e9 100644
 --- a/AppKit/include/AppKit/NSGridView.h
@@ -1405,6 +1440,57 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..eb5cca1912d47a5128eaab0e2ff5b737
  + (instancetype) sliderWithValue: (double) value minValue: (double) minValue maxValue: (double) maxValue target: (nullable id) target action: (nullable SEL) action API_AVAILABLE(macos(10.12));
  
  @property(nonatomic) double minValue;
+diff --git a/CoreGraphics/X11.backend/CGSConnectionX11.m b/CoreGraphics/X11.backend/CGSConnectionX11.m
+index 567de5de059047386fdc5dac794cb560be836076..a6149896e63f246570dc17b07cc81c11ebe13dc2 100644
+--- a/CoreGraphics/X11.backend/CGSConnectionX11.m
++++ b/CoreGraphics/X11.backend/CGSConnectionX11.m
+@@ -535,13 +535,6 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+ 	if (!map)
+ 		return;
+ 
+-	XkbDescPtr desc = XkbGetKeyboard(_display, XkbAllComponentsMask, XkbUseCoreKbd);
+-	if (!desc)
+-	{
+-		XkbFreeKeyboard(map, XkbAllMapComponentsMask, True);
+-		return;
+-	}
+-
+ 	memset(&state, 0, sizeof(state));
+ 	XkbGetState(_display, XkbUseCoreKbd, &state);
+ 
+@@ -555,18 +548,19 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+ 	};
+ 	uint32_t layoutLength = 0;
+ 	UCKeyboardLayout* layout = DarlingCreateUnicodeKeyLayout(&source, &layoutLength);
+-	XkbFreeKeyboard(map, XkbAllMapComponentsMask, True);
+ 	if (layout == NULL)
+ 	{
+-		XkbFreeKeyboard(desc, XkbAllComponentsMask, True);
++		XkbFreeKeyboard(map, XkbAllComponentsMask, True);
+ 		return;
+ 	}
+ 
+ 	NSString *name = @"?", *fullName = @"?";
+ 
+-	if (fullName != NULL)
++	// Only the names are asked for: XkbGetKeyboard() has the server run xkbcomp, which takes long and fails for some
++	// keymaps (one an input tool has changed, under Xwayland).
++	if (XkbGetNames(_display, XkbGroupNamesMask, map) == Success && map->names != NULL && map->names->groups[state.group] != None)
+ 	{
+-		char *group = XGetAtomName(_display, desc->names->groups[state.group]);
++		char *group = XGetAtomName(_display, map->names->groups[state.group]);
+ 
+ 		if (group != NULL)
+ 		{
+@@ -603,7 +597,7 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+ 
+ 	_keyboardLayout = cgsLayout;
+ 	_keyboardLayoutGroup = state.group;
+-	XkbFreeKeyboard(desc, XkbAllComponentsMask, True);
++	XkbFreeKeyboard(map, XkbAllComponentsMask, True);
+ }
+ 
+ static CGFloat backingScaleFactor(void);
 diff --git a/CoreText/CTFont.m b/CoreText/CTFont.m
 index c083598a00a6f160380789008ed1cdbdc7871cf4..0cf1c1f5275da7654bfef598e3026574a44e9dbd 100644
 --- a/CoreText/CTFont.m
