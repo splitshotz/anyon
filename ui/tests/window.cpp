@@ -1,0 +1,92 @@
+#include <QDir>
+#include <QDragEnterEvent>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QMimeData>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+
+// Follow the visual tree: delegates and popups aren't necessarily QObject children of the window.
+static QQuickItem *findText(QQuickItem *item, const QString &text)
+{
+    if (!item->isVisible() || !item->isEnabled() || !item->opacity()) return nullptr;
+    if (item->property("text").toString() == text && item->width() > 0 && item->height() > 0) return item;
+    for (auto *child : item->childItems())
+        if (auto *match = findText(child, text)) return match;
+    return nullptr;
+}
+
+class WindowTest : public QObject {
+    Q_OBJECT
+private slots:
+    void installStartRemove()
+    {
+        const QString cli = QFINDTESTDATA("fake-anyon.py");
+        QVERIFY(QFileInfo(cli).isExecutable()); // never let Backend fall back to a real manager
+        QVERIFY(qputenv("ANYON_CLI", cli.toUtf8()));
+
+        QQmlApplicationEngine engine;
+        engine.loadFromModule("Anyon", "Main");
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto visible = [window](const QString &text) { return findText(window->contentItem(), text); };
+        auto click = [window](QQuickItem *item, Qt::MouseButton button = Qt::LeftButton) {
+            QVERIFY(item);
+            QTest::mouseClick(window, button, {}, item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        QTRY_VERIFY(visible("Add your first Mac app"));
+
+        const QString bundle = QDir::home().filePath("Test App.app");
+        QVERIFY(QDir().mkdir(bundle));
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(bundle)});
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        const QPointF center(window->width() / 2, window->height() / 2);
+#else
+        const QPoint center(window->width() / 2, window->height() / 2);
+#endif
+        QDragEnterEvent enter(center, Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(window, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(center, Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(window, &drop);
+        QVERIFY(drop.isAccepted());
+        QTRY_VERIFY(visible("Test App"));
+        QTRY_VERIFY(visible("Test App is ready."));
+
+        click(visible("Test App"));
+        QTRY_VERIFY(visible("Running"));
+
+        click(visible("Test App"), Qt::RightButton);
+        QTRY_VERIFY(visible("Remove…"));
+        click(visible("Remove…"));
+        QTRY_VERIFY(visible("Remove Test App?"));
+        QTRY_VERIFY(visible("Remove app"));
+        click(visible("Remove app"));
+        QTRY_VERIFY(visible("Add your first Mac app"));
+        QVERIFY(!visible("Test App"));
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QTemporaryDir home(QDir::tempPath() + "/anyon-testhome-XXXXXX");
+    if (!home.isValid()) return 1;
+    qputenv("HOME", home.path().toUtf8());
+    qputenv("ANYON_HOME", home.path().toUtf8());
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_QUICK_BACKEND", "software");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+    qputenv("PULSE_SERVER", "unix:/nonexistent");
+    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle("Basic");
+    WindowTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "window.moc"

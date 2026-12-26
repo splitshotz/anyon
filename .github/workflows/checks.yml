@@ -11,6 +11,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - run: cargo test --locked
+  window:
+    runs-on: ubuntu-latest
+    container: debian:trixie # Qt 6.8, the oldest version the window supports
+    steps:
+      - run: |
+          apt-get update -q
+          apt-get install -qy --no-install-recommends git ca-certificates cmake ninja-build g++ pkg-config python3 fonts-dejavu-core \
+            qt6-declarative-dev qt6-svg-plugins qml6-module-qml qml6-module-qtcore qml6-module-qtqml qml6-module-qtqml-models \
+            qml6-module-qtqml-workerscript qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-templates qml6-module-qtquick-window
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: cmake -S ui -B build -G Ninja -DBUILD_TESTING=ON && cmake --build build --parallel 4
+      - run: ctest --test-dir build --no-tests=error --output-on-failure
   tools:
     runs-on: ubuntu-latest
     steps:

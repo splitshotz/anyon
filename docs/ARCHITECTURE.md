@@ -13,7 +13,7 @@ Fix a problem in the lowest layer that is wrong, and nowhere else. A layer may u
 | Area | Source (in `engine/` unless noted) | Does | Must not | Tests |
 |---|---|---|---|---|
 | Manager | `src/` of this repository | Finds, installs and starts apps; settings for one app | Know how macOS works inside | `cargo test` |
-| Window | `ui/` of this repository | Shows what the manager says | Hold logic of its own | by hand; `ui/tests` has a helper for drag and drop |
+| Window | `ui/` of this repository | Shows what the manager says | Hold logic of its own | offscreen with a stand-in for `anyon` ([commands](../CONTRIBUTING.md#engine-changes)) |
 | Start | `src/startup` | Makes the prefix, passes on a known set of variables | Pass on the whole environment | `tests/` |
 | System calls | `src/external/xnu`, `darlingserver`, `dyld` | Mac processes on Linux; paths, `/Volumes/SystemRoot` | Know about frameworks or apps | `src/external/xnu/darling/tests` |
 | Windows and controls | `src/external/cocotron` | AppKit, drawing, layers; `*.backend` is the only place that knows X11 or Wayland | Call X11 or Wayland outside a backend | `src/external/cocotron/tests`, `tools/ctest.sh` |
