@@ -215,7 +215,9 @@ pub fn item(given: &str) -> Option<String> {
         _ => PathBuf::from(given),
     };
     let real = fs::canonicalize(file).ok()?;
-    let mut url = String::from("file:///Volumes/SystemRoot");
+    // The engine gives these the name they have here (setupUserHome in darlingserver); the rest of the disk is in a folder of its own
+    let same = ["home", "mnt", "media", "srv", "run"].iter().any(|top| real.starts_with(Path::new("/").join(top)));
+    let mut url = String::from(if same { "file://" } else { "file:///Volumes/SystemRoot" });
     for b in std::os::unix::ffi::OsStrExt::as_bytes(real.as_os_str()) {
         if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) { url.push(*b as char) } else { url += &format!("%{b:02X}") }
     }
@@ -309,6 +311,9 @@ mod tests {
         let as_uri = url.replace("/Volumes/SystemRoot", "");
         assert_eq!(item(&as_uri).as_ref(), Some(&url));
         assert_eq!(item(&as_uri.replace("file://", "file://localhost")), Some(url));
+        if let Some(home) = std::env::var("HOME").ok().filter(|h| h.starts_with("/home/") && Path::new(h).is_dir()) {
+            assert!(item(&home).unwrap().starts_with("file:///home/"));
+        }
         assert_eq!(item("obsidian://open?vault=x").as_deref(), Some("obsidian://open?vault=x"));
         assert_eq!(item("magnet:?xt=urn:btih:1").as_deref(), Some("magnet:?xt=urn:btih:1"));
         for no in ["--verbose", "word", "/no/such/file", "file:///no/such", "a:b\nc", ""] { assert_eq!(item(no), None, "{no}") }
