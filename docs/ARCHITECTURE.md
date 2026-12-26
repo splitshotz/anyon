@@ -24,7 +24,8 @@ Fix a problem in the lowest layer that is wrong, and nowhere else. A layer may u
 ## Decisions that hold everywhere
 - One prefix per app. An app can be removed without a trace and cannot break another.
 - Engines are whole folders, swapped at once: `dev` is what you build, `stable` what people's apps use. `tools/promote.sh` moves one to the other.
-- The desktop's own way comes first: its dialogs, title bars, theme, shortcuts.
+- The desktop's own way comes first: its dialogs, theme, shortcuts. It draws the title bar and the window buttons, never we; on a desktop without
+  title bars there are none. An app that draws its own header gets a menu button where macOS has the window buttons.
 - Files of the host have the same name inside an app as outside (`/home/...`).
 - Adding fields to a public Objective-C class changes its size for apps built against it. Side storage: `NS_EXTRA`, or an associated object.
 - Changing a widely included header rebuilds about 13,700 files. Avoid it.
