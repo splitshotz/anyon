@@ -26,7 +26,7 @@ person who opens it must be able to explain every line and answers questions per
 | Drags: a program's own windows were offered what other programs may do (X11) or what both lists share (Wayland), so "move here, copy elsewhere" was refused | cocotron | `appkit-drag-local-operations.sh` | candidate |
 | SwiftUI: the last drop destination of a window never registered its types, so a window with one took no drops | OpenSwiftUI | `swiftui_gui_drop_destination.swift` | candidate |
 | Wayland: a surface's preferred colors that change while the last answer is on its way end the program (use after free; seen with Firefox) | cocotron | `wayland-color-session.sh preference` | candidate |
-| Weak symbols: tables that are not in name order, and pointers to an image's own definitions | dyld | `dyld_weak_coalescing.sh` | **prepared** |
+| Weak symbols: tables that are not in name order, and pointers to an image's own definitions | dyld | `dyld_weak_coalescing.sh` | [darling-dyld#144](https://github.com/darlinghq/darling-dyld/pull/144) (draft) |
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
@@ -100,6 +100,9 @@ person who opens it must be able to explain every line and answers questions per
 | AppIntents: donations, migrated custom intents, transient entities | darling, swift | `appintents_values.swift` | candidate |
 | `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
+| `-[NSPopUpButtonCell attachPopUpWithFrame:inView:]`, `performClickWithFrame:inView:` and `dismissPopUp` were missing: a click on a list in a web page ended the browser | cocotron | `appkit-popup-cell-perform-click.m`: no such methods before, passes after | candidate |
+| `NSTreatUnknownArgumentsAsOpen` set to NO was ignored: a dialog said that the file is missing for an address on the command line | cocotron | `appkit-unknown-arguments-not-documents.m`: fails before, passes after | candidate |
+| Attributed menu titles without a font or color did not take the menu's | cocotron | `appkit-menu-font.m`: 8 checks fail before, pass after | candidate |
 | `VTPixelTransferSessionCreate()` always failed; formats, sizes, scaling modes and matrices are converted with libswscale | darling | `videotoolbox_pixel_transfer.c`: no session before, all checks pass after | candidate |
 | Cameras: formats, frame rates, lock, connections, photo output, JPEG cameras, IOSurface pictures that say what their colors mean; built by default | darling | `avcapture_configure_and_photo.m` with `fake_camera.py`: finds no camera before, passes after | split |
 | The PipeWire client lists only nodes with the camera role (shared screens are video sources too) and asks for the header that has a picture's time | darling | the same | candidate |

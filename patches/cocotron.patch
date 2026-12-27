@@ -376,10 +376,35 @@ index 52e52511dba6edaa39668b4e553fcd5972f2b26c..b7f6227261d33990439283b8e5791cea
          host = [host substringToIndex: [host length] - 1];
      // Path checks search literally.
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72cbb2fdca 100644
+index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..87e3547989d6eaaf4954416a1eb615a81133fe05 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
-@@ -213,6 +213,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
+@@ -179,9 +179,13 @@ NSApplication *NSApp = nil;
+ // Every switch, -NSOpen included, takes the following argument as its value
+ // ("-NSBindingDebugLogLevel 2", "-psn_0_12345"), so the value is not a
+ // document, except that the value of -NSOpen is one. Empty arguments are
+-// documents like any other.
++// documents like any other. A program that reads its arguments itself sets the default NSTreatUnknownArgumentsAsOpen to
++// NO: then only the value of -NSOpen is a document.
+ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
+     NSMutableArray *documents = [NSMutableArray array];
++    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
++    BOOL unknownAreDocuments = [defaults objectForKey: @"NSTreatUnknownArgumentsAsOpen"] == nil ||
++                               [defaults boolForKey: @"NSTreatUnknownArgumentsAsOpen"];
+ 
+     for (NSUInteger i = 1; i < [arguments count]; i++) {
+         NSString *argument = [arguments objectAtIndex: i];
+@@ -189,7 +193,8 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
+         if ([argument isEqualToString: @"--"])
+             break;
+         if (![argument hasPrefix: @"-"]) {
+-            [documents addObject: argument];
++            if (unknownAreDocuments)
++                [documents addObject: argument];
+             continue;
+         }
+         if (++i < [arguments count] && [argument isEqualToString: @"-NSOpen"]) {
+@@ -213,6 +218,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
  - (void) _openURLs: (NSArray *) urls;
  - (BOOL) _openFileNames: (NSArray *) openFiles;
  - (void) _openUntitledFileIfNeeded;
@@ -387,7 +412,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  - (void) _checkForAppActivation;
  - (void) _finishLaunchingIsDefault: (BOOL) isDefault;
  - (void) _updateWindowsIfNeededInMode: (NSRunLoopMode) mode;
-@@ -692,11 +693,20 @@ static BOOL initialEventHandled = NO;
+@@ -692,11 +698,20 @@ static BOOL initialEventHandled = NO;
  static BOOL launchComplete = NO;
  static BOOL finishLaunchingDeferred = NO;
  static BOOL argumentDocumentsOpened = NO;
@@ -408,7 +433,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
      if (initialEventHandled || (initialEventKind != InitialEventNone && !waitingForInitialEvent)) {
          if (kind == InitialEventOpenDocuments && [paths count] > 0) {
              if (pendingOpenFiles == nil)
-@@ -1337,12 +1347,15 @@ static void invalidateSystemAppearance(void) {
+@@ -1337,12 +1352,15 @@ static void invalidateSystemAppearance(void) {
                  [window willChangeValueForKey: @"effectiveAppearance"];
                  [window didChangeValueForKey: @"effectiveAppearance"];
              }
@@ -428,7 +453,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
                  }
              }
          }
-@@ -1907,6 +1920,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1907,6 +1925,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  - (void) markAppLaunchComplete {
  }
  
@@ -516,7 +541,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  - (void) finishLaunching {
      // The launch notifications are delivered once. Applications may call
      // this themselves before -run, which calls it as well.
-@@ -1939,9 +2033,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1939,9 +2038,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  
      // Documents named on the command line are opened first; an initial open-application event then
      // creates no untitled document.
@@ -538,7 +563,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  
      if (!initialEventHandled) {
          if (initialEventKind != InitialEventNone) {
-@@ -1969,6 +2072,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1969,6 +2077,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
          finishLaunchingDeferred = NO;
          [self _finishLaunchingIsDefault: NO];
      }
@@ -547,7 +572,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  
      [pool release];
  }
-@@ -2052,6 +2157,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -2052,6 +2162,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
      NS_ENDHANDLER
  
      launchComplete = YES;
@@ -559,7 +584,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
      if ([pendingOpenFiles count] > 0) {
          NSArray *paths = [pendingOpenFiles autorelease];
  
-@@ -2116,6 +2226,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2116,6 +2231,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      return YES;
  }
  
@@ -574,7 +599,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  - (void) _scheduleTerminateCheck {
      // After the close or order-out has completed, on the next run-loop pass.
      [self performSelector: @selector(_checkForTerminate)
-@@ -2129,11 +2247,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2129,11 +2252,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      if (!windowCountsAsApplicationWindow(window))
          return;
      NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
@@ -587,7 +612,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
          NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
      [self _scheduleTerminateCheck];
  }
-@@ -2147,15 +2261,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2147,15 +2266,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
  // also for the last of several windows ordered out one by one.
  // Test: tests/appkit-terminate-after-last-window.sh, "delegate YES: quits when
  // the last window is ordered out". It only concerns the delegate; the
@@ -608,7 +633,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  // The application's own value wins; otherwise the user's org.darlinghq.AppKit
  // domain decides, so that it can be set for all applications.
  static BOOL terminateAfterLastWindowClosedSetting(void) {
-@@ -2167,7 +2284,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2167,7 +2289,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (!valid)
          flag = CFPreferencesGetAppBooleanValue(
                  key, CFSTR("org.darlinghq.AppKit"), &valid);
@@ -624,7 +649,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  }
  
  // Terminates the application once its last window has been closed, if the
-@@ -2180,10 +2304,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2180,10 +2309,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
  // deactivation and ordinary windows of any style still count as open.
  //
  // Darling has no Dock, so an application that stays running without a window
@@ -641,7 +666,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
  - (void) _checkForTerminate {
      BOOL closed = NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck;
      BOOL closedByUser = NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck;
-@@ -2196,22 +2322,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2196,22 +2327,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (NS_EXTRA(NSApplication, self)->_terminateInProgress)
          return;
  
@@ -669,7 +694,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
      }
  
      // (A program outside an application bundle is prohibited until it sets a policy, but has always
-@@ -2221,6 +2340,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2221,6 +2345,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
           (!NS_EXTRA(NSApplication, self)->_activationPolicySet &&
            [[NSRunningApplication currentApplication] _isOutsideApplicationBundle])) &&
          ![NSStatusBar _hasStatusItems])
@@ -682,7 +707,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
          [self terminate: self];
  }
  
-@@ -2654,6 +2779,10 @@ static BOOL responderChainContains(id start, id obj) {
+@@ -2654,6 +2784,10 @@ static BOOL responderChainContains(id start, id obj) {
  
      target = [self targetForAction: action to: target from: sender];
      if (target != nil) {
@@ -693,7 +718,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
          [target performSelector: action withObject: sender];
          return YES;
      }
-@@ -3285,6 +3414,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -3285,6 +3419,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -704,7 +729,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
-@@ -3735,7 +3868,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3735,7 +3873,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
      Class class = [bundle principalClass];
      NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
  
@@ -3080,7 +3105,7 @@ index 49f9896e812e028e092428ab0a0643cbbb023b6e..7ce5afa4436fbcfc6670bb579391c082
          previousBorderRect = borderRect;
  
 diff --git a/AppKit/NSMenu.subproj/NSMenu.m b/AppKit/NSMenu.subproj/NSMenu.m
-index 69448b66bd16e1362d5e310729d7d47e6b8e5f9d..5ff09d79b82687b8f9d97dedee7eb0e8893c7628 100644
+index 69448b66bd16e1362d5e310729d7d47e6b8e5f9d..877e44c605b9f0ff9f007cfc9e05605158d37a43 100644
 --- a/AppKit/NSMenu.subproj/NSMenu.m
 +++ b/AppKit/NSMenu.subproj/NSMenu.m
 @@ -154,10 +154,10 @@ static const NSMenuProperties NSMenuAllProperties =
@@ -3095,7 +3120,137 @@ index 69448b66bd16e1362d5e310729d7d47e6b8e5f9d..5ff09d79b82687b8f9d97dedee7eb0e8
  
  - (NSFont *) font {
      NSFont *font = NS_EXTRA(NSMenu, self)->_font;
-@@ -1043,8 +1043,15 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
+@@ -299,35 +299,56 @@ static void setPresentingView(NSMenu *menu, NSView *view) {
+                        atLocation: (NSPoint) location
+                            inView: (NSView *) view
+ {
+-    NSInteger itemIndex = item == nil ? -1 : [self indexOfItem: item];
++    if (item != nil && [self indexOfItem: item] < 0)
++        return NO;
++
++    if (view != nil)
++        location = [[view window] convertBaseToScreen: [view convertPoint: location toView: nil]];
++
++    NSMenuItem *chosen = [self _trackPositioningItem: item atScreenPoint: location cellHeight: 0 inView: view];
+ 
+-    if (item != nil && itemIndex < 0)
++    if (chosen == nil)
+         return NO;
+ 
++    NSMenu *owner = [chosen menu] != nil ? [chosen menu] : self;
++    NSInteger index = [owner indexOfItem: chosen];
++
++    if (index >= 0)
++        [owner performActionForItemAtIndex: index];
++    else
++        [NSApp sendAction: [chosen action] to: [chosen target] from: chosen];
++    return YES;
++}
++
++// See NSMenu+Private.h.
++- (NSMenuItem *) _trackPositioningItem: (NSMenuItem *) item
++                         atScreenPoint: (NSPoint) screenPoint
++                            cellHeight: (CGFloat) cellHeight
++                                inView: (NSView *) view
++{
++    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
++
+     // As on macOS: the begin notification, then -menuNeedsUpdate:, then
+     // -menuWillOpen:, all before the menu is shown; -menuDidClose: and the end
+-    // notification come from the tracking that follows.
++    // notification come from the tracking that follows. The menu of a pop-up
++    // cell is updated before the begin notification, see -[NSPopUpButtonCell
++    // trackMouse:inRect:ofView:untilMouseUp:].
+     id session = _NSMenuTrackingBegin(self);
+ 
+     // From before the first validation until the menu window has closed.
+     setPresentingView(self, view);
+-    [[NSNotificationCenter defaultCenter]
+-            postNotificationName: NSMenuDidBeginTrackingNotification
+-                          object: self];
+-    [self _updateWithoutSubmenus];
++    if (cellHeight > 0)
++        [self _updateWithoutSubmenus];
++    [center postNotificationName: NSMenuDidBeginTrackingNotification object: self];
++    if (cellHeight <= 0)
++        [self _updateWithoutSubmenus];
+     if ([self numberOfItems] == 0) {
+         setPresentingView(self, nil);
+         _NSMenuTrackingEnd(session);
+         [[NSNotificationCenter defaultCenter]
+                 postNotificationName: NSMenuDidEndTrackingNotification
+                               object: self];
+-        return NO;
+-    }
+-
+-    NSPoint screenPoint = location;
+-    if (view != nil) {
+-        screenPoint = [view convertPoint: location toView: nil];
+-        screenPoint = [[view window] convertBaseToScreen: screenPoint];
++        return nil;
+     }
+ 
+     NSMenuWindow *menuWindow = [[NSMenuWindow alloc] initWithMenu: self];
+@@ -336,14 +357,18 @@ static void setPresentingView(NSMenu *menu, NSView *view) {
+     // Where the anchor (the item's top left, or the menu's) is in the window,
+     // measured from the window's top left corner.
+     NSPoint anchor = NSZeroPoint;
+-    // The menu view counts the items it shows.
+-    if (itemIndex >= 0)
+-        itemIndex = [[menuView itemArray] indexOfObjectIdenticalTo: item];
+-    if (itemIndex >= 0 && itemIndex != NSNotFound) {
+-        NSRect itemRect = [(NSSubmenuView *) menuView rectForItemAtIndex: itemIndex];
++    // The menu view counts the items it shows. A pop-up cell without a selected item has the first one over it.
++    NSUInteger itemIndex = item == nil ? NSNotFound : [[menuView itemArray] indexOfObjectIdenticalTo: item];
++    NSUInteger anchorIndex = itemIndex == NSNotFound && cellHeight > 0 ? 0 : itemIndex;
++    if (anchorIndex < [[menuView itemArray] count]) {
++        NSRect itemRect = [(NSSubmenuView *) menuView rectForItemAtIndex: anchorIndex];
+         NSPoint topLeft = [menuView convertPoint: itemRect.origin toView: nil];
+ 
+         anchor = NSMakePoint(topLeft.x, size.height - topLeft.y);
++        if (cellHeight > 0) {
++            anchor.x = 0;
++            anchor.y -= floor((cellHeight - itemRect.size.height) / 2);
++        }
+     }
+     NSRect frame = NSMakeRect(screenPoint.x - anchor.x, screenPoint.y + anchor.y - size.height, size.width, size.height);
+ 
+@@ -361,11 +386,13 @@ static void setPresentingView(NSMenu *menu, NSView *view) {
+         [[NSNotificationCenter defaultCenter]
+                 postNotificationName: NSMenuDidEndTrackingNotification
+                               object: self];
+-        return NO;
++        return nil;
+     }
+ 
+     [menuWindow setReleasedWhenClosed: YES];
+     [menuWindow setFrame: frame display: NO];
++    if (cellHeight > 0 && itemIndex != NSNotFound)
++        [menuView setSelectedItemIndex: itemIndex];
+     [menuWindow orderFront: nil];
+ 
+     // Tracking starts from the event that made the menu appear when that was a
+@@ -398,18 +425,7 @@ static void setPresentingView(NSMenu *menu, NSView *view) {
+ 
+     [menuWindow close];
+     setPresentingView(self, nil);
+-
+-    if (chosen == nil)
+-        return NO;
+-
+-    NSMenu *owner = [chosen menu] != nil ? [chosen menu] : self;
+-    NSInteger index = [owner indexOfItem: chosen];
+-
+-    if (index >= 0)
+-        [owner performActionForItemAtIndex: index];
+-    else
+-        [NSApp sendAction: [chosen action] to: [chosen target] from: chosen];
+-    return YES;
++    return chosen;
+ }
+ 
+ - (NSView *) _presentingView {
+@@ -1043,8 +1059,15 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
      BOOL fromCGEvent = [event _storedCGEvent] != NULL;
  
      for (NSMenuItem *item in items) {
@@ -3113,7 +3268,7 @@ index 69448b66bd16e1362d5e310729d7d47e6b8e5f9d..5ff09d79b82687b8f9d97dedee7eb0e8
  
          if (matches) {
              // With automatic enabling the validation above brought isEnabled in line with it. Without it only
-@@ -1071,7 +1078,7 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
+@@ -1071,7 +1094,7 @@ static BOOL validateItem(NSMenu *menu, NSMenuItem *item) {
              // keys were not probed and keep consuming).
              // Test: appkit-menu-key-equivalents.m (disabled_matching_item_consumes_the_key),
              // appkit-menu-key-equivalent-cgevents.m
@@ -3290,11 +3445,99 @@ index 3fd0f0a6af786477c2d72ba104bad7ac79036646..a6136b6910d45323fe41542168294ba0
          if (alt)
              [result appendString: @"Alt+"];
          if (shift)
+diff --git a/AppKit/NSMenu.subproj/NSMenuView.m b/AppKit/NSMenu.subproj/NSMenuView.m
+index 13b9d1d99b1c31416fefcb9ef96dec1d8c81dbe3..74b5c8d1e4934e0f2ec36ee5ce7ac7cc4ce35054 100644
+--- a/AppKit/NSMenu.subproj/NSMenuView.m
++++ b/AppKit/NSMenu.subproj/NSMenuView.m
+@@ -353,6 +353,9 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
+     // Get the menu management ball rolling
+     NSPoint point = [event locationInWindow];
+     NSPoint firstPoint = point;
++    // An item highlighted before the pointer moved, by the caller or with the keyboard, stays so.
++    NSPoint firstScreenPoint = [[event window] convertBaseToScreen: point];
++    BOOL pointerMoved = NO;
+     NSTimeInterval firstTimestamp = [event timestamp];
+ 
+     // Cascading menus we manage will be pushed and popped on the viewStack
+@@ -398,6 +401,8 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
+                 _screenForPoint: [[event window] convertBaseToScreen: point]];
+ 
+         point = [[event window] convertBaseToScreen: point];
++        if (!NSEqualPoints(point, firstScreenPoint))
++            pointerMoved = YES;
+ 
+         // We've not pushed any views yet so the screen is where our window is
+         if (count == 1) {
+@@ -500,7 +505,7 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
+                     
+                     // We've wandered off the menu so don't show anything
+                     // selected if it's the deepest visible view
+-                    if (checkView == [viewStack lastObject]) {
++                    if (checkView == [viewStack lastObject] && pointerMoved) {
+                         MENUDEBUG(@"clearing selection in view: %@", checkView);
+                         // The mouse is outside of the top menu - be sure no
+                         // item is selected anymore
+@@ -510,7 +515,7 @@ const NSTimeInterval kMouseMovementThreshold = .001f;
+             }
+ 
+             // Looks like we've popped everything so nothing can be selected
+-            if (count < 0) {
++            if (count < 0 && pointerMoved) {
+                 MENUDEBUG(@"clearing all selection");
+                 [[viewStack lastObject] setSelectedItemIndex: NSNotFound];
+             }
 diff --git a/AppKit/NSMenu.subproj/NSSubmenuView.m b/AppKit/NSMenu.subproj/NSSubmenuView.m
-index ff7842ef933428c04d502c381cd776a2f086aabf..573e43ddf89c2426a48e877ea0cca7cb2dd0203a 100644
+index ff7842ef933428c04d502c381cd776a2f086aabf..f7c367904e72a0a11e876517a8a7d234a829f2af 100644
 --- a/AppKit/NSMenu.subproj/NSSubmenuView.m
 +++ b/AppKit/NSMenu.subproj/NSSubmenuView.m
-@@ -167,7 +167,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -59,6 +59,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     return [[[NSAttributedString alloc] initWithString: string attributes: attributes] autorelease];
+ }
+ 
++// An item's attributed title. Where it names no font or color, it looks as the menu's other items do.
++- (NSAttributedString *) attributedTitleOfItem: (NSMenuItem *) item {
++    NSAttributedString *title = [item attributedTitle];
++    NSUInteger length = [title length];
++
++    if (length == 0)
++        return nil;
++
++    NSMutableAttributedString *result = [[title mutableCopy] autorelease];
++    NSDictionary *defaults = [NSDictionary dictionaryWithObjectsAndKeys: [self itemFont], NSFontAttributeName,
++                                                                         [NSColor selectedMenuItemTextColor],
++                                                                         NSForegroundColorAttributeName, nil];
++    for (NSString *name in defaults) {
++        NSRange range = NSMakeRange(0, 0);
++
++        while (NSMaxRange(range) < length)
++            if ([title attribute: name atIndex: NSMaxRange(range) effectiveRange: &range] == nil)
++                [result addAttribute: name value: [defaults objectForKey: name] range: range];
++    }
++    return result;
++}
++
+ - (NSSize) sizeOfItemString: (NSString *) string {
+     NSGraphicsStyle *style = [self graphicsStyle];
+ 
+@@ -93,7 +115,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     NSGraphicsStyle *style = [self graphicsStyle];
+     CGFloat width = [item indentationLevel] * [style menuItemIndentationWidth];
+     NSSize imageSize = [self sizeForMenuItemImage: item];
+-    NSAttributedString *atitle = [item attributedTitle];
++    NSAttributedString *atitle = [self attributedTitleOfItem: item];
+ 
+     if (imageSize.width > 0)
+         width += imageSize.width + [style menuItemImageTitleGap];
+@@ -112,7 +134,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+     CGFloat height = [self itemRowHeight];
+     NSSize imageSize = [self sizeForMenuItemImage: item];
+-    NSAttributedString *atitle = [item attributedTitle];
++    NSAttributedString *atitle = [self attributedTitleOfItem: item];
+ 
+     if (imageSize.width > 0)
+         height = MAX(height, imageSize.height + IMAGE_ROW_EXTRA);
+@@ -167,7 +189,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                               [style menuItemKeyEquivalentRightMargin] + 1);
      }
      NSSize result;
@@ -3303,6 +3546,15 @@ index ff7842ef933428c04d502c381cd776a2f086aabf..573e43ddf89c2426a48e877ea0cca7cb
      result.height = totalHeight + WINDOW_VERTICAL_PADDING * 2;
      return result;
  }
+@@ -342,7 +364,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
+                 x += imageSize.width + [style menuItemImageTitleGap];
+             }
+ 
+-            NSAttributedString *atitle = [item attributedTitle];
++            NSAttributedString *atitle = [self attributedTitleOfItem: item];
+             NSRect textRect = NSMakeRect(x, origin.y, 0, 0);
+ 
+             if (atitle != nil && [atitle length] > 0) {
 diff --git a/AppKit/NSMenuBarController.m b/AppKit/NSMenuBarController.m
 index 6608275469fa405e80cb5618d2f67b6555884539..8237b45f532dd8232c842cc6aef2143cc1edad51 100644
 --- a/AppKit/NSMenuBarController.m
@@ -3509,6 +3761,104 @@ index 287d69d5edb08625dffe50122a88cd3a73d08885..b95354f3cc01f0509d87b3bce685feca
 +}
 +
 +@end
+diff --git a/AppKit/NSPopUpButtonCell.m b/AppKit/NSPopUpButtonCell.m
+index f88ce0e301215588267dead30d2cc59fc49fa12f..3a38e2e100a5e94e87ce7e467732196ca8ce10c7 100644
+--- a/AppKit/NSPopUpButtonCell.m
++++ b/AppKit/NSPopUpButtonCell.m
+@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <AppKit/NSMenu+Private.h>
+ #import <AppKit/NSMenuView.h>
+ #import <AppKit/NSPopUpButtonCell.h>
++#import <AppKit/NSPopUpButton.h>
+ #import <AppKit/NSPopUpWindow.h>
+ #import <AppKit/NSRaise.h>
+ #import <Foundation/NSKeyedArchiver.h>
+@@ -656,7 +657,8 @@ NSNotificationName NSPopUpButtonCellWillPopUpNotification =
+     if (![oldAttr isEqualToAttributedString: [self attributedTitle]])
+         [[self controlView] invalidateIntrinsicContentSize];
+     // For a redraw of the control
+-    [(NSControl *) [self controlView] updateCell: self];
++    if ([[self controlView] respondsToSelector: @selector(updateCell:)])
++        [(NSControl *) [self controlView] updateCell: self];
+ }
+ 
+ - (void) synchronizeTitleAndSelectedItem {
+@@ -1072,6 +1074,75 @@ static void texturedPopUpTitleInsets(BOOL pullsDown, NSControlSize size, CGFloat
+     return itemIndex != NSNotFound;
+ }
+ 
++// Gets the cell ready to show its menu, without showing it
++// (https://developer.apple.com/documentation/appkit/nspopupbuttoncell/attachpopup(withframe:in:)).
++- (void) attachPopUpWithFrame: (NSRect) cellFrame inView: (NSView *) controlView {
++    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
++
++    [self setControlView: controlView];
++    NS_EXTRA(NSPopUpButtonCell, self)->_attached = YES;
++    [self setHighlighted: YES];
++    [controlView setNeedsDisplayInRect: cellFrame];
++    [center postNotificationName: NSPopUpButtonCellWillPopUpNotification object: self];
++    if ([controlView isKindOfClass: [NSPopUpButton class]])
++        [center postNotificationName: NSPopUpButtonWillPopUpNotification object: controlView];
++}
++
++- (void) dismissPopUp {
++    if (!NS_EXTRA(NSPopUpButtonCell, self)->_attached)
++        return;
++    NS_EXTRA(NSPopUpButtonCell, self)->_attached = NO;
++    [_menu cancelTrackingWithoutAnimation];
++    [self setHighlighted: NO];
++    [[self controlView] setNeedsDisplay: YES];
++}
++
++// Shows the menu of a cell that need not belong to a control, tracks it, and sends the action of the chosen item, else
++// the cell's. Web browsers show the choices of a page's list this way.
++- (void) performClickWithFrame: (NSRect) cellFrame inView: (NSView *) controlView {
++    if (!NS_EXTRA(NSPopUpButtonCell, self)->_attached)
++        [self attachPopUpWithFrame: cellFrame inView: controlView];
++
++    NSMenu *menu = [[_menu retain] autorelease];
++    BOOL pullsDown = NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown;
++    // The first item of a pull-down is its title.
++    NSMenuItem *title = pullsDown && [menu numberOfItems] > 0 ? [[[menu itemAtIndex: 0] retain] autorelease] : nil;
++    BOOL titleHidden = [title isHidden];
++    NSFont *font = [[[menu _explicitFont] retain] autorelease];
++    CGFloat minimumWidth = [menu minimumWidth];
++    NSRect frame = [controlView convertRect: cellFrame toView: nil];
++
++    frame.origin = [[controlView window] convertBaseToScreen: frame.origin];
++    [title setHidden: YES];
++    if ([self font] != nil)
++        [menu setFont: [self font]];
++    [menu setMinimumWidth: MAX(minimumWidth, NSWidth(frame))];
++
++    [[self retain] autorelease];
++    NSMenuItem *chosen = [menu _trackPositioningItem: pullsDown ? nil : [self selectedItem]
++                                           atScreenPoint: NSMakePoint(NSMinX(frame), pullsDown ? NSMinY(frame) : NSMaxY(frame))
++                                              cellHeight: pullsDown ? 0 : NSHeight(frame)
++                                                  inView: controlView];
++
++    [menu setMinimumWidth: minimumWidth];
++    [menu setFont: font];
++    [title setHidden: titleHidden];
++    [self dismissPopUp];
++    if (chosen == nil)
++        return;
++
++    if ([menu indexOfItem: chosen] >= 0) {
++        if ([controlView respondsToSelector: @selector(selectItemAtIndex:)])
++            [(id) controlView selectItemAtIndex: [menu indexOfItem: chosen]];
++        else
++            [self selectItem: chosen];
++    }
++    if ([chosen action] != NULL)
++        [NSApp sendAction: [chosen action] to: [chosen target] ?: [self target] from: chosen];
++    else
++        [NSApp sendAction: [self action] to: [self target] from: controlView];
++}
++
+ - (void) moveUp: sender {
+     NSInteger index = [self indexOfSelectedItem];
+ 
 diff --git a/AppKit/NSPrivateClassPlaceholders.m b/AppKit/NSPrivateClassPlaceholders.m
 index 41d52589be4f24d852559a670f7e895b06eb8236..3a4b1b0b7657cc1ae74a71520cd40a73d78280e9 100644
 --- a/AppKit/NSPrivateClassPlaceholders.m
@@ -14150,6 +14500,27 @@ index 0e7aeefbc92f295efb90c5a53d8715f51f2cd62b..bef8de382775a71f8a51c4ec23ff135b
 +@end
 +
  NS_ASSUME_NONNULL_END
+diff --git a/AppKit/include/AppKit/NSPopUpButtonCell.h b/AppKit/include/AppKit/NSPopUpButtonCell.h
+index 3e62f3be2fbcf37d6c918c2200774965ddef9cbd..09e8eb71976af135b11690cc1e16af736d491c46 100644
+--- a/AppKit/include/AppKit/NSPopUpButtonCell.h
++++ b/AppKit/include/AppKit/NSPopUpButtonCell.h
+@@ -46,6 +46,7 @@ typedef NS_ENUM(NSUInteger, NSPopUpArrowPosition) {
+         BOOL _altersStateOfSelectedItem;
+         BOOL _matchMenuItemImageSizeToPopUp;
+         id _delegate;
++        BOOL _attached;
+     NS_EXTRA_IVARS_END(NSPopUpButtonCell)
+ }
+ 
+@@ -103,4 +104,8 @@ typedef NS_ENUM(NSUInteger, NSPopUpArrowPosition) {
+ 
+ - (void) synchronizeTitleAndSelectedItem;
+ 
++- (void) attachPopUpWithFrame: (NSRect) cellFrame inView: (NSView *) controlView;
++- (void) performClickWithFrame: (NSRect) cellFrame inView: (NSView *) controlView;
++- (void) dismissPopUp;
++
+ @end
 diff --git a/AppKit/include/AppKit/NSScreen.h b/AppKit/include/AppKit/NSScreen.h
 index a02214c38bd2d5a95f9b15678589006db9dd7f16..db91eeef0480ed178f1e2794d08074e6f3d698b9 100644
 --- a/AppKit/include/AppKit/NSScreen.h
@@ -14258,6 +14629,25 @@ index 048bc1f0edfb2ac0384ca7f8ea82b024037b82f2..d884bfd53152e6208379cee4dce76860
  - (NSEvent *) applyControlActsAsCommandToKeyEvent: (NSEvent *) event;
  // The application icon (-[NSApplication applicationIconImage]) drawn into a square of side x side pixels:
  // premultiplied alpha, 32 bits per pixel, blue in the lowest byte (the wl_shm ARGB8888 layout). nil when the
+diff --git a/AppKit/private-include/AppKit/NSMenu+Private.h b/AppKit/private-include/AppKit/NSMenu+Private.h
+index f7d800d6c73c39c220cbd3cc3a3c1e81f4f80efc..fb5027c4b1e5e07daa4d23c4cf0ac316ef25fb83 100644
+--- a/AppKit/private-include/AppKit/NSMenu+Private.h
++++ b/AppKit/private-include/AppKit/NSMenu+Private.h
+@@ -51,6 +51,14 @@ extern NSString *const _NSMenuDidChangeTitleNotification;
+ // items, which are brought up to date when they are shown): what happens to a menu that is about to be shown.
+ - (void) _updateWithoutSubmenus;
+ 
++// Shows the menu and tracks it: what -popUpMenuPositioningItem:atLocation:inView: does, but the chosen item is returned
++// and its action is not sent. A `cellHeight` above 0 is for the menu of a pop-up cell with its top left corner at the
++// point: the item (the first one for nil) lies over the middle of the cell, and is highlighted until the pointer moves.
++- (NSMenuItem *) _trackPositioningItem: (NSMenuItem *) item
++                         atScreenPoint: (NSPoint) screenPoint
++                            cellHeight: (CGFloat) cellHeight
++                                inView: (NSView *) view;
++
+ // The view the menu is being presented from while a pop-up presentation is active: the view of
+ // +popUpContextMenu:withEvent:forView: or of -popUpMenuPositioningItem:atLocation:inView:. nil when the menu is not
+ // being presented, when it was presented without a view, and for a menu bar menu.
 diff --git a/CoreGraphics/CGColor.m b/CoreGraphics/CGColor.m
 index 61bb87e95ca425147624434627b03b1c3969e719..ae7a03da114df9fa3399c9a5a6b3c88b3cc56dba 100644
 --- a/CoreGraphics/CGColor.m
@@ -19446,6 +19836,49 @@ index 7d30f34fb2561dd664d827a17ef26a6d8448c2a3..58b5f45896b61e43f1ee7dbc57f418fc
      [NSApp setAppearance: nil];
  }
  
+diff --git a/tests/appkit-menu-font.m b/tests/appkit-menu-font.m
+index c06c661357c35ffcdfbccdd634e428ff1d479d08..843cf97ccbbbf7ad30081e31ed644a49a7456c10 100644
+--- a/tests/appkit-menu-font.m
++++ b/tests/appkit-menu-font.m
+@@ -105,11 +105,38 @@ static void testDrawing(void) {
+     CHECK(first == 4 && last == 4 + 29 - 1, "highlight rows %d..%d, expected 4..32", first, last);
+ }
+ 
++// An attributed title that names no font or color looks like a plain one, selected or not.
++static void testAttributedTitle(void) {
++    if (NSClassFromString(@"NSSubmenuView") == Nil) return;
++    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
++    for (int own = 0; own <= 1; own++)
++        for (int selected = 0; selected <= 1; selected++) {
++            NSMenu *plain = oneItem(), *attributed = oneItem();
++            NSSize a, b;
++            if (own) {
++                [plain setFont: [NSFont menuFontOfSize: 18]];
++                [attributed setFont: [NSFont menuFontOfSize: 18]];
++            }
++            [[attributed itemAtIndex: 0] setAttributedTitle:
++                [[NSAttributedString alloc] initWithString: @"Plain" attributes: @{ NSParagraphStyleAttributeName : style }]];
++            NSBitmapImageRep *one = render(plain, selected ? 0 : NSNotFound, &a), *two = render(attributed, selected ? 0 : NSNotFound, &b);
++            CHECK(NEAR(a.width, b.width, 1) && NEAR(a.height, b.height, 0.5), "attributed title: %.1fx%.1f, plain %.1fx%.1f", b.width, b.height, a.width, a.height);
++            int different = 0;
++            for (NSInteger y = 0; y < (NSInteger)MIN(a.height, b.height); y++)
++                for (NSInteger x = 8; x < (NSInteger)MIN(a.width, b.width) - 8; x++) {
++                    Px p = px(one, x, y);
++                    different += !isClose(px(two, x, y), p.r, p.g, p.b, 40);
++                }
++            CHECK(different == 0, "attributed title%s%s: %d pixels differ from a plain one", own ? ", menu with a font" : "", selected ? ", selected" : "", different);
++        }
++}
++
+ int main(void) {
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+         testSizes();
+         testDrawing();
++        testAttributedTitle();
+         if (failures) { printf("FAILED (%d)\n", failures); return 1; }
+         printf("PASS\n");
+     }
 diff --git a/tests/appkit-menu-key-equivalent-display.m b/tests/appkit-menu-key-equivalent-display.m
 index 72cd31503c90ba1e638adf8e73772905b6cd1026..1086a31f697ef004a8d50ffd3f159aca415eb810 100644
 --- a/tests/appkit-menu-key-equivalent-display.m
@@ -19760,6 +20193,177 @@ index 0000000000000000000000000000000000000000..31cb5cce3740b8b351a06fa63572e46e
 +  [w makeKeyAndOrderFront: nil]; [w addChildWindow: panel ordered: NSWindowAbove];
 +  for (int i = 0; i < 20; i++) [NSTimer scheduledTimerWithTimeInterval: 2 + i * .2 target: v selector: @selector(paint) userInfo: nil repeats: NO];
 +  [NSApp run]; } }
+diff --git a/tests/appkit-popup-cell-perform-click.m b/tests/appkit-popup-cell-perform-click.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..487ce9687cdf053e6862260707c2b8f06fc8fc5c
+--- /dev/null
++++ b/tests/appkit-popup-cell-perform-click.m
+@@ -0,0 +1,165 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// A pop-up cell without a control of its own shows its menu with -attachPopUpWithFrame:inView: and
++// -performClickWithFrame:inView:, and takes it away with -dismissPopUp
++// (https://developer.apple.com/documentation/appkit/nspopupbuttoncell/performclick(withframe:in:)). Web browsers show the
++// choices of a page's list this way. The keys are queued before the menu opens. Needs a window server. Build without ARC.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expect(BOOL condition, const char *what) {
++    printf("%s %s\n", condition ? "PASS" : "FAIL", what);
++    if (!condition)
++        failures++;
++}
++
++@interface Target : NSObject {
++@public
++    int itemActions, cellActions;
++    NSInteger tag, indexInAction;
++    NSPopUpButtonCell *cell;
++}
++@end
++@implementation Target
++- (void) choose: (id) sender { itemActions++; tag = [sender tag]; indexInAction = [cell indexOfSelectedItem]; }
++- (void) cellAction: (id) sender { cellActions++; }
++@end
++
++static NSWindow *window;
++static NSView *host;
++static Target *target;
++static NSRect menuFrame;
++
++static void key(NSString *characters, unsigned short code) {
++    [NSApp postEvent: [NSEvent keyEventWithType: NSKeyDown location: NSZeroPoint modifierFlags: 0 timestamp: 2
++                                   windowNumber: [window windowNumber] context: nil characters: characters
++                    charactersIgnoringModifiers: characters isARepeat: NO keyCode: code] atStart: NO];
++}
++static void downKey(void) { unichar c = NSDownArrowFunctionKey; key([NSString stringWithCharacters: &c length: 1], 125); }
++static void returnKey(void) { key(@"\r", 36); }
++static void escapeKey(void) { key(@"\033", 53); }
++
++// One, Two, a separator, Disabled, Five, with their places as tags
++static NSPopUpButtonCell *makeCell(BOOL pullsDown, SEL action) {
++    NSPopUpButtonCell *cell = [[NSPopUpButtonCell alloc] initTextCell: @"" pullsDown: pullsDown];
++    NSMenu *menu = [[NSMenu alloc] initWithTitle: @""];
++    [menu setAutoenablesItems: NO];
++    for (NSString *title in @[ @"One", @"Two", @"-", @"Disabled", @"Five" ]) {
++        if ([title isEqual: @"-"]) {
++            [menu addItem: [NSMenuItem separatorItem]];
++            continue;
++        }
++        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle: title action: action keyEquivalent: @""];
++        [item setTarget: action ? target : nil];
++        [item setEnabled: ![title isEqual: @"Disabled"]];
++        [item setTag: [menu numberOfItems]];
++        [menu addItem: item];
++    }
++    [cell setMenu: menu];
++    [cell setTarget: target];
++    [cell setAction: @selector(cellAction:)];
++    target->cell = cell;
++    target->itemActions = target->cellActions = 0;
++    target->tag = target->indexInAction = -1;
++    return cell;
++}
++
++static void show(NSPopUpButtonCell *cell) {
++    [cell attachPopUpWithFrame: [host bounds] inView: host];
++    [cell performClickWithFrame: [host bounds] inView: host];
++}
++
++static void later(NSTimeInterval delay, void (^block)(void)) {
++    [[NSRunLoop currentRunLoop] addTimer: [NSTimer timerWithTimeInterval: delay repeats: NO block: ^(NSTimer *t) { block(); }]
++                                 forMode: NSEventTrackingRunLoopMode];
++}
++
++static void rememberMenuFrame(void) {
++    menuFrame = NSZeroRect;
++    for (NSWindow *each in [NSApp windows])
++        if (each != window && [each isVisible] && [each level] > NSNormalWindowLevel)
++            menuFrame = [each frame];
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        target = [[Target alloc] init];
++        window = [[NSWindow alloc] initWithContentRect: NSMakeRect(300, 300, 500, 300) styleMask: NSWindowStyleMaskTitled
++                                               backing: NSBackingStoreBuffered defer: NO];
++        host = [[NSView alloc] initWithFrame: NSMakeRect(20, 150, 260, 40)];
++        [[window contentView] addSubview: host];
++        [window makeKeyAndOrderFront: nil];
++        NSRect onScreen = [window convertRectToScreen: [host convertRect: [host bounds] toView: nil]];
++
++        if (![NSPopUpButtonCell instancesRespondToSelector: @selector(performClickWithFrame:inView:)]) {
++            printf("FAIL the cell cannot show its menu\n");
++            return 1;
++        }
++
++        __block int announced = 0;
++        [[NSNotificationCenter defaultCenter] addObserverForName: NSPopUpButtonCellWillPopUpNotification object: nil queue: nil
++                                                      usingBlock: ^(NSNotification *n) { announced += [n object] == target->cell; }];
++
++        NSPopUpButtonCell *cell = makeCell(NO, @selector(choose:));
++        [cell selectItemWithTag: 1];
++        downKey(); returnKey();
++        show(cell);
++        expect(announced == 1, "the coming menu is announced once");
++        expect([cell indexOfSelectedItem] == 4, "Down goes from the selected item to the next that can be chosen");
++        expect(target->itemActions == 1 && target->tag == 4 && target->cellActions == 0, "the item's action is sent, from the item");
++        expect(target->indexInAction == 4, "the item is selected by then");
++
++        cell = makeCell(NO, @selector(choose:));
++        [cell selectItemWithTag: 1];
++        escapeKey();
++        show(cell);
++        expect([cell indexOfSelectedItem] == 1 && target->itemActions == 0 && target->cellActions == 0, "Escape chooses nothing");
++
++        cell = makeCell(NO, NULL);
++        [cell selectItemWithTag: 1];
++        downKey(); returnKey();
++        show(cell);
++        expect([cell indexOfSelectedItem] == 4 && target->cellActions == 1, "without an action of the item, the cell's is sent");
++
++        cell = makeCell(NO, @selector(choose:));
++        [cell selectItemAtIndex: -1];
++        downKey(); returnKey();
++        show(cell);
++        expect([cell indexOfSelectedItem] == 0, "with nothing selected, Down goes to the first item");
++
++        cell = makeCell(NO, @selector(choose:));
++        [[[cell menu] itemAtIndex: 0] setHidden: YES];
++        [cell selectItemWithTag: 1];
++        downKey(); returnKey();
++        show(cell);
++        expect([cell indexOfSelectedItem] == 4, "a hidden item does not shift the choice");
++
++        // Ended by the program, and where the menu is until then
++        cell = makeCell(NO, @selector(choose:));
++        [cell selectItemWithTag: 1];
++        later(0.5, ^{ rememberMenuFrame(); [cell dismissPopUp]; });
++        show(cell);
++        expect(target->itemActions == 0 && [cell indexOfSelectedItem] == 1, "-dismissPopUp ends the menu without a choice");
++        expect(NSWidth(menuFrame) >= NSWidth(onScreen), "the menu is at least as wide as the cell");
++        expect(NSMaxY(menuFrame) > NSMidY(onScreen) && NSMinY(menuFrame) < NSMinY(onScreen) && NSMinX(menuFrame) == NSMinX(onScreen),
++               "the menu lies over the cell");
++        expect([[cell menu] minimumWidth] == 0, "the menu keeps its own width");
++        later(0.5, ^{ [[cell menu] cancelTrackingWithoutAnimation]; });
++        show(cell);
++        expect(target->itemActions == 0, "-cancelTrackingWithoutAnimation ends the menu without a choice");
++
++        cell = makeCell(YES, @selector(choose:));
++        later(0.5, ^{ rememberMenuFrame(); [cell dismissPopUp]; });
++        show(cell);
++        expect(NSMaxY(menuFrame) == NSMinY(onScreen), "the menu of a pull-down starts below the cell");
++        downKey(); returnKey();
++        show(cell);
++        expect(target->tag == 1 && ![[[cell menu] itemAtIndex: 0] isHidden], "the title of a pull-down is not one of its choices");
++        [cell dismissPopUp];
++    }
++    printf(failures ? "FAILED: %d\n" : "ALL PASSED\n", failures);
++    return failures;
++}
 diff --git a/tests/appkit-portal-file-chooser-mapping.m b/tests/appkit-portal-file-chooser-mapping.m
 index 3ab078568740db6b7b2411c89e3b4dbc542b2c04..b3f085bcc68c3c641e4fbd3b50099ae5fd7aad2c 100644
 --- a/tests/appkit-portal-file-chooser-mapping.m
@@ -20710,6 +21314,74 @@ index 0000000000000000000000000000000000000000..5c12ff17b588e96aa47f52860402a732
 +        puts(ok ? "PASS" : "FAIL");
 +        return !ok;
 +    }
++}
+diff --git a/tests/appkit-unknown-arguments-not-documents.m b/tests/appkit-unknown-arguments-not-documents.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5ca5002b5292917e8411a99cb0ba00ef9adae3e
+--- /dev/null
++++ b/tests/appkit-unknown-arguments-not-documents.m
+@@ -0,0 +1,62 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// A program that sets the default NSTreatUnknownArgumentsAsOpen to NO reads its arguments itself: they are not opened as
++// documents. Web browsers do so, as they take addresses there; without it, a dialog says that the file is missing and
++// blocks the program. The value of -NSOpen names a document all the same. The program starts itself again with the
++// arguments. Needs a window server. Build without ARC.
++#import <AppKit/AppKit.h>
++#include <mach-o/dyld.h>
++#include <spawn.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/wait.h>
++
++extern char **environ;
++
++@interface Delegate : NSObject <NSApplicationDelegate> {
++@public
++    int opened;
++}
++@end
++@implementation Delegate
++- (BOOL) application: (NSApplication *) app openFile: (NSString *) path { opened++; return YES; }
++- (void) applicationDidFinishLaunching: (NSNotification *) note { _exit(opened); }
++@end
++
++// The number of documents that a program with the default set, or not, is asked to open
++static int documents(const char *setting, const char *first, const char *second) {
++    char path[4096];
++    uint32_t size = sizeof path;
++    const char *arguments[] = { path, "-ArgumentsAsDocuments", setting, first, second, NULL };
++    pid_t child;
++    int status = -1;
++
++    _NSGetExecutablePath(path, &size);
++    if (posix_spawn(&child, path, NULL, NULL, (char **) arguments, environ) != 0 || waitpid(child, &status, 0) != child)
++        return -1;
++    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
++}
++
++static int failures;
++static void expect(int got, int want, const char *what) {
++    printf("%s %s (%d)\n", got == want ? "PASS" : "FAIL", what, got);
++    failures += got != want;
++}
++
++int main(int argc, const char **argv) {
++    @autoreleasepool {
++        if (argc > 2 && strcmp(argv[1], "-ArgumentsAsDocuments") == 0) {
++            if (strcmp(argv[2], "unset") != 0)
++                [[NSUserDefaults standardUserDefaults] registerDefaults: @{ @"NSTreatUnknownArgumentsAsOpen" : @(argv[2]) }];
++            [NSApplication sharedApplication];
++            [NSApp setDelegate: [[Delegate alloc] init]];
++            [NSApp run];
++            return 99;
++        }
++        expect(documents("unset", "/tmp/one.txt", NULL), 1, "an argument is a document");
++        expect(documents("YES", "/tmp/one.txt", NULL), 1, "an argument is a document with YES");
++        expect(documents("NO", "http://127.0.0.1/", NULL), 0, "an argument is not a document with NO");
++        expect(documents("NO", "-NSOpen", "/tmp/one.txt"), 1, "the value of -NSOpen is a document with NO");
++    }
++    return failures;
 +}
 diff --git a/tests/appkit-view-backing-flipped.m b/tests/appkit-view-backing-flipped.m
 new file mode 100644

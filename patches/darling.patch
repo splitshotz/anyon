@@ -237,7 +237,7 @@ index 0000000000000000000000000000000000000000..c8520df6c7af77b1f9529b751e62dfd0
 +../Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
 \ No newline at end of file
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 78d48b06ec4fca0f797b33a7cd5018db8da90853..c6e8708e43363421a6504ddefefbfb5f0ef2c49e 100644
+index eda0484765328e9e577cf4d3158127ff2fff036b..5990f58304bf4fdbe2bcb4c4d876000148241d81 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -609,6 +609,7 @@ if (COMPONENT_cli)
@@ -11572,7 +11572,7 @@ index 0000000000000000000000000000000000000000..2ff897193562f0c6a3c3c11d15579647
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
-index 2b36fa372ca76a6a3ee2b9281de05d541b14b834..886cda94b5a71f79fc225d6cd57c977e3c5aa083 100644
+index bfa89635a1324938e170224c182183e8be05e441..18268b50c83a7dfaf4d8285e014fd444c0aee0d4 100644
 --- a/tools/ci/frameworks.json
 +++ b/tools/ci/frameworks.json
 @@ -125,6 +125,7 @@
