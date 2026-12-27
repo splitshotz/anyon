@@ -63,7 +63,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
 | LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
 | LÖVE | SDL | Wayland | Opens | "no game" screen draws |
-| LÖVE | SDL | X11 | Mostly works | runs a .love game passed on the command line, renders and handles keyboard input; opening .love via Finder/open event still shows no-game screen; sound not tried |
+| LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
 | OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
