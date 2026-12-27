@@ -384,7 +384,7 @@ index 52e52511dba6edaa39668b4e553fcd5972f2b26c..b7f6227261d33990439283b8e5791cea
          host = [host substringToIndex: [host length] - 1];
      // Path checks search literally.
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200dfabb7829 100644
+index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..4b3742cdf36ef8f81d71a54b4fc581fe678f799f 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
 @@ -179,9 +179,13 @@ NSApplication *NSApp = nil;
@@ -420,12 +420,14 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  - (void) _checkForAppActivation;
  - (void) _finishLaunchingIsDefault: (BOOL) isDefault;
  - (void) _updateWindowsIfNeededInMode: (NSRunLoopMode) mode;
-@@ -692,11 +698,20 @@ static BOOL initialEventHandled = NO;
+@@ -692,11 +698,22 @@ static BOOL initialEventHandled = NO;
  static BOOL launchComplete = NO;
  static BOOL finishLaunchingDeferred = NO;
  static BOOL argumentDocumentsOpened = NO;
 +// Whether documents and URLs of the launch wait until the program fetches events (see -finishLaunching).
 +static BOOL openWhenEventsAreFetched = NO;
++// Set once -finishLaunching is over: the next fetch in the default mode opens them.
++static BOOL openAtNextFetch = NO;
 +static NSArray *waitingArgumentDocuments = nil;
  // Documents and URLs that arrive during launch after the initial event; opened when launching is done.
  static NSMutableArray *pendingOpenFiles = nil;
@@ -441,7 +443,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
      if (initialEventHandled || (initialEventKind != InitialEventNone && !waitingForInitialEvent)) {
          if (kind == InitialEventOpenDocuments && [paths count] > 0) {
              if (pendingOpenFiles == nil)
-@@ -1337,12 +1352,15 @@ static void invalidateSystemAppearance(void) {
+@@ -1337,12 +1354,15 @@ static void invalidateSystemAppearance(void) {
                  [window willChangeValueForKey: @"effectiveAppearance"];
                  [window didChangeValueForKey: @"effectiveAppearance"];
              }
@@ -461,7 +463,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
                  }
              }
          }
-@@ -1907,6 +1925,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1907,6 +1927,90 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  - (void) markAppLaunchComplete {
  }
  
@@ -521,6 +523,9 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
 +
 +// Opens what -finishLaunching left for the time when the program fetches events.
 +- (void) _openWaiting {
++    if (!openAtNextFetch)
++        return;
++    openAtNextFetch = NO;
 +    NSArray *documents = [waitingArgumentDocuments autorelease];
 +    waitingArgumentDocuments = nil;
 +    openWhenEventsAreFetched = NO;
@@ -549,7 +554,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  - (void) finishLaunching {
      // The launch notifications are delivered once. Applications may call
      // this themselves before -run, which calls it as well.
-@@ -1939,9 +2038,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1939,9 +2043,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  
      // Documents named on the command line are opened first; an initial open-application event then
      // creates no untitled document.
@@ -571,16 +576,19 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  
      if (!initialEventHandled) {
          if (initialEventKind != InitialEventNone) {
-@@ -1969,6 +2077,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1969,6 +2082,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
          finishLaunchingDeferred = NO;
          [self _finishLaunchingIsDefault: NO];
      }
-+    if (openWhenEventsAreFetched)
++    if (openWhenEventsAreFetched) {
++        openAtNextFetch = YES;
++        // For a program that only runs its run loop
 +        [self performSelector: @selector(_openWaiting) withObject: nil afterDelay: 0];
++    }
  
      [pool release];
  }
-@@ -2052,6 +2162,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -2052,6 +2170,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
      NS_ENDHANDLER
  
      launchComplete = YES;
@@ -592,7 +600,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
      if ([pendingOpenFiles count] > 0) {
          NSArray *paths = [pendingOpenFiles autorelease];
  
-@@ -2116,6 +2231,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2116,6 +2239,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      return YES;
  }
  
@@ -607,7 +615,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  - (void) _scheduleTerminateCheck {
      // After the close or order-out has completed, on the next run-loop pass.
      [self performSelector: @selector(_checkForTerminate)
-@@ -2129,11 +2252,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2129,11 +2260,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      if (!windowCountsAsApplicationWindow(window))
          return;
      NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
@@ -620,7 +628,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
          NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
      [self _scheduleTerminateCheck];
  }
-@@ -2147,15 +2266,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2147,15 +2274,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
  // also for the last of several windows ordered out one by one.
  // Test: tests/appkit-terminate-after-last-window.sh, "delegate YES: quits when
  // the last window is ordered out". It only concerns the delegate; the
@@ -641,7 +649,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  // The application's own value wins; otherwise the user's org.darlinghq.AppKit
  // domain decides, so that it can be set for all applications.
  static BOOL terminateAfterLastWindowClosedSetting(void) {
-@@ -2167,7 +2289,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2167,7 +2297,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (!valid)
          flag = CFPreferencesGetAppBooleanValue(
                  key, CFSTR("org.darlinghq.AppKit"), &valid);
@@ -657,7 +665,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  }
  
  // Terminates the application once its last window has been closed, if the
-@@ -2180,10 +2309,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2180,10 +2317,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
  // deactivation and ordinary windows of any style still count as open.
  //
  // Darling has no Dock, so an application that stays running without a window
@@ -674,7 +682,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
  - (void) _checkForTerminate {
      BOOL closed = NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck;
      BOOL closedByUser = NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck;
-@@ -2196,22 +2327,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2196,22 +2335,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (NS_EXTRA(NSApplication, self)->_terminateInProgress)
          return;
  
@@ -702,7 +710,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
      }
  
      // (A program outside an application bundle is prohibited until it sets a policy, but has always
-@@ -2221,6 +2345,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2221,6 +2353,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
           (!NS_EXTRA(NSApplication, self)->_activationPolicySet &&
            [[NSRunningApplication currentApplication] _isOutsideApplicationBundle])) &&
          ![NSStatusBar _hasStatusItems])
@@ -715,7 +723,18 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
          [self terminate: self];
  }
  
-@@ -2654,6 +2784,10 @@ static BOOL responderChainContains(id start, id obj) {
+@@ -2370,6 +2508,10 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+         NSAutoreleasePool *pool = [NSAutoreleasePool new];
+ 
+         NS_DURING
++        // The event of the launch is handled within the first fetch, also when that does not wait.
++        if (openAtNextFetch && [mode isEqualToString: NSDefaultRunLoopMode])
++            [self _openWaiting];
++
+         // This should happen before _makeSureIsOnAScreen so we don't reposition
+         // done windows
+         [self _checkForReleasedWindows];
+@@ -2654,6 +2796,10 @@ static BOOL responderChainContains(id start, id obj) {
  
      target = [self targetForAction: action to: target from: sender];
      if (target != nil) {
@@ -726,7 +745,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
          [target performSelector: action withObject: sender];
          return YES;
      }
-@@ -3285,6 +3419,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -3285,6 +3431,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -737,7 +756,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
-@@ -3735,7 +3873,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3735,7 +3885,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
      Class class = [bundle principalClass];
      NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
  
@@ -747,7 +766,7 @@ index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..b9006bedf321e35f39a3ffe6cdb9200d
          class = [NSApplication class];
  
      [class sharedApplication];
-@@ -3743,7 +3882,7 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3743,7 +3894,7 @@ int NSApplicationMain(int argc, const char *argv[]) {
      NSStoryboard *storyboard = [NSStoryboard mainStoryboard];
      if (storyboard != nil)
          [storyboard _instantiateAsMainStoryboard];
@@ -18254,6 +18273,106 @@ index 0445207da984f3dbd82dfa468b61ed13901bc645..7f5885282180a9e759f2780acb71e451
          (bitmapInfo & kO2BitmapAlphaInfoMask) == kO2ImageAlphaOnly) {
          self->_read_a8u = O2ImageRead_G8_to_A8;
          self->_read_argb8u = O2ImageRead_A8_to_argb8u;
+diff --git a/Onyx2D/O2Surface.m b/Onyx2D/O2Surface.m
+index 07d804c587664b20dd48ab4c1048a7d5bf1b66a0..3065aac6e79ffbdfbf2ca74f50d64424dbd0e87c 100644
+--- a/Onyx2D/O2Surface.m
++++ b/Onyx2D/O2Surface.m
+@@ -505,10 +505,57 @@ static void O2SurfaceWrite_argb32f_to_argb8u_to_ANY(O2Surface *self, int x,
+     }
+ }
+ 
+-// 16-bit integer components, the gray one or R, G, B, A in this order, each big- or little-endian
+-static void putComponent16(uint8_t *bytes, O2Float32 value, BOOL little)
++// IEEE 754 binary16 round-to-nearest-even conversion (values outside [0, 1] are kept for extended ranges)
++static uint16_t floatToHalf(O2Float32 value)
+ {
+-    unsigned word = value > 0 ? (value < 1 ? (unsigned) (value * 65535 + 0.5f) : 65535) : 0;
++    uint32_t bits;
++    memcpy(&bits, &value, sizeof(bits));
++
++    uint16_t sign = (bits >> 16) & 0x8000u;
++    int exp = (int)((bits >> 23) & 0xffu) - 127;
++    uint32_t mant = bits & 0x7fffffu;
++
++    if (exp == 128) {
++        if (mant == 0)
++            return sign | 0x7c00u;
++        return sign | 0x7e00u | (uint16_t)(mant >> 13);
++    }
++    if (exp > 15)
++        return sign | 0x7c00u;
++    if (exp < -14) {
++        int shift = -14 - exp;
++        if (shift > 11)
++            return sign;
++        uint32_t fullMant = 0x800000u | mant;
++        int totalShift = shift + 13;
++        uint32_t halfMant = fullMant >> totalShift;
++        uint32_t rem = fullMant & ((1u << totalShift) - 1u);
++        uint32_t halfway = 1u << (totalShift - 1);
++        if (rem > halfway || (rem == halfway && (halfMant & 1u)))
++            halfMant++;
++        return (uint16_t)(sign | halfMant);
++    }
++
++    int halfExp = exp + 15;
++    uint32_t halfMant = mant >> 13;
++    uint32_t rem = mant & 0x1fffu;
++    if (rem > 0x1000u || (rem == 0x1000u && (halfMant & 1u))) {
++        halfMant++;
++        if (halfMant == 0x400u) {
++            halfMant = 0;
++            halfExp++;
++            if (halfExp >= 31)
++                return sign | 0x7c00u;
++        }
++    }
++    return (uint16_t)(sign | ((uint32_t)halfExp << 10) | halfMant);
++}
++
++// 16-bit integer or IEEE 754 binary16 components, the gray one or R, G, B, A in this order, each big- or little-endian
++static void putComponent16(uint8_t *bytes, O2Float32 value, BOOL little, BOOL isFloat)
++{
++    unsigned word = isFloat ? floatToHalf(value)
++                            : (value > 0 ? (value < 1 ? (unsigned)(value * 65535 + 0.5f) : 65535) : 0);
+ 
+     bytes[little ? 1 : 0] = word >> 8;
+     bytes[little ? 0 : 1] = word & 0xff;
+@@ -518,19 +565,20 @@ static void O2SurfaceWrite_argb32f_to_16(O2Surface *self, int x, int y, O2argb32
+ {
+     O2BitmapInfo order = self->_bitmapInfo & kO2BitmapByteOrderMask;
+     BOOL little = order == kO2BitmapByteOrder16Little || order == kO2BitmapByteOrder32Little;
++    BOOL isFloat = (self->_bitmapInfo & kO2BitmapFloatComponents) != 0;
+     uint8_t *scanline = self->_pixelBytes + y * self->_bytesPerRow + x * (self->_bitsPerPixel / 8);
+ 
+     for (int i = 0; i < length; i++) {
+         O2argb32f c = *span++;
+ 
+         if (self->_bitsPerPixel == 16) {
+-            putComponent16(scanline, premultipliedGray(c.r, c.g, c.b, c.a), little);
++            putComponent16(scanline, premultipliedGray(c.r, c.g, c.b, c.a), little, isFloat);
+             scanline += 2;
+         } else {
+-            putComponent16(scanline, c.r, little);
+-            putComponent16(scanline + 2, c.g, little);
+-            putComponent16(scanline + 4, c.b, little);
+-            putComponent16(scanline + 6, c.a, little);
++            putComponent16(scanline, c.r, little, isFloat);
++            putComponent16(scanline + 2, c.g, little, isFloat);
++            putComponent16(scanline + 4, c.b, little, isFloat);
++            putComponent16(scanline + 6, c.a, little, isFloat);
+             scanline += 8;
+         }
+     }
+@@ -750,7 +798,7 @@ static int bitsPerPixelForParameters(size_t bitsPerComponent,
+     if (bitsPerComponent == 8 &&
+         (bitmapInfo & kO2BitmapAlphaInfoMask) == kO2ImageAlphaOnly)
+         return 8;
+-    if (colorSpace != NULL && bitsPerComponent == 16 && (bitmapInfo & kO2BitmapFloatComponents) == 0) {
++    if (colorSpace != NULL && bitsPerComponent == 16) {
+         O2BitmapInfo alpha = bitmapInfo & kO2BitmapAlphaInfoMask;
+ 
+         if ([colorSpace type] == kO2ColorSpaceModelRGB &&
 diff --git a/Onyx2D/include/Onyx2D/O2Font_freetype.h b/Onyx2D/include/Onyx2D/O2Font_freetype.h
 index 8cd0340c57509953585ff056e49c6e6ef6eef030..e27c5680ee65398f0efad9185c4052286a661b6e 100644
 --- a/Onyx2D/include/Onyx2D/O2Font_freetype.h
@@ -21830,14 +21949,15 @@ index 0000000000000000000000000000000000000000..102d9cca0b60fe5710a2da58bd12f22e
 +}
 diff --git a/tests/appkit-launch-open-request.m b/tests/appkit-launch-open-request.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..22094b51d1b0cbcb8edd9c697835ac23a4cbbcdf
+index 0000000000000000000000000000000000000000..dae63e7f2e63bb8a95dea90a59f7c6e5dee7d527
 --- /dev/null
 +++ b/tests/appkit-launch-open-request.m
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,75 @@
 +// SPDX-License-Identifier: MIT
 +// CFLAGS: -framework AppKit
 +// A program started to open files or links (DARLING_OPEN) gets them as the event of its launch: before it is told that it has
-+// launched when AppKit runs it, and when it fetches events if it calls -finishLaunching itself.
++// launched when AppKit runs it, and when it fetches events if it calls -finishLaunching itself. The first fetch delivers them, also
++// one that does not wait: SDL sets its delegate after -finishLaunching, and LOVE looks for a dropped file after one such fetch.
 +#import <AppKit/AppKit.h>
 +#include <stdio.h>
 +#include <stdlib.h>
@@ -21866,11 +21986,14 @@ index 0000000000000000000000000000000000000000..22094b51d1b0cbcb8edd9c697835ac23
 +            {"own files", "file:///tmp/c.txt", "launched files(/tmp/c.txt) "},
 +            {"own links", "x-test://one", "launched urls(x-test://one) "},
 +            {"run files", NULL, "untitled launched "},
++            {"poll files", "file:///tmp/c.txt", "files(/tmp/c.txt) "},
++            {"poll links", "x-test://one", "urls(x-test://one) "},
++            {"poll files", NULL, ""},
 +        };
 +        if (argc < 2) {
 +            int bad = 0;
 +            NSMutableArray *tasks = [NSMutableArray array];
-+            for (int i = 0; i < 6; i++) {
++            for (int i = 0; i < 9; i++) {
 +                if (cases[i].open) setenv("DARLING_OPEN", cases[i].open, 1); else unsetenv("DARLING_OPEN");
 +                [tasks addObject: [NSTask launchedTaskWithLaunchPath: [[NSBundle mainBundle] executablePath] arguments: @[@"-case", @(i).stringValue]]];
 +            }
@@ -21884,7 +22007,8 @@ index 0000000000000000000000000000000000000000..22094b51d1b0cbcb8edd9c697835ac23
 +        log_ = [NSMutableString new];
 +        [NSApplication sharedApplication];
 +        id delegate = strstr(cases[i].how, "links") ? [Links new] : [Files new];
-+        [NSApp setDelegate: delegate];
++        BOOL poll = strncmp(cases[i].how, "poll", 4) == 0;
++        if (!poll) [NSApp setDelegate: delegate];
 +        void (^end)(void) = ^{
 +            BOOL ok = strcmp([log_ UTF8String], cases[i].want) == 0 && getenv("DARLING_OPEN") == NULL;
 +            printf("%s: %s %s: %s\n", ok ? "PASS" : "FAIL", cases[i].how, cases[i].open ?: "-", [log_ UTF8String]);
@@ -21896,6 +22020,11 @@ index 0000000000000000000000000000000000000000..22094b51d1b0cbcb8edd9c697835ac23
 +        inside = YES;
 +        [NSApp finishLaunching];
 +        inside = NO;
++        if (poll) {
++            [NSApp setDelegate: delegate];
++            [NSApp nextEventMatchingMask: NSEventMaskAny untilDate: [NSDate distantPast] inMode: NSDefaultRunLoopMode dequeue: YES];
++            end();
++        }
 +        for (;;) [NSApp sendEvent: [NSApp nextEventMatchingMask: NSEventMaskAny untilDate: [NSDate distantFuture] inMode: NSDefaultRunLoopMode dequeue: YES]];
 +    }
 +}
@@ -25436,6 +25565,71 @@ index 75e1893837ce68af4a7c25dfbd1e1d5fb7382977..8c91eb5f10d0c753a273355693d7729e
  #endif
  		CHECK(!CGPreflightListenEventAccess());
  	}
+diff --git a/tests/cgbitmapcontext-half-float.m b/tests/cgbitmapcontext-half-float.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..937c8c9d16971ade11f7b7f88ed158e71dead51e
+--- /dev/null
++++ b/tests/cgbitmapcontext-half-float.m
+@@ -0,0 +1,59 @@
++// CFLAGS: -framework CoreGraphics -framework Foundation
++// Four binary16 components per RGB pixel. Check the pixels, not just the format reported by the context.
++#import <CoreGraphics/CoreGraphics.h>
++#include <stdio.h>
++#include <string.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d alpha=%u order=%u: %s\n", __LINE__, alpha, order, #c); failures++; } } while (0)
++
++int main(void)
++{
++    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
++    const unsigned orders[] = { kCGBitmapByteOrderDefault, kCGBitmapByteOrder16Little, kCGBitmapByteOrder16Big };
++    const unsigned alphas[] = { kCGImageAlphaPremultipliedLast, kCGImageAlphaNoneSkipLast };
++    for (int a = 0; a < 2; a++) {
++        for (int o = 0; o < 3; o++) {
++            unsigned alpha = alphas[a], order = orders[o];
++            CGBitmapInfo info = kCGBitmapFloatComponents | alpha | order;
++            unsigned char buffer[48] = {0};
++            memset(buffer + 16, 0xa5, 8);
++            memset(buffer + 40, 0xa5, 8);
++            CGContextRef context = CGBitmapContextCreate(buffer, 2, 2, 16, 24, space, info);
++            CHECK(context != NULL);
++            if (!context)
++                continue;
++            CHECK(CGBitmapContextGetBitsPerPixel(context) == 64);
++            CGContextSetRGBFillColor(context, 1, 0.5, 0.25, 1);
++            CGContextFillRect(context, CGRectMake(0, 0, 1, 2));
++            CGContextSetRGBFillColor(context, 0, 1, 0, 0.5);
++            CGContextFillRect(context, CGRectMake(1, 0, 1, 2));
++            const unsigned expected[] = { 0x3c00, 0x3800, 0x3400, 0x3c00, 0, 0x3800, 0, 0x3800 };
++            for (int y = 0; y < 2; y++) {
++                const unsigned char *row = buffer + y * 24;
++                for (int i = 0; i < 8; i++) {
++                    if (a && i % 4 == 3)
++                        continue;
++                    const unsigned char *p = row + 2 * i;
++                    unsigned bits = order == kCGBitmapByteOrder16Little ? p[1] << 8 | p[0] : p[0] << 8 | p[1];
++                    CHECK(bits == expected[i]);
++                }
++                for (int i = 16; i < 24; i++)
++                    CHECK(row[i] == 0xa5);
++            }
++            CGImageRef image = CGBitmapContextCreateImage(context);
++            CHECK(image && CGImageGetBitsPerComponent(image) == 16 && (CGImageGetBitmapInfo(image) & kCGBitmapFloatComponents));
++            CGImageRelease(image);
++            CGContextRelease(context);
++            context = CGBitmapContextCreate(NULL, 3, 2, 16, 0, space, info);
++            CHECK(context && CGBitmapContextGetBytesPerRow(context) >= 24);
++            CGContextRelease(context);
++            context = CGBitmapContextCreate(buffer, 2, 2, 16, 15, space, info);
++            CHECK(context == NULL);
++            CGContextRelease(context);
++        }
++    }
++    CGColorSpaceRelease(space);
++    printf(failures ? "FAILED: %d\n" : "PASS\n", failures);
++    return failures != 0;
++}
 diff --git a/tests/coregraphics-cgs-spaces.m b/tests/coregraphics-cgs-spaces.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..f9a1751ce0b79f49b15881d3cb8f257c15e1ed64

@@ -5885,14 +5885,179 @@ index 68ba4166a48cc60a8733987ef5c00b95aa7c41d4..12c8d14a80e64275e2e17d1c4ded970a
  @property (readonly, strong) NSDate *timeStampEnd;
  - (NSData *)JSONRepresentation;
 diff --git a/src/frameworks/MetricKit/src/MetricKit.m b/src/frameworks/MetricKit/src/MetricKit.m
-index d97c48cc37b3eab923ed586b16a11201d30ec092..7cb2da3b35e03019815667597235ea5a03ff4a1b 100644
+index d97c48cc37b3eab923ed586b16a11201d30ec092..80747bc012dc2848ac8f38d95534c7332616da78 100644
 --- a/src/frameworks/MetricKit/src/MetricKit.m
 +++ b/src/frameworks/MetricKit/src/MetricKit.m
-@@ -78,6 +78,156 @@
+@@ -22,6 +22,71 @@
+ // Nothing collects metrics or diagnostics for the system to deliver, so subscribers never receive a payload and there
+ // are no past payloads.
+ 
++// Archives made here use the public property names as keys. Only accept the
++// class of each field, including the elements inside a diagnostic array.
++static id invalidField(NSCoder *coder, NSString *key)
++{
++	NSString *reason = [NSString stringWithFormat:@"Invalid MetricKit field %@", key];
++	[coder failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError
++		userInfo:@{NSLocalizedDescriptionKey:reason}]];
++	return nil;
++}
++
++// Ordinary secure decoding also admits property-list scalars and references
++// to previously decoded objects. Check the actual result before using it.
++static id decodeField(NSCoder *coder, NSString *key, Class type)
++{
++	id value = [coder decodeObjectOfClass:type forKey:key];
++	if (value && ![value isKindOfClass:type])
++		return invalidField(coder, key);
++	return value;
++}
++
++static NSArray *decodeArray(NSCoder *coder, NSString *key, Class type)
++{
++	NSArray *values = [coder decodeArrayOfObjectsOfClass:type forKey:key];
++	if (values && ![values isKindOfClass:[NSArray class]])
++		return invalidField(coder, key);
++	for (id value in values)
++		if (![value isKindOfClass:type])
++			return invalidField(coder, key);
++	return [values copy];
++}
++
++static NSMeasurement *decodeMeasurement(NSCoder *coder, NSString *key, Class unit)
++{
++	NSMeasurement *value = decodeField(coder, key, [NSMeasurement class]);
++	if (value && ![value.unit isKindOfClass:unit])
++		return invalidField(coder, key);
++	return value;
++}
++
++static NSData *reportData(NSDictionary *report)
++{
++	NSError *error = nil;
++	NSData *data = [NSJSONSerialization dataWithJSONObject:report options:0 error:&error];
++	if (!data)
++		NSLog(@"MetricKit: cannot serialize report: %@", error);
++	return data;
++}
++
++static NSArray *reports(NSArray *records)
++{
++	if (!records)
++		return nil;
++	NSMutableArray *values = [NSMutableArray arrayWithCapacity:records.count];
++	for (id record in records)
++		[values addObject:[record dictionaryRepresentation]];
++	return [values copy];
++}
++
++static NSString *quantity(NSMeasurement *measurement)
++{
++	if (!measurement)
++		return nil;
++	return [NSString stringWithFormat:@"%@ %@", @(measurement.doubleValue), measurement.unit.symbol];
++}
++
+ @implementation MXMetricPayload
+ 
+ + (BOOL)supportsSecureCoding
+@@ -31,21 +96,38 @@
+ 
+ - (instancetype)initWithCoder:(NSCoder *)coder
+ {
+-	return [super init];
++	if (!(self = [super init]))
++		return nil;
++	_timeStampBegin = decodeField(coder, @"timeStampBegin", [NSDate class]);
++	_timeStampEnd = decodeField(coder, @"timeStampEnd", [NSDate class]);
++	_latestApplicationVersion = decodeField(coder, @"latestApplicationVersion", [NSString class]);
++	_includesMultipleApplicationVersions = [coder decodeBoolForKey:@"includesMultipleApplicationVersions"];
++	if (!_timeStampBegin || !_timeStampEnd || !_latestApplicationVersion)
++		return invalidField(coder, @"metric reporting period or version");
++	return self;
+ }
+ 
+ - (void)encodeWithCoder:(NSCoder *)coder
+ {
++	[coder encodeObject:_timeStampBegin forKey:@"timeStampBegin"];
++	[coder encodeObject:_timeStampEnd forKey:@"timeStampEnd"];
++	[coder encodeObject:_latestApplicationVersion forKey:@"latestApplicationVersion"];
++	[coder encodeBool:_includesMultipleApplicationVersions forKey:@"includesMultipleApplicationVersions"];
+ }
+ 
+ - (NSDictionary *)dictionaryRepresentation
+ {
+-	return @{};
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"timeStampBegin"] = _timeStampBegin.description;
++	report[@"timeStampEnd"] = _timeStampEnd.description;
++	report[@"latestApplicationVersion"] = _latestApplicationVersion;
++	report[@"includesMultipleApplicationVersions"] = @(_includesMultipleApplicationVersions);
++	return [report copy];
+ }
+ 
+ - (NSData *)JSONRepresentation
+ {
+-	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++	return reportData(self.dictionaryRepresentation);
+ }
  
  @end
+@@ -59,21 +141,496 @@
  
-+@implementation MXCallStackTree
+ - (instancetype)initWithCoder:(NSCoder *)coder
+ {
+-	return [super init];
++	if (!(self = [super init]))
++		return nil;
++	_timeStampBegin = decodeField(coder, @"timeStampBegin", [NSDate class]);
++	_timeStampEnd = decodeField(coder, @"timeStampEnd", [NSDate class]);
++	if (!_timeStampBegin || !_timeStampEnd)
++		return invalidField(coder, @"diagnostic reporting period");
++	_cpuExceptionDiagnostics = decodeArray(coder, @"cpuExceptionDiagnostics", [MXCPUExceptionDiagnostic class]);
++	_diskWriteExceptionDiagnostics = decodeArray(coder, @"diskWriteExceptionDiagnostics", [MXDiskWriteExceptionDiagnostic class]);
++	_hangDiagnostics = decodeArray(coder, @"hangDiagnostics", [MXHangDiagnostic class]);
++	_appLaunchDiagnostics = decodeArray(coder, @"appLaunchDiagnostics", [MXAppLaunchDiagnostic class]);
++	_crashDiagnostics = decodeArray(coder, @"crashDiagnostics", [MXCrashDiagnostic class]);
++	return self;
+ }
+ 
+ - (void)encodeWithCoder:(NSCoder *)coder
+ {
++	[coder encodeObject:_timeStampBegin forKey:@"timeStampBegin"];
++	[coder encodeObject:_timeStampEnd forKey:@"timeStampEnd"];
++	[coder encodeObject:_cpuExceptionDiagnostics forKey:@"cpuExceptionDiagnostics"];
++	[coder encodeObject:_diskWriteExceptionDiagnostics forKey:@"diskWriteExceptionDiagnostics"];
++	[coder encodeObject:_hangDiagnostics forKey:@"hangDiagnostics"];
++	[coder encodeObject:_appLaunchDiagnostics forKey:@"appLaunchDiagnostics"];
++	[coder encodeObject:_crashDiagnostics forKey:@"crashDiagnostics"];
+ }
+ 
+ - (NSDictionary *)dictionaryRepresentation
+ {
+-	return @{};
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"timeStampBegin"] = _timeStampBegin.description;
++	report[@"timeStampEnd"] = _timeStampEnd.description;
++	report[@"cpuExceptionDiagnostics"] = reports(_cpuExceptionDiagnostics);
++	report[@"diskWriteExceptionDiagnostics"] = reports(_diskWriteExceptionDiagnostics);
++	report[@"hangDiagnostics"] = reports(_hangDiagnostics);
++	report[@"appLaunchDiagnostics"] = reports(_appLaunchDiagnostics);
++	report[@"crashDiagnostics"] = reports(_crashDiagnostics);
++	return [report copy];
++}
++
++- (NSData *)JSONRepresentation
++{
++	return reportData(self.dictionaryRepresentation);
++}
++
++@end
++
++// A stack tree exposes its JSON, not individual frames. Preserve the original
++// data, including fields this version of the framework does not interpret.
++@implementation MXCallStackTree {
++	NSData *_data;
++}
 +
 ++ (BOOL)supportsSecureCoding
 +{
@@ -5901,16 +6066,26 @@ index d97c48cc37b3eab923ed586b16a11201d30ec092..7cb2da3b35e03019815667597235ea5a
 +
 +- (instancetype)initWithCoder:(NSCoder *)coder
 +{
-+	return [super init];
++	if (!(self = [super init]))
++		return nil;
++	_data = [decodeField(coder, @"JSONRepresentation", [NSData class]) copy];
++	id root = _data ? [NSJSONSerialization JSONObjectWithData:_data options:0 error:NULL] : nil;
++	if (![root isKindOfClass:[NSDictionary class]] || ![root[@"callStacks"] isKindOfClass:[NSArray class]])
++		return invalidField(coder, @"callStacks");
++	return self;
 +}
 +
 +- (void)encodeWithCoder:(NSCoder *)coder
 +{
-+}
-+
-+- (NSData *)JSONRepresentation
-+{
-+	return [@"{}" dataUsingEncoding: NSUTF8StringEncoding];
++	[coder encodeObject:_data forKey:@"JSONRepresentation"];
+ }
+ 
+ - (NSData *)JSONRepresentation
+ {
+-	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++	if (!_data)
++		NSLog(@"MetricKit: no call stack data");
++	return _data;
 +}
 +
 +@end
@@ -5924,21 +6099,53 @@ index d97c48cc37b3eab923ed586b16a11201d30ec092..7cb2da3b35e03019815667597235ea5a
 +
 +- (instancetype)initWithCoder:(NSCoder *)coder
 +{
-+	return [super init];
++	if (!(self = [super init]))
++		return nil;
++	_regionFormat = decodeField(coder, @"regionFormat", [NSString class]);
++	_osVersion = decodeField(coder, @"osVersion", [NSString class]);
++	_deviceType = decodeField(coder, @"deviceType", [NSString class]);
++	_applicationBuildVersion = decodeField(coder, @"applicationBuildVersion", [NSString class]);
++	_platformArchitecture = decodeField(coder, @"platformArchitecture", [NSString class]);
++	_bundleIdentifier = decodeField(coder, @"bundleIdentifier", [NSString class]);
++	_lowPowerModeEnabled = [coder decodeBoolForKey:@"lowPowerModeEnabled"];
++	_isTestFlightApp = [coder decodeBoolForKey:@"isTestFlightApp"];
++	_pid = [coder decodeIntForKey:@"pid"];
++	if (!_regionFormat || !_osVersion || !_deviceType || !_applicationBuildVersion || !_platformArchitecture || !_bundleIdentifier)
++		return invalidField(coder, @"MXMetaData");
++	return self;
 +}
 +
 +- (void)encodeWithCoder:(NSCoder *)coder
 +{
++	[coder encodeObject:_regionFormat forKey:@"regionFormat"];
++	[coder encodeObject:_osVersion forKey:@"osVersion"];
++	[coder encodeObject:_deviceType forKey:@"deviceType"];
++	[coder encodeObject:_applicationBuildVersion forKey:@"applicationBuildVersion"];
++	[coder encodeObject:_platformArchitecture forKey:@"platformArchitecture"];
++	[coder encodeObject:_bundleIdentifier forKey:@"bundleIdentifier"];
++	[coder encodeBool:_lowPowerModeEnabled forKey:@"lowPowerModeEnabled"];
++	[coder encodeBool:_isTestFlightApp forKey:@"isTestFlightApp"];
++	[coder encodeInt:_pid forKey:@"pid"];
 +}
 +
 +- (NSDictionary *)dictionaryRepresentation
 +{
-+	return @{};
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"regionFormat"] = _regionFormat;
++	report[@"osVersion"] = _osVersion;
++	report[@"deviceType"] = _deviceType;
++	report[@"appBuildVersion"] = _applicationBuildVersion;
++	report[@"platformArchitecture"] = _platformArchitecture;
++	report[@"bundleIdentifier"] = _bundleIdentifier;
++	report[@"lowPowerModeEnabled"] = @(_lowPowerModeEnabled);
++	report[@"isTestFlightApp"] = @(_isTestFlightApp);
++	report[@"pid"] = @(_pid);
++	return [report copy];
 +}
 +
 +- (NSData *)JSONRepresentation
 +{
-+	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++	return reportData(self.dictionaryRepresentation);
 +}
 +
 +@end
@@ -5952,49 +6159,47 @@ index d97c48cc37b3eab923ed586b16a11201d30ec092..7cb2da3b35e03019815667597235ea5a
 +
 +- (instancetype)initWithCoder:(NSCoder *)coder
 +{
-+	return [super init];
++	if (!(self = [super init]))
++		return nil;
++	_subsystem = [decodeField(coder, @"subsystem", [NSString class]) copy];
++	_category = [decodeField(coder, @"category", [NSString class]) copy];
++	_name = [decodeField(coder, @"name", [NSString class]) copy];
++	_beginTimeStamp = [decodeField(coder, @"beginTimeStamp", [NSDate class]) copy];
++	_endTimeStamp = [decodeField(coder, @"endTimeStamp", [NSDate class]) copy];
++	_duration = [decodeMeasurement(coder, @"duration", [NSUnitDuration class]) copy];
++	_isInterval = [coder decodeBoolForKey:@"isInterval"];
++	if (!_subsystem || !_category || !_name || !_beginTimeStamp)
++		return invalidField(coder, @"MXSignpostRecord");
++	return self;
 +}
 +
 +- (void)encodeWithCoder:(NSCoder *)coder
 +{
++	[coder encodeObject:_subsystem forKey:@"subsystem"];
++	[coder encodeObject:_category forKey:@"category"];
++	[coder encodeObject:_name forKey:@"name"];
++	[coder encodeObject:_beginTimeStamp forKey:@"beginTimeStamp"];
++	[coder encodeObject:_endTimeStamp forKey:@"endTimeStamp"];
++	[coder encodeObject:_duration forKey:@"duration"];
++	[coder encodeBool:_isInterval forKey:@"isInterval"];
 +}
 +
 +- (NSDictionary *)dictionaryRepresentation
 +{
-+	return @{};
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"subsystem"] = _subsystem;
++	report[@"category"] = _category;
++	report[@"name"] = _name;
++	report[@"beginTimeStamp"] = _beginTimeStamp.description;
++	report[@"endTimeStamp"] = _endTimeStamp.description;
++	report[@"duration"] = quantity(_duration);
++	report[@"isInterval"] = @(_isInterval);
++	return [report copy];
 +}
 +
 +- (NSData *)JSONRepresentation
 +{
-+	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
-+}
-+
-+@end
-+
-+@implementation MXDiagnostic
-+
-++ (BOOL)supportsSecureCoding
-+{
-+	return YES;
-+}
-+
-+- (instancetype)initWithCoder:(NSCoder *)coder
-+{
-+	return [super init];
-+}
-+
-+- (void)encodeWithCoder:(NSCoder *)coder
-+{
-+}
-+
-+- (NSDictionary *)dictionaryRepresentation
-+{
-+	return @{};
-+}
-+
-+- (NSData *)JSONRepresentation
-+{
-+	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++	return reportData(self.dictionaryRepresentation);
 +}
 +
 +@end
@@ -6008,43 +6213,295 @@ index d97c48cc37b3eab923ed586b16a11201d30ec092..7cb2da3b35e03019815667597235ea5a
 +
 +- (instancetype)initWithCoder:(NSCoder *)coder
 +{
-+	return [super init];
++	if (!(self = [super init]))
++		return nil;
++	_composedMessage = [decodeField(coder, @"composedMessage", [NSString class]) copy];
++	_formatString = [decodeField(coder, @"formatString", [NSString class]) copy];
++	_arguments = decodeArray(coder, @"arguments", [NSString class]);
++	_exceptionType = [decodeField(coder, @"exceptionType", [NSString class]) copy];
++	_className = [decodeField(coder, @"className", [NSString class]) copy];
++	_exceptionName = [decodeField(coder, @"exceptionName", [NSString class]) copy];
++	if (!_composedMessage || !_formatString || !_arguments || !_exceptionType || !_className || !_exceptionName)
++		return invalidField(coder, @"MXCrashDiagnosticObjectiveCExceptionReason");
++	return self;
 +}
 +
 +- (void)encodeWithCoder:(NSCoder *)coder
 +{
++	[coder encodeObject:_composedMessage forKey:@"composedMessage"];
++	[coder encodeObject:_formatString forKey:@"formatString"];
++	[coder encodeObject:_arguments forKey:@"arguments"];
++	[coder encodeObject:_exceptionType forKey:@"exceptionType"];
++	[coder encodeObject:_className forKey:@"className"];
++	[coder encodeObject:_exceptionName forKey:@"exceptionName"];
 +}
 +
 +- (NSDictionary *)dictionaryRepresentation
 +{
-+	return @{};
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"composedMessage"] = _composedMessage;
++	report[@"formatString"] = _formatString;
++	report[@"arguments"] = _arguments;
++	report[@"exceptionType"] = _exceptionType;
++	report[@"className"] = _className;
++	report[@"exceptionName"] = _exceptionName;
++	return [report copy];
 +}
 +
 +- (NSData *)JSONRepresentation
 +{
-+	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++	return reportData(self.dictionaryRepresentation);
++}
++
++@end
++
++@implementation MXDiagnostic
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	if (!(self = [super init]))
++		return nil;
++	_metaData = decodeField(coder, @"metaData", [MXMetaData class]);
++	_applicationVersion = decodeField(coder, @"applicationVersion", [NSString class]);
++	_signpostData = decodeArray(coder, @"signpostData", [MXSignpostRecord class]);
++	if (!_metaData || !_applicationVersion)
++		return invalidField(coder, @"MXDiagnostic");
++	return self;
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++	[coder encodeObject:_metaData forKey:@"metaData"];
++	[coder encodeObject:_applicationVersion forKey:@"applicationVersion"];
++	[coder encodeObject:_signpostData forKey:@"signpostData"];
++}
++
++- (NSDictionary *)baseReport
++{
++	NSMutableDictionary *info = [_metaData.dictionaryRepresentation mutableCopy] ?: [NSMutableDictionary dictionary];
++	info[@"appVersion"] = _applicationVersion;
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"diagnosticMetaData"] = [info copy];
++	report[@"signpostData"] = reports(_signpostData);
++	return [report copy];
++}
++
++- (NSDictionary *)reportWithTree:(MXCallStackTree *)tree details:(NSDictionary *)details
++{
++	NSMutableDictionary *report = [self.baseReport mutableCopy];
++	NSMutableDictionary *info = [report[@"diagnosticMetaData"] mutableCopy];
++	[info addEntriesFromDictionary:details];
++	report[@"diagnosticMetaData"] = [info copy];
++	NSData *data = tree.JSONRepresentation;
++	if (data)
++		report[@"callStackTree"] = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
++	return [report copy];
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	return self.baseReport;
++}
++
++- (NSData *)JSONRepresentation
++{
++	return reportData(self.dictionaryRepresentation);
 +}
 +
 +@end
 +
 +@implementation MXCrashDiagnostic
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	if (!(self = [super initWithCoder:coder]))
++		return nil;
++	_callStackTree = decodeField(coder, @"callStackTree", [MXCallStackTree class]);
++	_terminationReason = decodeField(coder, @"terminationReason", [NSString class]);
++	_virtualMemoryRegionInfo = decodeField(coder, @"virtualMemoryRegionInfo", [NSString class]);
++	_exceptionType = decodeField(coder, @"exceptionType", [NSNumber class]);
++	_exceptionCode = decodeField(coder, @"exceptionCode", [NSNumber class]);
++	_signal = decodeField(coder, @"signal", [NSNumber class]);
++	_exceptionReason = decodeField(coder, @"exceptionReason", [MXCrashDiagnosticObjectiveCExceptionReason class]);
++	if (!_callStackTree)
++		return invalidField(coder, @"MXCrashDiagnostic");
++	return self;
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++	[super encodeWithCoder:coder];
++	[coder encodeObject:_callStackTree forKey:@"callStackTree"];
++	[coder encodeObject:_terminationReason forKey:@"terminationReason"];
++	[coder encodeObject:_virtualMemoryRegionInfo forKey:@"virtualMemoryRegionInfo"];
++	[coder encodeObject:_exceptionType forKey:@"exceptionType"];
++	[coder encodeObject:_exceptionCode forKey:@"exceptionCode"];
++	[coder encodeObject:_signal forKey:@"signal"];
++	[coder encodeObject:_exceptionReason forKey:@"exceptionReason"];
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"terminationReason"] = _terminationReason;
++	report[@"virtualMemoryRegionInfo"] = _virtualMemoryRegionInfo;
++	report[@"exceptionType"] = _exceptionType;
++	report[@"exceptionCode"] = _exceptionCode;
++	report[@"signal"] = _signal;
++	report[@"exceptionReason"] = _exceptionReason.dictionaryRepresentation;
++	return [self reportWithTree:_callStackTree details:report];
++}
++
 +@end
 +
 +@implementation MXHangDiagnostic
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	if (!(self = [super initWithCoder:coder]))
++		return nil;
++	_callStackTree = decodeField(coder, @"callStackTree", [MXCallStackTree class]);
++	_hangDuration = decodeMeasurement(coder, @"hangDuration", [NSUnitDuration class]);
++	if (!_callStackTree || !_hangDuration)
++		return invalidField(coder, @"MXHangDiagnostic");
++	return self;
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++	[super encodeWithCoder:coder];
++	[coder encodeObject:_callStackTree forKey:@"callStackTree"];
++	[coder encodeObject:_hangDuration forKey:@"hangDuration"];
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"hangDuration"] = quantity(_hangDuration);
++	return [self reportWithTree:_callStackTree details:report];
++}
++
 +@end
 +
 +@implementation MXCPUExceptionDiagnostic
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	if (!(self = [super initWithCoder:coder]))
++		return nil;
++	_callStackTree = decodeField(coder, @"callStackTree", [MXCallStackTree class]);
++	_totalCPUTime = decodeMeasurement(coder, @"totalCPUTime", [NSUnitDuration class]);
++	_totalSampledTime = decodeMeasurement(coder, @"totalSampledTime", [NSUnitDuration class]);
++	if (!_callStackTree || !_totalCPUTime || !_totalSampledTime)
++		return invalidField(coder, @"MXCPUExceptionDiagnostic");
++	return self;
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++	[super encodeWithCoder:coder];
++	[coder encodeObject:_callStackTree forKey:@"callStackTree"];
++	[coder encodeObject:_totalCPUTime forKey:@"totalCPUTime"];
++	[coder encodeObject:_totalSampledTime forKey:@"totalSampledTime"];
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"totalCPUTime"] = quantity(_totalCPUTime);
++	report[@"totalSampledTime"] = quantity(_totalSampledTime);
++	return [self reportWithTree:_callStackTree details:report];
++}
++
 +@end
 +
 +@implementation MXDiskWriteExceptionDiagnostic
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	if (!(self = [super initWithCoder:coder]))
++		return nil;
++	_callStackTree = decodeField(coder, @"callStackTree", [MXCallStackTree class]);
++	_totalWritesCaused = decodeMeasurement(coder, @"totalWritesCaused", [NSUnitInformationStorage class]);
++	if (!_callStackTree || !_totalWritesCaused)
++		return invalidField(coder, @"MXDiskWriteExceptionDiagnostic");
++	return self;
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++	[super encodeWithCoder:coder];
++	[coder encodeObject:_callStackTree forKey:@"callStackTree"];
++	[coder encodeObject:_totalWritesCaused forKey:@"totalWritesCaused"];
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"totalWritesCaused"] = quantity(_totalWritesCaused);
++	return [self reportWithTree:_callStackTree details:report];
++}
++
 +@end
 +
 +@implementation MXAppLaunchDiagnostic
-+@end
 +
- @implementation MXMetricManager {
- 	NSHashTable *_subscribers;
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	if (!(self = [super initWithCoder:coder]))
++		return nil;
++	_callStackTree = decodeField(coder, @"callStackTree", [MXCallStackTree class]);
++	_launchDuration = decodeMeasurement(coder, @"launchDuration", [NSUnitDuration class]);
++	if (!_callStackTree || !_launchDuration)
++		return invalidField(coder, @"MXAppLaunchDiagnostic");
++	return self;
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++	[super encodeWithCoder:coder];
++	[coder encodeObject:_callStackTree forKey:@"callStackTree"];
++	[coder encodeObject:_launchDuration forKey:@"launchDuration"];
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	NSMutableDictionary *report = [NSMutableDictionary dictionary];
++	report[@"launchDuration"] = quantity(_launchDuration);
++	return [self reportWithTree:_callStackTree details:report];
  }
+ 
+ @end
 diff --git a/src/frameworks/Network/include/Network/Network.h b/src/frameworks/Network/include/Network/Network.h
 index 9cb72a04e30bd5e9d44948d3a59c34c74dd6d2ea..4d31d8a5faeca2f3121b1a95cee1e4eb02a826c9 100644
 --- a/src/frameworks/Network/include/Network/Network.h
@@ -11893,6 +12350,145 @@ index 0000000000000000000000000000000000000000..8b85f371327578a4ce3f0b953b233812
 +        failures += !empty;
 +    }
 +    printf(failures ? "FAILED: %d\n" : "ALL PASSED\n", failures);
++    return failures != 0;
++}
+diff --git a/tests/src/metrickit_payload_coding.m b/tests/src/metrickit_payload_coding.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..c960bd2ac1ee06fb5e5d238d15a4915c723b1682
+--- /dev/null
++++ b/tests/src/metrickit_payload_coding.m
+@@ -0,0 +1,133 @@
++// CFLAGS: -framework MetricKit -framework Foundation
++// A subscriber can archive a received payload, read it back and export it as JSON.
++// There is no collector here. Supply the read-only properties directly as test data.
++#import <MetricKit/MetricKit.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expect(BOOL ok, const char *what)
++{
++    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
++    failures += !ok;
++}
++
++static id roundTrip(id value)
++{
++    NSError *error = nil;
++    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:value requiringSecureCoding:YES error:&error];
++    id result = data ? [NSKeyedUnarchiver unarchivedObjectOfClass:[value class] fromData:data error:&error] : nil;
++    if (error)
++        NSLog(@"%@ archive: %@", [value class], error);
++    return result;
++}
++
++static NSDictionary *json(NSData *data)
++{
++    return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
++}
++
++// Feed the local archive format an existing stack report. The public tree has no frame setters.
++static MXCallStackTree *treeFromData(NSData *data)
++{
++    NSMutableData *buffer = [NSMutableData data];
++    NSKeyedArchiver *writer = [[NSKeyedArchiver alloc] initForWritingWithMutableData:buffer];
++    [writer encodeObject:data forKey:@"JSONRepresentation"];
++    [writer finishEncoding];
++    NSKeyedUnarchiver *reader = [[NSKeyedUnarchiver alloc] initForReadingWithData:buffer];
++    reader.requiresSecureCoding = YES;
++    MXCallStackTree *tree = [[MXCallStackTree alloc] initWithCoder:reader];
++    [reader finishDecoding];
++    return tree;
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        NSDate *start = [NSDate dateWithTimeIntervalSince1970:10000];
++        NSDate *end = [start dateByAddingTimeInterval:30];
++        NSDictionary *range = @{@"timeStampBegin":start, @"timeStampEnd":end};
++        MXMetricPayload *metrics = [MXMetricPayload new];
++        [metrics setValuesForKeysWithDictionary:range];
++        [metrics setValue:@"2.3" forKey:@"latestApplicationVersion"];
++        [metrics setValue:@YES forKey:@"includesMultipleApplicationVersions"];
++        MXMetricPayload *m = roundTrip(metrics);
++        expect([m.timeStampBegin isEqual:start] && [m.timeStampEnd isEqual:end], "metric reporting period");
++        expect([m.latestApplicationVersion isEqual:@"2.3"] && m.includesMultipleApplicationVersions, "version information");
++        NSDictionary *report = json(m.JSONRepresentation);
++        expect([report isEqual:m.dictionaryRepresentation] && [report[@"latestApplicationVersion"] isEqual:@"2.3"] &&
++               [report[@"includesMultipleApplicationVersions"] boolValue] &&
++               ![report[@"timeStampBegin"] isEqual:report[@"timeStampEnd"]], "metric report contains the archived values");
++
++        MXMetaData *metadata = [MXMetaData new];
++        [metadata setValuesForKeysWithDictionary:@{@"regionFormat":@"DE", @"platformArchitecture":@"x86_64",
++            @"osVersion":@"test", @"deviceType":@"fixture", @"pid":@567, @"bundleIdentifier":@"org.example.fixture",
++            @"applicationBuildVersion":@"124", @"lowPowerModeEnabled":@YES, @"isTestFlightApp":@NO}];
++        MXSignpostRecord *record = [MXSignpostRecord new];
++        [record setValuesForKeysWithDictionary:@{@"subsystem":@"test", @"category":@"load", @"name":@"read",
++            @"beginTimeStamp":start, @"isInterval":@NO}];
++        NSDictionary *frames = @{@"callStackPerThread":@YES, @"callStacks":@[@{@"threadAttributed":@YES,
++            @"callStackRootFrames":@[@{@"address":@345, @"sampleCount":@7}]}]};
++        MXCallStackTree *tree = treeFromData([NSJSONSerialization dataWithJSONObject:frames options:0 error:NULL]);
++        expect([json([roundTrip(tree) JSONRepresentation]) isEqual:frames], "stack report retains nested frames");
++        MXCrashDiagnosticObjectiveCExceptionReason *reason = [MXCrashDiagnosticObjectiveCExceptionReason new];
++        [reason setValuesForKeysWithDictionary:@{@"composedMessage":@"bad input", @"formatString":@"bad %@",
++            @"arguments":@[@"input"], @"exceptionType":@"exception", @"className":@"Reader", @"exceptionName":@"Invalid"}];
++        MXCrashDiagnostic *crash = [MXCrashDiagnostic new];
++        MXHangDiagnostic *hang = [MXHangDiagnostic new];
++        MXCPUExceptionDiagnostic *cpu = [MXCPUExceptionDiagnostic new];
++        MXDiskWriteExceptionDiagnostic *disk = [MXDiskWriteExceptionDiagnostic new];
++        MXAppLaunchDiagnostic *launch = [MXAppLaunchDiagnostic new];
++        for (MXDiagnostic *item in @[crash, hang, cpu, disk, launch]) {
++            [item setValue:metadata forKey:@"metaData"];
++            [item setValue:@"2.2" forKey:@"applicationVersion"];
++            [item setValue:tree forKey:@"callStackTree"];
++        }
++        [crash setValuesForKeysWithDictionary:@{@"exceptionReason":reason, @"exceptionType":@1, @"exceptionCode":@8,
++            @"signal":@11, @"terminationReason":@"signal", @"signpostData":@[record]}];
++        NSMeasurement *delay = [[NSMeasurement alloc] initWithDoubleValue:1.25 unit:[NSUnitDuration seconds]];
++        [hang setValue:delay forKey:@"hangDuration"];
++        [cpu setValue:delay forKey:@"totalCPUTime"];
++        [cpu setValue:[[NSMeasurement alloc] initWithDoubleValue:318 unit:[NSUnitDuration milliseconds]] forKey:@"totalSampledTime"];
++        [disk setValue:[[NSMeasurement alloc] initWithDoubleValue:4096 unit:[NSUnitInformationStorage bytes]] forKey:@"totalWritesCaused"];
++        [launch setValue:delay forKey:@"launchDuration"];
++        MXDiagnosticPayload *payload = [MXDiagnosticPayload new];
++        [payload setValuesForKeysWithDictionary:range];
++        [payload setValuesForKeysWithDictionary:@{@"crashDiagnostics":@[crash], @"hangDiagnostics":@[hang],
++            @"cpuExceptionDiagnostics":@[cpu], @"diskWriteExceptionDiagnostics":@[disk], @"appLaunchDiagnostics":@[launch]}];
++        MXDiagnosticPayload *p = roundTrip(payload);
++        expect([p.timeStampBegin isEqual:start] && [p.timeStampEnd isEqual:end], "diagnostic reporting period");
++        MXCrashDiagnostic *c = p.crashDiagnostics.firstObject;
++        expect([c.applicationVersion isEqual:@"2.2"] && c.metaData.pid == 567 && c.metaData.lowPowerModeEnabled &&
++               !c.metaData.isTestFlightApp && [c.metaData.applicationBuildVersion isEqual:@"124"], "inherited diagnostic metadata");
++        expect([c.exceptionReason.arguments isEqual:@[@"input"]] && [c.signal isEqual:@11] && c.virtualMemoryRegionInfo == nil,
++               "exception data and absent optional values");
++        MXSignpostRecord *event = c.signpostData.firstObject;
++        expect([event.beginTimeStamp isEqual:start] && [event.name isEqual:@"read"] && !event.isInterval && !event.endTimeStamp,
++               "point signpost without an end time");
++        expect([p.hangDiagnostics.firstObject.hangDuration isEqual:delay] &&
++               [p.appLaunchDiagnostics.firstObject.launchDuration isEqual:delay], "hang and launch durations");
++        expect([p.cpuExceptionDiagnostics.firstObject.totalCPUTime isEqual:delay] &&
++               p.cpuExceptionDiagnostics.firstObject.totalSampledTime.doubleValue == 318 &&
++               [p.cpuExceptionDiagnostics.firstObject.totalSampledTime.unit isEqual:[NSUnitDuration milliseconds]] &&
++               p.diskWriteExceptionDiagnostics.firstObject.totalWritesCaused.doubleValue == 4096, "CPU and disk measurements");
++        NSDictionary *diagnostics = json(p.JSONRepresentation);
++        NSDictionary *first = [diagnostics[@"crashDiagnostics"] firstObject];
++        expect([diagnostics isEqual:p.dictionaryRepresentation] && [first[@"callStackTree"] isEqual:frames] &&
++               [first[@"diagnosticMetaData"][@"signal"] isEqual:@11] &&
++               [first[@"diagnosticMetaData"][@"appVersion"] isEqual:@"2.2"], "nested diagnostic report");
++        [record setValuesForKeysWithDictionary:@{@"isInterval":@YES, @"endTimeStamp":end, @"duration":delay}];
++        MXSignpostRecord *interval = roundTrip(record);
++        expect(interval.isInterval && [interval.endTimeStamp isEqual:end] && [interval.duration isEqual:delay] &&
++               [json(interval.JSONRepresentation)[@"duration"] length] > 0, "interval duration and end time");
++        [metrics setValue:@42 forKey:@"latestApplicationVersion"];
++        expect(roundTrip(metrics) == nil, "a number is not a version string");
++        [launch setValue:disk.totalWritesCaused forKey:@"launchDuration"];
++        expect(roundTrip(launch) == nil, "bytes are not a duration");
++        [launch setValue:delay forKey:@"launchDuration"];
++        [payload setValue:@[hang] forKey:@"crashDiagnostics"];
++        expect(roundTrip(payload) == nil, "wrong diagnostic type rejected");
++    }
++    printf("%d failures\n", failures);
 +    return failures != 0;
 +}
 diff --git a/tests/src/networkextension_vpn_configuration.m b/tests/src/networkextension_vpn_configuration.m

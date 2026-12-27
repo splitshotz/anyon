@@ -89,7 +89,7 @@
   {"name": "LÖVE", "kind": "game", "made_with": "SDL", "site": "https://love2d.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "mostly", "seen": "runs a .love game passed on the command line, renders and handles keyboard input; opening .love via Finder/open event still shows no-game screen; sound not tried", "session": "X11"}]},
+    {"date": "2026-12-27", "rating": "mostly", "seen": "runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried", "session": "X11"}]},
   {"name": "Maccy", "kind": "app", "made_with": "SwiftUI, SwiftData", "site": "https://maccy.app", "reports": [
     {"date": "2026-12-26", "rating": "no", "seen": "SwiftData is missing", "session": "X11"}]},
   {"name": "Notion", "kind": "app", "made_with": "Electron", "site": "https://www.notion.com", "reports": [

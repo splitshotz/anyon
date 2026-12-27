@@ -1,3 +1,69 @@
+diff --git a/CFArray.c b/CFArray.c
+index 98cec50ddf13cbb5260230bc639f080500a0ce7d..8a98533180b098fa24ef9e893c77a63fc891e252 100644
+--- a/CFArray.c
++++ b/CFArray.c
+@@ -253,24 +253,35 @@ CF_INLINE void __CFArrayValidateRange(CFArrayRef array, CFRange range, const cha
+ #define __CFArrayValidateRange(a,r,f)
+ #endif
+ 
++CF_PRIVATE Boolean __NSCFArrayEqualCallBack(const void *value1, const void *value2);
++
+ static Boolean __CFArrayEqual(CFTypeRef cf1, CFTypeRef cf2) {
+     CFArrayRef array1 = (CFArrayRef)cf1;
+     CFArrayRef array2 = (CFArrayRef)cf2;
+     const CFArrayCallBacks *cb1, *cb2;
++    CFArrayEqualCallBack eq;
+     CFIndex idx, cnt;
+     if (array1 == array2) return true;
+     cnt = __CFArrayGetCount(array1);
+     if (cnt != __CFArrayGetCount(array2)) return false;
+     cb1 = __CFArrayGetCallBacks(array1);
+     cb2 = __CFArrayGetCallBacks(array2);
+-    if (cb1->equal != cb2->equal) return false;
++    eq = cb1->equal;
++    if (cb1->equal != cb2->equal) {
++        if ((cb1->equal == CFEqual && cb2->equal == __NSCFArrayEqualCallBack) ||
++            (cb1->equal == __NSCFArrayEqualCallBack && cb2->equal == CFEqual)) {
++            eq = __NSCFArrayEqualCallBack;
++        } else {
++            return false;
++        }
++    }
+     if (0 == cnt) return true;	/* after function comparison! */
+     for (idx = 0; idx < cnt; idx++) {
+ 	const void *val1 = __CFArrayGetBucketAtIndex(array1, idx)->_item;
+ 	const void *val2 = __CFArrayGetBucketAtIndex(array2, idx)->_item;
+ 	if (val1 != val2) {
+-	    if (NULL == cb1->equal) return false;
+-	    if (!INVOKE_CALLBACK2(cb1->equal, val1, val2)) return false;
++	    if (NULL == eq) return false;
++	    if (!INVOKE_CALLBACK2(eq, val1, val2)) return false;
+ 	}
+     }
+     return true;
+diff --git a/NSArray.m b/NSArray.m
+index c1f818440864b562d355567afcf08c46949b08ea..425241c0be6dc7cffe9aa8865795c2e25d7012b7 100644
+--- a/NSArray.m
++++ b/NSArray.m
+@@ -847,12 +847,17 @@ static NSArray *__NSArraySortedFromRange(NSArray *array, NSRange range, NSUInteg
+ 
+ @end
+ 
++CF_PRIVATE Boolean __NSCFArrayEqualCallBack(const void *value1, const void *value2)
++{
++    return _NSCFEqual(value1, value2);
++}
++
+ static CFArrayCallBacks sNSCFArrayCallBacks = {
+     0,
+     &_NSCFRetain2,
+     &_NSCFRelease2,
+     &_NSCFCopyDescription,
+-    &_NSCFEqual
++    &__NSCFArrayEqualCallBack
+ };
+ 
+ static __NSPlaceholderArray *immutablePlaceholder = nil;
 diff --git a/NSBlock.m b/NSBlock.m
 index 00908b1a6784d8a27aca4d325bf8a1a9865a3c41..463b9369d5af7aa2d0b84484a09c3958a3605ace 100644
 --- a/NSBlock.m
@@ -153,4 +219,93 @@ index 0000000000000000000000000000000000000000..451e31928fd354ef4a230c4e795eb22c
 +		puts(ok ? "PASS" : "FAIL");
 +		return !ok;
 +	}
++}
+diff --git a/tests/cfarray-nscfarray-equal.m b/tests/cfarray-nscfarray-equal.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab35641d7da178cd00df600aeef9d55d15f600c9
+--- /dev/null
++++ b/tests/cfarray-nscfarray-equal.m
+@@ -0,0 +1,83 @@
++// CFLAGS: -framework Foundation -framework CoreFoundation
++// Comparing CFArray instances built with kCFTypeArrayCallBacks (such as those
++// returned by NSJSONSerialization) against NSMutableArray / -[NSMutableArray copy]
++// (which use __NSCFArray with sNSCFArrayCallBacks).
++#import <CoreFoundation/CoreFoundation.h>
++#import <Foundation/Foundation.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(cond, label) do { \
++    if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, label); failures++; } \
++    else { printf("PASS: %s\n", label); } \
++} while (0)
++
++int main(void)
++{
++    @autoreleasepool {
++        // 1. CFArrayCreate(&kCFTypeArrayCallBacks) vs NSMutableArray and its copy
++        const void *vals[] = { CFSTR("x") };
++        CFArrayRef cf = CFArrayCreate(kCFAllocatorDefault, vals, 1, &kCFTypeArrayCallBacks);
++        NSMutableArray *m = [NSMutableArray arrayWithObject:@"x"];
++        NSArray *mc = [m copy];
++        CHECK([(__bridge NSArray *)cf isEqual:m], "CFArray isEqual: NSMutableArray");
++        CHECK([m isEqual:(__bridge NSArray *)cf], "NSMutableArray isEqual: CFArray");
++        CHECK(CFEqual(cf, (__bridge CFArrayRef)m), "CFEqual(CFArray, NSMutableArray)");
++        CHECK(CFEqual((__bridge CFArrayRef)m, cf), "CFEqual(NSMutableArray, CFArray)");
++        CHECK([(__bridge NSArray *)cf isEqual:mc], "CFArray isEqual: mutable copy");
++        CHECK([mc isEqual:(__bridge NSArray *)cf], "mutable copy isEqual: CFArray");
++        CHECK(CFEqual(cf, (__bridge CFArrayRef)mc), "CFEqual(CFArray, mutable copy)");
++        CHECK(CFEqual((__bridge CFArrayRef)mc, cf), "CFEqual(mutable copy, CFArray)");
++        CFRelease(cf);
++
++        // 2. NSJSONSerialization parsed array vs NSMutableArray and its copy
++        NSData *arrData = [@"[\"a\",\"b\"]" dataUsingEncoding:NSUTF8StringEncoding];
++        NSArray *jArr = [NSJSONSerialization JSONObjectWithData:arrData options:0 error:NULL];
++        NSMutableArray *mArr = [NSMutableArray arrayWithObjects:@"a", @"b", nil];
++        NSArray *mcArr = [mArr copy];
++        CHECK([jArr isEqual:mArr] && [mArr isEqual:jArr], "JSON array == NSMutableArray");
++        CHECK([jArr isEqual:mcArr] && [mcArr isEqual:jArr], "JSON array == mutable copy");
++
++        // 3. Nested dictionary from NSJSONSerialization vs NSMutableDictionary with mutable copy
++        NSData *dictData = [@"{\"items\":[{\"k\":\"v\"}]}" dataUsingEncoding:NSUTF8StringEncoding];
++        NSDictionary *jDict = [NSJSONSerialization JSONObjectWithData:dictData options:0 error:NULL];
++        NSMutableArray *inner = [NSMutableArray arrayWithObject:@{@"k": @"v"}];
++        NSMutableDictionary *mDict = [NSMutableDictionary dictionaryWithObject:[inner copy] forKey:@"items"];
++        CHECK([jDict isEqual:mDict] && [mDict isEqual:jDict], "nested JSON dict isEqual: NSMutableDictionary");
++        CHECK([jDict isEqualToDictionary:mDict] && [mDict isEqualToDictionary:jDict], "nested JSON dict isEqualToDictionary:");
++
++        // 4. Empty CFArray vs empty NSMutableArray and its copy
++        CFArrayRef emptyCF = CFArrayCreate(kCFAllocatorDefault, NULL, 0, &kCFTypeArrayCallBacks);
++        NSMutableArray *emptyM = [NSMutableArray array];
++        NSArray *emptyMC = [emptyM copy];
++        CHECK([(__bridge NSArray *)emptyCF isEqual:emptyM] && [emptyM isEqual:(__bridge NSArray *)emptyCF],
++              "empty CFArray == empty NSMutableArray");
++        CHECK([(__bridge NSArray *)emptyCF isEqual:emptyMC] && [emptyMC isEqual:(__bridge NSArray *)emptyCF],
++              "empty CFArray == empty mutable copy");
++        CFRelease(emptyCF);
++
++        // 5. Unequal arrays (different elements and different counts)
++        NSArray *diffElem = [NSMutableArray arrayWithObjects:@"a", @"c", nil];
++        NSArray *diffCount = [NSMutableArray arrayWithObject:@"a"];
++        CHECK(![jArr isEqual:diffElem] && ![diffElem isEqual:jArr], "different elements are unequal");
++        CHECK(![jArr isEqual:diffCount] && ![diffCount isEqual:jArr], "different counts are unequal");
++
++        // 6. Raw-pointer CFArray with NULL callbacks vs NSMutableArray of same count (must not crash)
++        const void *rawVals[] = { (const void *)0x1234 };
++        CFArrayRef raw = CFArrayCreate(kCFAllocatorDefault, rawVals, 1, NULL);
++        CHECK(!CFEqual(raw, (__bridge CFArrayRef)m) && !CFEqual((__bridge CFArrayRef)m, raw),
++              "raw-pointer CFArray != NSMutableArray without crashing");
++        CFRelease(raw);
++
++        // 7. Boolean/number element equality across kCFTypeArrayCallBacks and NSMutableArray
++        NSData *boolData = [@"[true]" dataUsingEncoding:NSUTF8StringEncoding];
++        NSArray *jBool = [NSJSONSerialization JSONObjectWithData:boolData options:0 error:NULL];
++        NSMutableArray *mNum = [NSMutableArray arrayWithObject:@1];
++        CHECK([jBool isEqual:mNum] && [mNum isEqual:jBool] &&
++              CFEqual((__bridge CFArrayRef)jBool, (__bridge CFArrayRef)mNum) &&
++              CFEqual((__bridge CFArrayRef)mNum, (__bridge CFArrayRef)jBool),
++              "JSON [true] == NSMutableArray [@1]");
++    }
++    printf(failures ? "FAILED: %d\n" : "PASS\n", failures);
++    return failures != 0;
 +}

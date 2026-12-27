@@ -56,7 +56,7 @@ person who opens it must be able to explain every line and answers questions per
 | Resource indices from function constants; arrays of textures and samplers in shaders compiled from source | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
 | Pipelines are compiled when they are made | metal, indium | `render-pipeline-topology.cpp` | candidate |
 | Shader language: pointers to `array<T, N>`, conversion operators, member templates, pointer casts, `##` with numbers and more, one change for each | mslc | `array_pointers_expected_test.py`, `diffcheck_corpus_test.py` and 43 more | split |
-| Shader language: fixed 1-D arrays of texture/sampler-pointer structs (e.g. ANGLE's `metal::array<TextureEnv<texture2d<float>>, N>`) with constant in-bounds indices, re-emitting `OpAccessChain` in helpers | mslc | `texture_env_array.metal`, `texture_env_array_dynamic_index_rejected.metal`, `texture_env_array_unassigned_rejected.metal` | candidate |
+| Shader language: fixed 1-D arrays of texture/sampler-pointer structs (e.g. ANGLE's `metal::array<TextureEnv<texture2d<float>>, N>`) with constant in-bounds indices, re-emitting `OpAccessChain` in helpers; elements of descriptor arrays at computed indices, which gave invalid SPIR-V | mslc | `texture_env_array.metal`, `texture_env_array_computed_index.metal`, `texture_env_array_dynamic_index_rejected.metal`, `texture_env_array_unassigned_rejected.metal` | candidate |
 
 ## Windows, controls and drawing
 
@@ -116,6 +116,7 @@ person who opens it must be able to explain every line and answers questions per
 | `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
 | `-[NSPopUpButtonCell attachPopUpWithFrame:inView:]`, `performClickWithFrame:inView:` and `dismissPopUp` were missing: a click on a list in a web page ended the browser | cocotron | `appkit-popup-cell-perform-click.m`: no such methods before, passes after | candidate |
+| Documents a program is started with reached it one run loop pass after its first fetch of events, too late for one that looks after a fetch that does not wait (SDL) | cocotron | `appkit-launch-open-request.m`: 2 of 9 cases fail before, pass after | candidate |
 | `NSTreatUnknownArgumentsAsOpen` set to NO was ignored: a dialog said that the file is missing for an address on the command line | cocotron | `appkit-unknown-arguments-not-documents.m`: fails before, passes after | candidate |
 | Attributed menu titles without a font or color did not take the menu's | cocotron | `appkit-menu-font.m`: 8 checks fail before, pass after | candidate |
 | `VTPixelTransferSessionCreate()` always failed; formats, sizes, scaling modes and matrices are converted with libswscale | darling | `videotoolbox_pixel_transfer.c`: no session before, all checks pass after | candidate |

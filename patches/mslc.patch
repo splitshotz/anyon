@@ -78,6 +78,25 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee1a40ad300641d9357483fd7df1ac62
  } MslcOptions;
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
+diff --git a/known-issues.md b/known-issues.md
+index 8893956b71348898813f94b5db6bc997eb9c1fb6..fb450010fdc6171dbc2db9e74d34485c4c6654d8 100644
+--- a/known-issues.md
++++ b/known-issues.md
+@@ -1925,9 +1925,11 @@ the embedded sampler it names, which Apple would not record.
+ 
+ ## Structs of texture and sampler pointers
+ 
+-A struct whose members are all thread pointers to textures and samplers, or such structs (ANGLE's `TextureEnv<T>` and
+-the struct of them its WebGL shaders pass to every function), is a set of names for descriptors, resolved while
+-compiling as a texture pointer is. A local of it is declared without an initialiser (or as a copy of another), and
++A struct whose members are all thread pointers to textures and samplers, such structs, or fixed 1-D arrays of such
++structs (ANGLE's `TextureEnv<T>` and the struct of them its WebGL shaders pass to every function), is a set of names
++for descriptors, resolved while compiling as a texture pointer is. Array members require constant in-bounds indices;
++the texture or sampler a member names may be an element of a descriptor array at a computed index.
++A local of it is declared without an initialiser (or as a copy of another), and
+ each member is bound by an assignment `s.texture = &t;` (or a call that returns the address). A function that takes
+ one by reference or by value is emitted once per set of descriptors it is given, and the struct is not a parameter
+ of the SPIR-V function. A texture or sampler type is a template argument (`TextureEnv<texture2d<float>>`), and a
 diff --git a/sources.cmake b/sources.cmake
 index 22c2741a554bc1707c2381831df0383375e82b69..477dbcdda6d3f10b6827a0814f2d3c9e34679b6f 100644
 --- a/sources.cmake
@@ -5766,7 +5785,7 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..5b86aaa18a985b0dab0f0d6ca236296f
  		throw CompileError("the pointer \"" + expression.name + "\" is used as a value (a copy, a "
  			"comparison or an arithmetic result kept in a local); mslc does not lower pointer "
 diff --git a/src/sema/emitter.h b/src/sema/emitter.h
-index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8990781cf 100644
+index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..4d1cc1b0d557b0e636c504e0948075b7833eba7b 100644
 --- a/src/sema/emitter.h
 +++ b/src/sema/emitter.h
 @@ -39,6 +39,10 @@ class Emitter {
@@ -5905,9 +5924,11 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  		const auto fileScopeSampler = _fileScopeSamplerBindings.find(name);
  		if (fileScopeSampler == _fileScopeSamplerBindings.end()) return nullptr;
  		if (_helper && _helper->body && !_samplerDependent.count(_helper)) {
-@@ -644,6 +710,11 @@ uint32_t descriptorSet() const {
+@@ -643,7 +709,13 @@ uint32_t descriptorSet() const {
+ 	void noteAtomicImageNeed(const std::string& key);
  	std::optional<ResolvedResource> resourceCall(const Expression& call, unsigned depth);
  	const StructDecl* resourceStructOf(const Type& type, unsigned depth = 0);
++	const StructDecl* resourceStructArrayOf(const Type& type, unsigned depth = 0);
  	Binding* resourceAggregate(const Expression& expression);
 +	Binding* handleAggregate(const Expression& expression);
 +	const StructDecl* handleStructOf(const Type& type) const;
@@ -5917,7 +5938,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	bool assignResourceField(const Expression& left, const Expression& right, bool compound);
  	void declareResourceStruct(const VariableDeclaration& declaration, const StructDecl& decl);
  	void resourceStructLeaves(const Binding& aggregate, const std::string& path, std::vector<Id>& ids,
-@@ -667,6 +738,7 @@ uint32_t descriptorSet() const {
+@@ -667,6 +739,7 @@ uint32_t descriptorSet() const {
  	Id constantOffset(const Expression& expression, uint32_t width);
  	Id texelOffset(const Expression& expression, uint32_t width, const std::string& callName);
  	Id emitClampedRead(const Expression& call, const Binding& texture, const Binding& sampler);
@@ -5925,7 +5946,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	Id emitTexelFetch(const Binding& texture, Id coordinate, Id lod);
  	Id offsetMipLevel(const Binding& sampler, Id image, Id combined, Id coordinate, Id lod, Id bias, Id minLod,
  		Id gradientX, Id gradientY, bool implicit, bool levelZero, uint32_t dimensions, bool arrayed);
-@@ -694,7 +766,8 @@ uint32_t descriptorSet() const {
+@@ -694,7 +767,8 @@ uint32_t descriptorSet() const {
  	void loadStageInputs();
  	Id readStageVariable(const StageVariable& input);
  	StageVariable declareFragmentInput(const Type& type, ParameterAttributes::Builtin builtin,
@@ -5935,7 +5956,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	Id pixelCentre(Id fragCoord);
  	StageVariable declareFramebufferFetch(const Type& type, uint32_t index, const std::string& name,
  		const std::string& what);
-@@ -721,6 +794,7 @@ uint32_t descriptorSet() const {
+@@ -721,6 +795,7 @@ uint32_t descriptorSet() const {
  	void emitSwizzleStore(const Expression& target, const Expression& valueExpression,
  		std::optional<BinaryOperator> compound);
  	void emitVariableDeclaration(const VariableDeclaration& declaration, bool storageOnly = false);
@@ -5943,7 +5964,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	void emitValueDeclaration(const VariableDeclaration& declaration, const Type& type, Id deduced,
  		bool storageOnly);
  	void emitAutoDeclaration(const VariableDeclaration& declaration);
-@@ -744,6 +818,7 @@ uint32_t descriptorSet() const {
+@@ -744,6 +819,7 @@ uint32_t descriptorSet() const {
  	// so it exists in a kernel and nowhere else, and it takes no initialiser.
  	// A scalar and an array share this, so the two cannot drift apart.
  	void checkThreadgroupLocal(const VariableDeclaration& declaration);
@@ -5951,7 +5972,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	void beginBlock(Id label);
  	void terminate(uint16_t opcode, std::vector<uint32_t> operands);
  	void branchUnlessTerminated(Id label);
-@@ -833,6 +908,9 @@ uint32_t descriptorSet() const {
+@@ -833,6 +909,9 @@ uint32_t descriptorSet() const {
  	};
  	std::map<const Expression*, std::unique_ptr<OperatorCall>> _operatorCalls;
  	std::optional<bool> _declaresOperators;
@@ -5961,7 +5982,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	std::set<const Expression*> _operatorCallNodes;
  	const Type* operatorReturnType(const Expression& call);
  	bool receiverIsStructCall(const Expression& expression);
-@@ -1131,11 +1209,14 @@ uint32_t descriptorSet() const {
+@@ -1131,11 +1210,14 @@ uint32_t descriptorSet() const {
  	}
  	void linkageAttributes(Id function, const std::string& name, uint32_t type);
  	Id helperParameterType(const Type& type);
@@ -5977,7 +5998,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	static bool isThreadMemberAddress(const Parameter& parameter, const Expression& argument);
  	// The pointer value a device or constant pointer argument passes: the whole
  	// buffer its name binds, checked against the parameter's address space.
-@@ -1183,7 +1264,7 @@ uint32_t descriptorSet() const {
+@@ -1183,7 +1265,7 @@ uint32_t descriptorSet() const {
  	Id referenceArgument(const Expression& argument, const Parameter& parameter,
  		const std::string& function, size_t position, std::vector<std::pair<Id, Id>>& copyOuts, Id preAddress = InvalidId);
  	Id resourceArgument(const Expression& argument, const Parameter& parameter,
@@ -5986,7 +6007,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	Id resourcePointee(const Type& type, bool atomic = false);
  	Id emitTextureAtomic(const Expression& call, const Binding& texture);
  	void emitHelper(const HelperFunction& helper);
-@@ -1202,6 +1283,10 @@ uint32_t descriptorSet() const {
+@@ -1202,6 +1284,10 @@ uint32_t descriptorSet() const {
  	// Types a lambda's captures, at the initialiser that creates it; nothing for any other expression.
  	void resolveLambdas(const Expression* expression);
  	void resolveLambda(const Expression& list);
@@ -5997,7 +6018,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	Id emitLambda(const Expression& list);
  	// The arguments a call of a lambda passes for its hidden captures.
  	std::vector<ExpressionPtr> hiddenArguments(const StructDecl& closure, size_t line);
-@@ -1293,6 +1378,7 @@ uint32_t descriptorSet() const {
+@@ -1293,6 +1379,7 @@ uint32_t descriptorSet() const {
  		std::shared_ptr<InitPlan> group;
  	};
  	struct InitPlan {
@@ -6005,7 +6026,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  		const StructDecl* decl = nullptr;
  		std::vector<InitSlot> slots;
  	};
-@@ -1303,6 +1389,9 @@ uint32_t descriptorSet() const {
+@@ -1303,6 +1390,9 @@ uint32_t descriptorSet() const {
  	void planStructElements(const StructDecl& decl, const std::vector<InitializerElement>& elements,
  		size_t& cursor, std::vector<std::optional<Id>>& values, bool elided, InitPlan& plan,
  		std::vector<DroppedInit>& dropped);
@@ -6015,7 +6036,7 @@ index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8
  	bool startsAtPointer(const StructDecl& decl, const Expression& element);
  	Id emitPointerMemberValue(const Type& field, const Expression& expression);
  	Id emitInitSlot(const Type& field, const InitSlot& slot, std::vector<std::optional<Id>>& values);
-@@ -1320,6 +1409,23 @@ uint32_t descriptorSet() const {
+@@ -1320,6 +1410,23 @@ uint32_t descriptorSet() const {
  	Id loadFrom(Id pointer, Id pointeeType);
  	Id promotedTo(uint32_t components) const;
  	Id convert(Id value, Id fromType, Id toType);
@@ -7061,7 +7082,7 @@ index e19c8297b5815d4566e69cb5e6502f1be25ebdcc..d4b416f3bde8a124870ae3b0ea24eac9
  	std::vector<const Expression*> calls;
  	checkReferenceReturned(returned, calls);
 diff --git a/src/sema/internal.h b/src/sema/internal.h
-index 7738ed54a77f13377cd839a78738bfa8bd089dfe..6cf6e5f59a6cf3c96669905225115168ec40c812 100644
+index 7738ed54a77f13377cd839a78738bfa8bd089dfe..9f7c450fd8ca98fbb1b00c73037474961f3f4a26 100644
 --- a/src/sema/internal.h
 +++ b/src/sema/internal.h
 @@ -240,7 +240,7 @@ constexpr uint32_t kFunctionConstantVectorSpecializationID = 0x100000;
@@ -7101,18 +7122,25 @@ index 7738ed54a77f13377cd839a78738bfa8bd089dfe..6cf6e5f59a6cf3c96669905225115168
  	// The N of a buffer parameter written "T (&a)[N]".
  	uint32_t referencedLength = 0;
  	// A reference to an array<T, N> in device or constant memory: the address of the array, laid out.
-@@ -364,6 +374,10 @@ struct Binding {
+@@ -364,6 +374,17 @@ struct Binding {
  	// An array of textures or samplers (an argument buffer's array<T, N>): the variable is the whole array, of
  	// this many elements, and only an index reaches one.
  	uint32_t resourceArrayLength = 0;
++	// An element of a descriptor array: the array and the element's index, a constant or a uint of the function that
++	// named it. A struct of texture and sampler pointers makes the descriptor again from them in each function that
++	// reads it, where an id of the caller means nothing.
++	Id resourceArrayId = InvalidId;
++	std::optional<uint32_t> resourceArrayElementIndex;
++	Id resourceArrayIndex = InvalidId;
 +	// A texture or sampler of the resource heap (resource_heap.cpp): the uint that is its element,
 +	Id heapIndex = InvalidId;
-+	// or, in a struct of texture and sampler pointers, the variable that keeps that uint; id is the variable then.
++	// or, in a struct of texture and sampler pointers, the variable that keeps that uint (or resourceArrayIndex); id is
++	// the variable then.
 +	Id heapCell = InvalidId;
  	// A constexpr sampler, at file scope or local: a const object, so a pointer or reference that is not to
  	// const does not bind it (Apple: no matching function, or "cannot initialize ... with ... const").
  	bool embeddedSampler = false;
-@@ -371,6 +385,9 @@ struct Binding {
+@@ -371,6 +392,9 @@ struct Binding {
  	// set of names for descriptors, resolved while compiling as a texture local is. resourceFields maps each
  	// assigned field to the descriptor it names, or to the binding of a nested resource struct.
  	const StructDecl* resourceStruct = nullptr;
@@ -7122,7 +7150,7 @@ index 7738ed54a77f13377cd839a78738bfa8bd089dfe..6cf6e5f59a6cf3c96669905225115168
  	std::shared_ptr<std::map<std::string, Binding>> resourceFields;
  	// The control depth the local was declared at: a field is assigned there only, so that no descriptor is
  	// chosen at run time.
-@@ -493,7 +510,10 @@ struct StageVariable {
+@@ -493,7 +517,10 @@ struct StageVariable {
  	std::optional<uint32_t> attachment;
  	// Vulkan's SampleMask is an array of one uint, and the value is its element.
  	bool arrayOfOne = false;
@@ -7133,7 +7161,7 @@ index 7738ed54a77f13377cd839a78738bfa8bd089dfe..6cf6e5f59a6cf3c96669905225115168
  	std::string name;
  	// For an interpolant member of [[stage_in]], the SPIR-V type of its handle: the variable is not loaded.
  	Id interpolantType = InvalidId;
-@@ -522,6 +542,9 @@ constexpr const char* kDereferenceOperand = "the operand of unary '*' has to be
+@@ -522,6 +549,9 @@ constexpr const char* kDereferenceOperand = "the operand of unary '*' has to be
  	"parameter; a dereference of an element, a call or other expression is not supported";
  std::string notAPointer(const std::string& name);
  std::optional<int64_t> literalIndex(const Expression& expression);
@@ -8328,10 +8356,10 @@ index 242d15f24d9695ebe4ab8b91571d7b0089c43406..9c46a3db929ec2be8682de5dd74ea215
  				local.initializer = std::make_unique<Expression>();
 diff --git a/src/sema/resource_heap.cpp b/src/sema/resource_heap.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..27edae43015348aeb8986b5287b8971a4710ce8d
+index 0000000000000000000000000000000000000000..74cd2f92ae612ebd981ee6ecd6d51b75fd3e8109
 --- /dev/null
 +++ b/src/sema/resource_heap.cpp
-@@ -0,0 +1,259 @@
+@@ -0,0 +1,287 @@
 +#include <algorithm>
 +
 +#include "sema/emitter.h"
@@ -8483,8 +8511,12 @@ index 0000000000000000000000000000000000000000..27edae43015348aeb8986b5287b8971a
 +// found it: its index goes into a variable of the invocation, from which each function makes the descriptor again. No
 +// function runs twice at once, so an assignment has one variable.
 +void Emitter::keepHeapElement(Binding& binding) {
-+	if (binding.heapIndex == InvalidId) {
++	Id index = binding.heapIndex != InvalidId ? binding.heapIndex : binding.resourceArrayIndex;
++	if (index == InvalidId) {
 +		return;
++	}
++	if (_builder.typeOf(index) != _uintType) {
++		index = _builder.emitTyped(spirv::OpBitcast, _uintType, { index });
 +	}
 +	const spirv::Section section = _builder.section();
 +	_builder.setSection(spirv::Section::TypesGlobals);
@@ -8492,23 +8524,47 @@ index 0000000000000000000000000000000000000000..27edae43015348aeb8986b5287b8971a
 +		{ static_cast<uint32_t>(spirv::StorageClass::Private) });
 +	_builder.setSection(section);
 +	noteGlobalRead(cell);
-+	_builder.emit(spirv::OpStore, { cell, binding.heapIndex });
++	_builder.emit(spirv::OpStore, { cell, index });
 +	binding.id = cell;
 +	binding.heapCell = cell;
 +	binding.heapIndex = InvalidId;
++	binding.resourceArrayIndex = InvalidId;
 +}
 +
 +Binding Emitter::keptHeapElement(const Binding& binding) {
-+	if (binding.heapCell == InvalidId) {
++	if (binding.heapCell == InvalidId && !binding.resourceArrayElementIndex) {
 +		return binding;
 +	}
 +	Id index = InvalidId;
 +	if (!_peekingResources) {
-+		noteGlobalRead(binding.heapCell);
-+		index = _builder.emitTyped(spirv::OpLoad, _uintType, { binding.heapCell });
++		if (binding.heapCell == InvalidId) {
++			index = constantU32(*binding.resourceArrayElementIndex);
++		} else {
++			noteGlobalRead(binding.heapCell);
++			index = _builder.emitTyped(spirv::OpLoad, _uintType, { binding.heapCell });
++		}
 +	}
-+	Binding element = heapElement(binding.pointeeMsl, index, false);
-+	element.resourcePointer = binding.resourcePointer;
++	if (binding.resourceArrayId == InvalidId) {
++		Binding element = heapElement(binding.pointeeMsl, index, false);
++		element.resourcePointer = binding.resourcePointer;
++		return element;
++	}
++	Binding element = binding;
++	element.heapCell = InvalidId;
++	if (_peekingResources) {
++		return element;
++	}
++	const bool dynamic = binding.heapCell != InvalidId;
++	if (dynamic) {
++		markNonUniform(index);
++		element.metalIndexOffset = index;
++		element.resourceArrayIndex = index;
++	}
++	element.id = _builder.emitTyped(spirv::OpAccessChain,
++		_types.pointer(spirv::StorageClass::UniformConstant, element.pointeeType), { element.resourceArrayId, index });
++	if (dynamic) {
++		markNonUniform(element.id);
++	}
 +	return element;
 +}
 +
@@ -8592,10 +8648,95 @@ index 0000000000000000000000000000000000000000..27edae43015348aeb8986b5287b8971a
 +
 +}
 diff --git a/src/sema/resource_structs.cpp b/src/sema/resource_structs.cpp
-index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132e46fdecc 100644
+index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..2c675f96f462a1d45bfd48693b3b0a9c47e4a93d 100644
 --- a/src/sema/resource_structs.cpp
 +++ b/src/sema/resource_structs.cpp
-@@ -67,16 +67,14 @@ Binding* Emitter::resourceAggregate(const Expression& expression) {
+@@ -7,6 +7,15 @@ namespace mslc {
+ // it is a set of names for descriptors, each field bound by an assignment, and a function taking it is emitted
+ // once per set of descriptors it is given. Null for any other type; a struct that mixes such a field with
+ // others is refused.
++const StructDecl* Emitter::resourceStructArrayOf(const Type& type, unsigned depth) {
++	if (!type.arrayLength || !type.innerArrayLengths.empty() || type.isPointer || type.resource != ResourceKind::None) {
++		return nullptr;
++	}
++	Type element = type;
++	element.arrayLength.reset();
++	return resourceStructOf(element, depth);
++}
++
+ const StructDecl* Emitter::resourceStructOf(const Type& type, unsigned depth) {
+ 	if (type.namedType.empty() || type.isPointer || type.arrayLength || type.resource != ResourceKind::None) {
+ 		return nullptr;
+@@ -18,8 +27,9 @@ const StructDecl* Emitter::resourceStructOf(const Type& type, unsigned depth) {
+ 	bool resource = false;
+ 	bool other = false;
+ 	for (const StructField& field: decl->fields) {
+-		const bool leaf = field.type.resource != ResourceKind::None && field.type.isPointer;
+-		(leaf || resourceStructOf(field.type, depth + 1) ? resource : other) = true;
++		const bool leaf = field.type.resource != ResourceKind::None && field.type.isPointer && !field.type.arrayLength;
++		(leaf || resourceStructOf(field.type, depth + 1) || resourceStructArrayOf(field.type, depth + 1)
++			? resource : other) = true;
+ 	}
+ 	if (resource && other) {
+ 		throw CompileError("the struct \"" + decl->name + "\" has texture or sampler pointer members beside other "
+@@ -29,14 +39,54 @@ const StructDecl* Emitter::resourceStructOf(const Type& type, unsigned depth) {
+ 	return resource ? decl : nullptr;
+ }
+ 
+-// The binding of a resource struct an expression names: a local or parameter of one, or a member of one that
+-// is one itself (created when first named, so that its fields can be assigned).
++// The binding of a resource struct an expression names: a local or parameter of one, a member of one that
++// is one itself, or a constant-indexed element of a fixed array member (created when first named, so that
++// its fields can be assigned).
+ Binding* Emitter::resourceAggregate(const Expression& expression) {
+ 	if (expression.kind == ExpressionKind::Identifier) {
+ 		const auto found = _bindings.find(expression.name);
+ 		return !expression.fileScope && found != _bindings.end() && found->second.resourceStruct
+ 			? &found->second : nullptr;
+ 	}
++	if (expression.kind == ExpressionKind::Index && !expression.isDereference && expression.left
++		&& !expression.arguments.empty() && expression.left->kind == ExpressionKind::Member
++		&& !expression.left->isArrow && expression.left->left) {
++		Binding* parent = resourceAggregate(*expression.left->left);
++		if (!parent) {
++			return nullptr;
++		}
++		const StructField* field = nullptr;
++		for (const StructField& candidate: parent->resourceStruct->fields) {
++			if (candidate.name == expression.left->memberName) {
++				field = &candidate;
++			}
++		}
++		if (!field) {
++			throw CompileError("\"" + parent->resourceStruct->name + "\" has no member \"" + expression.left->memberName + "\"");
++		}
++		const StructDecl* element = resourceStructArrayOf(field->type);
++		if (!element) {
++			return nullptr;
++		}
++		const std::optional<int32_t> index = constantInt(*expression.arguments.front());
++		if (!index) {
++			throw CompileError("the array member \"" + field->name + "\" of \"" + parent->resourceStruct->name
++				+ "\" holds texture or sampler pointers, so its index has to be a constant");
++		}
++		if (*index < 0 || static_cast<uint64_t>(*index) >= *field->type.arrayLength) {
++			throw CompileError("index " + std::to_string(*index) + " is out of range for \"" + field->name
++				+ "\" of \"" + parent->resourceStruct->name + "\"");
++		}
++		const std::string key = field->name + "[" + std::to_string(*index) + "]";
++		auto [slot, inserted] = parent->resourceFields->try_emplace(key);
++		if (inserted) {
++			slot->second.resourceStruct = element;
++			slot->second.resourceFields = std::make_shared<std::map<std::string, Binding>>();
++			slot->second.resourceDepth = parent->resourceDepth;
++			slot->second.resourceParameter = parent->resourceParameter;
++		}
++		return &slot->second;
++	}
+ 	if (expression.kind != ExpressionKind::Member || expression.isArrow || !expression.left) {
+ 		return nullptr;
+ 	}
+@@ -67,16 +117,14 @@ Binding* Emitter::resourceAggregate(const Expression& expression) {
  	return &slot->second;
  }
  
@@ -8615,7 +8756,7 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
  		}
  	}
  	return copy;
-@@ -92,7 +90,7 @@ void Emitter::declareResourceStruct(const VariableDeclaration& declaration, cons
+@@ -92,7 +140,7 @@ void Emitter::declareResourceStruct(const VariableDeclaration& declaration, cons
  	}
  	Binding binding;
  	if (source) {
@@ -8624,7 +8765,7 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
  	} else {
  		binding.resourceStruct = &decl;
  		binding.resourceFields = std::make_shared<std::map<std::string, Binding>>();
-@@ -107,19 +105,23 @@ bool Emitter::assignResourceField(const Expression& left, const Expression& righ
+@@ -107,21 +155,25 @@ bool Emitter::assignResourceField(const Expression& left, const Expression& righ
  	if (left.kind != ExpressionKind::Member || left.isArrow || !left.left) {
  		return false;
  	}
@@ -8650,9 +8791,12 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
 +		}
 +		throw CompileError("\"" + owner.name + "\" has no member \"" + left.memberName + "\"");
  	}
- 	if (resourceStructOf(field->type)) {
+-	if (resourceStructOf(field->type)) {
++	if (resourceStructOf(field->type) || resourceStructArrayOf(field->type)) {
  		throw CompileError(what + " is a struct of texture and sampler pointers, which is assigned member by "
-@@ -151,6 +153,7 @@ bool Emitter::assignResourceField(const Expression& left, const Expression& righ
+ 			"member");
+ 	}
+@@ -151,6 +203,7 @@ bool Emitter::assignResourceField(const Expression& left, const Expression& righ
  	}
  	Binding leaf = resolved->binding;
  	leaf.resourcePointer = true;
@@ -8660,7 +8804,26 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
  	(*aggregate->resourceFields)[field->name] = leaf;
  	return true;
  }
-@@ -185,4 +188,143 @@ void Emitter::resourceStructLeaves(const Binding& aggregate, const std::string&
+@@ -169,6 +222,18 @@ void Emitter::resourceStructLeaves(const Binding& aggregate, const std::string&
+ 			resourceStructLeaves(found->second, named, ids, what);
+ 			continue;
+ 		}
++		if (resourceStructArrayOf(field.type)) {
++			for (uint64_t i = 0; i < *field.type.arrayLength; ++i) {
++				const std::string key = field.name + "[" + std::to_string(i) + "]";
++				const std::string elemPath = path + "." + key;
++				const auto elem = aggregate.resourceFields->find(key);
++				if (elem == aggregate.resourceFields->end()) {
++					throw CompileError(what + ": its member \"" + elemPath.substr(1) + "\" is never assigned");
++				}
++				resourceStructLeaves(elem->second, elemPath, ids, what);
++			}
++			continue;
++		}
+ 		if (found == aggregate.resourceFields->end()) {
+ 			throw CompileError(what + ": its member \"" + named.substr(1) + "\" is not assigned before the call");
+ 		}
+@@ -185,4 +250,193 @@ void Emitter::resourceStructLeaves(const Binding& aggregate, const std::string&
  	}
  }
  
@@ -8676,6 +8839,45 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
 +	if (expression.kind == ExpressionKind::Identifier) {
 +		const auto found = _bindings.find(expression.name);
 +		return !expression.fileScope && found != _bindings.end() && found->second.resourceFields ? &found->second : nullptr;
++	}
++	if (expression.kind == ExpressionKind::Index && !expression.isDereference && expression.left
++		&& !expression.arguments.empty() && expression.left->kind == ExpressionKind::Member
++		&& !expression.left->isArrow && expression.left->left) {
++		Binding* parent = handleAggregate(*expression.left->left);
++		if (!parent) {
++			return nullptr;
++		}
++		if (parent->resourceStruct) {
++			return resourceAggregate(expression);
++		}
++		for (const auto* fields: { &parent->handleStruct->fields, &parent->handleStruct->handles }) {
++			for (const StructField& field: *fields) {
++				const StructDecl* const element = field.name == expression.left->memberName
++					? resourceStructArrayOf(field.type) : nullptr;
++				if (!element) {
++					continue;
++				}
++				const std::optional<int32_t> index = constantInt(*expression.arguments.front());
++				if (!index) {
++					throw CompileError("the array member \"" + field.name + "\" of \"" + parent->handleStruct->name
++						+ "\" holds texture or sampler pointers, so its index has to be a constant");
++				}
++				if (*index < 0 || static_cast<uint64_t>(*index) >= *field.type.arrayLength) {
++					throw CompileError("index " + std::to_string(*index) + " is out of range for \"" + field.name
++						+ "\" of \"" + parent->handleStruct->name + "\"");
++				}
++				const std::string key = field.name + "[" + std::to_string(*index) + "]";
++				auto [slot, inserted] = parent->resourceFields->try_emplace(key);
++				if (inserted) {
++					slot->second.resourceStruct = element;
++					slot->second.resourceFields = std::make_shared<std::map<std::string, Binding>>();
++					slot->second.resourceDepth = parent->resourceDepth;
++					slot->second.resourceParameter = parent->resourceParameter;
++				}
++				return &slot->second;
++			}
++		}
++		return nullptr;
 +	}
 +	if (expression.kind != ExpressionKind::Member || expression.isArrow || !expression.left) {
 +		return nullptr;
@@ -8777,6 +8979,17 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
 +	for (const auto* fields: { &decl.fields, aggregate.handleStruct ? &decl.handles : &none }) {
 +		for (const StructField& field: *fields) {
 +			const auto found = aggregate.resourceFields->find(field.name);
++			if (const StructDecl* elemDecl = resourceStructArrayOf(field.type)) {
++				for (uint64_t i = 0; i < *field.type.arrayLength; ++i) {
++					const std::string key = field.name + "[" + std::to_string(i) + "]";
++					const auto elem = aggregate.resourceFields->find(key);
++					Binding unnamed;
++					unnamed.resourceStruct = elemDecl;
++					unnamed.resourceFields = std::make_shared<std::map<std::string, Binding>>();
++					handleLeaves(elem == aggregate.resourceFields->end() ? unnamed : elem->second, ids, what);
++				}
++				continue;
++			}
 +			const bool leaf = field.type.isPointer && field.type.resource != ResourceKind::None;
 +			if (!leaf && !handleStructOf(field.type) && !resourceStructOf(field.type)) {
 +				continue;
@@ -8805,7 +9018,7 @@ index 0ee2bf32dac5fae675fba1a1dff4d561020e7c30..61abd2b13a2288a6a2e72e06a9dda132
 +
  } // namespace mslc
 diff --git a/src/sema/resources_samplers.cpp b/src/sema/resources_samplers.cpp
-index 458bdfc437712199dc584cf0413fbbb205c62422..539907b7e8be88b51f5d9653dce9dd04f3f44cb6 100644
+index 458bdfc437712199dc584cf0413fbbb205c62422..61f2106fcaf594a02f1bfc71f893f56915586774 100644
 --- a/src/sema/resources_samplers.cpp
 +++ b/src/sema/resources_samplers.cpp
 @@ -373,13 +373,16 @@ void Emitter::reserveThreadgroupLocal(const VariableDeclaration& declaration) {
@@ -8857,9 +9070,10 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..539907b7e8be88b51f5d9653dce9dd04
  			const auto found = aggregate->resourceFields->find(expression.memberName);
  			if (found == aggregate->resourceFields->end()) {
 -				for (const StructField& field: aggregate->resourceStruct->fields) {
+-					if (field.name == expression.memberName && !resourceStructOf(field.type)) {
 +				const StructDecl& owner = aggregate->resourceStruct ? *aggregate->resourceStruct : *aggregate->handleStruct;
 +				for (const StructField& field: aggregate->resourceStruct ? owner.fields : owner.handles) {
- 					if (field.name == expression.memberName && !resourceStructOf(field.type)) {
++					if (field.name == expression.memberName && !resourceStructOf(field.type) && !resourceStructArrayOf(field.type)) {
  						throw CompileError("the member \"" + expression.memberName + "\" of a "
 -							+ aggregate->resourceStruct->name + " is read before it is assigned");
 +							+ owner.name + " is read before it is assigned");
@@ -8924,6 +9138,23 @@ index 458bdfc437712199dc584cf0413fbbb205c62422..539907b7e8be88b51f5d9653dce9dd04
  		markNonUniform(index);
  	}
  	Binding element = array;
+@@ -916,10 +928,16 @@ Binding Emitter::resourceArrayElement(const Expression& indexExpression, const B
+ 		if (element.hasMetalIndex) {
+ 			element.metalIndex += static_cast<uint32_t>(*literal);
+ 		}
++		element.resourceArrayId = array.id;
++		element.resourceArrayElementIndex = static_cast<uint32_t>(*literal);
+ 	} else {
+ 		// A helper's array parameter already has an offset: the index of its first element.
+ 		element.metalIndexOffset = array.metalIndexOffset == InvalidId ? index
+ 			: _builder.emitTyped(spirv::OpIAdd, _uintType, { array.metalIndexOffset, index });
++		if (array.metalIndexOffset == InvalidId) {
++			element.resourceArrayId = array.id;
++			element.resourceArrayIndex = index;
++		}
+ 	}
+ 	element.id = _builder.emitTyped(spirv::OpAccessChain,
+ 		_types.pointer(spirv::StorageClass::UniformConstant, array.pointeeType), { array.id, index });
 diff --git a/src/sema/sizeof_places.cpp b/src/sema/sizeof_places.cpp
 index 757330d7f07b5193b31aa9fe687273b1fa287289..f2b60419986fe06f54c86c09dac472d0054478be 100644
 --- a/src/sema/sizeof_places.cpp
@@ -12849,6 +13080,184 @@ index 535c44b1f4379b4b5a907e6a21a864a4f2e8b735..ce24d6ac59808ba899f2222f6d89b2ed
 +  constexpr sampler px(coord::pixel, filter::linear);
    return t.sample(px, float3(0.5));
  }
+diff --git a/tests/probes/textures/texture_env_array.metal b/tests/probes/textures/texture_env_array.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..300f85893708ac14726fbdd6e7c2db13793733ad
+--- /dev/null
++++ b/tests/probes/textures/texture_env_array.metal
+@@ -0,0 +1,45 @@
++// EXPECT: valid
++// DISASM: OpImageSampleImplicitLod
++// A struct holding a fixed metal::array of texture-environment structs (ANGLE's WebGL sampler2D array form).
++#include <metal_stdlib>
++template <typename T>
++struct TextureEnv
++{
++    thread T *texture;
++    thread metal::sampler *sampler;
++};
++template <typename T>
++__attribute__((always_inline)) auto textureLookup(thread TextureEnv<metal::texture2d<T>> &env, metal::float2 const coord)
++{
++    return env.texture->sample(*env.sampler, coord);
++}
++template <typename T>
++__attribute__((always_inline)) thread T *addressOf(thread T &ref)
++{
++    return &ref;
++}
++struct Envs
++{
++    metal::array<TextureEnv<metal::texture2d<float>>, 3> maps;
++};
++struct In { metal::float2 uv [[user(locn0)]]; };
++static metal::float4 body(thread Envs &envs, thread In &in)
++{
++    metal::float4 c = textureLookup(envs.maps[0], in.uv);
++    c += textureLookup(envs.maps[1], in.uv);
++    c += textureLookup(envs.maps[1 + 1], in.uv);
++    return c;
++}
++fragment metal::float4 fs(In in [[stage_in]],
++    metal::array<metal::texture2d<float>, 3> tex [[texture(0)]],
++    metal::array<metal::sampler, 3> smp [[sampler(0)]])
++{
++    Envs envs;
++    envs.maps[0].texture = addressOf(tex[0]);
++    envs.maps[0].sampler = addressOf(smp[0]);
++    envs.maps[1].texture = addressOf(tex[1]);
++    envs.maps[1].sampler = addressOf(smp[1]);
++    envs.maps[2].texture = addressOf(tex[2]);
++    envs.maps[2].sampler = addressOf(smp[2]);
++    return body(envs, in);
++}
+diff --git a/tests/probes/textures/texture_env_array_computed_index.metal b/tests/probes/textures/texture_env_array_computed_index.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..b149805a49a4875e8ae831a0fe876d53fcab3ee3
+--- /dev/null
++++ b/tests/probes/textures/texture_env_array_computed_index.metal
+@@ -0,0 +1,46 @@
++// EXPECT: valid
++// DISASM: OpImageSampleImplicitLod
++// DISASM: NonUniform
++// Texture pointers taken at an index that is computed, read by helpers of the struct that holds them.
++#include <metal_stdlib>
++template <typename T>
++struct TextureEnv
++{
++    thread T *texture;
++    thread metal::sampler *sampler;
++};
++template <typename T>
++__attribute__((always_inline)) auto textureLookup(thread TextureEnv<metal::texture2d<T>> &env, metal::float2 const coord)
++{
++    return env.texture->sample(*env.sampler, coord);
++}
++template <typename T>
++__attribute__((always_inline)) thread T *addressOf(thread T &ref)
++{
++    return &ref;
++}
++struct Envs
++{
++    metal::array<TextureEnv<metal::texture2d<float>>, 3> maps;
++};
++struct In { metal::float2 uv [[user(locn0)]]; };
++static metal::float4 body(thread Envs &envs, thread In &in)
++{
++    metal::float4 c = textureLookup(envs.maps[0], in.uv);
++    c += textureLookup(envs.maps[1], in.uv);
++    c += textureLookup(envs.maps[1 + 1], in.uv);
++    return c;
++}
++fragment metal::float4 fs(In in [[stage_in]],
++    metal::array<metal::texture2d<float>, 3> tex [[texture(0)]],
++    metal::array<metal::sampler, 3> smp [[sampler(0)]])
++{
++    Envs envs;
++    envs.maps[0].texture = addressOf(tex[0]);
++    envs.maps[0].sampler = addressOf(smp[0]);
++    envs.maps[1].texture = addressOf(tex[int(in.uv.x)]);
++    envs.maps[1].sampler = addressOf(smp[uint(in.uv.y)]);
++    envs.maps[2].texture = addressOf(tex[2]);
++    envs.maps[2].sampler = addressOf(smp[2]);
++    return body(envs, in);
++}
+diff --git a/tests/probes/textures/texture_env_array_dynamic_index_rejected.metal b/tests/probes/textures/texture_env_array_dynamic_index_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..3015f622bc1ed214ff9926b424387428c6fee30d
+--- /dev/null
++++ b/tests/probes/textures/texture_env_array_dynamic_index_rejected.metal
+@@ -0,0 +1,31 @@
++// EXPECT: error its index has to be a constant
++// An array of texture-environment structs indexed by a runtime value is rejected clearly.
++#include <metal_stdlib>
++template <typename T>
++struct TextureEnv
++{
++    thread T *texture;
++    thread metal::sampler *sampler;
++};
++template <typename T>
++__attribute__((always_inline)) auto textureLookup(thread TextureEnv<metal::texture2d<T>> &env, metal::float2 const coord)
++{
++    return env.texture->sample(*env.sampler, coord);
++}
++struct Envs
++{
++    metal::array<TextureEnv<metal::texture2d<float>>, 2> maps;
++};
++struct In { metal::float2 uv [[user(locn0)]]; };
++fragment metal::float4 fs(In in [[stage_in]],
++    constant int &idx [[buffer(0)]],
++    metal::array<metal::texture2d<float>, 2> tex [[texture(0)]],
++    metal::array<metal::sampler, 2> smp [[sampler(0)]])
++{
++    Envs envs;
++    envs.maps[0].texture = &tex[0];
++    envs.maps[0].sampler = &smp[0];
++    envs.maps[1].texture = &tex[1];
++    envs.maps[1].sampler = &smp[1];
++    return textureLookup(envs.maps[idx], in.uv);
++}
+diff --git a/tests/probes/textures/texture_env_array_unassigned_rejected.metal b/tests/probes/textures/texture_env_array_unassigned_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..a32a31aa37b99c6dc4733a2ea71a7880596446a0
+--- /dev/null
++++ b/tests/probes/textures/texture_env_array_unassigned_rejected.metal
+@@ -0,0 +1,32 @@
++// EXPECT: error maps[1]
++// Passing a struct with an unassigned element of a texture-environment array is rejected.
++#include <metal_stdlib>
++template <typename T>
++struct TextureEnv
++{
++    thread T *texture;
++    thread metal::sampler *sampler;
++};
++template <typename T>
++__attribute__((always_inline)) auto textureLookup(thread TextureEnv<metal::texture2d<T>> &env, metal::float2 const coord)
++{
++    return env.texture->sample(*env.sampler, coord);
++}
++struct Envs
++{
++    metal::array<TextureEnv<metal::texture2d<float>>, 2> maps;
++};
++static metal::float4 body(thread Envs &envs, metal::float2 uv)
++{
++    return textureLookup(envs.maps[0], uv);
++}
++struct In { metal::float2 uv [[user(locn0)]]; };
++fragment metal::float4 fs(In in [[stage_in]],
++    metal::texture2d<float> t [[texture(0)]],
++    metal::sampler s [[sampler(0)]])
++{
++    Envs envs;
++    envs.maps[0].texture = &t;
++    envs.maps[0].sampler = &s;
++    return body(envs, in.uv);
++}
 diff --git a/tests/probes/textures/texture_member_method_of_same_name.metal b/tests/probes/textures/texture_member_method_of_same_name.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..d5e0df30985d5b10d5a4b6630b95720dcebb2e15

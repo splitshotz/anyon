@@ -221,13 +221,13 @@ index face2df7c8989b10949d8b6735d70c42022f2b23..808a8fc1af3423385ea7afcdf451a7fc
  				return applicationProtocols
 diff --git a/overlays/Network/NWProtocolWebSocket.swift b/overlays/Network/NWProtocolWebSocket.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..dfe058839dc2e6db1d82ed98e25375f782b08b7b
+index 0000000000000000000000000000000000000000..3aeb91637d905d4e8934214c17b1cf1c2a66cf63
 --- /dev/null
 +++ b/overlays/Network/NWProtocolWebSocket.swift
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,225 @@
 +// NWProtocolWebSocket, written for Darling from Apple's public documentation over the nw_ws_* functions of libnetwork.
-+// libnetwork's connections do not do WebSocket: one whose stack has these options fails with EPROTONOSUPPORT, and what a
-+// handshake would deliver (the server's headers and subprotocol, client requests, pongs) never comes.
++// Client WebSocket connections (ws:// and wss:// over TCP/TLS) are supported; listener/server-side WebSocket request
++// handling (setClientRequestHandler) is not implemented yet.
 +
 +import Dispatch
 +import Foundation
@@ -419,8 +419,20 @@ index 0000000000000000000000000000000000000000..dfe058839dc2e6db1d82ed98e25375f7
 +		}
 +
 +		/// What the server answered the handshake with
-+		public var additionalServerHeaders: [(name: String, value: String)] { return [] }
-+		public var selectedSubprotocol: String? { return nil }
++		public var additionalServerHeaders: [(name: String, value: String)] {
++			guard let response = nw_ws_metadata_copy_server_response(self.nw) else { return [] }
++			var result: [(name: String, value: String)] = []
++			nw_ws_response_enumerate_additional_headers(response) { name, value in
++				result.append((name: String(cString: name), value: String(cString: value)))
++				return true
++			}
++			return result
++		}
++		public var selectedSubprotocol: String? {
++			guard let response = nw_ws_metadata_copy_server_response(self.nw),
++				  let proto = nw_ws_response_get_selected_subprotocol(response) else { return nil }
++			return String(cString: proto)
++		}
 +
 +		public init(opcode: NWProtocolWebSocket.Opcode) {
 +			self.opcode = opcode
@@ -644,6 +656,113 @@ index af7a9db114ea590517489236e0a02014f69f1781..488bcbbea8dffacc645173405d5f07b9
  	public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { self }
  	public func navigationBarItems<L: View>(leading: L) -> some View { self }
  	public func keyboardType(_ type: UIKeyboardType) -> some View { self }
+diff --git a/overlays/Symbols/Symbols.swift b/overlays/Symbols/Symbols.swift
+index 1e5d69abf26557aabce34e6a349196937bcf164b..6e0c85b66f68c8b83e469db4756cbe892ab4126a 100644
+--- a/overlays/Symbols/Symbols.swift
++++ b/overlays/Symbols/Symbols.swift
+@@ -1,18 +1,72 @@
+ // The public Swift interface of Symbols.framework (macOS 14 and later), written from its declarations in the macOS SDK.
+ // swiftc emits the symbol names from them, given `-module-name Symbols` and `-enable-library-evolution`.
+ //
+-// Darling has no renderer that animates symbols, so an effect only holds what was asked for. Its settings are
+-// independent of each other and the last choice of a setting wins, which also decides what is equal, as on macOS.
++// The effects record what was asked for; OpenSwiftUI reads `_kind` and the options via SPI to animate them.
++// Their settings are independent of each other and the last choice of a setting wins, which also decides what is equal, as on macOS.
+ 
+ public protocol SymbolEffect: Hashable, Sendable {
+ 	var configuration: SymbolEffectConfiguration { get }
+ }
+ 
++@_spi(OpenSwiftUI)
++public enum _SymbolEffectKind: Hashable, Sendable {
++	case pulse
++	case bounce(up: Bool)
++	case variableColor
++	case scale(up: Bool)
++	case appear(up: Bool)
++	case disappear(up: Bool)
++	case wiggle(angleDegrees: Double, isRotational: Bool)
++	case rotate(clockwise: Bool)
++	case breathe(pulse: Bool)
++	case drawOn
++	case drawOff
++	case other
++}
++
+ // What an effect asks for: the effect itself.
+ public struct SymbolEffectConfiguration: Hashable, @unchecked Sendable {
+ 	private let effect: AnyHashable
+ 
+ 	init(_ effect: some SymbolEffect) { self.effect = AnyHashable(effect) }
++
++	@_spi(OpenSwiftUI)
++	public var _kind: _SymbolEffectKind {
++		switch effect.base {
++		case is PulseSymbolEffect:
++			return .pulse
++		case let e as BounceSymbolEffect:
++			return .bounce(up: e.direction != .down)
++		case is VariableColorSymbolEffect:
++			return .variableColor
++		case let e as ScaleSymbolEffect:
++			return .scale(up: e.direction != .down)
++		case let e as AppearSymbolEffect:
++			return .appear(up: e.direction != .down)
++		case let e as DisappearSymbolEffect:
++			return .disappear(up: e.direction == .up)
++		case let e as WiggleSymbolEffect:
++			switch e.direction {
++			case .clockwise, nil: return .wiggle(angleDegrees: 12, isRotational: true)
++			case .counterClockwise: return .wiggle(angleDegrees: -12, isRotational: true)
++			case .right, .forward: return .wiggle(angleDegrees: 0, isRotational: false)
++			case .left, .backward: return .wiggle(angleDegrees: 180, isRotational: false)
++			case .up: return .wiggle(angleDegrees: -90, isRotational: false)
++			case .down: return .wiggle(angleDegrees: 90, isRotational: false)
++			case let .custom(angle): return .wiggle(angleDegrees: angle, isRotational: false)
++			}
++		case let e as RotateSymbolEffect:
++			return .rotate(clockwise: e.direction != .counterClockwise)
++		case let e as BreatheSymbolEffect:
++			return .breathe(pulse: e.style != .plain)
++		case is DrawOnSymbolEffect:
++			return .drawOn
++		case is DrawOffSymbolEffect:
++			return .drawOff
++		default:
++			return .other
++		}
++	}
+ }
+ 
+ extension SymbolEffect {
+@@ -323,6 +377,27 @@ public struct SymbolEffectOptions: Hashable, Sendable {
+ 	public var repeating: SymbolEffectOptions { `repeat`(.periodic) }
+ 	public static var nonRepeating: SymbolEffectOptions { SymbolEffectOptions().nonRepeating }
+ 	public var nonRepeating: SymbolEffectOptions { `repeat`(1) }
++
++	@_spi(OpenSwiftUI)
++	public var _speed: Double { speed }
++
++	@_spi(OpenSwiftUI)
++	public var _repeatCount: Int? {
++		if case let .periodic(count, _)? = repetition { return count }
++		return nil
++	}
++
++	@_spi(OpenSwiftUI)
++	public var _repeatDelay: Double {
++		if case let .periodic(_, delay)? = repetition { return delay ?? 0 }
++		return 0
++	}
++
++	@_spi(OpenSwiftUI)
++	public var _isContinuous: Bool { repetition == .continuous }
++
++	@_spi(OpenSwiftUI)
++	public var _hasExplicitRepetition: Bool { repetition != nil }
+ }
+ 
+ // What an effect can be used for. These are marker protocols: they exist only for the compiler.
 diff --git a/overlays/WebKit/WebKit.swift b/overlays/WebKit/WebKit.swift
 index f914224839d088f3946c466830037b825515a821..62dd9bbfd26a1f9da23cfa4382e48f376cb5e12b 100644
 --- a/overlays/WebKit/WebKit.swift
@@ -988,15 +1107,15 @@ index 0000000000000000000000000000000000000000..83287b82891c3be8ab2219c861b84513
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/network_websocket.swift b/overlays/tests/network_websocket.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..507a96d0278de55cd2e386df0c7f7e4b0e6d0794
+index 0000000000000000000000000000000000000000..da590b648a03c44a821db00df7d50c0043e35d27
 --- /dev/null
 +++ b/overlays/tests/network_websocket.swift
-@@ -0,0 +1,50 @@
-+// Copyright (C) 2026 Lubos Dolezel
-+//
-+// NWProtocolWebSocket and the protocol stack of NWParameters: what is put in the stack comes back with its class and
-+// options, and message metadata in a content context likewise. A connection with WebSocket fails (libnetwork does not
-+// implement the protocol) rather than sending unframed data; that part is Darling's, not macOS's.
+@@ -0,0 +1,271 @@
++// NWProtocolWebSocket and the protocol stack of NWParameters: verifies options, metadata,
++// UDP+WebSocket rejection (EPROTONOSUPPORT), and end-to-end client WebSocket handshake,
++// response metadata, text echo, auto-reply ping, client pong handler, and close code
++// against an in-process POSIX loopback RFC 6455 server.
++import Darwin
 +import Dispatch
 +import Foundation
 +import Network
@@ -1004,8 +1123,109 @@ index 0000000000000000000000000000000000000000..507a96d0278de55cd2e386df0c7f7e4b
 +var failures = 0
 +func check(_ ok: Bool, _ what: String, line: Int = #line) {
 +    if !ok { print("FAIL line \(line): \(what)"); failures += 1 }
++    else { print("ok: \(what)") }
 +}
 +
++// --- Minimal FIPS 180-4 SHA-1 for the loopback RFC 6455 server ---
++private func rol32(_ v: UInt32, _ n: UInt32) -> UInt32 { (v << n) | (v >> (32 - n)) }
++
++private func sha1(_ bytes: [UInt8]) -> [UInt8] {
++    var h: [UInt32] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0]
++    var buf = bytes
++    buf.append(0x80)
++    while (buf.count % 64) != 56 { buf.append(0) }
++    let bitLen = UInt64(bytes.count) * 8
++    for shift in stride(from: 56, through: 0, by: -8) {
++        buf.append(UInt8((bitLen >> shift) & 0xFF))
++    }
++    for off in stride(from: 0, to: buf.count, by: 64) {
++        var w = [UInt32](repeating: 0, count: 80)
++        for i in 0 ..< 16 {
++            w[i] = (UInt32(buf[off + i * 4]) << 24) |
++                   (UInt32(buf[off + i * 4 + 1]) << 16) |
++                   (UInt32(buf[off + i * 4 + 2]) << 8) |
++                   UInt32(buf[off + i * 4 + 3])
++        }
++        for i in 16 ..< 80 {
++            w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
++        }
++        var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4]
++        for i in 0 ..< 80 {
++            let f: UInt32, k: UInt32
++            if i < 20 { f = (b & c) | ((~b) & d); k = 0x5A827999 }
++            else if i < 40 { f = b ^ c ^ d; k = 0x6ED9EBA1 }
++            else if i < 60 { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC }
++            else { f = b ^ c ^ d; k = 0xCA62C1D6 }
++            let tmp = rol32(a, 5) &+ f &+ e &+ k &+ w[i]
++            e = d; d = c; c = rol32(b, 30); b = a; a = tmp
++        }
++        h[0] &+= a; h[1] &+= b; h[2] &+= c; h[3] &+= d; h[4] &+= e
++    }
++    var out = [UInt8]()
++    for word in h {
++        out.append(UInt8((word >> 24) & 0xFF))
++        out.append(UInt8((word >> 16) & 0xFF))
++        out.append(UInt8((word >> 8) & 0xFF))
++        out.append(UInt8(word & 0xFF))
++    }
++    return out
++}
++
++private func readAll(_ fd: Int32, _ count: Int) -> [UInt8]? {
++    var out = [UInt8](repeating: 0, count: count)
++    var got = 0
++    while got < count {
++        let n = out.withUnsafeMutableBytes { recv(fd, $0.baseAddress!.advanced(by: got), count - got, 0) }
++        if n <= 0 { return nil }
++        got += n
++    }
++    return out
++}
++
++private func writeAll(_ fd: Int32, _ bytes: [UInt8]) {
++    var sent = 0
++    while sent < bytes.count {
++        let n = bytes.withUnsafeBytes { send(fd, $0.baseAddress!.advanced(by: sent), bytes.count - sent, 0) }
++        if n <= 0 { return }
++        sent += n
++    }
++}
++
++private func readFrame(_ fd: Int32) -> (fin: Bool, opcode: UInt8, masked: Bool, payload: [UInt8])? {
++    guard let hdr = readAll(fd, 2) else { return nil }
++    let fin = (hdr[0] & 0x80) != 0
++    let opcode = hdr[0] & 0x0F
++    let masked = (hdr[1] & 0x80) != 0
++    var len = Int(hdr[1] & 0x7F)
++    if len == 126 {
++        guard let ext = readAll(fd, 2) else { return nil }
++        len = (Int(ext[0]) << 8) | Int(ext[1])
++    } else if len == 127 {
++        guard let ext = readAll(fd, 8) else { return nil }
++        len = 0
++        for b in ext { len = (len << 8) | Int(b) }
++    }
++    let mask = masked ? (readAll(fd, 4) ?? []) : []
++    var payload = len > 0 ? (readAll(fd, len) ?? []) : []
++    if masked && mask.count == 4 {
++        for i in 0 ..< payload.count { payload[i] ^= mask[i & 3] }
++    }
++    return (fin, opcode, masked, payload)
++}
++
++private func sendFrame(_ fd: Int32, opcode: UInt8, payload: [UInt8]) {
++    var hdr: [UInt8] = [0x80 | (opcode & 0x0F)]
++    if payload.count < 126 {
++        hdr.append(UInt8(payload.count))
++    } else {
++        hdr.append(126)
++        hdr.append(UInt8((payload.count >> 8) & 0xFF))
++        hdr.append(UInt8(payload.count & 0xFF))
++    }
++    writeAll(fd, hdr + payload)
++}
++
++// 1. Options, stack, metadata checks
 +let options = NWProtocolWebSocket.Options(.version13)
 +check(!options.autoReplyPing, "autoReplyPing is off")
 +options.autoReplyPing = true
@@ -1030,15 +1250,135 @@ index 0000000000000000000000000000000000000000..507a96d0278de55cd2e386df0c7f7e4b
 +check(found?.opcode == .close, "metadata from the context")
 +check(context.protocolMetadata(definition: NWProtocolTLS.definition) == nil, "no TLS metadata")
 +
-+let connection = NWConnection(host: "127.0.0.1", port: 9, using: secure)
-+let done = DispatchSemaphore(value: 0)
-+var failed: NWError?
-+connection.stateUpdateHandler = { state in
-+    if case .failed(let error) = state { failed = error; done.signal() }
++// 2. UDP + WebSocket is still unsupported -> EPROTONOSUPPORT
++let udpParams = NWParameters.udp
++udpParams.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
++let udpConn = NWConnection(host: "127.0.0.1", port: 9, using: udpParams)
++let udpDone = DispatchSemaphore(value: 0)
++var udpError: NWError?
++udpConn.stateUpdateHandler = { state in
++    if case .failed(let err) = state { udpError = err; udpDone.signal() }
 +}
-+connection.start(queue: DispatchQueue(label: "test"))
-+check(done.wait(timeout: .now() + 5) == .success, "the connection fails")
-+if case .posix(let code)? = failed { check(code == .EPROTONOSUPPORT, "with EPROTONOSUPPORT, not \(code)") } else { check(false, "with a POSIX error") }
++udpConn.start(queue: DispatchQueue(label: "ws-udp-test"))
++check(udpDone.wait(timeout: .now() + 5) == .success, "UDP+WebSocket fails")
++if case .posix(let code)? = udpError { check(code == .EPROTONOSUPPORT, "UDP+WebSocket fails with EPROTONOSUPPORT, not \(code)") }
++else { check(false, "UDP+WebSocket POSIX error") }
++
++// 3. End-to-end TCP + WebSocket against loopback RFC 6455 server
++let lfd = socket(AF_INET, SOCK_STREAM, 0)
++var one: Int32 = 1
++setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
++var sin = sockaddr_in()
++sin.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
++sin.sin_family = sa_family_t(AF_INET)
++sin.sin_addr.s_addr = UInt32(INADDR_LOOPBACK).bigEndian
++sin.sin_port = 0
++let bindRC = withUnsafePointer(to: &sin) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(lfd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
++check(bindRC == 0 && listen(lfd, 2) == 0, "listen loopback")
++var slen = socklen_t(MemoryLayout<sockaddr_in>.size)
++withUnsafeMutablePointer(to: &sin) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = getsockname(lfd, $0, &slen) } }
++let port = UInt16(bigEndian: sin.sin_port)
++
++let serverDone = DispatchSemaphore(value: 0)
++var serverAutoPongOK = false
++DispatchQueue.global().async {
++    defer { close(lfd); serverDone.signal() }
++    let cfd = accept(lfd, nil, nil)
++    guard cfd >= 0 else { return }
++    defer { close(cfd) }
++    var reqBytes = [UInt8]()
++    while reqBytes.count < 8192 {
++        guard let b = readAll(cfd, 1) else { return }
++        reqBytes.append(b[0])
++        if reqBytes.count >= 4 && Array(reqBytes.suffix(4)) == [13, 10, 13, 10] { break }
++    }
++    let reqText = String(decoding: reqBytes, as: UTF8.self)
++    var wsKey: String?
++    for line in reqText.split(separator: "\r\n") {
++        let parts = line.split(separator: ":", maxSplits: 1)
++        if parts.count == 2 && parts[0].lowercased() == "sec-websocket-key" {
++            wsKey = parts[1].trimmingCharacters(in: .whitespaces)
++        }
++    }
++    guard let key = wsKey else { return }
++    let accept = Data(sha1(Array((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
++    let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\nSec-WebSocket-Protocol: chat\r\nX-Server-Tag: swift-ok\r\n\r\n"
++    writeAll(cfd, Array(resp.utf8))
++
++    // Echo text message
++    if let f = readFrame(cfd), f.masked && f.opcode == 1 {
++        sendFrame(cfd, opcode: 1, payload: f.payload)
++    }
++    // Ping -> expect auto-reply Pong, interleaved with client Ping -> reply Pong
++    sendFrame(cfd, opcode: 9, payload: Array("sping".utf8))
++    var gotClientPing = false
++    while !serverAutoPongOK || !gotClientPing {
++        guard let f = readFrame(cfd), f.masked else { break }
++        if f.opcode == 10 && String(decoding: f.payload, as: UTF8.self) == "sping" {
++            serverAutoPongOK = true
++        } else if f.opcode == 9 {
++            gotClientPing = true
++            sendFrame(cfd, opcode: 10, payload: f.payload)
++        }
++    }
++    // Close(1001)
++    sendFrame(cfd, opcode: 8, payload: [0x03, 0xE9])
++    _ = readFrame(cfd)
++}
++
++let wsParams = NWParameters.tcp
++wsParams.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
++let q = DispatchQueue(label: "ws-swift-client")
++let conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: wsParams)
++let readySem = DispatchSemaphore(value: 0)
++var gotReady = false
++conn.stateUpdateHandler = { state in
++    if case .ready = state { gotReady = true; readySem.signal() }
++    else if case .failed(let err) = state { print("FAIL: ws failed \(err)"); readySem.signal() }
++}
++conn.start(queue: q)
++check(readySem.wait(timeout: .now() + 5) == .success && gotReady, "Swift WebSocket reached ready")
++
++let connMeta = conn.metadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
++check(connMeta?.selectedSubprotocol == "chat", "Swift selectedSubprotocol == chat")
++check(connMeta?.additionalServerHeaders.contains(where: { $0.name.lowercased() == "x-server-tag" && $0.value == "swift-ok" }) == true, "Swift additionalServerHeaders contains X-Server-Tag")
++
++let sendSem = DispatchSemaphore(value: 0)
++let txCtx = NWConnection.ContentContext(identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
++conn.send(content: Data("hello swift".utf8), contentContext: txCtx, isComplete: true, completion: .contentProcessed { err in
++    check(err == nil, "send text succeeded")
++    sendSem.signal()
++})
++_ = sendSem.wait(timeout: .now() + 5)
++
++let rxSem = DispatchSemaphore(value: 0)
++conn.receiveMessage { data, ctx, _, err in
++    let m = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
++    check(err == nil && m?.opcode == .text && String(decoding: data ?? Data(), as: UTF8.self) == "hello swift", "receive text echo")
++    rxSem.signal()
++}
++check(rxSem.wait(timeout: .now() + 5) == .success, "received text echo in time")
++
++let pingSem = DispatchSemaphore(value: 0)
++let pingMeta = NWProtocolWebSocket.Metadata(opcode: .ping)
++pingMeta.setPongHandler(q) { err in
++    check(err == nil, "Swift pong handler fired without error")
++    pingSem.signal()
++}
++conn.send(content: Data("cp".utf8), contentContext: NWConnection.ContentContext(identifier: "ping", metadata: [pingMeta]), isComplete: true, completion: .contentProcessed { _ in })
++check(pingSem.wait(timeout: .now() + 5) == .success, "Swift pong handler waited cleanly")
++
++let closeSem = DispatchSemaphore(value: 0)
++conn.receiveMessage { _, ctx, _, err in
++    let m = ctx?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
++    check(err == nil && m?.opcode == .close && m?.closeCode == .protocolCode(.goingAway), "receive close 1001")
++    closeSem.signal()
++}
++check(closeSem.wait(timeout: .now() + 5) == .success, "received close in time")
++
++conn.cancel()
++_ = serverDone.wait(timeout: .now() + 5)
++check(serverAutoPongOK, "server received auto-reply pong")
 +
 +if failures == 0 { print("PASS: network_websocket") }
 +exit(failures == 0 ? 0 : 1)
@@ -1532,6 +1872,380 @@ index 0000000000000000000000000000000000000000..96eed6e61c49f7d293359a0be36d5d9a
 +
 +print(failures == 0 ? "PASS: swiftui_gui_canvas_gradient" : "FAILED: \(failures)")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_concentric_rectangle.swift b/overlays/tests/swiftui_gui_concentric_rectangle.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4af376fbbfa460b2368016c7af4cf0cfa40c0f50
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_concentric_rectangle.swift
+@@ -0,0 +1,368 @@
++// Container-aware ConcentricRectangle corner radii and isUniform behavior.
++// Renders real SwiftUI views inside an NSWindow/NSHostingView and inspects the
++// rendered pixels around each corner.
++import AppKit
++import CoreGraphics
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++
++func spin(_ seconds: Double) {
++    RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
++}
++
++struct Bitmap {
++    let width: Int
++    let height: Int
++    let bytesPerRow: Int
++    let pixels: [UInt8]
++    let topIsZero: Bool
++
++    func rgba(x: Int, y: Int, viewSize: CGSize) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8) {
++        let sx = Double(width) / Double(viewSize.width)
++        let sy = Double(height) / Double(viewSize.height)
++        let px = min(max(Int(((Double(x) + 0.5) * sx).rounded(.down)), 0), width - 1)
++        let vy = Int(((Double(y) + 0.5) * sy).rounded(.down))
++        let py = min(max(topIsZero ? vy : (height - 1 - vy), 0), height - 1)
++        let off = py * bytesPerRow + px * 4
++        return (pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3])
++    }
++
++    func isWhite(x: Int, y: Int, viewSize: CGSize) -> Bool {
++        let c = rgba(x: x, y: y, viewSize: viewSize)
++        return c.r > 200 && c.g > 200 && c.b > 200
++    }
++
++    func isBlack(x: Int, y: Int, viewSize: CGSize) -> Bool {
++        let c = rgba(x: x, y: y, viewSize: viewSize)
++        return c.r < 55 && c.g < 55 && c.b < 55
++    }
++
++    func isRed(x: Int, y: Int, viewSize: CGSize) -> Bool {
++        let c = rgba(x: x, y: y, viewSize: viewSize)
++        return c.r > 200 && c.g < 100 && c.b < 100
++    }
++
++    /// Estimate circular corner radius by marching inward along the corner diagonal.
++    func measuredRadius(corner: Corner, in rect: CGRect, viewSize: CGSize) -> Int {
++        let maxD = Int(min(rect.width, rect.height) / 2)
++        var d = 0
++        while d < maxD {
++            let pt = corner.point(in: rect, inset: d)
++            if isWhite(x: pt.x, y: pt.y, viewSize: viewSize) {
++                break
++            }
++            d += 1
++        }
++        // d ≈ r * (1 - 1/sqrt(2)) => r ≈ d / 0.29289
++        return Int((Double(d) / 0.2928932).rounded())
++    }
++}
++
++enum Corner: String {
++    case topLeading, topTrailing, bottomLeading, bottomTrailing
++
++    func point(in rect: CGRect, inset d: Int) -> (x: Int, y: Int) {
++        switch self {
++        case .topLeading: (Int(rect.minX) + d, Int(rect.minY) + d)
++        case .topTrailing: (Int(rect.maxX) - 1 - d, Int(rect.minY) + d)
++        case .bottomLeading: (Int(rect.minX) + d, Int(rect.maxY) - 1 - d)
++        case .bottomTrailing: (Int(rect.maxX) - 1 - d, Int(rect.maxY) - 1 - d)
++        }
++    }
++}
++
++@MainActor
++func render<V: View>(_ root: V, size: CGSize, topIsZero: Bool) -> Bitmap? {
++    let w = Int(size.width)
++    let h = Int(size.height)
++    let hosting = NSHostingView(rootView: root.frame(width: size.width, height: size.height))
++    hosting.frame = CGRect(origin: .zero, size: size)
++    let window = NSWindow(
++        contentRect: CGRect(x: 100, y: 100, width: size.width, height: size.height),
++        styleMask: [.borderless],
++        backing: .buffered,
++        defer: false
++    )
++    window.isReleasedWhenClosed = false
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    spin(0.35)
++    hosting.layoutSubtreeIfNeeded()
++    let rep = NSBitmapImageRep(
++        bitmapDataPlanes: nil,
++        pixelsWide: Int32(w),
++        pixelsHigh: Int32(h),
++        bitsPerSample: 8,
++        samplesPerPixel: 4,
++        hasAlpha: true,
++        isPlanar: false,
++        colorSpaceName: "NSDeviceRGBColorSpace",
++        bytesPerRow: Int32(w * 4),
++        bitsPerPixel: 32
++    )
++    guard let rep, let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext, let layer = hosting.layer else {
++        window.orderOut(nil)
++        return nil
++    }
++    layer.render(in: ctx)
++    window.orderOut(nil)
++    guard let ptr = rep.bitmapData() else { return nil }
++    let count = w * h * 4
++    let buf = Array(UnsafeBufferPointer(start: ptr, count: count))
++    return Bitmap(width: w, height: h, bytesPerRow: w * 4, pixels: buf, topIsZero: topIsZero)
++}
++
++@MainActor
++func detectTopIsZero() -> Bool {
++    let size = CGSize(width: 40, height: 40)
++    let calibration = ZStack(alignment: .topLeading) {
++        Color.black
++        Color(red: 1, green: 0, blue: 0).frame(width: 10, height: 10)
++    }
++    guard let bmp = render(calibration, size: size, topIsZero: true) else {
++        check(false, "calibration render succeeded")
++        return true
++    }
++    let atTop = bmp.isRed(x: 4, y: 4, viewSize: size)
++    let atBottom = bmp.isRed(x: 4, y: 35, viewSize: size)
++    print("info: calibration topIsRed=\(atTop) bottomIsRed=\(atBottom) top=\(bmp.rgba(x: 4, y: 4, viewSize: size)) bottom=\(bmp.rgba(x: 4, y: 35, viewSize: size))")
++    check(atTop != atBottom, "calibration detects orientation unambiguously")
++    return atTop
++}
++
++@MainActor
++func runAll() {
++    let topIsZero = detectTopIsZero()
++
++    // 1. Uniform padding (8pt) inside RoundedRectangle(cornerRadius: 24) (100x100) -> ~16pt
++    do {
++        let size = CGSize(width: 100, height: 100)
++        let inner = CGRect(x: 8, y: 8, width: 84, height: 84)
++        let view = ZStack {
++            Color.black
++            ConcentricRectangle()
++                .fill(Color.white)
++                .padding(8)
++        }
++        .containerShape(RoundedRectangle(cornerRadius: 24))
++        if let bmp = render(view, size: size, topIsZero: topIsZero) {
++            check(bmp.isWhite(x: 50, y: 50, viewSize: size), "case1: interior is white")
++            for c in [Corner.topLeading, .topTrailing, .bottomLeading, .bottomTrailing] {
++                let out = c.point(in: inner, inset: 2)
++                let inn = c.point(in: inner, inset: 9)
++                let r = bmp.measuredRadius(corner: c, in: inner, viewSize: size)
++                check(bmp.isBlack(x: out.x, y: out.y, viewSize: size) && bmp.isWhite(x: inn.x, y: inn.y, viewSize: size),
++                      "case1: \(c.rawValue) concentric ~16 (measured \(r))")
++            }
++        } else {
++            check(false, "case1: render succeeded")
++        }
++    }
++
++    // 2. Asymmetric 50x50 at top-leading with 6pt padding inside 100x100 RoundedRectangle(24), isUniform: false
++    //    topLeading ~18, other 3 square (0)
++    do {
++        let size = CGSize(width: 100, height: 100)
++        let inner = CGRect(x: 6, y: 6, width: 50, height: 50)
++        let view = ZStack(alignment: .topLeading) {
++            Color.black
++            ConcentricRectangle(corners: .concentric, isUniform: false)
++                .fill(Color.white)
++                .frame(width: 50, height: 50)
++                .padding(.top, 6)
++                .padding(.leading, 6)
++        }
++        .containerShape(RoundedRectangle(cornerRadius: 24))
++        if let bmp = render(view, size: size, topIsZero: topIsZero) {
++            let tlOut = Corner.topLeading.point(in: inner, inset: 2)
++            let tlIn = Corner.topLeading.point(in: inner, inset: 9)
++            let tlR = bmp.measuredRadius(corner: .topLeading, in: inner, viewSize: size)
++            check(bmp.isBlack(x: tlOut.x, y: tlOut.y, viewSize: size) && bmp.isWhite(x: tlIn.x, y: tlIn.y, viewSize: size),
++                  "case2: topLeading rounded ~18 (measured \(tlR))")
++            for c in [Corner.topTrailing, .bottomLeading, .bottomTrailing] {
++                let p = c.point(in: inner, inset: 2)
++                check(bmp.isWhite(x: p.x, y: p.y, viewSize: size), "case2: \(c.rawValue) is square")
++            }
++        } else {
++            check(false, "case2: render succeeded")
++        }
++    }
++
++    // 3. Same asymmetric placement with isUniform: true -> all 4 corners ~18
++    do {
++        let size = CGSize(width: 100, height: 100)
++        let inner = CGRect(x: 6, y: 6, width: 50, height: 50)
++        let view = ZStack(alignment: .topLeading) {
++            Color.black
++            ConcentricRectangle(corners: .concentric, isUniform: true)
++                .fill(Color.white)
++                .frame(width: 50, height: 50)
++                .padding(.top, 6)
++                .padding(.leading, 6)
++        }
++        .containerShape(RoundedRectangle(cornerRadius: 24))
++        if let bmp = render(view, size: size, topIsZero: topIsZero) {
++            for c in [Corner.topLeading, .topTrailing, .bottomLeading, .bottomTrailing] {
++                let out = c.point(in: inner, inset: 2)
++                let inn = c.point(in: inner, inset: 9)
++                let r = bmp.measuredRadius(corner: c, in: inner, viewSize: size)
++                check(bmp.isBlack(x: out.x, y: out.y, viewSize: size) && bmp.isWhite(x: inn.x, y: inn.y, viewSize: size),
++                      "case3: \(c.rawValue) uniform rounded ~18 (measured \(r))")
++            }
++        } else {
++            check(false, "case3: render succeeded")
++        }
++    }
++
++    // 4. .concentric(minimum: 10) inside asymmetric RoundedRectangle(24): topLeading ~18, far corners ~10
++    do {
++        let size = CGSize(width: 100, height: 100)
++        let inner = CGRect(x: 6, y: 6, width: 50, height: 50)
++        let view = ZStack(alignment: .topLeading) {
++            Color.black
++            ConcentricRectangle(corners: .concentric(minimum: 10), isUniform: false)
++                .fill(Color.white)
++                .frame(width: 50, height: 50)
++                .padding(.top, 6)
++                .padding(.leading, 6)
++        }
++        .containerShape(RoundedRectangle(cornerRadius: 24))
++        if let bmp = render(view, size: size, topIsZero: topIsZero) {
++            let tlOut = Corner.topLeading.point(in: inner, inset: 4)
++            let tlIn = Corner.topLeading.point(in: inner, inset: 9)
++            check(bmp.isBlack(x: tlOut.x, y: tlOut.y, viewSize: size) && bmp.isWhite(x: tlIn.x, y: tlIn.y, viewSize: size),
++                  "case4a: topLeading > minimum (~18, measured \(bmp.measuredRadius(corner: .topLeading, in: inner, viewSize: size)))")
++            let brOut = Corner.bottomTrailing.point(in: inner, inset: 1)
++            let brIn = Corner.bottomTrailing.point(in: inner, inset: 5)
++            check(bmp.isBlack(x: brOut.x, y: brOut.y, viewSize: size) && bmp.isWhite(x: brIn.x, y: brIn.y, viewSize: size),
++                  "case4a: bottomTrailing respects minimum 10 (measured \(bmp.measuredRadius(corner: .bottomTrailing, in: inner, viewSize: size)))")
++        } else {
++            check(false, "case4a: render succeeded")
++        }
++
++        // Inside Rectangle(): all 4 corners ~10
++        let rectView = ZStack {
++            Color.black
++            ConcentricRectangle(corners: .concentric(minimum: 10))
++                .fill(Color.white)
++                .padding(8)
++        }
++        .containerShape(Rectangle())
++        let rectInner = CGRect(x: 8, y: 8, width: 84, height: 84)
++        if let bmp = render(rectView, size: size, topIsZero: topIsZero) {
++            for c in [Corner.topLeading, .topTrailing, .bottomLeading, .bottomTrailing] {
++                let out = c.point(in: rectInner, inset: 1)
++                let inn = c.point(in: rectInner, inset: 6)
++                check(bmp.isBlack(x: out.x, y: out.y, viewSize: size) && bmp.isWhite(x: inn.x, y: inn.y, viewSize: size),
++                      "case4b: \(c.rawValue) in Rectangle uses minimum 10 (measured \(bmp.measuredRadius(corner: c, in: rectInner, viewSize: size)))")
++            }
++        } else {
++            check(false, "case4b: render succeeded")
++        }
++    }
++
++    // 5. .fixed(12) inside RoundedRectangle(24): ignores container, uses radius 12
++    do {
++        let size = CGSize(width: 100, height: 100)
++        let inner = CGRect(x: 4, y: 4, width: 92, height: 92)
++        let view = ZStack {
++            Color.black
++            ConcentricRectangle(corners: .fixed(12))
++                .fill(Color.white)
++                .padding(4)
++        }
++        .containerShape(RoundedRectangle(cornerRadius: 24))
++        if let bmp = render(view, size: size, topIsZero: topIsZero) {
++            let out = Corner.topLeading.point(in: inner, inset: 1)
++            let inn = Corner.topLeading.point(in: inner, inset: 5)
++            let r = bmp.measuredRadius(corner: .topLeading, in: inner, viewSize: size)
++            check(bmp.isBlack(x: out.x, y: out.y, viewSize: size) && bmp.isWhite(x: inn.x, y: inn.y, viewSize: size),
++                  "case5: .fixed(12) ignores container 20 (measured \(r))")
++        } else {
++            check(false, "case5: render succeeded")
++        }
++    }
++
++    // 6. No .containerShape: .concentric -> square (0), .concentric(minimum: 8) -> 8
++    do {
++        let size = CGSize(width: 80, height: 80)
++        let inner = CGRect(x: 0, y: 0, width: 80, height: 80)
++        let squareView = ZStack {
++            Color.black
++            ConcentricRectangle()
++                .fill(Color.white)
++        }
++        if let bmp = render(squareView, size: size, topIsZero: topIsZero) {
++            let p = Corner.topLeading.point(in: inner, inset: 1)
++            check(bmp.isWhite(x: p.x, y: p.y, viewSize: size), "case6a: no container gives square corners")
++        } else {
++            check(false, "case6a: render succeeded")
++        }
++
++        let minView = ZStack {
++            Color.black
++            ConcentricRectangle(corners: .concentric(minimum: 8))
++                .fill(Color.white)
++        }
++        if let bmp = render(minView, size: size, topIsZero: topIsZero) {
++            let out = Corner.topLeading.point(in: inner, inset: 1)
++            let inn = Corner.topLeading.point(in: inner, inset: 5)
++            let r = bmp.measuredRadius(corner: .topLeading, in: inner, viewSize: size)
++            check(bmp.isBlack(x: out.x, y: out.y, viewSize: size) && bmp.isWhite(x: inn.x, y: inn.y, viewSize: size),
++                  "case6b: no container with minimum 8 (measured \(r))")
++        } else {
++            check(false, "case6b: render succeeded")
++        }
++    }
++
++    // 7. UnevenRoundedRectangle(topLeading: 24, bottomLeading: 0, bottomTrailing: 16, topTrailing: 0) with 4pt padding
++    //    -> topLeading ~20, bottomTrailing ~12, other two 0
++    do {
++        let size = CGSize(width: 100, height: 100)
++        let inner = CGRect(x: 4, y: 4, width: 92, height: 92)
++        let view = ZStack {
++            Color.black
++            ConcentricRectangle()
++                .fill(Color.white)
++                .padding(4)
++        }
++        .containerShape(UnevenRoundedRectangle(
++            topLeadingRadius: 24,
++            bottomLeadingRadius: 0,
++            bottomTrailingRadius: 16,
++            topTrailingRadius: 0
++        ))
++        if let bmp = render(view, size: size, topIsZero: topIsZero) {
++            let tlOut = Corner.topLeading.point(in: inner, inset: 3)
++            let tlIn = Corner.topLeading.point(in: inner, inset: 10)
++            check(bmp.isBlack(x: tlOut.x, y: tlOut.y, viewSize: size) && bmp.isWhite(x: tlIn.x, y: tlIn.y, viewSize: size),
++                  "case7: topLeading ~20 (measured \(bmp.measuredRadius(corner: .topLeading, in: inner, viewSize: size)))")
++
++            let brOut = Corner.bottomTrailing.point(in: inner, inset: 2)
++            let brIn = Corner.bottomTrailing.point(in: inner, inset: 6)
++            check(bmp.isBlack(x: brOut.x, y: brOut.y, viewSize: size) && bmp.isWhite(x: brIn.x, y: brIn.y, viewSize: size),
++                  "case7: bottomTrailing ~12 (measured \(bmp.measuredRadius(corner: .bottomTrailing, in: inner, viewSize: size)))")
++
++            let trP = Corner.topTrailing.point(in: inner, inset: 1)
++            let blP = Corner.bottomLeading.point(in: inner, inset: 1)
++            check(bmp.isWhite(x: trP.x, y: trP.y, viewSize: size), "case7: topTrailing is square")
++            check(bmp.isWhite(x: blP.x, y: blP.y, viewSize: size), "case7: bottomLeading is square")
++        } else {
++            check(false, "case7: render succeeded")
++        }
++    }
++}
++
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++Timer.scheduledTimer(withTimeInterval: 0.2, repeats: false) { _ in
++    MainActor.assumeIsolated { runAll() }
++    print(failures == 0 ? "PASS: swiftui_gui_concentric_rectangle" : "FAIL: \(failures) check(s)")
++    exit(failures == 0 ? 0 : 1)
++}
++app.run()
 diff --git a/overlays/tests/swiftui_gui_drop_destination.swift b/overlays/tests/swiftui_gui_drop_destination.swift
 index 28413ecc98d93aa3ad1a6d4c2e05a540f4eb6530..4572d894c1ab95252587db5c18e67631c8449857 100644
 --- a/overlays/tests/swiftui_gui_drop_destination.swift
@@ -1950,6 +2664,96 @@ index 0000000000000000000000000000000000000000..7b037346450de7c7019d75c435044b18
 +    exit(failures == 0 ? 0 : 1)
 +}
 +application.run()
+diff --git a/overlays/tests/swiftui_gui_image_rendering.swift b/overlays/tests/swiftui_gui_image_rendering.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d259b938ba346065c7d9937cc698af19416b177d
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_image_rendering.swift
+@@ -0,0 +1,84 @@
++//
++//  swiftui_gui_image_rendering.swift
++//  openswiftui_gui
++
++import AppKit
++import CoreGraphics
++import SwiftUI
++
++// Resolve through a real Canvas. Inspect each renderer's own bitmap before
++// the image is converted to the window's color space.
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++
++let app = NSApplication.shared
++let size = CGSize(width: 32, height: 32)
++let frame = CGRect(origin: .zero, size: size)
++var bitmaps: [Int: CGImage] = [:]
++let modes: [ColorRenderingMode] = [.nonLinear, .linear, .extendedLinear]
++let images = modes.enumerated().map { index, mode in
++    Image(size: size, opaque: index == 1, colorMode: mode) { context in
++        context.fill(Path(frame), with: .color(.red))
++        context.withCGContext { bitmaps[index] = $0.makeImage() }
++    }
++}
++
++// Compare the boundary of the same transformed image with and without
++// antialiasing. All source pixels are white, on an opaque black background.
++let white = Image(size: size) { context in
++    context.fill(Path(frame), with: .color(.white))
++}
++var boundaries: [Bool: CGImage] = [:]
++let samples = [false, true].map { antialias in
++    Image(size: size) { context in
++        context.fill(Path(frame), with: .color(.black))
++        context.translateBy(x: 16, y: 16)
++        context.rotate(by: .degrees(25))
++        context.draw(white, in: CGRect(x: -10, y: -10, width: 20, height: 20),
++                     style: FillStyle(antialiased: antialias))
++        context.withCGContext { boundaries[antialias] = $0.makeImage() }
++    }
++}
++let view = NSHostingView(rootView: Canvas { context, _ in
++    for image in images + samples {
++        context.draw(image, in: frame)
++    }
++}.frame(width: 32, height: 32))
++let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
++window.contentView = view
++window.makeKeyAndOrderFront(nil)
++RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
++window.orderOut(nil)
++
++for (i, name) in [CGColorSpace.sRGB, CGColorSpace.linearSRGB, CGColorSpace.extendedLinearSRGB].enumerated() {
++    guard let bitmap = bitmaps[i], let space = bitmap.colorSpace else {
++        check(false, "missing bitmap for mode \(i)")
++        continue
++    }
++    check(CFEqual(CGColorSpaceGetName(space), name), "color space for mode \(i)")
++    check(bitmap.bitsPerComponent == (i == 2 ? 16 : 8) && bitmap.bitmapInfo.contains(.floatComponents) == (i == 2),
++          "component format for mode \(i)")
++    check(bitmap.alphaInfo == (i == 1 ? .noneSkipLast : .premultipliedLast), "alpha for mode \(i)")
++}
++
++func edgePixels(_ image: CGImage?) -> (white: Int, mixed: Int) {
++    guard let image, image.bitsPerPixel == 32, let provider = CGImageGetDataProvider(image),
++          let data = CGDataProviderCopyData(provider), let bytes = CFDataGetBytePtr(data) else { return (0, -1) }
++    var white = 0, mixed = 0
++    for y in 0 ..< image.height {
++        for x in 0 ..< image.width {
++            let channel = bytes[y * image.bytesPerRow + 4 * x]
++            if channel > 250 { white += 1 }
++            else if channel > 4 { mixed += 1 }
++        }
++    }
++    return (white, mixed)
++}
++let sharp = edgePixels(boundaries[false]), smooth = edgePixels(boundaries[true])
++check(sharp.white > 250 && smooth.white > 250, "both images have white interiors")
++check(sharp.mixed == 0 && smooth.mixed > 20, "mixed boundary pixels without and with antialiasing: \(sharp.mixed), \(smooth.mixed)")
++if failures > 0 { exit(1) }
++print("PASS: swiftui_gui_image_rendering")
 diff --git a/overlays/tests/swiftui_gui_menu_bar_extra.swift b/overlays/tests/swiftui_gui_menu_bar_extra.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..2248efbf2d7ff9f48dcf0372a3e32311a908c6f7
@@ -2308,6 +3112,221 @@ index 0000000000000000000000000000000000000000..85e1a4f0d75ea0916699bb72d5230921
 +
 +if failures == 0 { print("PASS: swiftui_gui_navigation_containers") }
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_navigation_split_view_style.swift b/overlays/tests/swiftui_gui_navigation_split_view_style.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d94555bcd0f70e83fd2a6e42840b14b289c8470
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_navigation_split_view_style.swift
+@@ -0,0 +1,209 @@
++// NavigationSplitViewStyle: .balanced resizes the detail column beside leading columns, .prominentDetail keeps the detail
++// column at full width while overlaying leading columns on its leading edge, and a custom style calls makeBody(configuration:).
++// Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui). Written from Apple's
++// documentation and not run on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++
++final class Model: ObservableObject {
++    @Published var visibility = NavigationSplitViewVisibility.all
++}
++
++var columns: [String: NSView] = [:]
++
++struct Marker: NSViewRepresentable {
++    let name: String
++    func makeNSView(context: Context) -> NSView {
++        let view = NSView()
++        columns[name] = view
++        return view
++    }
++    func updateNSView(_ view: NSView, context: Context) {}
++}
++
++/// The column's place in the window, or nil while it is hidden.
++func place(_ name: String) -> CGRect? {
++    guard let view = columns[name], view.window != nil, !view.isHiddenOrHasHiddenAncestor, view.visibleRect.width > 1 else { return nil }
++    return view.convert(view.bounds, to: nil)
++}
++
++struct BalancedTwoColumn: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        NavigationSplitView(columnVisibility: $model.visibility) {
++            Marker(name: "b-sidebar")
++        } detail: {
++            Marker(name: "b-detail")
++        }
++        .navigationSplitViewStyle(.balanced)
++    }
++}
++
++struct ProminentTwoColumn: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        NavigationSplitView(columnVisibility: $model.visibility) {
++            Marker(name: "p-sidebar")
++        } detail: {
++            Marker(name: "p-detail")
++        }
++        .navigationSplitViewStyle(.prominentDetail)
++    }
++}
++
++struct ProminentThreeColumn: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        NavigationSplitView(columnVisibility: $model.visibility) {
++            Marker(name: "p3-sidebar")
++                .navigationSplitViewColumnWidth(160)
++        } content: {
++            Marker(name: "p3-content")
++        } detail: {
++            Marker(name: "p3-detail")
++        }
++        .navigationSplitViewStyle(.prominentDetail)
++    }
++}
++
++struct CustomSplitStyle: NavigationSplitViewStyle {
++    func makeBody(configuration: Configuration) -> some View {
++        Marker(name: "custom")
++    }
++}
++
++struct CustomStyledSplit: View {
++    var body: some View {
++        NavigationSplitView {
++            Marker(name: "c-sidebar")
++        } detail: {
++            Marker(name: "c-detail")
++        }
++        .navigationSplitViewStyle(CustomSplitStyle())
++    }
++}
++
++let app = NSApplication.shared
++
++func withWindow<V: View>(_ root: V, _ body: () -> Void) {
++    columns = [:]
++    let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1000, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
++    window.isReleasedWhenClosed = false
++    window.contentView = NSHostingView(rootView: root)
++    window.makeKeyAndOrderFront(nil)
++    spin(1.2)
++    body()
++    window.close()
++    spin(0.2)
++}
++
++// 1. .balanced (2-column)
++do {
++    let model = Model()
++    withWindow(BalancedTwoColumn(model: model)) {
++        let sidebar = place("b-sidebar")
++        let detailAll = place("b-detail")
++        check(sidebar != nil && detailAll != nil, ".balanced .all shows sidebar and detail (\(String(describing: sidebar)), \(String(describing: detailAll)))")
++        if let sidebar, let detailAll {
++            check(sidebar.maxX <= detailAll.minX + 1, ".balanced places sidebar beside detail (\(sidebar), \(detailAll))")
++            check(detailAll.width < 880, ".balanced narrows detail beside sidebar (\(detailAll.width))")
++        }
++        model.visibility = .detailOnly
++        spin(0.8)
++        let detailOnly = place("b-detail")
++        check(place("b-sidebar") == nil, ".balanced .detailOnly hides sidebar")
++        if let detailAll, let detailOnly {
++            check(detailOnly.width > detailAll.width + 100 && abs(detailOnly.width - 1000) <= 2,
++                  ".balanced .detailOnly widens detail to full width (\(detailAll.width) -> \(detailOnly.width))")
++        } else {
++            check(false, ".balanced .detailOnly shows detail")
++        }
++    }
++}
++
++// 2. .prominentDetail (2-column)
++do {
++    let model = Model()
++    withWindow(ProminentTwoColumn(model: model)) {
++        let sidebar = place("p-sidebar")
++        let detailAll = place("p-detail")
++        check(sidebar != nil && detailAll != nil, ".prominentDetail .all shows sidebar and detail (\(String(describing: sidebar)), \(String(describing: detailAll)))")
++        if let sidebar, let detailAll {
++            check(abs(detailAll.width - 1000) <= 2, ".prominentDetail keeps detail at full width (\(detailAll.width))")
++            check(abs(sidebar.minX - detailAll.minX) <= 2 && sidebar.width >= 140,
++                  ".prominentDetail overlays sidebar on leading edge (\(sidebar), \(detailAll))")
++        }
++        model.visibility = .detailOnly
++        spin(0.8)
++        let detailOnly = place("p-detail")
++        check(place("p-sidebar") == nil, ".prominentDetail .detailOnly hides sidebar")
++        if let detailAll, let detailOnly {
++            check(abs(detailOnly.width - detailAll.width) <= 2,
++                  ".prominentDetail .detailOnly keeps detail width unchanged (\(detailAll.width) -> \(detailOnly.width))")
++        } else {
++            check(false, ".prominentDetail .detailOnly shows detail")
++        }
++        model.visibility = .all
++        spin(0.8)
++        let sidebarBack = place("p-sidebar")
++        let detailBack = place("p-detail")
++        check(sidebarBack != nil, ".prominentDetail .all brings sidebar back")
++        if let detailAll, let detailBack {
++            check(abs(detailBack.width - detailAll.width) <= 2,
++                  ".prominentDetail restoring .all keeps detail width unchanged (\(detailAll.width) -> \(detailBack.width))")
++        } else {
++            check(false, ".prominentDetail restoring .all shows detail")
++        }
++    }
++}
++
++// 3. .prominentDetail (3-column)
++do {
++    let model = Model()
++    withWindow(ProminentThreeColumn(model: model)) {
++        let sidebar = place("p3-sidebar")
++        let content = place("p3-content")
++        let detail = place("p3-detail")
++        check(sidebar != nil && content != nil && detail != nil,
++              ".prominentDetail 3-col .all shows all columns (\(String(describing: sidebar)), \(String(describing: content)), \(String(describing: detail)))")
++        if let sidebar, let content, let detail {
++            check(abs(sidebar.width - 160) <= 2, ".prominentDetail 3-col honors sidebar column width 160 (\(sidebar.width))")
++            check(abs(detail.width - 1000) <= 2, ".prominentDetail 3-col keeps detail at full width (\(detail.width))")
++            check(abs(content.minX - sidebar.maxX) <= 2, ".prominentDetail 3-col places content beside sidebar (\(sidebar.maxX), \(content.minX))")
++        }
++        model.visibility = .doubleColumn
++        spin(0.8)
++        let detailDouble = place("p3-detail")
++        check(place("p3-sidebar") == nil && place("p3-content") != nil && detailDouble != nil,
++              ".prominentDetail 3-col .doubleColumn hides only sidebar")
++        if let detailDouble {
++            check(abs(detailDouble.width - 1000) <= 2, ".prominentDetail 3-col .doubleColumn keeps detail full width (\(detailDouble.width))")
++        }
++        model.visibility = .detailOnly
++        spin(0.8)
++        let detailOnly = place("p3-detail")
++        check(place("p3-sidebar") == nil && place("p3-content") == nil && detailOnly != nil,
++              ".prominentDetail 3-col .detailOnly shows only detail")
++        if let detailOnly {
++            check(abs(detailOnly.width - 1000) <= 2, ".prominentDetail 3-col .detailOnly keeps detail full width (\(detailOnly.width))")
++        }
++    }
++}
++
++// 4. Custom NavigationSplitViewStyle
++do {
++    withWindow(CustomStyledSplit()) {
++        check(place("custom") != nil, "custom NavigationSplitViewStyle renders makeBody")
++        check(place("c-sidebar") == nil && place("c-detail") == nil, "custom NavigationSplitViewStyle replaces default split view")
++    }
++}
++
++print(failures == 0 ? "PASS: swiftui_gui_navigation_split_view_style" : "FAIL: swiftui_gui_navigation_split_view_style (\(failures))")
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_path_contains.swift b/overlays/tests/swiftui_gui_path_contains.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997ce9644b8
@@ -2653,6 +3672,280 @@ index 0000000000000000000000000000000000000000..1fd7712f819e17e81f1dc7f6c6b910d7
 +check(found.count == 3, "no view is lost")
 +print(failures == 0 ? "PASS: swiftui_gui_symbol_effect" : "FAILED: \(failures)")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_symbol_effect_animation.swift b/overlays/tests/swiftui_gui_symbol_effect_animation.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7ed600efc9a866e27529129d87d8ecc5b3bbb21
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_symbol_effect_animation.swift
+@@ -0,0 +1,268 @@
++// symbolEffect(_:options:isActive:) and symbolEffect(_:options:value:) animate
++// rendered view pixels for indefinite and discrete effects. Needs a window server.
++import AppKit
++import CoreGraphics
++import SwiftUI
++import Symbols
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++
++func spin(_ seconds: Double) {
++    RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
++}
++
++struct Frame {
++    let width: Int
++    let height: Int
++    let pixels: [UInt8]
++
++    func rgb(_ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
++        let off = (y * width + x) * 4
++        return (Int(pixels[off]), Int(pixels[off + 1]), Int(pixels[off + 2]))
++    }
++
++    func lum(_ x: Int, _ y: Int) -> Int {
++        let c = rgb(x, y)
++        return (c.r + c.g + c.b) / 3
++    }
++
++    var whiteCount: Int {
++        var count = 0
++        for y in 0 ..< height {
++            for x in 0 ..< width {
++                let c = rgb(x, y)
++                if c.r > 180 && c.g > 180 && c.b > 180 {
++                    count += 1
++                }
++            }
++        }
++        return count
++    }
++}
++
++let size = 60
++
++@MainActor
++func makeHost<V: View>(_ root: V) -> (NSWindow, NSHostingView<AnyView>) {
++    let hosting = NSHostingView(rootView: AnyView(root.frame(width: CGFloat(size), height: CGFloat(size))))
++    hosting.frame = CGRect(x: 0, y: 0, width: size, height: size)
++    let window = NSWindow(
++        contentRect: CGRect(x: 100, y: 100, width: size, height: size),
++        styleMask: [.borderless],
++        backing: .buffered,
++        defer: false
++    )
++    window.isReleasedWhenClosed = false
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    return (window, hosting)
++}
++
++@MainActor
++func snap(_ hosting: NSHostingView<AnyView>) -> Frame? {
++    hosting.layoutSubtreeIfNeeded()
++    let rep = NSBitmapImageRep(
++        bitmapDataPlanes: nil,
++        pixelsWide: Int32(size),
++        pixelsHigh: Int32(size),
++        bitsPerSample: 8,
++        samplesPerPixel: 4,
++        hasAlpha: true,
++        isPlanar: false,
++        colorSpaceName: "NSDeviceRGBColorSpace",
++        bytesPerRow: Int32(size * 4),
++        bitsPerPixel: 32
++    )
++    guard let rep, let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext, let layer = hosting.layer else {
++        return nil
++    }
++    layer.render(in: ctx)
++    guard let ptr = rep.bitmapData() else { return nil }
++    return Frame(width: size, height: size, pixels: Array(UnsafeBufferPointer(start: ptr, count: size * size * 4)))
++}
++
++final class ScaleModel: ObservableObject { @Published var active = false }
++struct ScaleView: View {
++    @ObservedObject var model: ScaleModel
++    var body: some View {
++        ZStack {
++            Color.black
++            Color.white.frame(width: 24, height: 24)
++                .symbolEffect(.scale.up, isActive: model.active)
++        }
++    }
++}
++
++final class DisappearModel: ObservableObject { @Published var hidden = false }
++struct DisappearView: View {
++    @ObservedObject var model: DisappearModel
++    var body: some View {
++        ZStack {
++            Color.black
++            Color.white.frame(width: 30, height: 30)
++                .symbolEffect(.disappear, isActive: model.hidden)
++        }
++    }
++}
++
++final class PulseModel: ObservableObject { @Published var pulsing = false }
++struct PulseView: View {
++    @ObservedObject var model: PulseModel
++    var body: some View {
++        ZStack {
++            Color.black
++            Color.white.frame(width: 30, height: 30)
++                .symbolEffect(.pulse, options: .speed(2), isActive: model.pulsing)
++        }
++    }
++}
++
++final class BounceModel: ObservableObject { @Published var trigger = 0 }
++struct BounceView: View {
++    @ObservedObject var model: BounceModel
++    var body: some View {
++        ZStack {
++            Color.black
++            Color.white.frame(width: 20, height: 20)
++                .symbolEffect(.bounce.up, options: .speed(2), value: model.trigger)
++        }
++    }
++}
++
++struct RotateView: View {
++    var body: some View {
++        ZStack {
++            Color.black
++            Color.white.frame(width: 40, height: 8)
++                .symbolEffect(.rotate.clockwise, options: .speed(3), isActive: true)
++        }
++    }
++}
++
++@MainActor
++func runAll() {
++    // 1. Indefinite .scale.up with isActive toggle
++    do {
++        let model = ScaleModel()
++        let (window, hosting) = makeHost(ScaleView(model: model))
++        spin(0.35)
++        let neutral = snap(hosting)?.whiteCount ?? -1
++        check((480 ... 660).contains(neutral), "scale: neutral white pixels ~576 (\(neutral))")
++
++        model.active = true
++        spin(0.5)
++        let activeCount = snap(hosting)?.whiteCount ?? -1
++        check(activeCount > neutral + 120, "scale: active grows white pixels (\(neutral) -> \(activeCount))")
++
++        model.active = false
++        spin(0.5)
++        let afterCount = snap(hosting)?.whiteCount ?? -1
++        check(abs(afterCount - neutral) <= 60, "scale: inactive returns near neutral (\(afterCount) vs \(neutral))")
++        window.orderOut(nil)
++    }
++
++    // 2. Indefinite .disappear with isActive toggle
++    do {
++        let model = DisappearModel()
++        let (window, hosting) = makeHost(DisappearView(model: model))
++        spin(0.35)
++        let initialLum = snap(hosting)?.lum(30, 30) ?? -1
++        check(initialLum > 200, "disappear: visible initially (\(initialLum))")
++
++        model.hidden = true
++        spin(0.5)
++        let hiddenLum = snap(hosting)?.lum(30, 30) ?? -1
++        check(hiddenLum < 55, "disappear: hidden when active (\(hiddenLum))")
++
++        model.hidden = false
++        spin(0.5)
++        let shownLum = snap(hosting)?.lum(30, 30) ?? -1
++        check(shownLum > 200, "disappear: visible again when inactive (\(shownLum))")
++        window.orderOut(nil)
++    }
++
++    // 3. Indefinite .pulse with isActive and .speed(2)
++    do {
++        let model = PulseModel()
++        let (window, hosting) = makeHost(PulseView(model: model))
++        spin(0.3)
++        var idleMin = 255
++        for _ in 0 ..< 4 {
++            spin(0.06)
++            if let l = snap(hosting)?.lum(30, 30) { idleMin = min(idleMin, l) }
++        }
++        check(idleMin > 220, "pulse: steady when inactive (min \(idleMin))")
++
++        model.pulsing = true
++        var minLum = 255, maxLum = 0
++        for _ in 0 ..< 23 {
++            spin(0.04)
++            if let l = snap(hosting)?.lum(30, 30) {
++                minLum = min(minLum, l)
++                maxLum = max(maxLum, l)
++            }
++        }
++        check(minLum < 180 && maxLum - minLum > 50, "pulse: modulates brightness (min \(minLum), max \(maxLum))")
++
++        model.pulsing = false
++        spin(0.6)
++        let finalLum = snap(hosting)?.lum(30, 30) ?? -1
++        check(finalLum > 220, "pulse: settles back to visible (\(finalLum))")
++        window.orderOut(nil)
++    }
++
++    // 4. Discrete .bounce.up with value trigger
++    do {
++        let model = BounceModel()
++        let (window, hosting) = makeHost(BounceView(model: model))
++        spin(0.3)
++        let neutral = snap(hosting)?.whiteCount ?? -1
++        var idleMax = neutral
++        for _ in 0 ..< 4 {
++            spin(0.06)
++            if let c = snap(hosting)?.whiteCount { idleMax = max(idleMax, c) }
++        }
++        check(abs(idleMax - neutral) <= 30, "bounce: no initial animation (\(neutral) .. \(idleMax))")
++
++        model.trigger += 1
++        var maxCount = neutral
++        for _ in 0 ..< 24 {
++            spin(0.03)
++            if let c = snap(hosting)?.whiteCount { maxCount = max(maxCount, c) }
++        }
++        check(maxCount > neutral + 60, "bounce: temporarily enlarges on trigger (\(neutral) -> \(maxCount))")
++
++        spin(0.6)
++        let finalCount = snap(hosting)?.whiteCount ?? -1
++        check(abs(finalCount - neutral) <= 40, "bounce: returns near neutral (\(finalCount) vs \(neutral))")
++        window.orderOut(nil)
++    }
++
++    // 5. Indefinite .rotate.clockwise with isActive: true
++    do {
++        let (window, hosting) = makeHost(RotateView())
++        var offAxisMax = 0
++        for _ in 0 ..< 18 {
++            spin(0.04)
++            if let f = snap(hosting) {
++                offAxisMax = max(offAxisMax, f.lum(30, 14), f.lum(30, 46))
++            }
++        }
++        check(offAxisMax > 180, "rotate: bar sweeps through vertical axis (max \(offAxisMax))")
++        window.orderOut(nil)
++    }
++}
++
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in
++    MainActor.assumeIsolated { runAll() }
++    print(failures == 0 ? "PASS: swiftui_gui_symbol_effect_animation" : "FAIL: \(failures) check(s)")
++    exit(failures == 0 ? 0 : 1)
++}
++app.run()
 diff --git a/overlays/tests/webkit_javascript.swift b/overlays/tests/webkit_javascript.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..7ff0603c5154e47bf67dce7ffdabe86b71db32ea

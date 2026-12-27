@@ -3076,23 +3076,27 @@ index 0000000000000000000000000000000000000000..4b591b9021632cefd66260e1b6641a7d
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Image/SymbolEffectModifiers.swift b/Sources/OpenSwiftUI/View/Image/SymbolEffectModifiers.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372efd0f754f
+index 0000000000000000000000000000000000000000..7e9a98c27f87cac1acf8fa03a28e1428eb98063e
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Image/SymbolEffectModifiers.swift
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,477 @@
 +//
 +//  SymbolEffectModifiers.swift
 +//  OpenSwiftUI
 +//
 +
 +#if canImport(Symbols)
++import Dispatch
++import Foundation
++import OpenAttributeGraphShims
 +public import OpenSwiftUICore
-+public import Symbols
++@_spi(OpenSwiftUI) public import Symbols
 +
 +// An application fills in these two types itself: the modifiers below are compiled into it. So the fields and
-+// their order are part of the interface. GUESS: the order of the parameters of the modifiers.
++// their order are part of the interface.
 +//
-+// Nothing here animates a symbol yet: the views are shown as they are without the effect.
++// Whole-view transforms/opacity animate every effect kind. Note: Darling's SF Symbols are single-layer drawings,
++// so `.variableColor`, `.drawOn`, and `.drawOff` apply whole-symbol opacity rather than per-layer/stroke animation.
 +
 +/// Holds a symbol effect that lasts as long as it is active.
 +@available(OpenSwiftUI_v5_0, *)
@@ -3121,7 +3125,8 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +        inputs: _ViewInputs,
 +        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
 +    ) -> _ViewOutputs {
-+        body(_Graph(), inputs)
++        let adapted = Attribute(Adapt(modifier: modifier.value))
++        return IndefiniteSymbolEffectBody._makeView(modifier: _GraphValue(adapted), inputs: inputs, body: body)
 +    }
 +
 +    nonisolated public static func _makeViewList(
@@ -3129,7 +3134,20 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +        inputs: _ViewListInputs,
 +        body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs
 +    ) -> _ViewListOutputs {
-+        body(_Graph(), inputs)
++        let adapted = Attribute(Adapt(modifier: modifier.value))
++        return IndefiniteSymbolEffectBody._makeViewList(modifier: _GraphValue(adapted), inputs: inputs, body: body)
++    }
++
++    private struct Adapt: Rule {
++        @Attribute var modifier: _IndefiniteSymbolEffectModifier
++
++        var value: IndefiniteSymbolEffectBody {
++            IndefiniteSymbolEffectBody(
++                effect: modifier.effect,
++                options: modifier.options,
++                isActive: modifier.isActive
++            )
++        }
 +    }
 +}
 +
@@ -3163,7 +3181,8 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +        inputs: _ViewInputs,
 +        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
 +    ) -> _ViewOutputs {
-+        body(_Graph(), inputs)
++        let adapted = Attribute(Adapt(modifier: modifier.value))
++        return DiscreteSymbolEffectBody<T>._makeView(modifier: _GraphValue(adapted), inputs: inputs, body: body)
 +    }
 +
 +    nonisolated public static func _makeViewList(
@@ -3171,7 +3190,20 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +        inputs: _ViewListInputs,
 +        body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs
 +    ) -> _ViewListOutputs {
-+        body(_Graph(), inputs)
++        let adapted = Attribute(Adapt(modifier: modifier.value))
++        return DiscreteSymbolEffectBody<T>._makeViewList(modifier: _GraphValue(adapted), inputs: inputs, body: body)
++    }
++
++    private struct Adapt: Rule {
++        @Attribute var modifier: _DiscreteSymbolEffectModifier<T>
++
++        var value: DiscreteSymbolEffectBody<T> {
++            DiscreteSymbolEffectBody(
++                effect: modifier.effect,
++                options: modifier.options,
++                value: modifier.value
++            )
++        }
 +    }
 +}
 +
@@ -3194,6 +3226,334 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +        _ effect: T, options: SymbolEffectOptions = .default, value: U
 +    ) -> some View {
 +        modifier(_DiscreteSymbolEffectModifier(effect: effect.configuration, options: options, value: value))
++    }
++}
++
++// MARK: - Transform & Cycle Helpers
++
++private struct SymbolEffectTransform {
++    var scale: CGFloat = 1
++    var angleDegrees: Double = 0
++    var offsetX: CGFloat = 0
++    var offsetY: CGFloat = 0
++    var opacity: Double = 1
++}
++
++private func isSteadyState(_ kind: _SymbolEffectKind) -> Bool {
++    switch kind {
++    case .scale, .disappear, .appear, .drawOff, .drawOn:
++        return true
++    default:
++        return false
++    }
++}
++
++private func steadyTransform(for kind: _SymbolEffectKind, active: Bool) -> SymbolEffectTransform {
++    var t = SymbolEffectTransform()
++    switch kind {
++    case let .scale(up):
++        t.scale = active ? (up ? 1.18 : 0.82) : 1
++    case let .disappear(up):
++        t.opacity = active ? 0 : 1
++        t.scale = active ? (up ? 1.25 : 0.75) : 1
++    case let .appear(up):
++        t.opacity = active ? 1 : 0
++        t.scale = active ? 1 : (up ? 0.75 : 1.25)
++    case .drawOff:
++        t.opacity = active ? 0 : 1
++    case .drawOn:
++        t.opacity = active ? 1 : 0
++    default:
++        break
++    }
++    return t
++}
++
++private func cyclicTransform(for kind: _SymbolEffectKind, phase: Int, rotations: Double) -> SymbolEffectTransform {
++    var t = SymbolEffectTransform()
++    switch kind {
++    case .pulse:
++        t.opacity = phase == 1 ? 0.3 : 1
++    case .variableColor:
++        t.opacity = phase == 1 ? 0.4 : 1
++    case let .breathe(pulse):
++        if phase == 1 {
++            t.scale = 0.86
++            t.opacity = pulse ? 0.65 : 1
++        }
++    case let .bounce(up):
++        if phase == 1 {
++            t.scale = up ? 1.22 : 0.82
++            t.offsetY = up ? -4 : 4
++        } else if phase == 2 {
++            t.scale = up ? 0.96 : 1.04
++            t.offsetY = up ? 1 : -1
++        }
++    case let .wiggle(angleDegrees, isRotational):
++        if phase == 1 || phase == 2 {
++            let sign: Double = phase == 1 ? 1 : -1
++            if isRotational {
++                t.angleDegrees = angleDegrees * sign
++            } else {
++                let rad = angleDegrees * .pi / 180
++                t.offsetX = CGFloat(cos(rad) * 4 * sign)
++                t.offsetY = CGFloat(sin(rad) * 4 * sign)
++            }
++        }
++    case .rotate:
++        t.angleDegrees = rotations
++    default:
++        break
++    }
++    return t
++}
++
++private func runSymbolCycle(
++    kind: _SymbolEffectKind,
++    options: SymbolEffectOptions,
++    remaining: Int?,
++    expected: Int,
++    generation: @escaping () -> Int,
++    setPhase: @escaping (Int) -> Void,
++    advanceRotation: @escaping (Double) -> Void
++) {
++    let speed = max(0.1, options._speed)
++    let repeatDelay = max(0, options._repeatDelay)
++
++    func finishCycle() {
++        guard generation() == expected else { return }
++        let nextRemaining: Int?
++        if let rem = remaining {
++            if rem <= 1 { return }
++            nextRemaining = rem - 1
++        } else {
++            nextRemaining = nil
++        }
++        let restart = {
++            guard generation() == expected else { return }
++            runSymbolCycle(
++                kind: kind,
++                options: options,
++                remaining: nextRemaining,
++                expected: expected,
++                generation: generation,
++                setPhase: setPhase,
++                advanceRotation: advanceRotation
++            )
++        }
++        if repeatDelay > 0 {
++            DispatchQueue.main.asyncAfter(deadline: .now() + repeatDelay, execute: restart)
++        } else {
++            DispatchQueue.main.async(execute: restart)
++        }
++    }
++
++    DispatchQueue.main.async {
++        guard generation() == expected else { return }
++        switch kind {
++        case .pulse, .variableColor:
++            let step = 0.4 / speed
++            withAnimation(.easeInOut(duration: step)) {
++                setPhase(1)
++            } completion: {
++                guard generation() == expected else { return }
++                withAnimation(.easeInOut(duration: step)) {
++                    setPhase(0)
++                } completion: {
++                    finishCycle()
++                }
++            }
++        case .breathe:
++            let step = 0.5 / speed
++            withAnimation(.easeInOut(duration: step)) {
++                setPhase(1)
++            } completion: {
++                guard generation() == expected else { return }
++                withAnimation(.easeInOut(duration: step)) {
++                    setPhase(0)
++                } completion: {
++                    finishCycle()
++                }
++            }
++        case .bounce:
++            withAnimation(.easeOut(duration: 0.18 / speed)) {
++                setPhase(1)
++            } completion: {
++                guard generation() == expected else { return }
++                withAnimation(.easeInOut(duration: 0.16 / speed)) {
++                    setPhase(2)
++                } completion: {
++                    guard generation() == expected else { return }
++                    withAnimation(.easeOut(duration: 0.14 / speed)) {
++                        setPhase(0)
++                    } completion: {
++                        finishCycle()
++                    }
++                }
++            }
++        case .wiggle:
++            withAnimation(.easeInOut(duration: 0.12 / speed)) {
++                setPhase(1)
++            } completion: {
++                guard generation() == expected else { return }
++                withAnimation(.easeInOut(duration: 0.16 / speed)) {
++                    setPhase(2)
++                } completion: {
++                    guard generation() == expected else { return }
++                    withAnimation(.easeInOut(duration: 0.12 / speed)) {
++                        setPhase(0)
++                    } completion: {
++                        finishCycle()
++                    }
++                }
++            }
++        case let .rotate(clockwise):
++            let animation: Animation = options._isContinuous
++                ? .linear(duration: 0.7 / speed)
++                : .easeInOut(duration: 0.7 / speed)
++            withAnimation(animation) {
++                advanceRotation(clockwise ? 360 : -360)
++            } completion: {
++                finishCycle()
++            }
++        default:
++            break
++        }
++    }
++}
++
++// MARK: - Stateful Modifier Bodies
++
++@available(OpenSwiftUI_v5_0, *)
++private struct IndefiniteSymbolEffectBody: ViewModifier {
++    var effect: SymbolEffectConfiguration
++    var options: SymbolEffectOptions
++    var isActive: Bool
++
++    @State private var phase = 0
++    @State private var rotations = 0.0
++    @State private var generation = 0
++    @State private var steadyActive: Bool? = nil
++
++    func body(content: Content) -> some View {
++        let kind = effect._kind
++        let t = isSteadyState(kind)
++            ? steadyTransform(for: kind, active: steadyActive ?? isActive)
++            : cyclicTransform(for: kind, phase: phase, rotations: rotations)
++        content
++            .scaleEffect(t.scale)
++            .rotationEffect(.degrees(t.angleDegrees))
++            .offset(x: t.offsetX, y: t.offsetY)
++            .opacity(t.opacity)
++            .onAppear {
++                if isSteadyState(kind) {
++                    steadyActive = isActive
++                } else if isActive {
++                    startCycles(kind: kind)
++                }
++            }
++            .onChange(of: isActive) { active in
++                handleActiveChange(kind: kind, active: active)
++            }
++            .onChange(of: effect) { _ in
++                restartIfActive()
++            }
++            .onChange(of: options) { _ in
++                restartIfActive()
++            }
++            .onDisappear {
++                generation &+= 1
++            }
++    }
++
++    private func handleActiveChange(kind: _SymbolEffectKind, active: Bool) {
++        let speed = max(0.1, options._speed)
++        if isSteadyState(kind) {
++            withAnimation(.easeInOut(duration: 0.25 / speed)) {
++                steadyActive = active
++            }
++            return
++        }
++        generation &+= 1
++        if active {
++            startCycles(kind: kind)
++        } else {
++            withAnimation(.easeInOut(duration: 0.2 / speed)) {
++                phase = 0
++            }
++        }
++    }
++
++    private func restartIfActive() {
++        let kind = effect._kind
++        if isSteadyState(kind) {
++            steadyActive = isActive
++            return
++        }
++        generation &+= 1
++        if isActive {
++            startCycles(kind: kind)
++        } else {
++            phase = 0
++        }
++    }
++
++    private func startCycles(kind: _SymbolEffectKind) {
++        generation &+= 1
++        let expected = generation
++        let genState = _generation
++        runSymbolCycle(
++            kind: kind,
++            options: options,
++            remaining: options._repeatCount,
++            expected: expected,
++            generation: { genState.wrappedValue },
++            setPhase: { phase = $0 },
++            advanceRotation: { rotations += $0 }
++        )
++    }
++}
++
++@available(OpenSwiftUI_v5_0, *)
++private struct DiscreteSymbolEffectBody<T: Equatable>: ViewModifier {
++    var effect: SymbolEffectConfiguration
++    var options: SymbolEffectOptions
++    var value: T
++
++    @State private var phase = 0
++    @State private var rotations = 0.0
++    @State private var generation = 0
++
++    func body(content: Content) -> some View {
++        let kind = effect._kind
++        let t = cyclicTransform(for: kind, phase: phase, rotations: rotations)
++        content
++            .scaleEffect(t.scale)
++            .rotationEffect(.degrees(t.angleDegrees))
++            .offset(x: t.offsetX, y: t.offsetY)
++            .opacity(t.opacity)
++            .onChange(of: value) { _ in
++                trigger()
++            }
++            .onDisappear {
++                generation &+= 1
++            }
++    }
++
++    private func trigger() {
++        generation &+= 1
++        let expected = generation
++        let genState = _generation
++        let remaining = options._hasExplicitRepetition ? options._repeatCount : 1
++        runSymbolCycle(
++            kind: effect._kind,
++            options: options,
++            remaining: remaining,
++            expected: expected,
++            generation: { genState.wrappedValue },
++            setPhase: { phase = $0 },
++            advanceRotation: { rotations += $0 }
++        )
 +    }
 +}
 +#endif
@@ -4362,11 +4722,14 @@ index 0bdf012358687e6debc182d1ffb4e17392bb4ca7..4edfd04337e07460109edd4306a84dca
      public mutating func removeLast(_ k: Int = 1) {
          precondition(k <= entries.count, "attempting to remove \(k) items from path with \(entries.count) items")
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift
-index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..67bba8c5fc9ea421909947d6f0f98ade3bfbab41 100644
+index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..6909c47101c1ec209f6d1033de276075faeb33eb 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift
-@@ -3,14 +3,15 @@
+@@ -1,16 +1,19 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ 
  #if os(macOS)
++import Foundation
  public import OpenSwiftUICore
  
 -/// A view that presents a sidebar column beside a detail column.
@@ -4381,10 +4744,11 @@ index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..67bba8c5fc9ea421909947d6f0f98ade
 +    private var content: Content?
      private var detail: Detail
 +    @State private var container = NavigationColumnsContainer()
++    @Environment(\.navigationSplitViewStyle) private var splitViewStyle
  
      /// A sidebar and a detail column.
      public init(
-@@ -32,15 +33,59 @@ nonisolated public struct NavigationSplitView<Sidebar, Content, Detail>: View wh
+@@ -32,15 +35,146 @@ nonisolated public struct NavigationSplitView<Sidebar, Content, Detail>: View wh
          self.detail = detail()
      }
  
@@ -4425,31 +4789,207 @@ index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..67bba8c5fc9ea421909947d6f0f98ade
 +        let isBound = columnVisibility != nil
 +        container.count = content == nil ? 2 : 3
 +        let sidebar = NavigationColumn(container, 0, content: sidebar)
-+        return Group { if let content {
-+            AppKitNavigationSplitView(
-+                sidebar: sidebar,
-+                detail: AppKitNavigationSplitView(
-+                    sidebar: NavigationColumn(container, 1, content: content),
-+                    detail: NavigationColumn(container, 2, content: detail),
++        return Group {
++            if let style = splitViewStyle, style is ProminentDetailNavigationSplitViewStyle {
++                ProminentDetailNavigationSplitView(
++                    sidebar: sidebar,
++                    content: content.map { NavigationColumn(container, 1, content: $0) },
++                    detail: NavigationColumn(container, content == nil ? 1 : 2, content: detail),
++                    visibility: visibility
++                )
++            } else if let style = splitViewStyle, !(style is BalancedNavigationSplitViewStyle) {
++                style.erasedBody(configuration: NavigationSplitViewStyleConfiguration())
++            } else if let content {
++                AppKitNavigationSplitView(
++                    sidebar: sidebar,
++                    detail: AppKitNavigationSplitView(
++                        sidebar: NavigationColumn(container, 1, content: content),
++                        detail: NavigationColumn(container, 2, content: detail),
++                        visibility: visibility,
++                        isVisibilityBound: isBound,
++                        column: .content
++                    ),
 +                    visibility: visibility,
 +                    isVisibilityBound: isBound,
-+                    column: .content
-+                ),
-+                visibility: visibility,
-+                isVisibilityBound: isBound,
-+                column: .sidebarBesideContent
-+            )
-+        } else {
-+            AppKitNavigationSplitView(
-+                sidebar: sidebar,
-+                detail: NavigationColumn(container, 1, content: detail),
-+                visibility: visibility,
-+                isVisibilityBound: isBound
-+            )
-+        } }
++                    column: .sidebarBesideContent
++                )
++            } else {
++                AppKitNavigationSplitView(
++                    sidebar: sidebar,
++                    detail: NavigationColumn(container, 1, content: detail),
++                    visibility: visibility,
++                    isVisibilityBound: isBound
++                )
++            }
++        }
++    }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++private nonisolated struct ProminentDetailNavigationSplitView<Sidebar: View, Content: View, Detail: View>: View {
++    var sidebar: Sidebar
++    var content: Content?
++    var detail: Detail
++    @Binding var visibility: NavigationSplitViewVisibility
++    @State private var sidebarWidth: SplitColumnWidth?
++    @State private var contentWidth: SplitColumnWidth?
++
++    private static var defaultSidebarWidth: SplitColumnWidth {
++        SplitColumnWidth(min: 140, ideal: 200, max: nil)
++    }
++
++    private static var defaultContentWidth: SplitColumnWidth {
++        SplitColumnWidth(min: 180, ideal: 240, max: nil)
++    }
++
++    private static func resolvedWidth(
++        _ spec: SplitColumnWidth?,
++        defaultWidth: SplitColumnWidth,
++        available: CGFloat
++    ) -> CGFloat {
++        let width = spec ?? defaultWidth
++        let minWidth = width.min ?? min(defaultWidth.min ?? 0, width.ideal)
++        var target = width.ideal
++        if let maxWidth = width.max, maxWidth.isFinite {
++            target = min(target, maxWidth)
++        }
++        target = max(target, minWidth)
++        return min(max(0, target), max(0, available))
++    }
++
++    @MainActor
++    @preconcurrency
++    var body: some View {
++        GeometryReader { proxy in
++            let showSidebar = content == nil ? visibility != .detailOnly : visibility == .all
++            let showContent = content != nil && visibility != .detailOnly
++            let sw = showSidebar
++                ? Self.resolvedWidth(sidebarWidth, defaultWidth: Self.defaultSidebarWidth, available: proxy.size.width)
++                : 0
++            let cw = showContent
++                ? Self.resolvedWidth(contentWidth, defaultWidth: Self.defaultContentWidth, available: max(0, proxy.size.width - sw))
++                : 0
++            ZStack(alignment: .leading) {
++                detail
++                    .frame(width: proxy.size.width, height: proxy.size.height)
++                if showSidebar || showContent {
++                    HStack(spacing: 0) {
++                        if showSidebar {
++                            sidebar
++                                .onPreferenceChange(SplitColumnWidthKey.self) { sidebarWidth = $0 }
++                                .frame(width: sw, height: proxy.size.height)
++                                .background(.background)
++                            Color.primary.opacity(0.15)
++                                .frame(width: 1, height: proxy.size.height)
++                        }
++                        if showContent, let content {
++                            content
++                                .onPreferenceChange(SplitColumnWidthKey.self) { contentWidth = $0 }
++                                .frame(width: cw, height: proxy.size.height)
++                                .background(.background)
++                            Color.primary.opacity(0.15)
++                                .frame(width: 1, height: proxy.size.height)
++                        }
++                    }
++                    .zIndex(1)
++                }
++            }
++            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
++        }
++        .frame(minWidth: 0, idealWidth: 900, maxWidth: .infinity, minHeight: 0, idealHeight: 450, maxHeight: .infinity)
++        .preference(key: SplitColumnWidthKey.self, value: nil)
      }
  }
  
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationSplitViewStyle.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationSplitViewStyle.swift
+index 0add5e9a6fef8ef366023782d8aef16ddf3adb1d..5338133f35b35afa9629e8839d57d8d590aef26d 100644
+--- a/Sources/OpenSwiftUI/View/Navigation/NavigationSplitViewStyle.swift
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationSplitViewStyle.swift
+@@ -2,8 +2,10 @@
+ 
+ public import OpenSwiftUICore
+ 
+-// The styles are accepted and have no effect: the split view does not call
+-// makeBody, so every style looks the same.
++// Stores the selected style in the environment for NavigationSplitView:
++// .balanced sizes the detail column beside visible leading columns,
++// .prominentDetail keeps the detail column at full width and overlays leading columns,
++// and custom styles invoke makeBody(configuration:).
+ 
+ /// A type that names a look for navigation split views.
+ ///
+@@ -15,7 +17,7 @@ public protocol NavigationSplitViewStyle {
+     /// The type of view that `makeBody` returns.
+     associatedtype Body: View
+ 
+-    /// Builds a split view in this style. Not called by this implementation.
++    /// Builds a split view in this style.
+     @ViewBuilder
+     @MainActor
+     @preconcurrency
+@@ -25,7 +27,7 @@ public protocol NavigationSplitViewStyle {
+     typealias Configuration = NavigationSplitViewStyleConfiguration
+ }
+ 
+-/// What `makeBody` is given. It has no contents here.
++/// What `makeBody` is given.
+ ///
+ /// See https://developer.apple.com/documentation/swiftui/navigationsplitviewstyleconfiguration
+ @available(OpenSwiftUI_v4_0, *)
+@@ -34,7 +36,7 @@ public struct NavigationSplitViewStyleConfiguration {}
+ @available(*, unavailable)
+ extension NavigationSplitViewStyleConfiguration: Sendable {}
+ 
+-/// The balanced style. It has no effect here.
++/// The balanced style: reduces the detail column's width to make room for visible leading columns.
+ ///
+ /// See https://developer.apple.com/documentation/swiftui/balancednavigationsplitviewstyle
+ @available(OpenSwiftUI_v4_0, *)
+@@ -55,7 +57,7 @@ public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle {
+ @available(*, unavailable)
+ extension BalancedNavigationSplitViewStyle: Sendable {}
+ 
+-/// The prominent detail style. It has no effect here.
++/// The prominent detail style: keeps the detail column at full size while overlaying leading columns.
+ ///
+ /// See https://developer.apple.com/documentation/swiftui/prominentdetailnavigationsplitviewstyle
+ @available(OpenSwiftUI_v4_0, *)
+@@ -96,12 +98,33 @@ extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitV
+     }
+ }
+ 
++@available(OpenSwiftUI_v4_0, *)
++extension NavigationSplitViewStyle {
++    @MainActor
++    func erasedBody(configuration: NavigationSplitViewStyleConfiguration) -> AnyView {
++        AnyView(makeBody(configuration: configuration))
++    }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++private struct NavigationSplitViewStyleKey: EnvironmentKey {
++    static var defaultValue: (any NavigationSplitViewStyle)? { nil }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++extension EnvironmentValues {
++    var navigationSplitViewStyle: (any NavigationSplitViewStyle)? {
++        get { self[NavigationSplitViewStyleKey.self] }
++        set { self[NavigationSplitViewStyleKey.self] = newValue }
++    }
++}
++
+ @available(OpenSwiftUI_v4_0, *)
+ extension View {
+-    /// Accepts a style for split views below this view. The style is ignored.
++    /// Sets the style for navigation split views within this view.
+     ///
+     /// See https://developer.apple.com/documentation/swiftui/view/navigationsplitviewstyle(_:)
+     nonisolated public func navigationSplitViewStyle<S>(_ style: S) -> some View where S: NavigationSplitViewStyle {
+-        self
++        environment(\.navigationSplitViewStyle, style)
+     }
+ }
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..4c6114dc3583c55115c1aa1aa8a6251db685b900
@@ -5524,10 +6064,10 @@ index cd6b0e5e4705d1aa25da6d0844bced5ef5ca8c8e..a37f77cc1fd64f458c5947a015ffc0ee
  @usableFromInline
 diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf54c0fc2b
+index 0000000000000000000000000000000000000000..7cc98bd5d680b7e943552ca1eaa0299ee99890d6
 --- /dev/null
 +++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,129 @@
 +//
 +//  GraphicsContext+Image.swift
 +//  OpenSwiftUICore
@@ -5554,6 +6094,11 @@ index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf
 +        let resolved = image.resolve(in: ImageResolutionContext(environment: storage.environment)).image
 +        guard let cgImage = resolved.render(at: rect.size) else { return }
 +        withCGContext { context in
++            #if OPENSWIFTUI_DARLING
++            CGContextSetShouldAntialias(context, style.isAntialiased)
++            #else
++            context.setShouldAntialias(style.isAntialiased)
++            #endif
 +            // Images have their origin at the bottom left, and this context at the top left.
 +            context.translateBy(x: rect.minX, y: rect.maxY)
 +            context.scaleBy(x: 1, y: -1)
@@ -5588,15 +6133,16 @@ index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf
 +        size: CGSize, label: Text? = nil, opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear,
 +        renderer: @escaping (inout GraphicsContext) -> Void
 +    ) {
-+        self.init(RendererImageProvider(size: size, label: label, opaque: opaque, renderer: renderer))
++        self.init(RendererImageProvider(size: size, label: label, opaque: opaque, colorMode: colorMode, renderer: renderer))
 +    }
 +}
 +
-+/// GUESS: the color mode is not applied, and the closure runs each time the image is resolved.
++/// The closure runs each time the image is resolved.
 +private struct RendererImageProvider: ImageProvider {
 +    var size: CGSize
 +    var label: Text?
 +    var opaque: Bool
++    var colorMode: ColorRenderingMode
 +    var renderer: (inout GraphicsContext) -> Void
 +
 +    static func == (lhs: Self, rhs: Self) -> Bool { false }
@@ -5625,12 +6171,21 @@ index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf
 +    func resolveNamedImage(in context: ImageResolutionContext) -> Image.NamedResolved? { nil }
 +
 +    private func makeBitmap(width: Int, height: Int) -> CGContext? {
-+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-+        let format = (opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue
++        let name: CFString
++        switch colorMode {
++        case .nonLinear: name = CGColorSpace.sRGB
++        case .linear: name = CGColorSpace.linearSRGB
++        case .extendedLinear: name = CGColorSpace.extendedLinearSRGB
++        }
++        guard let space = CGColorSpace(name: name) else { return nil }
++        let extended = colorMode == .extendedLinear
++        let bits = extended ? 16 : 8
++        let alpha = opaque ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast
++        let format = alpha.rawValue | (extended ? CGBitmapInfo.floatComponents.rawValue : 0)
 +        #if OPENSWIFTUI_DARLING
-+        return CGBitmapContextCreate(nil, width, height, 8, 0, space, CGBitmapInfo(rawValue: format))?.takeRetainedValue()
++        return CGBitmapContextCreate(nil, width, height, bits, 0, space, CGBitmapInfo(rawValue: format))?.takeRetainedValue()
 +        #else
-+        return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
++        return CGContext(data: nil, width: width, height: height, bitsPerComponent: bits, bytesPerRow: 0, space: space,
 +                         bitmapInfo: format)
 +        #endif
 +    }
@@ -5828,10 +6383,10 @@ index 0000000000000000000000000000000000000000..92621bba837b96c8d98d29a9c1e2d9a1
 +}
 diff --git a/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift b/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..f2d0f820a6ccb69e38a3c6f1396e36e4052e3137
+index 0000000000000000000000000000000000000000..dd416cf7fff6c5752bb4c47e2a1beca4ddd1beb7
 --- /dev/null
 +++ b/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,98 @@
 +// ConcentricRectangle and Edge.Corner.Style of macOS 26.
 +
 +public import Foundation
@@ -5880,11 +6435,10 @@ index 0000000000000000000000000000000000000000..f2d0f820a6ccb69e38a3c6f1396e36e4
 +}
 +
 +/// A rectangle whose corners follow those of its container.
-+///
-+/// The container is not looked at yet: a concentric corner has its smallest radius.
 +@available(OpenSwiftUI_v7_0, *)
 +public struct ConcentricRectangle: Shape {
 +    package var topLeading, topTrailing, bottomLeading, bottomTrailing: Edge.Corner.Style
++    package var isUniform: Bool
 +
 +    nonisolated public init() {
 +        self.init(corners: .concentric)
@@ -5896,18 +6450,283 @@ index 0000000000000000000000000000000000000000..f2d0f820a6ccb69e38a3c6f1396e36e4
 +        topTrailing = corners
 +        bottomLeading = corners
 +        bottomTrailing = corners
++        self.isUniform = isUniform
 +    }
 +
 +    nonisolated public func path(in rect: CGRect) -> Path {
 +        let largest = max(0, min(rect.width, rect.height) / 2)
++        let container = GeometryProxy.current.flatMap {
++            $0.environment.containerConcentricRadii(in: rect, proxy: $0)
++        } ?? RectangleCornerRadii()
++
++        func resolve(_ style: Edge.Corner.Style, containerRadius: CGFloat) -> CGFloat {
++            let raw = style.isConcentric ? max(style.radius, containerRadius) : max(0, style.radius)
++            return min(max(0, raw), largest)
++        }
++
++        var tl = resolve(topLeading, containerRadius: container.topLeading)
++        var tr = resolve(topTrailing, containerRadius: container.topTrailing)
++        var bl = resolve(bottomLeading, containerRadius: container.bottomLeading)
++        var br = resolve(bottomTrailing, containerRadius: container.bottomTrailing)
++
++        if isUniform {
++            let uniform = max(tl, tr, bl, br)
++            tl = uniform
++            tr = uniform
++            bl = uniform
++            br = uniform
++        }
++
 +        return UnevenRoundedRectangle(
-+            topLeadingRadius: min(topLeading.radius, largest),
-+            bottomLeadingRadius: min(bottomLeading.radius, largest),
-+            bottomTrailingRadius: min(bottomTrailing.radius, largest),
-+            topTrailingRadius: min(topTrailing.radius, largest)
++            topLeadingRadius: tl,
++            bottomLeadingRadius: bl,
++            bottomTrailingRadius: br,
++            topTrailingRadius: tr
 +        ).path(in: rect)
 +    }
 +}
+diff --git a/Sources/OpenSwiftUICore/Shape/ContainerShape.swift b/Sources/OpenSwiftUICore/Shape/ContainerShape.swift
+index f2ea56aa8a3ed57aaf26b08ec33e99c0cd630157..d0bdcec320e2c9efab0cdff1f8d731b84b40b04e 100644
+--- a/Sources/OpenSwiftUICore/Shape/ContainerShape.swift
++++ b/Sources/OpenSwiftUICore/Shape/ContainerShape.swift
+@@ -165,10 +165,37 @@ public protocol RoundedRectangularShape: InsettableShape {
+ }
+ 
+ /// The corners of a ``RoundedRectangularShape``.
+-///
+-/// Only the type the protocol names: it holds no radii yet, so every value means square corners.
+ @available(OpenSwiftUI_v7_0, *)
+-public struct RoundedRectangularShapeCorners: Sendable, Hashable {}
++public struct RoundedRectangularShapeCorners: Sendable, Hashable {
++    package var topLeading: CGFloat
++    package var bottomLeading: CGFloat
++    package var bottomTrailing: CGFloat
++    package var topTrailing: CGFloat
++
++    package var radii: RectangleCornerRadii {
++        get {
++            RectangleCornerRadii(
++                topLeading: topLeading,
++                bottomLeading: bottomLeading,
++                bottomTrailing: bottomTrailing,
++                topTrailing: topTrailing
++            )
++        }
++        set {
++            topLeading = newValue.topLeading
++            bottomLeading = newValue.bottomLeading
++            bottomTrailing = newValue.bottomTrailing
++            topTrailing = newValue.topTrailing
++        }
++    }
++
++    package init(radii: RectangleCornerRadii = .init()) {
++        topLeading = radii.topLeading
++        bottomLeading = radii.bottomLeading
++        bottomTrailing = radii.bottomTrailing
++        topTrailing = radii.topTrailing
++    }
++}
+ 
+ @available(OpenSwiftUI_v7_0, *)
+ extension Rectangle: RoundedRectangularShape {
+@@ -224,6 +251,13 @@ private protocol AnyContainerShapeType {
+         context: ContainerShapeContext
+     ) -> Path
+ 
++    static func concentricRadii(
++        in rect: CGRect,
++        proxy: GeometryProxy,
++        shape: AnyWeakAttribute,
++        context: ContainerShapeContext
++    ) -> RectangleCornerRadii?
++
+     #if OPENSWIFTUI_SUPPORT_2026_API
+     static func corners(
+         in rect: CGRect,
+@@ -354,6 +388,143 @@ private struct ContainerShapeType<Shape>: AnyContainerShapeType where Shape: Ins
+         }
+         return result!
+     }
++
++    static func concentricRadii(
++        in rect: CGRect,
++        proxy: GeometryProxy,
++        shape: AnyWeakAttribute,
++        context: ContainerShapeContext
++    ) -> RectangleCornerRadii? {
++        var result: RectangleCornerRadii?
++        proxy.context.update {
++            guard let size = context.size?.value,
++                  let shapeValue = shape.unsafeCast(to: Shape.self).value
++            else {
++                return
++            }
++            let bounds = CGRect(origin: .zero, size: size)
++            guard let (containerBounds, outer) = extractContainerRadii(from: shapeValue, in: bounds),
++                  !containerBounds.isNull, !containerBounds.isEmpty
++            else {
++                return
++            }
++            let convertedRect = context.convert(rect, to: proxy)
++            let leftInset = max(0, convertedRect.minX - containerBounds.minX)
++            let rightInset = max(0, containerBounds.maxX - convertedRect.maxX)
++            let topInset = max(0, convertedRect.minY - containerBounds.minY)
++            let bottomInset = max(0, containerBounds.maxY - convertedRect.maxY)
++            let isRTL = proxy.environment.layoutDirection == .rightToLeft
++            let leadingInset = isRTL ? rightInset : leftInset
++            let trailingInset = isRTL ? leftInset : rightInset
++            result = RectangleCornerRadii(
++                topLeading: max(0, outer.topLeading - max(leadingInset, topInset)),
++                bottomLeading: max(0, outer.bottomLeading - max(leadingInset, bottomInset)),
++                bottomTrailing: max(0, outer.bottomTrailing - max(trailingInset, bottomInset)),
++                topTrailing: max(0, outer.topTrailing - max(trailingInset, topInset))
++            )
++        }
++        return result
++    }
++}
++
++private func fitCornerRadii(_ radii: RectangleCornerRadii, to size: CGSize) -> RectangleCornerRadii {
++    func fit(_ a: CGFloat, _ b: CGFloat, _ side: CGFloat) -> (CGFloat, CGFloat) {
++        guard a + b > side else { return (a, b) }
++        if a <= side / 2 { return (a, side - a) }
++        if b <= side / 2 { return (side - b, b) }
++        return (side / 2, side / 2)
++    }
++    var tl = max(0, radii.topLeading)
++    var tr = max(0, radii.topTrailing)
++    var br = max(0, radii.bottomTrailing)
++    var bl = max(0, radii.bottomLeading)
++    (tl, tr) = fit(tl, tr, size.width)
++    (tr, br) = fit(tr, br, size.height)
++    (bl, br) = fit(bl, br, size.width)
++    (tl, bl) = fit(tl, bl, size.height)
++    return RectangleCornerRadii(topLeading: tl, bottomLeading: bl, bottomTrailing: br, topTrailing: tr)
++}
++
++private func extractContainerRadii<S: InsettableShape>(from shape: S, in bounds: CGRect) -> (CGRect, RectangleCornerRadii)? {
++    if shape is Rectangle {
++        return (bounds, RectangleCornerRadii())
++    }
++    if let inset = shape as? Rectangle._Inset {
++        let inner = bounds.insetBy(dx: inset.amount, dy: inset.amount)
++        guard !inner.isNull, !inner.isEmpty else { return nil }
++        return (inner, RectangleCornerRadii())
++    }
++    if let rounded = shape as? RoundedRectangle {
++        let limit = max(0, min(bounds.width, bounds.height) / 2)
++        let r = min(max(0, min(rounded.cornerSize.width, rounded.cornerSize.height)), limit)
++        return (bounds, RectangleCornerRadii(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
++    }
++    if let inset = shape as? RoundedRectangle._Inset {
++        let inner = bounds.insetBy(dx: inset.amount, dy: inset.amount)
++        guard !inner.isNull, !inner.isEmpty else { return nil }
++        let limit = max(0, min(inner.width, inner.height) / 2)
++        let w = max(0, inset.base.cornerSize.width - inset.amount)
++        let h = max(0, inset.base.cornerSize.height - inset.amount)
++        let r = min(min(w, h), limit)
++        return (inner, RectangleCornerRadii(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
++    }
++    if let uneven = shape as? UnevenRoundedRectangle {
++        return (bounds, fitCornerRadii(uneven.cornerRadii, to: bounds.size))
++    }
++    if let inset = shape as? UnevenRoundedRectangle._Inset {
++        let inner = bounds.insetBy(dx: inset.amount, dy: inset.amount)
++        guard !inner.isNull, !inner.isEmpty else { return nil }
++        let base = inset.base.cornerRadii
++        let shrunk = RectangleCornerRadii(
++            topLeading: max(0, base.topLeading - inset.amount),
++            bottomLeading: max(0, base.bottomLeading - inset.amount),
++            bottomTrailing: max(0, base.bottomTrailing - inset.amount),
++            topTrailing: max(0, base.topTrailing - inset.amount)
++        )
++        return (inner, fitCornerRadii(shrunk, to: inner.size))
++    }
++    if shape is Capsule {
++        let r = max(0, min(bounds.width, bounds.height) / 2)
++        return (bounds, RectangleCornerRadii(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
++    }
++    if let inset = shape as? Capsule._Inset {
++        let (amount, _) = Capsule._Inset._extractInset(inset.amount)
++        let inner = bounds.insetBy(dx: amount, dy: amount)
++        guard !inner.isNull, !inner.isEmpty else { return nil }
++        let r = max(0, min(inner.width, inner.height) / 2)
++        return (inner, RectangleCornerRadii(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
++    }
++    if shape is Circle {
++        guard !bounds.isNull, !bounds.isInfinite, !bounds.isEmpty else { return nil }
++        let side = min(bounds.width, bounds.height)
++        let square = CGRect(
++            x: bounds.midX - side / 2,
++            y: bounds.midY - side / 2,
++            width: side,
++            height: side
++        )
++        let r = side / 2
++        return (square, RectangleCornerRadii(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
++    }
++    if let inset = shape as? Circle._Inset {
++        let inner = bounds.insetBy(dx: inset.amount, dy: inset.amount)
++        guard !inner.isNull, !inner.isInfinite, !inner.isEmpty else { return nil }
++        let side = min(inner.width, inner.height)
++        let square = CGRect(
++            x: inner.midX - side / 2,
++            y: inner.midY - side / 2,
++            width: side,
++            height: side
++        )
++        let r = side / 2
++        return (square, RectangleCornerRadii(topLeading: r, bottomLeading: r, bottomTrailing: r, topTrailing: r))
++    }
++    if let rounded = shape as? any RoundedRectangularShape,
++       let corners = rounded.corners(in: bounds.size)
++    {
++        return (bounds, fitCornerRadii(corners.radii, to: bounds.size))
++    }
++    return nil
+ }
+ 
+ private struct DefaultContainerShapeType: AnyContainerShapeType {
+@@ -365,6 +536,15 @@ private struct DefaultContainerShapeType: AnyContainerShapeType {
+     ) -> Path {
+         Path(rect)
+     }
++
++    static func concentricRadii(
++        in rect: CGRect,
++        proxy: GeometryProxy,
++        shape: AnyWeakAttribute,
++        context: ContainerShapeContext
++    ) -> RectangleCornerRadii? {
++        nil
++    }
+ }
+ 
+ private struct ContainerShapeTransform: Rule, AsyncAttribute {
+@@ -389,6 +569,11 @@ private struct ContainerShapeData {
+     func path(in rect: CGRect, proxy: GeometryProxy) -> Path {
+         type.path(in: rect, proxy: proxy, shape: shape, context: context)
+     }
++
++    @inline(__always)
++    func concentricRadii(in rect: CGRect, proxy: GeometryProxy) -> RectangleCornerRadii? {
++        type.concentricRadii(in: rect, proxy: proxy, shape: shape, context: context)
++    }
+ }
+ 
+ private struct ContainerShapeKey: EnvironmentKey {
+@@ -401,6 +586,10 @@ extension EnvironmentValues {
+         get { self[ContainerShapeKey.self] }
+         set { self[ContainerShapeKey.self] = newValue }
+     }
++
++    package func containerConcentricRadii(in rect: CGRect, proxy: GeometryProxy) -> RectangleCornerRadii? {
++        containerShape.concentricRadii(in: rect, proxy: proxy)
++    }
+ }
+ 
+ private struct ContainerShapeContext {
 diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
 index 1751b00ea6585c5b50831851d2aa8a31796eb01d..b78dde6872fab99da3a889fbe743658078f93d47 100644
 --- a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift

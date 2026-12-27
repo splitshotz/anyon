@@ -1,3 +1,15 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 64de360e771f656b7aef09f48bfeca5cf53404a4..c0ed95dcf72c2f90b95a19911a0001328156f45d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -111,6 +111,7 @@ add_darling_library(libnetwork
+ 	src/nw/ws_request.m
+ 	src/nw/ws_response.m
+ 	src/nw/ws.m
++	src/nw/darling_ws.m
+ 
+ 	submodules/network_cmds/mptcp_client/conn_lib.c
+ )
 diff --git a/include/nw/base.h b/include/nw/base.h
 index 54c08807d75f66835e3f70f742dabdc969647d5f..96c95745f6c73ed53b13ef85882c6f6e4edd65e0 100644
 --- a/include/nw/base.h
@@ -13,7 +25,7 @@ index 54c08807d75f66835e3f70f742dabdc969647d5f..96c95745f6c73ed53b13ef85882c6f6e
  #define NW_NOESCAPE __attribute__((__noescape__))
  
 diff --git a/include/nw/endpoint.h b/include/nw/endpoint.h
-index a6c27a61beac7559f2021f7bd91fb9761138e6e8..c17cb7bd4dacab395574b57f1308aabffd41f227 100644
+index a6c27a61beac7559f2021f7bd91fb9761138e6e8..05f221651499fb7d5887b3b108542e0a0c2927ec 100644
 --- a/include/nw/endpoint.h
 +++ b/include/nw/endpoint.h
 @@ -25,6 +25,9 @@
@@ -26,13 +38,74 @@ index a6c27a61beac7559f2021f7bd91fb9761138e6e8..c17cb7bd4dacab395574b57f1308aabf
  
  _NW_OPAQUE(nw_endpoint);
  
-@@ -132,4 +135,6 @@ NW_RETURNS_RETAINED nw_endpoint_t NW_NON_NULL nw_endpoint_create_host(const char
+@@ -33,6 +36,7 @@ typedef _NW_ENUM(int, nw_endpoint_type_t) {
+ 	nw_endpoint_type_address = 1,
+ 	nw_endpoint_type_host = 2,
+ 	nw_endpoint_type_bonjour_service = 3,
++	nw_endpoint_type_url = 4,
+ };
+ 
+ char * NW_NON_NULL nw_endpoint_copy_address_string(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2018;
+@@ -72,10 +76,10 @@ void* nw_endpoint_create_host_with_numeric_port(void);
+ void* nw_endpoint_create_srv(void);
+ #endif // DARLING
+ NW_RETURNS_RETAINED nw_endpoint_t NW_NULLABLE nw_endpoint_create_unix(const char * NW_NON_NULL path) NW_AVAILABLE_2018;
++NW_RETURNS_RETAINED nw_endpoint_t NW_NULLABLE nw_endpoint_create_url(const char * NW_NON_NULL url) NW_AVAILABLE_2019;
+ // generated stubs, for building Darling only: SDK consumers declare the
+ // libnetwork functions they use themselves
+ #ifdef DARLING
+-void* nw_endpoint_create_url(void);
+ void* nw_endpoint_create_with_peer_name(void);
+ void* nw_endpoint_create_with_sock_name(void);
+ #endif // DARLING
+@@ -105,13 +109,13 @@ void* nw_endpoint_get_sanitized_url(void);
+ void* nw_endpoint_get_srv_name(void);
+ #endif // DARLING
+ nw_endpoint_type_t nw_endpoint_get_type(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2018;
++const char * NW_NULLABLE nw_endpoint_get_url(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2019;
++const char * NW_NULLABLE nw_endpoint_get_url_path(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2019;
++const char * NW_NULLABLE nw_endpoint_get_url_scheme(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2019;
+ // generated stubs, for building Darling only: SDK consumers declare the
+ // libnetwork functions they use themselves
+ #ifdef DARLING
+-void* nw_endpoint_get_url(void);
+ void* nw_endpoint_get_url_hash(void);
+-void* nw_endpoint_get_url_path(void);
+-void* nw_endpoint_get_url_scheme(void);
+ void* nw_endpoint_get_weight(void);
+ void* nw_endpoint_is_broadcast(void);
+ void* nw_endpoint_is_custom_type(void);
+@@ -132,4 +136,6 @@ NW_RETURNS_RETAINED nw_endpoint_t NW_NON_NULL nw_endpoint_create_host(const char
  const char * NW_NON_NULL nw_endpoint_get_hostname(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2018;
  uint16_t nw_endpoint_get_port(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2018;
  
 +__END_DECLS
 +
  #endif // _NW_ENDPOINT_H_
+diff --git a/include/nw/internal/connection.h b/include/nw/internal/connection.h
+index a0d336b474ed8f7f379a60244381fb36988c6259..802f9df9217cfb25c62833c6ad89759dc4996e12 100644
+--- a/include/nw/internal/connection.h
++++ b/include/nw/internal/connection.h
+@@ -65,6 +65,19 @@ typedef struct darling_nw_tls *darling_nw_tls_t;
+ 	struct darling_nw_transfer_counts transferCounts;
+ 	struct sockaddr_storage transferLocalAddress;
+ 
++	// WebSocket (RFC 6455 client) state, owned by io queue unless synchronized.
++	nw_protocol_options_t wsOptions;
++	NSData *wsHandshakeOut;
++	size_t wsHandshakeOff;
++	NSString *wsExpectedAccept;
++	nw_protocol_metadata_t wsConnectionMetadata;
++	NSMutableArray *wsMessages;
++	NSMutableArray *wsPendingPongs;
++	NSMutableData *wsFragBuf;
++	int wsFragOpcode;
++	bool wsInFragSend;
++	bool wsCloseSent;
++	bool wsCloseReceived;
+ }
+ 
+ @end
 diff --git a/include/nw/internal/content_context.h b/include/nw/internal/content_context.h
 index 257300068e59612d541bd8913b52ec626810a998..0f236affa6d68afd9fb9bf438622c325590d3ab7 100644
 --- a/include/nw/internal/content_context.h
@@ -45,6 +118,20 @@ index 257300068e59612d541bd8913b52ec626810a998..0f236affa6d68afd9fb9bf438622c325
  }
  
  @end
+diff --git a/include/nw/internal/endpoint.h b/include/nw/internal/endpoint.h
+index ae461d50e9448c16a157f1578c2eebc0948bb7af..f9ff6853a1d720558e6ac6041c09495abc505b9b 100644
+--- a/include/nw/internal/endpoint.h
++++ b/include/nw/internal/endpoint.h
+@@ -28,6 +28,9 @@
+ 	nw_endpoint_type_t type;
+ 	char *hostname;
+ 	char *port_string;
++	char *url;
++	char *url_scheme;
++	char *url_path;
+ 	struct sockaddr_storage address;
+ }
+ 
 diff --git a/include/nw/internal/parameters.h b/include/nw/internal/parameters.h
 index ce606241a6e57e7d1f868e9358cceb20dd6921e8..af8644c1d65fc4bdeb87a1e62bf6106316ca3134 100644
 --- a/include/nw/internal/parameters.h
@@ -59,20 +146,26 @@ index ce606241a6e57e7d1f868e9358cceb20dd6921e8..af8644c1d65fc4bdeb87a1e62bf61063
  
  @end
 diff --git a/include/nw/internal/protocol_metadata.h b/include/nw/internal/protocol_metadata.h
-index a088a63886b39c12cc293a1aa40bb8742865d1ed..6e98e594facddf332fbb2335f3a84891c3b53a03 100644
+index a088a63886b39c12cc293a1aa40bb8742865d1ed..d0fb9f5cc69b490962a381f5bc468f4a4ef3c1e7 100644
 --- a/include/nw/internal/protocol_metadata.h
 +++ b/include/nw/internal/protocol_metadata.h
-@@ -23,7 +23,13 @@
+@@ -22,8 +22,18 @@
+ 
  #include <nw/base.h>
  #include <nw/protocol_metadata.h>
- 
+-
 -@interface _NW_CONCRETE(nw_protocol_metadata)
++#include <nw/ws.h>
++
 +@interface _NW_CONCRETE(nw_protocol_metadata) {
 +@public
 +	int protocol;
 +	// WebSocket
 +	int wsOpcode;
 +	int wsCloseCode;
++	nw_ws_response_t wsServerResponse;
++	dispatch_queue_t wsPongQueue;
++	nw_ws_pong_handler_t wsPongHandler;
 +}
  
  @end
@@ -150,6 +243,24 @@ index 82bd12197a91eeb339d3c54f0297d45cca599581..dc9ca269ced94b4a3eeaa05554c0bdce
  @end
  
  #endif // _NW_INTERNAL_PROXY_CONFIG_H_
+diff --git a/include/nw/internal/ws_response.h b/include/nw/internal/ws_response.h
+index 2794e89448892de22e89d14207a9724a109d2883..ec62c4f5cc81eda2e9896f39f7a1d1011bd97ec1 100644
+--- a/include/nw/internal/ws_response.h
++++ b/include/nw/internal/ws_response.h
+@@ -23,7 +23,12 @@
+ #include <nw/base.h>
+ #include <nw/ws_response.h>
+ 
+-@interface _NW_CONCRETE(nw_ws_response)
++@interface _NW_CONCRETE(nw_ws_response) {
++@public
++	nw_ws_response_status_t status;
++	char *selected_subprotocol;
++	NSMutableArray *headers; // [name, value] NSString arrays
++}
+ 
+ @end
+ 
 diff --git a/include/nw/ip.h b/include/nw/ip.h
 index 8e49880b527a2704c1bd37b34df79212c2bff4bb..e2f94709935d9b5c3d2341f2cbb02af0dc851f16 100644
 --- a/include/nw/ip.h
@@ -405,23 +516,639 @@ index f1b203c51c3490cfcc987e435c731145a5560340..b08d4215732bb00f57a9eff8fd1972d0
 -#endif // DARLING
 -
  #endif // _NW_WS_H_
+diff --git a/include/nw/ws_response.h b/include/nw/ws_response.h
+index 23ef2f374c65bc0e95f2ee40b51dbf81d07bc20a..b3329c054a0598ffb91f643b1e3a63c513c1c430 100644
+--- a/include/nw/ws_response.h
++++ b/include/nw/ws_response.h
+@@ -21,17 +21,30 @@
+ #define _NW_WS_RESPONSE_H_
+ 
+ #include <nw/base.h>
++#include <stdbool.h>
++
++__BEGIN_DECLS
+ 
+ _NW_OPAQUE(nw_ws_response);
+ 
+-// generated stubs, for building Darling only: SDK consumers declare the
+-// libnetwork functions they use themselves
+-#ifdef DARLING
+-void* nw_ws_response_add_additional_header(void);
+-void* nw_ws_response_create(void);
+-void* nw_ws_response_enumerate_additional_headers(void);
+-void* nw_ws_response_get_selected_subprotocol(void);
+-void* nw_ws_response_get_status(void);
+-#endif // DARLING
++typedef _NW_ENUM(int, nw_ws_response_status_t) {
++	nw_ws_response_status_invalid = 0,
++	nw_ws_response_status_accept = 1,
++	nw_ws_response_status_reject = 2,
++};
++
++#if _NW_BLOCKS
++typedef bool (^nw_ws_response_header_enumerator_t)(const char * NW_NON_NULL name, const char * NW_NON_NULL value);
++#endif
++
++NW_RETURNS_RETAINED nw_ws_response_t NW_NON_NULL nw_ws_response_create(nw_ws_response_status_t status, const char * NW_NULLABLE selected_subprotocol) NW_AVAILABLE_2019;
++nw_ws_response_status_t nw_ws_response_get_status(nw_ws_response_t NW_NULLABLE response) NW_AVAILABLE_2019;
++const char * NW_NULLABLE nw_ws_response_get_selected_subprotocol(nw_ws_response_t NW_NULLABLE response) NW_AVAILABLE_2019;
++void nw_ws_response_add_additional_header(nw_ws_response_t NW_NON_NULL response, const char * NW_NON_NULL name, const char * NW_NON_NULL value) NW_AVAILABLE_2019;
++#if _NW_BLOCKS
++void nw_ws_response_enumerate_additional_headers(nw_ws_response_t NW_NON_NULL response, NW_NOESCAPE nw_ws_response_header_enumerator_t NW_NON_NULL enumerator) NW_AVAILABLE_2019;
++#endif
++
++__END_DECLS
+ 
+ #endif // _NW_WS_RESPONSE_H_
 diff --git a/src/nw/connection.m b/src/nw/connection.m
-index c2bd91982dd453037c387a48eeed2cd5aac207bf..0cfed9ee908d1ca6bd57cf0d5a1d5d23bf7495bd 100644
+index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99614e1ad7 100644
 --- a/src/nw/connection.m
 +++ b/src/nw/connection.m
-@@ -450,6 +450,12 @@ static int dns_code(int gai) {
+@@ -32,6 +32,8 @@
+ #include <Security/SecureTransport.h>
+ #include <nw/endpoint.h>
+ #include <nw/parameters.h>
++#include <nw/internal/protocol_options.h>
++#include <nw/internal/protocol_metadata.h>
+ 
+ darling_nw_tls_t darling_nw_tls_create(void *options, int fd, const char *host, int32_t *status);
+ int32_t darling_nw_tls_handshake(darling_nw_tls_t t);
+@@ -85,7 +87,6 @@ DARLING_NW_STUB(nw_connection_copy_establishment_report_on_queue);
+ DARLING_NW_STUB(nw_connection_copy_host_endpoint);
+ DARLING_NW_STUB(nw_connection_copy_metadata);
+ DARLING_NW_STUB(nw_connection_copy_parameters);
+-DARLING_NW_STUB_FUNCTION(nw_protocol_metadata_t NW_NULLABLE, nw_connection_copy_protocol_metadata, (nw_connection_t NW_NON_NULL connection, nw_protocol_definition_t NW_NON_NULL definition));
+ DARLING_NW_STUB(nw_connection_copy_protocol_metadata_on_queue);
+ DARLING_NW_STUB(nw_connection_copy_tcp_info);
+ DARLING_NW_STUB(nw_connection_create_experimental_probe);
+@@ -230,6 +231,46 @@ DARLING_NW_STUB(nw_connection_write_multiple);
+ - (void)dealloc { [data release]; [completion release]; [super dealloc]; }
+ @end
+ 
++@interface DarlingNWWSMessage : NSObject {
++@public
++	int opcode;
++	int closeCode;
++	NSData *payload;
++}
++@end
++@implementation DarlingNWWSMessage
++- (void)dealloc { [payload release]; [super dealloc]; }
++@end
++
++@interface DarlingNWPongWaiter : NSObject {
++@public
++	NSData *payload;
++	dispatch_queue_t queue;
++	nw_ws_pong_handler_t handler;
++}
++@end
++@implementation DarlingNWPongWaiter
++- (void)dealloc {
++	[payload release];
++	if (queue != NULL)
++		dispatch_release(queue);
++	[handler release];
++	[super dealloc];
++}
++@end
++
++@interface DarlingNWPongJob : NSObject {
++@public
++	nw_ws_pong_handler_t handler;
++	nw_error_t error;
++}
++- (void)run;
++@end
++@implementation DarlingNWPongJob
++- (void)run { handler(error); }
++- (void)dealloc { [handler release]; [(id)error release]; [super dealloc]; }
++@end
++
+ static void release_cleanup(id *object) {
+ 	[*object release];
+ }
+@@ -246,6 +287,7 @@ enum {
+ 	PhaseConnecting,
+ 	PhaseHandshaking,
+ 	PhaseVerifying,
++	PhaseWSHandshaking,
+ 	PhaseReady,
+ 	PhaseDone,
+ };
+@@ -280,6 +322,13 @@ DARLING_NW_CLASS_STUB;
+ 	[rbuf release];
+ 	[udpPending release];
+ 	[stateHandler release];
++	[(id)wsOptions release];
++	[wsHandshakeOut release];
++	[wsExpectedAccept release];
++	[(id)wsConnectionMetadata release];
++	[wsMessages release];
++	[wsPendingPongs release];
++	[wsFragBuf release];
+ 	free(scratch);
+ 	if (userQueue != NULL)
+ 		dispatch_release(userQueue);
+@@ -352,6 +401,8 @@ DARLING_NW_CLASS_STUB;
+ }
+ 
+ - (void)completeSend:(DarlingNWTx *)tx code:(int)code {
++	if (tx->completion == nil)
++		return;
+ 	DarlingNWJob *job = [DarlingNWJob new];
+ 	job->kind = 1;
+ 	job->sendCompletion = [tx->completion copy];
+@@ -371,16 +422,38 @@ DARLING_NW_CLASS_STUB;
+ 	[self post:job];
+ }
+ 
++- (void)dispatchPong:(DarlingNWPongWaiter *)waiter code:(int)code {
++	if (waiter->handler == nil)
++		return;
++	DarlingNWPongJob *job = [DarlingNWPongJob new];
++	job->handler = [waiter->handler copy];
++	job->error = code != 0 ? darling_nw_error_create(nw_error_domain_posix, code) : NULL;
++	dispatch_queue_t q = waiter->queue;
++	if (q != NULL)
++		dispatch_retain(q);
++	else {
++		q = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
++		dispatch_retain(q);
++	}
++	dispatch_async(q, ^{ [job run]; });
++	dispatch_release(q);
++	[job release];
++}
++
+ - (void)failAllPendingWithPosix:(int)code {
+-	NSArray *r = [receives copy], *s = [sends copy];
++	NSArray *r = [receives copy], *s = [sends copy], *p = [wsPendingPongs copy];
+ 	[receives removeAllObjects];
+ 	[sends removeAllObjects];
++	[wsPendingPongs removeAllObjects];
+ 	for (DarlingNWRx *rx in r)
+ 		[self completeRx:rx data:nil complete:false context:NULL domain:nw_error_domain_posix code:code];
+ 	for (DarlingNWTx *tx in s)
+ 		[self completeSend:tx code:code];
++	for (DarlingNWPongWaiter *w in p)
++		[self dispatchPong:w code:code];
+ 	[r release];
+ 	[s release];
++	[p release];
+ }
+ 
+ - (void)failWithDomain:(nw_error_domain_t)domain code:(int)code {
+@@ -450,6 +523,19 @@ static int dns_code(int gai) {
  	preparingAt = monotonicMilliseconds();
  	establishmentMetrics.attempt_after_ms = preparingAt - startedAt;
  	[self moveTo:nw_connection_state_preparing errorDomain:nw_error_domain_posix code:0];
-+	// Only TLS is implemented above the transport. Without this the application would talk plain TCP to a peer that
-+	// expects, say, WebSocket messages. DTLS is not implemented either.
-+	if (darling_nw_parameters_has_unsupported_protocol(parameters) || (udp && darling_nw_parameters_get_tls(parameters) != NULL)) {
++	// Only TLS and WebSocket (over TCP or TLS) are implemented above the transport.
++	nw_protocol_options_t ws = darling_nw_parameters_get_ws(parameters);
++	if (darling_nw_parameters_has_unsupported_protocol(parameters) || (udp && (darling_nw_parameters_get_tls(parameters) != NULL || ws != NULL))) {
 +		[self failWithDomain:nw_error_domain_posix code:EPROTONOSUPPORT];
 +		return;
++	}
++	if (ws != NULL) {
++		[(id)wsOptions release];
++		wsOptions = (nw_protocol_options_t)[(id)ws retain];
++		if (wsMessages == nil) wsMessages = [NSMutableArray new];
++		if (wsPendingPongs == nil) wsPendingPongs = [NSMutableArray new];
++		if (wsFragBuf == nil) wsFragBuf = [NSMutableData new];
 +	}
  	addresses = [NSMutableArray new];
  	if (nw_endpoint_get_type(endpoint) == nw_endpoint_type_address) {
  		const struct sockaddr *sa = nw_endpoint_get_address(endpoint);
+@@ -554,7 +640,7 @@ static int dns_code(int gai) {
+ 	}
+ 	nw_protocol_options_t tlsOptions = darling_nw_parameters_get_tls(parameters);
+ 	if (udp || tlsOptions == NULL) {
+-		[self becomeReady];
++		[self afterTransportReady];
+ 		return;
+ 	}
+ 	const char *host = nw_endpoint_get_hostname(endpoint);
+@@ -593,7 +679,7 @@ static int dns_code(int gai) {
+ 				if (trusted) {
+ 					establishmentMetrics.connected_tls = true;
+ 					establishmentMetrics.tls_ms = monotonicMilliseconds() - tlsHandshakeAt;
+-					[self becomeReady];
++					[self afterTransportReady];
+ 				} else
+ 					[self failWithDomain:nw_error_domain_tls code:errSSLXCertChainInvalid];
+ 			}
+@@ -602,6 +688,120 @@ static int dns_code(int gai) {
+ 	});
+ }
+ 
++- (void)afterTransportReady {
++	if (wsOptions == NULL) {
++		[self becomeReady];
++		return;
++	}
++	NWConcrete_nw_protocol_options *ws = (NWConcrete_nw_protocol_options *)wsOptions;
++	if (ws->wsSkipHandshake) {
++		nw_protocol_metadata_t meta = nw_ws_create_metadata(nw_ws_opcode_invalid);
++		@synchronized(self) {
++			[(id)wsConnectionMetadata release];
++			wsConnectionMetadata = meta;
++		}
++		[self becomeReady];
++		return;
++	}
++	NSString *expected = nil;
++	NSData *req = darling_nw_ws_build_handshake(endpoint, wsOptions, tls != NULL, &expected);
++	[wsHandshakeOut release];
++	wsHandshakeOut = [req retain];
++	wsHandshakeOff = 0;
++	[wsExpectedAccept release];
++	wsExpectedAccept = [expected retain];
++	tlsWant = 0;
++	phase = PhaseWSHandshaking;
++	[self wsHandshakeStep];
++}
++
++- (void)wsHandshakeStep {
++	if (cancelled || phase != PhaseWSHandshaking)
++		return;
++	tlsWant = 0;
++	const uint8_t *bytes = wsHandshakeOut.bytes;
++	size_t total = wsHandshakeOut.length;
++	while (wsHandshakeOff < total) {
++		ssize_t n;
++		if (tls != NULL) {
++			n = darling_nw_tls_write(tls, bytes + wsHandshakeOff, total - wsHandshakeOff);
++			if (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT) {
++				tlsWant = (int)n;
++				[self updateSources];
++				return;
++			}
++			if (n < 0) {
++				[self failWithDomain:nw_error_domain_tls code:errSSLClosedAbort];
++				return;
++			}
++		} else {
++			n = send(fd, bytes + wsHandshakeOff, total - wsHandshakeOff, 0);
++			if (n < 0 && (errno == EAGAIN || errno == EINTR || errno == ENOBUFS)) {
++				[self updateSources];
++				return;
++			}
++			if (n < 0) {
++				[self failWithDomain:nw_error_domain_posix code:errno];
++				return;
++			}
++		}
++		wsHandshakeOff += (size_t)n;
++	}
++
++	if (scratch == NULL)
++		scratch = malloc(65536);
++	for (;;) {
++		nw_ws_response_t resp = NULL;
++		size_t consumed = 0;
++		int parsed = darling_nw_ws_parse_handshake(rbuf, wsExpectedAccept, wsOptions, &resp, &consumed);
++		if (parsed == 1) {
++			[rbuf replaceBytesInRange:NSMakeRange(0, consumed) withBytes:NULL length:0];
++			nw_protocol_metadata_t meta = nw_ws_create_metadata(nw_ws_opcode_invalid);
++			((NWConcrete_nw_protocol_metadata *)meta)->wsServerResponse = resp;
++			@synchronized(self) {
++				[(id)wsConnectionMetadata release];
++				wsConnectionMetadata = meta;
++			}
++			[wsHandshakeOut release]; wsHandshakeOut = nil;
++			[wsExpectedAccept release]; wsExpectedAccept = nil;
++			[self becomeReady];
++			return;
++		}
++		if (parsed < 0) {
++			[self failWithDomain:nw_error_domain_posix code:EPROTO];
++			return;
++		}
++		ssize_t n;
++		if (tls != NULL) {
++			n = darling_nw_tls_read(tls, scratch, 65536);
++			if (n == TLS_WANT_POLLIN || n == TLS_WANT_POLLOUT) {
++				tlsWant = (int)n;
++				[self updateSources];
++				return;
++			}
++			if (n < 0) {
++				[self failWithDomain:nw_error_domain_tls code:errSSLClosedAbort];
++				return;
++			}
++		} else {
++			n = recv(fd, scratch, 65536, 0);
++			if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
++				[self updateSources];
++				return;
++			}
++			if (n < 0) {
++				[self failWithDomain:nw_error_domain_posix code:errno];
++				return;
++			}
++		}
++		if (n == 0) {
++			[self failWithDomain:nw_error_domain_posix code:ECONNRESET];
++			return;
++		}
++		[rbuf appendBytes:scratch length:(size_t)n];
++	}
++}
++
+ - (void)becomeReady {
+ 	establishmentMetrics.duration_ms = monotonicMilliseconds() - preparingAt;
+ 	nw_endpoint_t preferred = NULL, successful = NULL;
+@@ -672,8 +872,18 @@ static int dns_code(int gai) {
+ 		wantRead = tlsWant == TLS_WANT_POLLIN;
+ 		wantWrite = tlsWant == TLS_WANT_POLLOUT;
+ 		break;
++	case PhaseWSHandshaking:
++		if (tlsWant == TLS_WANT_POLLIN)
++			wantRead = true;
++		else if (tlsWant == TLS_WANT_POLLOUT)
++			wantWrite = true;
++		else if (wsHandshakeOff < wsHandshakeOut.length)
++			wantWrite = true;
++		else
++			wantRead = true;
++		break;
+ 	case PhaseReady:
+-		wantRead = receives.count > 0;
++		wantRead = receives.count > 0 || (wsOptions != NULL && (wsPendingPongs.count > 0 || ((NWConcrete_nw_protocol_options *)wsOptions)->wsAutoReplyPing));
+ 		wantWrite = sends.count > 0 && !udp;
+ 		break;
+ 	default:
+@@ -692,6 +902,8 @@ static int dns_code(int gai) {
+ - (void)readReady {
+ 	if (phase == PhaseHandshaking)
+ 		[self handshakeStep];
++	else if (phase == PhaseWSHandshaking)
++		[self wsHandshakeStep];
+ 	else if (phase == PhaseReady)
+ 		[self pumpReads];
+ }
+@@ -701,6 +913,8 @@ static int dns_code(int gai) {
+ 		[self connectDone];
+ 	else if (phase == PhaseHandshaking)
+ 		[self handshakeStep];
++	else if (phase == PhaseWSHandshaking)
++		[self wsHandshakeStep];
+ 	else if (phase == PhaseReady)
+ 		[self pumpWrites];
+ }
+@@ -741,7 +955,178 @@ static int dns_code(int gai) {
+ 	return rxContext;
+ }
+ 
++- (void)enqueueWSControlFrame:(int)opcode payload:(NSData *)payload closeCode:(int)closeCode includeCloseCode:(bool)includeCloseCode {
++	DarlingNWTx *tx = [DarlingNWTx new];
++	tx->data = [darling_nw_ws_encode_frame(opcode, payload, true, closeCode, includeCloseCode) retain];
++	tx->completion = nil;
++	[sends addObject:tx];
++	[tx release];
++	if (phase == PhaseReady)
++		[self pumpWrites];
++}
++
++- (void)pumpWSReads {
++	if (scratch == NULL)
++		scratch = malloc(65536);
++	NWConcrete_nw_protocol_options *ws = (NWConcrete_nw_protocol_options *)wsOptions;
++	size_t maxMsg = ws->wsMaximumMessageSize;
++
++	while (!cancelled && phase == PhaseReady && !eof && rerrCode == 0) {
++		ssize_t n = [self readSome:scratch length:65536];
++		if (n > 0)
++			[rbuf appendBytes:scratch length:(size_t)n];
++		else if (n == 0)
++			eof = true;
++		else
++			break;
++	}
++
++	while (!cancelled && phase == PhaseReady) {
++		int opcode = 0;
++		bool fin = false;
++		int closeCode = nw_ws_close_code_no_status_received;
++		NSData *payload = nil;
++		size_t consumed = 0;
++		int rc = darling_nw_ws_decode_frame(rbuf, maxMsg, &opcode, &fin, &closeCode, &payload, &consumed);
++		if (rc == 0)
++			break;
++		if (rc == -2) {
++			[self failWithDomain:nw_error_domain_posix code:EMSGSIZE];
++			return;
++		}
++		if (rc < 0) {
++			[self failWithDomain:nw_error_domain_posix code:EPROTO];
++			return;
++		}
++		[rbuf replaceBytesInRange:NSMakeRange(0, consumed) withBytes:NULL length:0];
++
++		if (opcode == nw_ws_opcode_ping) {
++			if (ws->wsAutoReplyPing) {
++				[self enqueueWSControlFrame:nw_ws_opcode_pong payload:payload closeCode:0 includeCloseCode:false];
++			} else {
++				DarlingNWWSMessage *msg = [DarlingNWWSMessage new];
++				msg->opcode = opcode;
++				msg->closeCode = nw_ws_close_code_no_status_received;
++				msg->payload = [payload copy];
++				[wsMessages addObject:msg];
++				[msg release];
++			}
++		} else if (opcode == nw_ws_opcode_pong) {
++			if (wsPendingPongs.count > 0) {
++				NSUInteger matchIdx = 0;
++				for (NSUInteger i = 0; i < wsPendingPongs.count; i++) {
++					DarlingNWPongWaiter *w = wsPendingPongs[i];
++					if ((w->payload == nil && payload.length == 0) || [w->payload isEqualToData:payload]) {
++						matchIdx = i;
++						break;
++					}
++				}
++				DarlingNWPongWaiter *w = [wsPendingPongs[matchIdx] retain];
++				[wsPendingPongs removeObjectAtIndex:matchIdx];
++				[self dispatchPong:w code:0];
++				[w release];
++			} else {
++				DarlingNWWSMessage *msg = [DarlingNWWSMessage new];
++				msg->opcode = opcode;
++				msg->closeCode = nw_ws_close_code_no_status_received;
++				msg->payload = [payload copy];
++				[wsMessages addObject:msg];
++				[msg release];
++			}
++		} else if (opcode == nw_ws_opcode_close) {
++			wsCloseReceived = true;
++			if (!wsCloseSent) {
++				wsCloseSent = true;
++				[self enqueueWSControlFrame:nw_ws_opcode_close payload:[NSData data] closeCode:closeCode includeCloseCode:(closeCode != nw_ws_close_code_no_status_received)];
++			}
++			DarlingNWWSMessage *msg = [DarlingNWWSMessage new];
++			msg->opcode = opcode;
++			msg->closeCode = closeCode;
++			msg->payload = [payload copy];
++			[wsMessages addObject:msg];
++			[msg release];
++		} else if (opcode == nw_ws_opcode_text || opcode == nw_ws_opcode_binary) {
++			if (wsFragOpcode != 0) {
++				[self failWithDomain:nw_error_domain_posix code:EPROTO];
++				return;
++			}
++			if (fin) {
++				DarlingNWWSMessage *msg = [DarlingNWWSMessage new];
++				msg->opcode = opcode;
++				msg->closeCode = nw_ws_close_code_no_status_received;
++				msg->payload = [payload copy];
++				[wsMessages addObject:msg];
++				[msg release];
++			} else {
++				wsFragOpcode = opcode;
++				[wsFragBuf setData:payload];
++			}
++		} else if (opcode == nw_ws_opcode_cont) {
++			if (wsFragOpcode == 0) {
++				[self failWithDomain:nw_error_domain_posix code:EPROTO];
++				return;
++			}
++			if (maxMsg > 0 && (payload.length > maxMsg || wsFragBuf.length > maxMsg - payload.length)) {
++				[self failWithDomain:nw_error_domain_posix code:EMSGSIZE];
++				return;
++			}
++			[wsFragBuf appendData:payload];
++			if (fin) {
++				DarlingNWWSMessage *msg = [DarlingNWWSMessage new];
++				msg->opcode = wsFragOpcode;
++				msg->closeCode = nw_ws_close_code_no_status_received;
++				msg->payload = [wsFragBuf copy];
++				[wsMessages addObject:msg];
++				[msg release];
++				wsFragOpcode = 0;
++				[wsFragBuf setLength:0];
++			}
++		}
++	}
++
++	while (!cancelled && phase == PhaseReady && receives.count > 0) {
++		if (wsMessages.count > 0) {
++			__attribute__((cleanup(release_cleanup))) DarlingNWRx *rx = [receives[0] retain];
++			__attribute__((cleanup(release_cleanup))) DarlingNWWSMessage *msg = [wsMessages[0] retain];
++			[receives removeObjectAtIndex:0];
++			[wsMessages removeObjectAtIndex:0];
++			nw_protocol_metadata_t meta = nw_ws_create_metadata((nw_ws_opcode_t)msg->opcode);
++			if (msg->opcode == nw_ws_opcode_close)
++				nw_ws_metadata_set_close_code(meta, (nw_ws_close_code_t)msg->closeCode);
++			nw_content_context_t ctx = darling_nw_content_context_create("ws", msg->opcode == nw_ws_opcode_close);
++			nw_content_context_set_metadata_for_protocol(ctx, meta);
++			[(id)meta release];
++			if (msg->opcode == nw_ws_opcode_close)
++				eofDelivered = true;
++			[self completeRx:rx data:msg->payload complete:true context:ctx domain:0 code:0];
++			[(id)ctx release];
++		} else if (rerrCode != 0) {
++			__attribute__((cleanup(release_cleanup))) DarlingNWRx *rx = [receives[0] retain];
++			[receives removeObjectAtIndex:0];
++			[self completeRx:rx data:nil complete:false context:NULL domain:rerrDomain code:rerrCode];
++			[self failWithDomain:rerrDomain code:rerrCode];
++			return;
++		} else if (eof && !eofDelivered) {
++			__attribute__((cleanup(release_cleanup))) DarlingNWRx *rx = [receives[0] retain];
++			[receives removeObjectAtIndex:0];
++			eofDelivered = true;
++			[self completeRx:rx data:nil complete:true context:[self receiveContext] domain:0 code:0];
++		} else if (eof) {
++			__attribute__((cleanup(release_cleanup))) DarlingNWRx *rx = [receives[0] retain];
++			[receives removeObjectAtIndex:0];
++			[self completeRx:rx data:nil complete:false context:NULL domain:nw_error_domain_posix code:DARLING_POSIX_ENODATA];
++		} else {
++			break;
++		}
++	}
++	[self updateSources];
++}
++
+ - (void)pumpReads {
++	if (wsOptions != NULL) {
++		[self pumpWSReads];
++		return;
++	}
+ 	if (scratch == NULL)
+ 		scratch = malloc(65536);
+ 	while (!cancelled && phase == PhaseReady && receives.count > 0) {
+@@ -894,6 +1279,54 @@ static int dns_code(int gai) {
+ 		[udpPending release];
+ 		udpPending = nil;
+ 	}
++	if (wsOptions != NULL) {
++		nw_protocol_metadata_t wsMeta = context != NULL
++			? nw_content_context_copy_protocol_metadata(context, darling_nw_protocol_definition(DARLING_NW_PROTOCOL_WS))
++			: NULL;
++		int opcode = nw_ws_opcode_binary;
++		int closeCode = nw_ws_close_code_no_status_received;
++		bool includeCloseCode = false;
++		if (wsMeta != NULL) {
++			opcode = nw_ws_metadata_get_opcode(wsMeta);
++			closeCode = nw_ws_metadata_get_close_code(wsMeta);
++			includeCloseCode = (opcode == nw_ws_opcode_close);
++		} else if (complete && context != NULL && nw_content_context_get_is_final(context) && data.length == 0) {
++			opcode = nw_ws_opcode_close;
++			closeCode = nw_ws_close_code_normal_closure;
++			includeCloseCode = true;
++		}
++		bool isControl = (opcode >= 0x8);
++		bool fin = isControl ? true : complete;
++		if (!isControl) {
++			if (wsInFragSend)
++				opcode = nw_ws_opcode_cont;
++			wsInFragSend = !complete;
++		}
++		if (opcode == nw_ws_opcode_ping && wsMeta != NULL) {
++			NWConcrete_nw_protocol_metadata *m = (NWConcrete_nw_protocol_metadata *)wsMeta;
++			if (m->wsPongHandler != nil) {
++				DarlingNWPongWaiter *w = [DarlingNWPongWaiter new];
++				w->payload = [data copy];
++				if (m->wsPongQueue != NULL) {
++					w->queue = m->wsPongQueue;
++					dispatch_retain(w->queue);
++				}
++				w->handler = [m->wsPongHandler copy];
++				[wsPendingPongs addObject:w];
++				[w release];
++			}
++		}
++		if (opcode == nw_ws_opcode_close)
++			wsCloseSent = true;
++		tx->data = [darling_nw_ws_encode_frame(opcode, data, fin, closeCode, includeCloseCode) retain];
++		tx->fin = false;
++		[(id)wsMeta release];
++		[sends addObject:tx];
++		[tx release];
++		if (phase == PhaseReady)
++			[self pumpWrites];
++		return;
++	}
+ 	tx->data = [(data != nil ? data : [NSData data]) retain];
+ 	// A complete send on a final context (the final message or the default stream context) closes the write
+ 	// side of a stream once its content is sent; later sends fail with EPIPE.
+@@ -925,6 +1358,18 @@ nw_endpoint_t nw_connection_copy_endpoint(nw_connection_t connection) {
+ 	return (nw_endpoint_t)[(id)[conn(connection) endpoint] retain];
+ }
+ 
++nw_protocol_metadata_t nw_connection_copy_protocol_metadata(nw_connection_t connection, nw_protocol_definition_t definition) {
++	NWConcrete_nw_connection *c = conn(connection);
++	if (c == nil || definition == NULL)
++		return NULL;
++	if (definition == darling_nw_protocol_definition(DARLING_NW_PROTOCOL_WS)) {
++		@synchronized(c) {
++			return c->wsConnectionMetadata != NULL ? (nw_protocol_metadata_t)[(id)c->wsConnectionMetadata retain] : NULL;
++		}
++	}
++	return NULL;
++}
++
+ void nw_connection_set_queue(nw_connection_t connection, dispatch_queue_t queue) {
+ 	[conn(connection) setQueue:queue];
+ }
 diff --git a/src/nw/content_context.m b/src/nw/content_context.m
 index f4f4cc321b64a6c27f4255eec8eb7ffc86d40367..efab710e9de65f57ffffc61e9ecedea8473af421 100644
 --- a/src/nw/content_context.m
@@ -483,10 +1210,10 @@ index f4f4cc321b64a6c27f4255eec8eb7ffc86d40367..efab710e9de65f57ffffc61e9ecedea8
 +	[context->metadata addObject:(id)protocol_metadata];
 +}
 diff --git a/src/nw/darling_internal.h b/src/nw/darling_internal.h
-index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..11f067dbf28dab0b56c51c0c2597094f077f0085 100644
+index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..da0f891b4964514826efd280ba260fa0f9294a66 100644
 --- a/src/nw/darling_internal.h
 +++ b/src/nw/darling_internal.h
-@@ -25,6 +25,7 @@
+@@ -25,13 +25,19 @@
  
  #import <Foundation/Foundation.h>
  #include <nw/error.h>
@@ -494,7 +1221,9 @@ index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..11f067dbf28dab0b56c51c0c2597094f
  #include <nw/protocol_options.h>
  #include <nw/parameters.h>
  #include <nw/content_context.h>
-@@ -32,6 +33,9 @@
++#include <nw/endpoint.h>
++#include <nw/ws.h>
+ 
  enum {
  	DARLING_NW_PROTOCOL_TCP = 1,
  	DARLING_NW_PROTOCOL_UDP = 2,
@@ -504,10 +1233,11 @@ index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..11f067dbf28dab0b56c51c0c2597094f
  };
  
  // A +1 error object.
-@@ -43,6 +47,20 @@ int darling_nw_protocol_options_protocol(nw_protocol_options_t options);
+@@ -43,12 +49,35 @@ int darling_nw_protocol_options_protocol(nw_protocol_options_t options);
  void darling_nw_protocol_options_set_no_delay(nw_protocol_options_t options, bool no_delay);
  bool darling_nw_tcp_options_get_no_delay(nw_protocol_options_t options);
  
+-// What a connection needs from its parameters. The TLS options are NULL when the stack has no TLS.
 +// A +1 metadata object of a built-in protocol, and the protocol of such an object (0 if it is another kind).
 +nw_protocol_metadata_t darling_nw_protocol_metadata_create(int protocol);
 +int darling_nw_protocol_metadata_protocol(nw_protocol_metadata_t metadata);
@@ -519,12 +1249,27 @@ index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..11f067dbf28dab0b56c51c0c2597094f
 +int darling_nw_options_kind(nw_protocol_options_t options);
 +int darling_nw_metadata_kind(nw_protocol_metadata_t metadata);
 +
-+// Whether the stack has an application protocol that connections do not implement (anything but TLS).
++// Whether the stack has an application protocol that connections do not implement (anything but TLS and WebSocket).
 +bool darling_nw_parameters_has_unsupported_protocol(nw_parameters_t parameters);
 +
- // What a connection needs from its parameters. The TLS options are NULL when the stack has no TLS.
++// What a connection needs from its parameters. The TLS/WS options are NULL when the stack lacks them.
  int darling_nw_parameters_get_transport(nw_parameters_t parameters);
  nw_protocol_options_t darling_nw_parameters_get_tls(nw_parameters_t parameters);
++nw_protocol_options_t darling_nw_parameters_get_ws(nw_parameters_t parameters);
+ nw_protocol_options_t darling_nw_parameters_get_transport_options(nw_parameters_t parameters);
+ 
+ // A +1 content context with the given identifier and finality (the context of received data).
+ nw_content_context_t darling_nw_content_context_create(const char *identifier, bool is_final);
+ 
++// RFC 6455 client WebSocket helpers (darling_ws.m).
++NSData *darling_nw_ws_build_handshake(nw_endpoint_t endpoint, nw_protocol_options_t wsOptions, bool useTLS, NSString **outExpectedAccept);
++// Returns 0 if incomplete, 1 on valid 101 response (outResponse is +1), -1 on protocol error.
++int darling_nw_ws_parse_handshake(NSMutableData *rbuf, NSString *expectedAccept, nw_protocol_options_t wsOptions, nw_ws_response_t *outResponse, size_t *outConsumed);
++NSData *darling_nw_ws_encode_frame(int opcode, NSData *payload, bool fin, int closeCode, bool includeCloseCode);
++// Returns 0 if incomplete, 1 on decoded frame (outPayload is autoreleased), -1 on EPROTO, -2 on EMSGSIZE.
++int darling_nw_ws_decode_frame(NSMutableData *rbuf, size_t maxMessageSize, int *outOpcode, bool *outFin, int *outCloseCode, NSData **outPayload, size_t *outConsumed);
++
+ #endif
 diff --git a/src/nw/darling_tls.m b/src/nw/darling_tls.m
 index 9050ccc92ad114d85bd2c5f2a2deef59966c7bf9..8919e5505b8832e41517e10326e5bcbe12efa937 100644
 --- a/src/nw/darling_tls.m
@@ -558,6 +1303,527 @@ index 9050ccc92ad114d85bd2c5f2a2deef59966c7bf9..8919e5505b8832e41517e10326e5bcbe
 +		return 4; // DARLING_NW_PROTOCOL_TLS
 +	return darling_nw_protocol_metadata_protocol(metadata);
 +}
+diff --git a/src/nw/darling_ws.m b/src/nw/darling_ws.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..31da1ca1f8d3bbc828006c02c40ea161b8f7b59b
+--- /dev/null
++++ b/src/nw/darling_ws.m
+@@ -0,0 +1,410 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// RFC 6455 client WebSocket opening handshake and frame codec (MRC, fat x86_64/i386).
++
++#include "darling_internal.h"
++#include <nw/internal/endpoint.h>
++#include <nw/internal/protocol_options.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++static uint32_t ws_rol32(uint32_t v, int n) {
++	return (v << n) | (v >> (32 - n));
++}
++
++// FIPS 180-4 SHA-1 for RFC 6455 Sec-WebSocket-Accept verification.
++static void ws_sha1(const uint8_t *msg, size_t len, uint8_t out[20]) {
++	uint32_t h0 = 0x67452301u;
++	uint32_t h1 = 0xEFCDAB89u;
++	uint32_t h2 = 0x98BADCFEu;
++	uint32_t h3 = 0x10325476u;
++	uint32_t h4 = 0xC3D2E1F0u;
++	size_t paddedLen = ((len + 9 + 63) / 64) * 64;
++	uint8_t *buf = calloc(1, paddedLen);
++	if (buf == NULL) {
++		memset(out, 0, 20);
++		return;
++	}
++	if (len > 0)
++		memcpy(buf, msg, len);
++	buf[len] = 0x80;
++	uint64_t bitLen = (uint64_t)len * 8;
++	for (int i = 0; i < 8; i++)
++		buf[paddedLen - 1 - i] = (uint8_t)(bitLen >> (i * 8));
++	for (size_t off = 0; off < paddedLen; off += 64) {
++		uint32_t w[80];
++		for (int i = 0; i < 16; i++) {
++			w[i] = ((uint32_t)buf[off + i * 4] << 24) |
++			       ((uint32_t)buf[off + i * 4 + 1] << 16) |
++			       ((uint32_t)buf[off + i * 4 + 2] << 8) |
++			       ((uint32_t)buf[off + i * 4 + 3]);
++		}
++		for (int i = 16; i < 80; i++)
++			w[i] = ws_rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
++		uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
++		for (int i = 0; i < 80; i++) {
++			uint32_t f, k;
++			if (i < 20) {
++				f = (b & c) | ((~b) & d);
++				k = 0x5A827999u;
++			} else if (i < 40) {
++				f = b ^ c ^ d;
++				k = 0x6ED9EBA1u;
++			} else if (i < 60) {
++				f = (b & c) | (b & d) | (c & d);
++				k = 0x8F1BBCDCu;
++			} else {
++				f = b ^ c ^ d;
++				k = 0xCA62C1D6u;
++			}
++			uint32_t tmp = ws_rol32(a, 5) + f + e + k + w[i];
++			e = d;
++			d = c;
++			c = ws_rol32(b, 30);
++			b = a;
++			a = tmp;
++		}
++		h0 += a;
++		h1 += b;
++		h2 += c;
++		h3 += d;
++		h4 += e;
++	}
++	free(buf);
++	uint32_t h[5] = { h0, h1, h2, h3, h4 };
++	for (int i = 0; i < 5; i++) {
++		out[i * 4] = (uint8_t)(h[i] >> 24);
++		out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
++		out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
++		out[i * 4 + 3] = (uint8_t)(h[i]);
++	}
++}
++
++static NSString *ws_expected_accept(NSString *key) {
++	NSString *combined = [key stringByAppendingString:@"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"];
++	NSData *bytes = [combined dataUsingEncoding:NSUTF8StringEncoding];
++	uint8_t digest[20];
++	ws_sha1((const uint8_t *)bytes.bytes, bytes.length, digest);
++	return [[NSData dataWithBytes:digest length:20] base64EncodedStringWithOptions:0];
++}
++
++static bool ws_has_token(NSString *headerValue, NSString *token) {
++	NSString *needle = [token lowercaseString];
++	for (NSString *part in [headerValue componentsSeparatedByString:@","]) {
++		NSString *trimmed = [[part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] lowercaseString];
++		if ([trimmed isEqualToString:needle])
++			return true;
++	}
++	return false;
++}
++
++NSData *darling_nw_ws_build_handshake(nw_endpoint_t endpoint, nw_protocol_options_t wsOptions, bool useTLS, NSString **outExpectedAccept) {
++	NWConcrete_nw_endpoint *ep = (NWConcrete_nw_endpoint *)endpoint;
++	NWConcrete_nw_protocol_options *ws = (NWConcrete_nw_protocol_options *)wsOptions;
++
++	uint8_t keyBytes[16];
++	arc4random_buf(keyBytes, sizeof(keyBytes));
++	NSString *key = [[NSData dataWithBytes:keyBytes length:sizeof(keyBytes)] base64EncodedStringWithOptions:0];
++	if (outExpectedAccept != NULL)
++		*outExpectedAccept = ws_expected_accept(key);
++
++	NSString *path = (ep != nil && ep->type == nw_endpoint_type_url && ep->url_path != NULL)
++		? [NSString stringWithUTF8String:ep->url_path]
++		: @"/";
++	if (path.length == 0)
++		path = @"/";
++
++	bool hasHostHeader = false;
++	if (ws != nil) {
++		for (NSArray<NSString *> *pair in ws->wsHeaders) {
++			if (pair.count == 2 && [pair[0] caseInsensitiveCompare:@"Host"] == NSOrderedSame) {
++				hasHostHeader = true;
++				break;
++			}
++		}
++	}
++
++	NSMutableString *req = [NSMutableString stringWithFormat:@"GET %@ HTTP/1.1\r\n", path];
++	if (!hasHostHeader) {
++		char *addrText = nw_endpoint_copy_address_string(endpoint);
++		NSString *host = addrText != NULL ? [NSString stringWithUTF8String:addrText] : @"localhost";
++		free(addrText);
++		if ([host rangeOfString:@":"].location != NSNotFound && ![host hasPrefix:@"["])
++			host = [NSString stringWithFormat:@"[%@]", host];
++		uint16_t port = nw_endpoint_get_port(endpoint);
++		uint16_t defaultPort = useTLS ? 443 : 80;
++		if (port != 0 && port != defaultPort)
++			[req appendFormat:@"Host: %@:%u\r\n", host, (unsigned)port];
++		else
++			[req appendFormat:@"Host: %@\r\n", host];
++	}
++	[req appendString:@"Upgrade: websocket\r\n"];
++	[req appendString:@"Connection: Upgrade\r\n"];
++	[req appendFormat:@"Sec-WebSocket-Key: %@\r\n", key];
++	[req appendString:@"Sec-WebSocket-Version: 13\r\n"];
++
++	if (ws != nil && ws->wsSubprotocols.count > 0)
++		[req appendFormat:@"Sec-WebSocket-Protocol: %@\r\n", [ws->wsSubprotocols componentsJoinedByString:@", "]];
++
++	if (ws != nil) {
++		for (NSArray<NSString *> *pair in ws->wsHeaders) {
++			if (pair.count == 2)
++				[req appendFormat:@"%@: %@\r\n", pair[0], pair[1]];
++		}
++	}
++	[req appendString:@"\r\n"];
++	return [req dataUsingEncoding:NSUTF8StringEncoding];
++}
++
++int darling_nw_ws_parse_handshake(NSMutableData *rbuf, NSString *expectedAccept, nw_protocol_options_t wsOptions, nw_ws_response_t *outResponse, size_t *outConsumed) {
++	const uint8_t *bytes = (const uint8_t *)rbuf.bytes;
++	size_t len = rbuf.length;
++	const char *marker = "\r\n\r\n";
++	size_t endPos = SIZE_MAX;
++	if (len >= 4) {
++		for (size_t i = 0; i <= len - 4; i++) {
++			if (memcmp(bytes + i, marker, 4) == 0) {
++				endPos = i;
++				break;
++			}
++		}
++	}
++	if (endPos == SIZE_MAX) {
++		if (len > 65536)
++			return -1;
++		return 0;
++	}
++	if (endPos > 65536)
++		return -1;
++
++	NSString *raw = [[[NSString alloc] initWithBytes:bytes length:endPos encoding:NSISOLatin1StringEncoding] autorelease];
++	if (raw == nil)
++		return -1;
++	NSArray<NSString *> *lines = [raw componentsSeparatedByString:@"\r\n"];
++	if (lines.count == 0)
++		return -1;
++
++	// Status line: HTTP/1.1 101 ...
++	NSString *statusLine = lines[0];
++	NSArray<NSString *> *statusParts = [statusLine componentsSeparatedByString:@" "];
++	if (statusParts.count < 2 || ![statusParts[0] hasPrefix:@"HTTP/1."] || ![statusParts[1] isEqualToString:@"101"])
++		return -1;
++
++	NSString *upgrade = nil;
++	NSString *connection = nil;
++	NSString *accept = nil;
++	NSString *selectedSubprotocol = nil;
++	NSMutableArray *extraHeaders = [NSMutableArray array];
++
++	for (NSUInteger i = 1; i < lines.count; i++) {
++		NSString *line = lines[i];
++		if (line.length == 0)
++			continue;
++		NSRange colon = [line rangeOfString:@":"];
++		if (colon.location == NSNotFound)
++			return -1;
++		NSString *name = [[line substringToIndex:colon.location] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
++		NSString *value = [[line substringFromIndex:colon.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
++		NSString *lower = [name lowercaseString];
++		if ([lower isEqualToString:@"upgrade"]) {
++			upgrade = value;
++		} else if ([lower isEqualToString:@"connection"]) {
++			connection = value;
++		} else if ([lower isEqualToString:@"sec-websocket-accept"]) {
++			accept = value;
++		} else if ([lower isEqualToString:@"sec-websocket-protocol"]) {
++			selectedSubprotocol = value;
++		} else {
++			[extraHeaders addObject:@[ name, value ]];
++		}
++	}
++
++	if (upgrade == nil || !ws_has_token(upgrade, @"websocket"))
++		return -1;
++	if (connection == nil || !ws_has_token(connection, @"upgrade"))
++		return -1;
++	if (accept == nil || expectedAccept == nil || ![accept isEqualToString:expectedAccept])
++		return -1;
++
++	NWConcrete_nw_protocol_options *ws = (NWConcrete_nw_protocol_options *)wsOptions;
++	if (selectedSubprotocol != nil) {
++		bool offered = false;
++		if (ws != nil) {
++			for (NSString *sub in ws->wsSubprotocols) {
++				if ([sub isEqualToString:selectedSubprotocol]) {
++					offered = true;
++					break;
++				}
++			}
++		}
++		if (!offered)
++			return -1;
++	}
++
++	nw_ws_response_t resp = nw_ws_response_create(nw_ws_response_status_accept,
++		selectedSubprotocol != nil ? selectedSubprotocol.UTF8String : NULL);
++	for (NSArray<NSString *> *pair in extraHeaders)
++		nw_ws_response_add_additional_header(resp, [pair[0] UTF8String], [pair[1] UTF8String]);
++
++	if (outResponse != NULL)
++		*outResponse = resp;
++	else
++		[(id)resp release];
++	if (outConsumed != NULL)
++		*outConsumed = endPos + 4;
++	return 1;
++}
++
++NSData *darling_nw_ws_encode_frame(int opcode, NSData *payload, bool fin, int closeCode, bool includeCloseCode) {
++	NSMutableData *body = [NSMutableData data];
++	if (opcode == nw_ws_opcode_close && includeCloseCode && closeCode != nw_ws_close_code_no_status_received && closeCode != 0) {
++		uint16_t be = (uint16_t)closeCode;
++		uint8_t codeBytes[2] = { (uint8_t)(be >> 8), (uint8_t)(be & 0xFF) };
++		[body appendBytes:codeBytes length:2];
++	}
++	if (payload != nil && payload.length > 0)
++		[body appendData:payload];
++
++	uint64_t len = (uint64_t)body.length;
++	NSMutableData *frame = [NSMutableData dataWithCapacity:(NSUInteger)(len + 14)];
++	uint8_t hdr[14];
++	size_t hlen = 0;
++	hdr[hlen++] = (uint8_t)((fin ? 0x80u : 0x00u) | ((uint8_t)opcode & 0x0Fu));
++	if (len < 126) {
++		hdr[hlen++] = (uint8_t)(0x80u | len);
++	} else if (len <= 0xFFFFu) {
++		hdr[hlen++] = (uint8_t)(0x80u | 126u);
++		hdr[hlen++] = (uint8_t)(len >> 8);
++		hdr[hlen++] = (uint8_t)(len & 0xFFu);
++	} else {
++		hdr[hlen++] = (uint8_t)(0x80u | 127u);
++		for (int i = 7; i >= 0; i--)
++			hdr[hlen++] = (uint8_t)((len >> (i * 8)) & 0xFFu);
++	}
++	uint8_t mask[4];
++	arc4random_buf(mask, sizeof(mask));
++	memcpy(hdr + hlen, mask, 4);
++	hlen += 4;
++	[frame appendBytes:hdr length:hlen];
++
++	if (len > 0) {
++		size_t bodyOffset = frame.length;
++		[frame appendData:body];
++		uint8_t *outBytes = (uint8_t *)frame.mutableBytes + bodyOffset;
++		for (uint64_t i = 0; i < len; i++)
++			outBytes[i] ^= mask[i & 3];
++	}
++	return frame;
++}
++
++int darling_nw_ws_decode_frame(NSMutableData *rbuf, size_t maxMessageSize, int *outOpcode, bool *outFin, int *outCloseCode, NSData **outPayload, size_t *outConsumed) {
++	const uint8_t *bytes = (const uint8_t *)rbuf.bytes;
++	size_t avail = rbuf.length;
++	if (avail < 2)
++		return 0;
++
++	uint8_t b0 = bytes[0];
++	uint8_t b1 = bytes[1];
++	bool fin = (b0 & 0x80u) != 0;
++	uint8_t rsv = (uint8_t)(b0 & 0x70u);
++	int opcode = (int)(b0 & 0x0Fu);
++	bool masked = (b1 & 0x80u) != 0;
++	uint64_t len = (uint64_t)(b1 & 0x7Fu);
++
++	// RFC 6455: RSV bits must be 0 when no extensions are negotiated.
++	if (rsv != 0)
++		return -1;
++	bool isControl = (opcode >= 0x8);
++	// Validate opcode.
++	if (opcode != nw_ws_opcode_cont && opcode != nw_ws_opcode_text && opcode != nw_ws_opcode_binary &&
++	    opcode != nw_ws_opcode_close && opcode != nw_ws_opcode_ping && opcode != nw_ws_opcode_pong)
++		return -1;
++	if (isControl && !fin)
++		return -1;
++
++	size_t pos = 2;
++	if (len == 126) {
++		if (isControl)
++			return -1;
++		if (avail < pos + 2)
++			return 0;
++		len = ((uint64_t)bytes[pos] << 8) | bytes[pos + 1];
++		pos += 2;
++	} else if (len == 127) {
++		if (isControl)
++			return -1;
++		if (avail < pos + 8)
++			return 0;
++		if ((bytes[pos] & 0x80u) != 0)
++			return -1;
++		len = 0;
++		for (int i = 0; i < 8; i++)
++			len = (len << 8) | bytes[pos + i];
++		pos += 8;
++	}
++	if (isControl && len > 125)
++		return -1;
++	if (!isControl && maxMessageSize > 0 && len > (uint64_t)maxMessageSize)
++		return -2;
++	if (len > (uint64_t)SIZE_MAX)
++		return -2;
++
++	uint8_t mask[4] = { 0, 0, 0, 0 };
++	if (masked) {
++		if (avail < pos + 4)
++			return 0;
++		memcpy(mask, bytes + pos, 4);
++		pos += 4;
++	}
++	if (avail - pos < (size_t)len)
++		return 0;
++
++	const uint8_t *rawPayload = bytes + pos;
++	NSMutableData *decoded = [NSMutableData dataWithLength:(size_t)len];
++	if (len > 0) {
++		uint8_t *dst = (uint8_t *)decoded.mutableBytes;
++		if (masked) {
++			for (size_t i = 0; i < (size_t)len; i++)
++				dst[i] = rawPayload[i] ^ mask[i & 3];
++		} else {
++			memcpy(dst, rawPayload, (size_t)len);
++		}
++	}
++
++	int closeCode = nw_ws_close_code_no_status_received;
++	NSData *outData = decoded;
++	if (opcode == nw_ws_opcode_close) {
++		if (len == 1)
++			return -1;
++		if (len >= 2) {
++			const uint8_t *cb = (const uint8_t *)decoded.bytes;
++			closeCode = ((int)cb[0] << 8) | (int)cb[1];
++			outData = [decoded subdataWithRange:NSMakeRange(2, (NSUInteger)(len - 2))];
++		}
++	}
++
++	if (outOpcode != NULL) *outOpcode = opcode;
++	if (outFin != NULL) *outFin = fin;
++	if (outCloseCode != NULL) *outCloseCode = closeCode;
++	if (outPayload != NULL) *outPayload = outData;
++	if (outConsumed != NULL) *outConsumed = pos + (size_t)len;
++	return 1;
++}
+diff --git a/src/nw/endpoint.m b/src/nw/endpoint.m
+index 4e841efc1840dc039567c33af7039c76e4ae6c52..1127dd42a4ddefd92aedb326b325e007310337df 100644
+--- a/src/nw/endpoint.m
++++ b/src/nw/endpoint.m
+@@ -32,6 +32,9 @@ DARLING_NW_CLASS_STUB;
+ - (void)dealloc {
+ 	free(hostname);
+ 	free(port_string);
++	free(url);
++	free(url_scheme);
++	free(url_path);
+ 	[super dealloc];
+ }
+ 
+@@ -57,7 +60,6 @@ DARLING_NW_STUB(nw_endpoint_create_from_dictionary);
+ DARLING_NW_STUB(nw_endpoint_create_host_with_numeric_port);
+ DARLING_NW_STUB(nw_endpoint_create_srv);
+ DARLING_NW_STUB_FUNCTION(nw_endpoint_t NW_NULLABLE, nw_endpoint_create_unix, (const char * NW_NON_NULL path));
+-DARLING_NW_STUB(nw_endpoint_create_url);
+ DARLING_NW_STUB(nw_endpoint_create_with_peer_name);
+ DARLING_NW_STUB(nw_endpoint_create_with_sock_name);
+ DARLING_NW_STUB(nw_endpoint_get_address_family);
+@@ -76,10 +78,7 @@ DARLING_NW_STUB(nw_endpoint_get_parent_endpoint_domain);
+ DARLING_NW_STUB(nw_endpoint_get_priority);
+ DARLING_NW_STUB(nw_endpoint_get_sanitized_url);
+ DARLING_NW_STUB(nw_endpoint_get_srv_name);
+-DARLING_NW_STUB(nw_endpoint_get_url);
+ DARLING_NW_STUB(nw_endpoint_get_url_hash);
+-DARLING_NW_STUB(nw_endpoint_get_url_path);
+-DARLING_NW_STUB(nw_endpoint_get_url_scheme);
+ DARLING_NW_STUB(nw_endpoint_get_weight);
+ DARLING_NW_STUB(nw_endpoint_is_broadcast);
+ DARLING_NW_STUB(nw_endpoint_is_custom_type);
+@@ -106,6 +105,60 @@ nw_endpoint_t nw_endpoint_create_host(const char *hostname, const char *port) {
+ 	return (nw_endpoint_t)endpoint;
+ }
+ 
++nw_endpoint_t nw_endpoint_create_url(const char *url) {
++	if (url == NULL)
++		return NULL;
++	NSString *urlStr = [NSString stringWithUTF8String:url];
++	if (urlStr == nil)
++		return NULL;
++	NSURLComponents *components = [NSURLComponents componentsWithString:urlStr];
++	if (components == nil)
++		return NULL;
++	NSString *scheme = [components.scheme lowercaseString];
++	NSString *host = components.host;
++	if (scheme.length == 0 || host.length == 0)
++		return NULL;
++	NSString *portStr = nil;
++	if (components.port != nil) {
++		portStr = [components.port stringValue];
++	} else if ([scheme isEqualToString:@"wss"] || [scheme isEqualToString:@"https"]) {
++		portStr = @"443";
++	} else if ([scheme isEqualToString:@"ws"] || [scheme isEqualToString:@"http"]) {
++		portStr = @"80";
++	} else {
++		portStr = @"0";
++	}
++	NSString *path = components.percentEncodedPath;
++	if (path.length == 0)
++		path = @"/";
++	NSString *query = components.percentEncodedQuery;
++	if (query.length > 0)
++		path = [NSString stringWithFormat:@"%@?%@", path, query];
++	NWConcrete_nw_endpoint *endpoint = [NWConcrete_nw_endpoint new];
++	endpoint->type = nw_endpoint_type_url;
++	endpoint->url = strdup(url);
++	endpoint->url_scheme = strdup(scheme.UTF8String);
++	endpoint->hostname = strdup(host.UTF8String);
++	endpoint->port_string = strdup(portStr.UTF8String);
++	endpoint->url_path = strdup(path.UTF8String);
++	return (nw_endpoint_t)endpoint;
++}
++
++const char *nw_endpoint_get_url(nw_endpoint_t endpoint) {
++	NWConcrete_nw_endpoint *e = (NWConcrete_nw_endpoint *)endpoint;
++	return e != nil && e->type == nw_endpoint_type_url ? e->url : NULL;
++}
++
++const char *nw_endpoint_get_url_scheme(nw_endpoint_t endpoint) {
++	NWConcrete_nw_endpoint *e = (NWConcrete_nw_endpoint *)endpoint;
++	return e != nil && e->type == nw_endpoint_type_url ? e->url_scheme : NULL;
++}
++
++const char *nw_endpoint_get_url_path(nw_endpoint_t endpoint) {
++	NWConcrete_nw_endpoint *e = (NWConcrete_nw_endpoint *)endpoint;
++	return e != nil && e->type == nw_endpoint_type_url ? e->url_path : NULL;
++}
++
+ nw_endpoint_t nw_endpoint_create_address(const struct sockaddr *address) {
+ 	NWConcrete_nw_endpoint *endpoint = [NWConcrete_nw_endpoint new];
+ 	endpoint->type = nw_endpoint_type_address;
+@@ -139,8 +192,8 @@ const struct sockaddr *nw_endpoint_get_address(nw_endpoint_t endpoint) {
+ 
+ char *nw_endpoint_copy_address_string(nw_endpoint_t endpoint) {
+ 	NWConcrete_nw_endpoint *e = (NWConcrete_nw_endpoint *)endpoint;
+-	if (e->type == nw_endpoint_type_host)
+-		return strdup(e->hostname);
++	if (e->type == nw_endpoint_type_host || e->type == nw_endpoint_type_url)
++		return e->hostname != NULL ? strdup(e->hostname) : NULL;
+ 	char text[INET6_ADDRSTRLEN] = "";
+ 	if (e->address.ss_family == AF_INET)
+ 		inet_ntop(AF_INET, &((struct sockaddr_in *)&e->address)->sin_addr, text, sizeof(text));
 diff --git a/src/nw/ip.m b/src/nw/ip.m
 index 4c19043e02d7fbe874a512ec134bd88f7e4d2201..22f3e42ccad964047c9a12284f43dfb4fa799685 100644
 --- a/src/nw/ip.m
@@ -651,7 +1917,7 @@ index 558f182d74a88c8a6a7aed9ac9f0b10a8e4aaf5d..db31921513f4a205a3ac136ea15c8c04
  DARLING_NW_STUB(__nwlog_create_hash_from_private_string);
  DARLING_NW_STUB(__nwlog_disable_simulate_crash_block);
 diff --git a/src/nw/parameters.m b/src/nw/parameters.m
-index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..db863d72ceff27d8c60087e6ddc4b0a21af0f5ba 100644
+index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..436e3296a984d13ee9a3648e74cfc9fc4f9cd494 100644
 --- a/src/nw/parameters.m
 +++ b/src/nw/parameters.m
 @@ -18,6 +18,7 @@
@@ -707,7 +1973,7 @@ index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..db863d72ceff27d8c60087e6ddc4b0a2
  	}
  	return (nw_parameters_t)parameters;
  }
-@@ -368,7 +375,36 @@ int darling_nw_parameters_get_transport(nw_parameters_t parameters) {
+@@ -368,7 +375,45 @@ int darling_nw_parameters_get_transport(nw_parameters_t parameters) {
  }
  
  nw_protocol_options_t darling_nw_parameters_get_tls(nw_parameters_t parameters) {
@@ -719,9 +1985,18 @@ index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..db863d72ceff27d8c60087e6ddc4b0a2
 +	return NULL;
 +}
 +
++nw_protocol_options_t darling_nw_parameters_get_ws(nw_parameters_t parameters) {
++	for (id options in ((NWConcrete_nw_parameters *)parameters)->applications) {
++		if (darling_nw_options_kind((nw_protocol_options_t)options) == DARLING_NW_PROTOCOL_WS)
++			return (nw_protocol_options_t)options;
++	}
++	return NULL;
++}
++
 +bool darling_nw_parameters_has_unsupported_protocol(nw_parameters_t parameters) {
 +	for (id options in ((NWConcrete_nw_parameters *)parameters)->applications) {
-+		if (darling_nw_options_kind((nw_protocol_options_t)options) != DARLING_NW_PROTOCOL_TLS)
++		int kind = darling_nw_options_kind((nw_protocol_options_t)options);
++		if (kind != DARLING_NW_PROTOCOL_TLS && kind != DARLING_NW_PROTOCOL_WS)
 +			return true;
 +	}
 +	return false;
@@ -795,10 +2070,10 @@ index fb96040c95a3d0d5642a75369637ea49a1be022f..58935c026a7f92120654ae043db8dbbb
  DARLING_NW_STUB(nw_protocol_create_inbound_data);
  DARLING_NW_STUB(nw_protocol_create_options);
 diff --git a/src/nw/protocol_metadata.m b/src/nw/protocol_metadata.m
-index 4591e2556665e42992114b2cadf120df65776660..c19355aee6116d0ad18f6f469a891e73780263ab 100644
+index 4591e2556665e42992114b2cadf120df65776660..a9dc42712367c35cffed56fefeb94adedbf66969 100644
 --- a/src/nw/protocol_metadata.m
 +++ b/src/nw/protocol_metadata.m
-@@ -19,6 +19,7 @@
+@@ -19,15 +19,23 @@
  
  #include <nw/internal/protocol_metadata.h>
  #include <nw/internal/stubs.h>
@@ -806,7 +2081,16 @@ index 4591e2556665e42992114b2cadf120df65776660..c19355aee6116d0ad18f6f469a891e73
  
  @implementation _NW_CONCRETE_IMPL(nw_protocol_metadata)
  
-@@ -27,7 +28,6 @@ DARLING_NW_CLASS_STUB;
+ DARLING_NW_CLASS_STUB;
+ 
++- (void)dealloc {
++	[(id)wsServerResponse release];
++	if (wsPongQueue != NULL)
++		dispatch_release(wsPongQueue);
++	[wsPongHandler release];
++	[super dealloc];
++}
++
  @end
  
  // nw_protocol_metadata_access_handle is in darling_tls.m.
@@ -814,7 +2098,7 @@ index 4591e2556665e42992114b2cadf120df65776660..c19355aee6116d0ad18f6f469a891e73
  DARLING_NW_STUB(nw_protocol_metadata_copy_identifier);
  DARLING_NW_STUB(nw_protocol_metadata_copy_message_options);
  DARLING_NW_STUB(nw_protocol_metadata_copy_original);
-@@ -35,12 +35,29 @@ DARLING_NW_STUB(nw_protocol_metadata_create);
+@@ -35,12 +43,29 @@ DARLING_NW_STUB(nw_protocol_metadata_create);
  DARLING_NW_STUB(nw_protocol_metadata_create_reply);
  DARLING_NW_STUB(nw_protocol_metadata_create_singleton);
  DARLING_NW_STUB(nw_protocol_metadata_is_framer_message);
@@ -1177,10 +2461,10 @@ index 57aeb6a23c4443b2ae99a22d1a85508547e29619..a2a6c2f213d46d8f8ab1b518bbffd993
 +	return darling_nw_protocol_metadata_create(DARLING_NW_PROTOCOL_UDP);
 +}
 diff --git a/src/nw/ws.m b/src/nw/ws.m
-index bd8dff1aefac8e8701002da01ffe467088cf9dba..741e32cec25bffda29c1872d3dcbed0af646517d 100644
+index bd8dff1aefac8e8701002da01ffe467088cf9dba..5c4a17a7411980370b0bcae06ae2bd27a87c9841 100644
 --- a/src/nw/ws.m
 +++ b/src/nw/ws.m
-@@ -18,24 +18,90 @@
+@@ -18,24 +18,109 @@
  */
  
  #include <nw/ws.h>
@@ -1209,9 +2493,7 @@ index bd8dff1aefac8e8701002da01ffe467088cf9dba..741e32cec25bffda29c1872d3dcbed0a
  DARLING_NW_STUB(nw_ws_validate_client_request);
  DARLING_NW_STUB(nw_ws_validate_server_response);
 +
-+// Not implemented (see ws.h). The connection fails with EPROTONOSUPPORT when WebSocket options are in its stack.
-+DARLING_NW_STUB_FUNCTION(nw_ws_response_t NW_NULLABLE, nw_ws_metadata_copy_server_response, (nw_protocol_metadata_t NW_NON_NULL metadata));
-+DARLING_NW_STUB_VOID_FUNCTION(nw_ws_metadata_set_pong_handler, (nw_protocol_metadata_t NW_NON_NULL metadata, dispatch_queue_t NW_NON_NULL client_queue, nw_ws_pong_handler_t NW_NON_NULL pong_handler));
++// Listener/server-side WebSocket request handling is not implemented yet.
 +DARLING_NW_STUB_VOID_FUNCTION(nw_ws_options_set_client_request_handler, (nw_protocol_options_t NW_NON_NULL options, dispatch_queue_t NW_NON_NULL client_queue, nw_ws_client_request_handler_t NW_NON_NULL handler));
 +
 +nw_protocol_options_t nw_ws_create_options(nw_ws_version_t version) {
@@ -1284,6 +2566,90 @@ index bd8dff1aefac8e8701002da01ffe467088cf9dba..741e32cec25bffda29c1872d3dcbed0a
 +	NWConcrete_nw_protocol_metadata *ws = ws_metadata(metadata);
 +	return ws != nil ? (nw_ws_close_code_t)ws->wsCloseCode : nw_ws_close_code_no_status_received;
 +}
++
++nw_ws_response_t nw_ws_metadata_copy_server_response(nw_protocol_metadata_t metadata) {
++	NWConcrete_nw_protocol_metadata *ws = ws_metadata(metadata);
++	if (ws == nil || ws->wsServerResponse == NULL)
++		return NULL;
++	return (nw_ws_response_t)[(id)ws->wsServerResponse retain];
++}
++
++void nw_ws_metadata_set_pong_handler(nw_protocol_metadata_t metadata, dispatch_queue_t client_queue, nw_ws_pong_handler_t pong_handler) {
++	NWConcrete_nw_protocol_metadata *ws = ws_metadata(metadata);
++	if (ws == nil)
++		return;
++	if (client_queue != NULL)
++		dispatch_retain(client_queue);
++	if (ws->wsPongQueue != NULL)
++		dispatch_release(ws->wsPongQueue);
++	ws->wsPongQueue = client_queue;
++	nw_ws_pong_handler_t old = ws->wsPongHandler;
++	ws->wsPongHandler = pong_handler != NULL ? [pong_handler copy] : nil;
++	[old release];
++}
+diff --git a/src/nw/ws_response.m b/src/nw/ws_response.m
+index 5da9f9e7cff3741c91c2bac8532b971f40fc91d0..a65cdd1ee63c371de5b94df63c90ad16e7976ff7 100644
+--- a/src/nw/ws_response.m
++++ b/src/nw/ws_response.m
+@@ -19,15 +19,53 @@
+ 
+ #include <nw/internal/ws_response.h>
+ #include <nw/internal/stubs.h>
++#include <stdlib.h>
++#include <string.h>
+ 
+ @implementation _NW_CONCRETE_IMPL(nw_ws_response)
+ 
+ DARLING_NW_CLASS_STUB;
+ 
++- (void)dealloc {
++	free(selected_subprotocol);
++	[headers release];
++	[super dealloc];
++}
++
+ @end
+ 
+-DARLING_NW_STUB(nw_ws_response_add_additional_header);
+-DARLING_NW_STUB(nw_ws_response_create);
+-DARLING_NW_STUB(nw_ws_response_enumerate_additional_headers);
+-DARLING_NW_STUB(nw_ws_response_get_selected_subprotocol);
+-DARLING_NW_STUB(nw_ws_response_get_status);
++nw_ws_response_t nw_ws_response_create(nw_ws_response_status_t status, const char *selected_subprotocol) {
++	NWConcrete_nw_ws_response *response = [NWConcrete_nw_ws_response new];
++	response->status = status;
++	if (selected_subprotocol != NULL)
++		response->selected_subprotocol = strdup(selected_subprotocol);
++	response->headers = [NSMutableArray new];
++	return (nw_ws_response_t)response;
++}
++
++nw_ws_response_status_t nw_ws_response_get_status(nw_ws_response_t response) {
++	return response != NULL ? ((NWConcrete_nw_ws_response *)response)->status : nw_ws_response_status_invalid;
++}
++
++const char *nw_ws_response_get_selected_subprotocol(nw_ws_response_t response) {
++	return response != NULL ? ((NWConcrete_nw_ws_response *)response)->selected_subprotocol : NULL;
++}
++
++void nw_ws_response_add_additional_header(nw_ws_response_t response, const char *name, const char *value) {
++	if (response == NULL || name == NULL || value == NULL)
++		return;
++	NWConcrete_nw_ws_response *r = (NWConcrete_nw_ws_response *)response;
++	if (r->headers == nil)
++		r->headers = [NSMutableArray new];
++	[r->headers addObject:@[ @(name), @(value) ]];
++}
++
++void nw_ws_response_enumerate_additional_headers(nw_ws_response_t response, nw_ws_response_header_enumerator_t enumerator) {
++	if (response == NULL || enumerator == NULL)
++		return;
++	NWConcrete_nw_ws_response *r = (NWConcrete_nw_ws_response *)response;
++	for (NSArray<NSString *> *pair in r->headers) {
++		if (!enumerator([pair[0] UTF8String], [pair[1] UTF8String]))
++			break;
++	}
++}
 diff --git a/tests/nw-dns-error-string.c b/tests/nw-dns-error-string.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..9f452bef4818615a0394c4f37d16cd2052a030c2
@@ -1310,10 +2676,10 @@ index 0000000000000000000000000000000000000000..9f452bef4818615a0394c4f37d16cd20
 +}
 diff --git a/tests/nw-protocol-stack.m b/tests/nw-protocol-stack.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..80a3a30a65c3cb1db3b6dbed1d6ef504c9552213
+index 0000000000000000000000000000000000000000..2283cccd127ecf7bb887ab86e5ed52cd5bed7fec
 --- /dev/null
 +++ b/tests/nw-protocol-stack.m
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,112 @@
 +/*
 + This file is part of Darling.
 +
@@ -1336,7 +2702,7 @@ index 0000000000000000000000000000000000000000..80a3a30a65c3cb1db3b6dbed1d6ef504
 +// The documented behaviour of a connection's protocol stack: what is put in it comes back in order, a change through
 +// the stack is one of the parameters, a copy of the parameters is not changed with the original, options and metadata
 +// know their protocol, and a content context keeps one metadata object per protocol. The last part is Darling's: a
-+// connection with WebSocket in its stack, which is not implemented, fails instead of talking plain TCP to its peer.
++// UDP connection with WebSocket in its stack, which is not supported, fails with EPROTONOSUPPORT.
 +// No network is used but the loopback interface. Compile against the Darling headers (-I <libnetwork>/include).
 +
 +#include <dispatch/dispatch.h>
@@ -1406,6 +2772,7 @@ index 0000000000000000000000000000000000000000..80a3a30a65c3cb1db3b6dbed1d6ef504
 +
 +	nw_protocol_stack_t plain = nw_parameters_copy_default_protocol_stack(copy);
 +	nw_protocol_stack_clear_application_protocols(plain);
++	nw_protocol_stack_set_transport_protocol(plain, nw_udp_create_options());
 +	nw_protocol_stack_prepend_application_protocol(plain, ws);
 +	nw_connection_t connection = nw_connection_create(nw_endpoint_create_host("127.0.0.1", "9"), copy);
 +	dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -1424,4 +2791,583 @@ index 0000000000000000000000000000000000000000..80a3a30a65c3cb1db3b6dbed1d6ef504
 +	if (failures == 0)
 +		printf("PASS: nw-protocol-stack\n");
 +	return failures;
++}
+diff --git a/tests/nw-websocket.m b/tests/nw-websocket.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..0166abd2d3d994933708448b21b7d468405c5bb9
+--- /dev/null
++++ b/tests/nw-websocket.m
+@@ -0,0 +1,573 @@
++// CFLAGS: -framework Foundation -framework Network
++// RFC 6455 client WebSocket tests against an in-process POSIX loopback server.
++// Covers URL endpoints, handshake validation and response metadata, masked client
++// frames, text/binary (including 16-bit and 64-bit extended lengths), fragments,
++// ping/pong (auto-reply and pong handler), close handshake, skipHandshake,
++// maximumMessageSize, and invalid Sec-WebSocket-Accept rejection.
++
++#import <Foundation/Foundation.h>
++#include <nw/nw.h>
++#include <arpa/inet.h>
++#include <dispatch/dispatch.h>
++#include <errno.h>
++#include <netinet/in.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++static int failures;
++
++#define CHECK(cond, label) do { \
++	if (!(cond)) { \
++		printf("FAIL line %d: %s\n", __LINE__, label); \
++		failures++; \
++	} \
++} while (0)
++
++// --- Minimal FIPS 180-4 SHA-1 for loopback test server ---
++static uint32_t rol32(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
++
++static void sha1(const uint8_t *msg, size_t len, uint8_t out[20]) {
++	uint32_t h0 = 0x67452301u, h1 = 0xEFCDAB89u, h2 = 0x98BADCFEu, h3 = 0x10325476u, h4 = 0xC3D2E1F0u;
++	size_t paddedLen = ((len + 9 + 63) / 64) * 64;
++	uint8_t *buf = calloc(1, paddedLen);
++	memcpy(buf, msg, len);
++	buf[len] = 0x80;
++	uint64_t bitLen = (uint64_t)len * 8;
++	for (int i = 0; i < 8; i++)
++		buf[paddedLen - 1 - i] = (uint8_t)(bitLen >> (i * 8));
++	for (size_t off = 0; off < paddedLen; off += 64) {
++		uint32_t w[80];
++		for (int i = 0; i < 16; i++) {
++			w[i] = ((uint32_t)buf[off + i * 4] << 24) |
++			       ((uint32_t)buf[off + i * 4 + 1] << 16) |
++			       ((uint32_t)buf[off + i * 4 + 2] << 8) |
++			       ((uint32_t)buf[off + i * 4 + 3]);
++		}
++		for (int i = 16; i < 80; i++)
++			w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
++		uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
++		for (int i = 0; i < 80; i++) {
++			uint32_t f, k;
++			if (i < 20) { f = (b & c) | ((~b) & d); k = 0x5A827999u; }
++			else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1u; }
++			else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCu; }
++			else { f = b ^ c ^ d; k = 0xCA62C1D6u; }
++			uint32_t tmp = rol32(a, 5) + f + e + k + w[i];
++			e = d; d = c; c = rol32(b, 30); b = a; a = tmp;
++		}
++		h0 += a; h1 += b; h2 += c; h3 += d; h4 += e;
++	}
++	free(buf);
++	uint32_t h[5] = {h0, h1, h2, h3, h4};
++	for (int i = 0; i < 5; i++) {
++		out[i * 4] = (uint8_t)(h[i] >> 24);
++		out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
++		out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
++		out[i * 4 + 3] = (uint8_t)(h[i]);
++	}
++}
++
++static NSString *acceptForKey(NSString *key) {
++	NSString *combined = [key stringByAppendingString:@"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"];
++	NSData *data = [combined dataUsingEncoding:NSUTF8StringEncoding];
++	uint8_t digest[20];
++	sha1(data.bytes, data.length, digest);
++	return [[NSData dataWithBytes:digest length:20] base64EncodedStringWithOptions:0];
++}
++
++// --- Socket helpers ---
++static bool readAll(int fd, void *buf, size_t n) {
++	uint8_t *p = buf;
++	while (n > 0) {
++		ssize_t r = recv(fd, p, n, 0);
++		if (r <= 0) return false;
++		p += r; n -= (size_t)r;
++	}
++	return true;
++}
++
++static bool writeAll(int fd, const void *buf, size_t n) {
++	const uint8_t *p = buf;
++	while (n > 0) {
++		ssize_t w = send(fd, p, n, 0);
++		if (w <= 0) return false;
++		p += w; n -= (size_t)w;
++	}
++	return true;
++}
++
++static int listenLoopback(uint16_t *outPort) {
++	int s = socket(AF_INET, SOCK_STREAM, 0);
++	int one = 1;
++	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
++	struct sockaddr_in addr;
++	memset(&addr, 0, sizeof(addr));
++	addr.sin_family = AF_INET;
++	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++	addr.sin_port = 0;
++	if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(s, 4) != 0) {
++		close(s);
++		return -1;
++	}
++	socklen_t len = sizeof(addr);
++	getsockname(s, (struct sockaddr *)&addr, &len);
++	*outPort = ntohs(addr.sin_port);
++	return s;
++}
++
++static NSString *readHTTPHeaders(int fd, NSMutableDictionary *outHeaders) {
++	NSMutableData *buf = [NSMutableData data];
++	char ch;
++	while (buf.length < 16384) {
++		if (recv(fd, &ch, 1, 0) != 1) return nil;
++		[buf appendBytes:&ch length:1];
++		if (buf.length >= 4 && memcmp((const uint8_t *)buf.bytes + buf.length - 4, "\r\n\r\n", 4) == 0)
++			break;
++	}
++	NSString *text = [[NSString alloc] initWithData:buf encoding:NSUTF8StringEncoding];
++	NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\r\n"];
++	if (lines.count == 0) return nil;
++	for (NSUInteger i = 1; i < lines.count; i++) {
++		NSRange colon = [lines[i] rangeOfString:@":"];
++		if (colon.location == NSNotFound) continue;
++		NSString *name = [[lines[i] substringToIndex:colon.location] lowercaseString];
++		NSString *val = [[lines[i] substringFromIndex:colon.location + 1] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
++		outHeaders[name] = val;
++	}
++	return lines[0];
++}
++
++typedef struct {
++	bool fin;
++	uint8_t opcode;
++	bool masked;
++	NSMutableData *payload;
++} ServerFrame;
++
++static bool readServerFrame(int fd, ServerFrame *f) {
++	uint8_t hdr[2];
++	if (!readAll(fd, hdr, 2)) return false;
++	f->fin = (hdr[0] & 0x80) != 0;
++	f->opcode = hdr[0] & 0x0F;
++	f->masked = (hdr[1] & 0x80) != 0;
++	uint64_t len = hdr[1] & 0x7F;
++	if (len == 126) {
++		uint8_t ext[2];
++		if (!readAll(fd, ext, 2)) return false;
++		len = ((uint64_t)ext[0] << 8) | ext[1];
++	} else if (len == 127) {
++		uint8_t ext[8];
++		if (!readAll(fd, ext, 8)) return false;
++		len = 0;
++		for (int i = 0; i < 8; i++) len = (len << 8) | ext[i];
++	}
++	uint8_t mask[4] = {0};
++	if (f->masked && !readAll(fd, mask, 4)) return false;
++	f->payload = [NSMutableData dataWithLength:(NSUInteger)len];
++	if (len > 0 && !readAll(fd, f->payload.mutableBytes, (size_t)len)) return false;
++	if (f->masked) {
++		uint8_t *p = f->payload.mutableBytes;
++		for (uint64_t i = 0; i < len; i++) p[i] ^= mask[i & 3];
++	}
++	return true;
++}
++
++static bool sendServerFrame(int fd, uint8_t opcode, bool fin, const void *data, size_t len) {
++	uint8_t hdr[10];
++	size_t hlen = 0;
++	hdr[hlen++] = (fin ? 0x80 : 0x00) | (opcode & 0x0F);
++	if (len < 126) {
++		hdr[hlen++] = (uint8_t)len;
++	} else if (len <= 0xFFFF) {
++		hdr[hlen++] = 126;
++		hdr[hlen++] = (uint8_t)(len >> 8);
++		hdr[hlen++] = (uint8_t)(len & 0xFF);
++	} else {
++		hdr[hlen++] = 127;
++		for (int i = 7; i >= 0; i--)
++			hdr[hlen++] = (uint8_t)(((uint64_t)len >> (i * 8)) & 0xFF);
++	}
++	if (!writeAll(fd, hdr, hlen)) return false;
++	if (len > 0 && !writeAll(fd, data, len)) return false;
++	return true;
++}
++
++static bool doServerHandshake(int fd, bool badAccept, bool sendSubprotocol, NSString **outReqLine, NSMutableDictionary *outHeaders) {
++	NSString *reqLine = readHTTPHeaders(fd, outHeaders);
++	if (outReqLine) *outReqLine = reqLine;
++	NSString *key = outHeaders[@"sec-websocket-key"];
++	if (!reqLine || !key) return false;
++	NSString *accept = badAccept ? @"WRONG_ACCEPT_VALUE==" : acceptForKey(key);
++	NSString *subHeader = sendSubprotocol ? @"Sec-WebSocket-Protocol: chat.v1\r\n" : @"";
++	NSString *resp = [NSString stringWithFormat:
++		@"HTTP/1.1 101 Switching Protocols\r\n"
++		@"Upgrade: websocket\r\n"
++		@"Connection: Upgrade\r\n"
++		@"Sec-WebSocket-Accept: %@\r\n"
++		@"%@"
++		@"X-Server-Tag: ok\r\n\r\n", accept, subHeader];
++	NSData *d = [resp dataUsingEncoding:NSUTF8StringEncoding];
++	return writeAll(fd, d.bytes, d.length);
++}
++
++// --- Helper wrappers around nw_connection ---
++static NSData *dataFromDispatch(dispatch_data_t d) {
++	if (!d) return nil;
++	NSMutableData *out = [NSMutableData dataWithCapacity:dispatch_data_get_size(d)];
++	dispatch_data_apply(d, ^bool(dispatch_data_t r, size_t off, const void *buf, size_t sz) {
++		[out appendBytes:buf length:sz];
++		return true;
++	});
++	return out;
++}
++
++static nw_connection_t connectWS(const char *urlStr, nw_protocol_options_t wsOpts, dispatch_queue_t q, int *outFinalState, int *outErrCode) {
++	nw_endpoint_t ep = nw_endpoint_create_url(urlStr);
++	nw_parameters_t params = nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL, NW_PARAMETERS_DEFAULT_CONFIGURATION);
++	nw_protocol_stack_t stack = nw_parameters_copy_default_protocol_stack(params);
++	nw_protocol_stack_prepend_application_protocol(stack, wsOpts);
++	nw_connection_t conn = nw_connection_create(ep, params);
++	nw_connection_set_queue(conn, q);
++	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
++	__block int st = 0, ec = 0;
++	__block bool signaled = false;
++	nw_connection_set_state_changed_handler(conn, ^(nw_connection_state_t state, nw_error_t error) {
++		if (!signaled && (state == nw_connection_state_ready || state == nw_connection_state_failed)) {
++			signaled = true;
++			st = (int)state;
++			ec = error ? nw_error_get_error_code(error) : 0;
++			dispatch_semaphore_signal(sem);
++		}
++	});
++	nw_connection_start(conn);
++	dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
++	if (outFinalState) *outFinalState = st;
++	if (outErrCode) *outErrCode = ec;
++	return conn;
++}
++
++static bool sendWS(nw_connection_t conn, const void *bytes, size_t len, nw_ws_opcode_t opcode, bool complete, nw_ws_close_code_t closeCode, dispatch_queue_t pongQ, nw_ws_pong_handler_t pongHandler) {
++	nw_protocol_metadata_t meta = nw_ws_create_metadata(opcode);
++	if (opcode == nw_ws_opcode_close)
++		nw_ws_metadata_set_close_code(meta, closeCode);
++	if (opcode == nw_ws_opcode_ping && pongHandler != NULL)
++		nw_ws_metadata_set_pong_handler(meta, pongQ, pongHandler);
++	nw_content_context_t ctx = nw_content_context_create("ws");
++	nw_content_context_set_metadata_for_protocol(ctx, meta);
++	dispatch_data_t dd = bytes && len > 0 ? dispatch_data_create(bytes, len, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT) : NULL;
++	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
++	__block bool ok = false;
++	nw_connection_send(conn, dd, ctx, complete, ^(nw_error_t error) {
++		ok = (error == NULL);
++		dispatch_semaphore_signal(sem);
++	});
++	dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
++	if (dd) dispatch_release(dd);
++	return ok;
++}
++
++static bool recvWS(nw_connection_t conn, NSData **outData, nw_ws_opcode_t *outOpcode, nw_ws_close_code_t *outCloseCode, int *outErr) {
++	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
++	__block NSData *gotData = nil;
++	__block nw_ws_opcode_t gotOp = nw_ws_opcode_invalid;
++	__block nw_ws_close_code_t gotClose = nw_ws_close_code_no_status_received;
++	__block int gotErr = 0;
++	nw_connection_receive_message(conn, ^(dispatch_data_t content, nw_content_context_t context, bool is_complete, nw_error_t error) {
++		gotData = [dataFromDispatch(content) retain];
++		if (context) {
++			nw_protocol_metadata_t meta = nw_content_context_copy_protocol_metadata(context, nw_protocol_copy_ws_definition());
++			if (meta) {
++				gotOp = nw_ws_metadata_get_opcode(meta);
++				gotClose = nw_ws_metadata_get_close_code(meta);
++			}
++		}
++		gotErr = error ? nw_error_get_error_code(error) : 0;
++		dispatch_semaphore_signal(sem);
++	});
++	if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0)
++		return false;
++	if (outData) *outData = [gotData autorelease];
++	if (outOpcode) *outOpcode = gotOp;
++	if (outCloseCode) *outCloseCode = gotClose;
++	if (outErr) *outErr = gotErr;
++	return true;
++}
++
++// --- Test scenarios ---
++typedef struct {
++	int listenFd;
++	bool sawMasked;
++	bool reqOK;
++	bool autoPongOK;
++	bool clientFragOK;
++	bool closeEchoOK;
++	bool largeBinOK;
++} ServerState;
++
++static void *mainServerThread(void *arg) {
++	ServerState *st = arg;
++	int fd = accept(st->listenFd, NULL, NULL);
++	if (fd < 0) return NULL;
++	NSString *reqLine = nil;
++	NSMutableDictionary *hdrs = [NSMutableDictionary dictionary];
++	if (!doServerHandshake(fd, false, true, &reqLine, hdrs)) { close(fd); return NULL; }
++	st->reqOK = [reqLine isEqualToString:@"GET /chat?room=7 HTTP/1.1"] &&
++	            [[hdrs[@"upgrade"] lowercaseString] isEqualToString:@"websocket"] &&
++	            [[hdrs[@"connection"] lowercaseString] containsString:@"upgrade"] &&
++	            [hdrs[@"sec-websocket-version"] isEqualToString:@"13"] &&
++	            [hdrs[@"x-client-token"] isEqualToString:@"abc123"] &&
++	            [hdrs[@"sec-websocket-protocol"] isEqualToString:@"chat.v2, chat.v1"];
++
++	// 1. Echo text frame
++	ServerFrame f;
++	st->sawMasked = true;
++	if (readServerFrame(fd, &f)) {
++		st->sawMasked = st->sawMasked && f.masked;
++		if (f.opcode == 1)
++			sendServerFrame(fd, 1, true, f.payload.bytes, f.payload.length);
++	}
++	// 2. Echo 200-byte binary frame
++	if (readServerFrame(fd, &f)) {
++		st->sawMasked = st->sawMasked && f.masked;
++		if (f.opcode == 2 && f.payload.length == 200)
++			sendServerFrame(fd, 2, true, f.payload.bytes, f.payload.length);
++	}
++	// 3. Echo 70000-byte binary frame
++	if (readServerFrame(fd, &f)) {
++		st->sawMasked = st->sawMasked && f.masked;
++		st->largeBinOK = (f.opcode == 2 && f.payload.length == 70000);
++		if (st->largeBinOK)
++			sendServerFrame(fd, 2, true, f.payload.bytes, f.payload.length);
++	}
++	// 4. Send 3-fragment text message
++	sendServerFrame(fd, 1, false, "part1-", 6);
++	sendServerFrame(fd, 0, false, "part2-", 6);
++	sendServerFrame(fd, 0, true, "part3", 5);
++
++	// 5. Read 2-fragment client text message
++	ServerFrame f1, f2;
++	if (readServerFrame(fd, &f1) && readServerFrame(fd, &f2)) {
++		st->sawMasked = st->sawMasked && f1.masked && f2.masked;
++		NSMutableData *joined = [NSMutableData dataWithData:f1.payload];
++		[joined appendData:f2.payload];
++		NSString *s = [[NSString alloc] initWithData:joined encoding:NSUTF8StringEncoding];
++		st->clientFragOK = (!f1.fin && f1.opcode == 1 && f2.fin && f2.opcode == 0 && [s isEqualToString:@"fragAfragB"]);
++	}
++
++	// 6 & 7. Send Ping("ping1") and receive client Ping("cping") in either order
++	sendServerFrame(fd, 9, true, "ping1", 5);
++	bool gotClientPing = false;
++	while (!st->autoPongOK || !gotClientPing) {
++		if (!readServerFrame(fd, &f))
++			break;
++		st->sawMasked = st->sawMasked && f.masked;
++		if (f.opcode == 10 && f.fin) {
++			NSString *s = [[NSString alloc] initWithData:f.payload encoding:NSUTF8StringEncoding];
++			if ([s isEqualToString:@"ping1"])
++				st->autoPongOK = true;
++		} else if (f.opcode == 9) {
++			gotClientPing = true;
++			sendServerFrame(fd, 10, true, f.payload.bytes, f.payload.length);
++		}
++	}
++
++	// 8. Send Close(1001, "bye"); expect Close echo
++	uint8_t closePayload[5] = { 0x03, 0xE9, 'b', 'y', 'e' };
++	sendServerFrame(fd, 8, true, closePayload, 5);
++	if (readServerFrame(fd, &f)) {
++		st->sawMasked = st->sawMasked && f.masked;
++		st->closeEchoOK = (f.opcode == 8 && f.fin);
++	}
++	close(fd);
++	return NULL;
++}
++
++static void *skipServerThread(void *arg) {
++	int listenFd = *(int *)arg;
++	int fd = accept(listenFd, NULL, NULL);
++	if (fd < 0) return NULL;
++	ServerFrame f;
++	if (readServerFrame(fd, &f) && f.masked && f.opcode == 1)
++		sendServerFrame(fd, 1, true, f.payload.bytes, f.payload.length);
++	close(fd);
++	return NULL;
++}
++
++static void *oversizeServerThread(void *arg) {
++	int listenFd = *(int *)arg;
++	int fd = accept(listenFd, NULL, NULL);
++	if (fd < 0) return NULL;
++	NSMutableDictionary *hdrs = [NSMutableDictionary dictionary];
++	if (doServerHandshake(fd, false, false, NULL, hdrs)) {
++		char big[128];
++		memset(big, 'Z', sizeof(big));
++		sendServerFrame(fd, 1, true, big, sizeof(big));
++		sleep(1);
++	}
++	close(fd);
++	return NULL;
++}
++
++static void *badAcceptServerThread(void *arg) {
++	int listenFd = *(int *)arg;
++	int fd = accept(listenFd, NULL, NULL);
++	if (fd < 0) return NULL;
++	NSMutableDictionary *hdrs = [NSMutableDictionary dictionary];
++	doServerHandshake(fd, true, false, NULL, hdrs);
++	close(fd);
++	return NULL;
++}
++
++int main(void) {
++	@autoreleasepool {
++		dispatch_queue_t q = dispatch_queue_create("ws-test", DISPATCH_QUEUE_SERIAL);
++
++		// Scenario A: full handshake + text + 16/64-bit binary + fragments + ping/pong + close
++		uint16_t port = 0;
++		int lfd = listenLoopback(&port);
++		CHECK(lfd >= 0, "listen loopback");
++		ServerState st;
++		memset(&st, 0, sizeof(st));
++		st.listenFd = lfd;
++		pthread_t th;
++		pthread_create(&th, NULL, mainServerThread, &st);
++
++		char urlBuf[128];
++		snprintf(urlBuf, sizeof(urlBuf), "ws://127.0.0.1:%u/chat?room=7", port);
++		nw_endpoint_t ep = nw_endpoint_create_url(urlBuf);
++		CHECK(ep != NULL && nw_endpoint_get_type(ep) == nw_endpoint_type_url, "url endpoint type");
++		CHECK(ep && strcmp(nw_endpoint_get_hostname(ep), "127.0.0.1") == 0, "url endpoint hostname");
++		CHECK(ep && nw_endpoint_get_port(ep) == port, "url endpoint port");
++		CHECK(ep && strcmp(nw_endpoint_get_url(ep), urlBuf) == 0, "url endpoint url");
++		CHECK(ep && strcmp(nw_endpoint_get_url_scheme(ep), "ws") == 0, "url endpoint scheme");
++		CHECK(ep && strcmp(nw_endpoint_get_url_path(ep), "/chat?room=7") == 0, "url endpoint path");
++
++		nw_protocol_options_t wsOpts = nw_ws_create_options(nw_ws_version_13);
++		nw_ws_options_set_auto_reply_ping(wsOpts, true);
++		nw_ws_options_add_additional_header(wsOpts, "X-Client-Token", "abc123");
++		nw_ws_options_add_subprotocol(wsOpts, "chat.v2");
++		nw_ws_options_add_subprotocol(wsOpts, "chat.v1");
++
++		int state = 0, err = 0;
++		nw_connection_t conn = connectWS(urlBuf, wsOpts, q, &state, &err);
++		CHECK(state == nw_connection_state_ready && err == 0, "handshake reached ready");
++
++		// Server response metadata
++		nw_protocol_metadata_t wsMeta = nw_connection_copy_protocol_metadata(conn, nw_protocol_copy_ws_definition());
++		nw_ws_response_t resp = wsMeta ? nw_ws_metadata_copy_server_response(wsMeta) : NULL;
++		CHECK(resp != NULL && nw_ws_response_get_status(resp) == nw_ws_response_status_accept, "server response accept");
++		const char *sub = resp ? nw_ws_response_get_selected_subprotocol(resp) : NULL;
++		CHECK(sub != NULL && strcmp(sub, "chat.v1") == 0, "selected subprotocol chat.v1");
++		__block bool sawServerTag = false;
++		if (resp) {
++			nw_ws_response_enumerate_additional_headers(resp, ^bool(const char *name, const char *value) {
++				if (strcasecmp(name, "X-Server-Tag") == 0 && strcmp(value, "ok") == 0)
++					sawServerTag = true;
++				return true;
++			});
++		}
++		CHECK(sawServerTag, "server response header X-Server-Tag: ok");
++
++		// 1. Text round-trip
++		CHECK(sendWS(conn, "hello websocket", 15, nw_ws_opcode_text, true, 0, NULL, NULL), "send text");
++		NSData *rx = nil; nw_ws_opcode_t op = nw_ws_opcode_invalid; nw_ws_close_code_t cc = 0; int rxErr = 0;
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr == 0 && op == nw_ws_opcode_text &&
++		      [[[NSString alloc] initWithData:rx encoding:NSUTF8StringEncoding] isEqualToString:@"hello websocket"], "recv text echo");
++
++		// 2. 200-byte binary (16-bit len)
++		NSMutableData *bin200 = [NSMutableData dataWithLength:200];
++		uint8_t *bp = bin200.mutableBytes;
++		for (int i = 0; i < 200; i++) bp[i] = (uint8_t)(i * 3 + 1);
++		CHECK(sendWS(conn, bin200.bytes, bin200.length, nw_ws_opcode_binary, true, 0, NULL, NULL), "send 200B binary");
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr == 0 && op == nw_ws_opcode_binary && [rx isEqualToData:bin200], "recv 200B binary echo");
++
++		// 3. 70000-byte binary (64-bit len)
++		NSMutableData *bin70k = [NSMutableData dataWithLength:70000];
++		bp = bin70k.mutableBytes;
++		for (int i = 0; i < 70000; i++) bp[i] = (uint8_t)(i & 0xFF);
++		CHECK(sendWS(conn, bin70k.bytes, bin70k.length, nw_ws_opcode_binary, true, 0, NULL, NULL), "send 70kB binary");
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr == 0 && op == nw_ws_opcode_binary && [rx isEqualToData:bin70k], "recv 70kB binary echo");
++
++		// 4. Reassembled 3-fragment server text
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr == 0 && op == nw_ws_opcode_text &&
++		      [[[NSString alloc] initWithData:rx encoding:NSUTF8StringEncoding] isEqualToString:@"part1-part2-part3"], "recv fragmented text");
++
++		// 5. Client 2-fragment text
++		CHECK(sendWS(conn, "fragA", 5, nw_ws_opcode_text, false, 0, NULL, NULL), "send fragA");
++		CHECK(sendWS(conn, "fragB", 5, nw_ws_opcode_text, true, 0, NULL, NULL), "send fragB");
++
++		// 6 & 7. Server auto-ping handled transparently; client ping fires pong handler
++		dispatch_semaphore_t pongSem = dispatch_semaphore_create(0);
++		__block bool pongOK = false;
++		CHECK(sendWS(conn, "cping", 5, nw_ws_opcode_ping, true, 0, q, ^(nw_error_t error) {
++			pongOK = (error == NULL);
++			dispatch_semaphore_signal(pongSem);
++		}), "send client ping");
++		CHECK(dispatch_semaphore_wait(pongSem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && pongOK, "client pong handler fired");
++
++		// 8. Close frame received with 1001 and "bye" (ping1 was NOT delivered to recvWS)
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr == 0 && op == nw_ws_opcode_close &&
++		      cc == nw_ws_close_code_going_away &&
++		      [[[NSString alloc] initWithData:rx encoding:NSUTF8StringEncoding] isEqualToString:@"bye"], "recv close 1001 bye");
++
++		nw_connection_cancel(conn);
++		pthread_join(th, NULL);
++		close(lfd);
++
++		CHECK(st.reqOK, "server validated upgrade request headers");
++		CHECK(st.sawMasked, "all client frames masked");
++		CHECK(st.largeBinOK, "server received 70kB binary");
++		CHECK(st.clientFragOK, "server received 2-fragment text");
++		CHECK(st.autoPongOK, "server received auto-reply pong");
++		CHECK(st.closeEchoOK, "server received close echo");
++
++		// Scenario B: skipHandshake = true
++		lfd = listenLoopback(&port);
++		pthread_create(&th, NULL, skipServerThread, &lfd);
++		snprintf(urlBuf, sizeof(urlBuf), "ws://127.0.0.1:%u/", port);
++		wsOpts = nw_ws_create_options(nw_ws_version_13);
++		nw_ws_options_set_skip_handshake(wsOpts, true);
++		conn = connectWS(urlBuf, wsOpts, q, &state, &err);
++		CHECK(state == nw_connection_state_ready, "skipHandshake ready");
++		CHECK(sendWS(conn, "raw", 3, nw_ws_opcode_text, true, 0, NULL, NULL), "skipHandshake send");
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr == 0 && op == nw_ws_opcode_text &&
++		      [[[NSString alloc] initWithData:rx encoding:NSUTF8StringEncoding] isEqualToString:@"raw"], "skipHandshake echo");
++		nw_connection_cancel(conn);
++		pthread_join(th, NULL);
++		close(lfd);
++
++		// Scenario C: maximumMessageSize = 64 rejects 128-byte frame
++		lfd = listenLoopback(&port);
++		pthread_create(&th, NULL, oversizeServerThread, &lfd);
++		snprintf(urlBuf, sizeof(urlBuf), "ws://127.0.0.1:%u/", port);
++		wsOpts = nw_ws_create_options(nw_ws_version_13);
++		nw_ws_options_set_maximum_message_size(wsOpts, 64);
++		conn = connectWS(urlBuf, wsOpts, q, &state, &err);
++		CHECK(state == nw_connection_state_ready, "oversize test ready");
++		CHECK(recvWS(conn, &rx, &op, &cc, &rxErr) && rxErr != 0 && rx.length == 0, "oversize frame rejected with error");
++		nw_connection_cancel(conn);
++		pthread_join(th, NULL);
++		close(lfd);
++
++		// Scenario D: invalid Sec-WebSocket-Accept fails handshake
++		lfd = listenLoopback(&port);
++		pthread_create(&th, NULL, badAcceptServerThread, &lfd);
++		snprintf(urlBuf, sizeof(urlBuf), "ws://127.0.0.1:%u/", port);
++		wsOpts = nw_ws_create_options(nw_ws_version_13);
++		conn = connectWS(urlBuf, wsOpts, q, &state, &err);
++		CHECK(state == nw_connection_state_failed && err != 0, "invalid Sec-WebSocket-Accept fails handshake");
++		nw_connection_cancel(conn);
++		pthread_join(th, NULL);
++		close(lfd);
++	}
++	if (failures == 0)
++		printf("PASS: nw-websocket\n");
++	else
++		printf("FAILED: %d\n", failures);
++	return failures != 0;
 +}
