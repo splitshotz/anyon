@@ -1,8 +1,11 @@
 # Anyon
 Runs Mac apps and games on Linux, the way Proton runs Windows games. Drop in a `.dmg`, `.zip` or `.app` and click it.
 
-![Some examples of macOS software running on Linux through Anyon](screenshot.webp)
-**Early development.** Several apps and games start and draw, but none has been used or played at length.
+![The Anyon library beside Blender rendering a lighthouse and a terminal showing the Linux kernel and Blender’s Mach-O executable](screenshot.webp)
+
+*Captured on CachyOS Linux with Hyprland. We created the island in the Mac build of Blender 4.5.18, saved it, reopened it through Anyon and switched the viewport to rendered shading.*
+
+**Early development.** How much works varies by app. [AnyonDB](anyondb/README.md) lists what we tried on X11 and Wayland.
 
 Anyon is a window and an app manager on top of a modified [Darling](https://github.com/darlinghq/darling), which
 translates macOS system calls and frameworks. Metal is translated to Vulkan. No Apple software is included or downloaded.

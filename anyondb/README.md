@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 3 | Usable; what is missing or was not tried is named |
-| Opens | 49 | The first screen is right. Nobody has used it further |
+| Mostly works | 4 | Usable; what is missing or was not tried is named |
+| Opens | 48 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -20,7 +20,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Audacity | Qt | X11 | Opens | up to its question about plugins |
 | BetterDisplay |  | X11 | Does not start | ends at the start: CoreBrightness is missing |
 | Bitwarden | Electron | X11 | Opens | login page draws, nobody signed in |
-| Blender | own toolkit, Metal | Wayland | Opens | first window draws |
+| Blender | own toolkit, Metal | Wayland | Mostly works | created a scene by script, saved and reopened it, then switched to rendered shading with the mouse. An unexpected save prompt appeared on two scripted launches. Cycles and sculpting untested |
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
 | Bruno | Electron | X11 | Opens | welcome question over the main window |
 | calibre | Qt | Wayland | Opens | the same page |
