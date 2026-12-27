@@ -902,11 +902,11 @@ index 8b52981a213ba0c19057a6550c3c9c0d3c63d9ad..a598f4e8818f847614cce135f0a995e8
  	return failures ? 1 : 0;
 diff --git a/test/guest/function_constant_indices.m b/test/guest/function_constant_indices.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..3bb30bfbe43505bf268c7a4afb5d4da113726b39
+index 0000000000000000000000000000000000000000..722d1bfb048c263f064665cc99238a0a7342689a
 --- /dev/null
 +++ b/test/guest/function_constant_indices.m
 @@ -0,0 +1,101 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 +
@@ -1009,11 +1009,11 @@ index 0000000000000000000000000000000000000000..3bb30bfbe43505bf268c7a4afb5d4da1
 +}
 diff --git a/test/guest/mismatched_attachment_sizes.m b/test/guest/mismatched_attachment_sizes.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..129e50081e0d5bb662b4401ab2dd2994229c26fa
+index 0000000000000000000000000000000000000000..a1fdf5cd31b608d14f79aabc0ebf16fe526fe2e1
 --- /dev/null
 +++ b/test/guest/mismatched_attachment_sizes.m
 @@ -0,0 +1,82 @@
-+// SPDX-FileCopyrightText: 2026 Anyon contributors
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +//
 +// A render pass whose depth attachment is smaller than its colour attachment draws where both exist, with the viewport of the
@@ -1097,11 +1097,11 @@ index 0000000000000000000000000000000000000000..129e50081e0d5bb662b4401ab2dd2994
 +}
 diff --git a/test/guest/msl_argument_buffers_tier2.m b/test/guest/msl_argument_buffers_tier2.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..c12fa9f29b7442269a899c3caae50361c24010f8
+index 0000000000000000000000000000000000000000..e7c4ace8489879a403d8ccf9c24ff3e4b21cdcca
 --- /dev/null
 +++ b/test/guest/msl_argument_buffers_tier2.m
 @@ -0,0 +1,261 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 +
@@ -1364,11 +1364,11 @@ index 0000000000000000000000000000000000000000..c12fa9f29b7442269a899c3caae50361
 +}
 diff --git a/test/guest/msl_array_members.m b/test/guest/msl_array_members.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..f88f6f6f48ac0bb89ee2fb852d1da03ba53b6c5a
+index 0000000000000000000000000000000000000000..211d6f9addaf3f9924483cfbf2501496a1d3ed39
 --- /dev/null
 +++ b/test/guest/msl_array_members.m
 @@ -0,0 +1,71 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 +
@@ -1441,11 +1441,11 @@ index 0000000000000000000000000000000000000000..f88f6f6f48ac0bb89ee2fb852d1da03b
 +}
 diff --git a/test/guest/msl_barycentric.m b/test/guest/msl_barycentric.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..eb58a7424dbea3c4c6ccd61e7f28d7960bca9316
+index 0000000000000000000000000000000000000000..ccac89cd58fc86b95e5be227eb90adf52c05a8c5
 --- /dev/null
 +++ b/test/guest/msl_barycentric.m
 @@ -0,0 +1,95 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 +
@@ -1542,11 +1542,11 @@ index 0000000000000000000000000000000000000000..eb58a7424dbea3c4c6ccd61e7f28d796
 +}
 diff --git a/test/guest/msl_class_shaders.m b/test/guest/msl_class_shaders.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..d644c1bcb445be68901c327dbf40884f13c28959
+index 0000000000000000000000000000000000000000..19622b600b4abe3fb9e21c13557620b866d31abb
 --- /dev/null
 +++ b/test/guest/msl_class_shaders.m
 @@ -0,0 +1,160 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 +
@@ -1708,11 +1708,11 @@ index 0000000000000000000000000000000000000000..d644c1bcb445be68901c327dbf40884f
 +}
 diff --git a/test/guest/msl_conversions.m b/test/guest/msl_conversions.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..ccc54c384826e0c6f21ff34542fecf3f360b0d53
+index 0000000000000000000000000000000000000000..e5347cf368ec3b805a80e99b6ac9627f6dc2c5ce
 --- /dev/null
 +++ b/test/guest/msl_conversions.m
 @@ -0,0 +1,123 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
 +
@@ -1837,11 +1837,11 @@ index 0000000000000000000000000000000000000000..ccc54c384826e0c6f21ff34542fecf3f
 +}
 diff --git a/test/guest/msl_resource_arrays.m b/test/guest/msl_resource_arrays.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..afd5a879b29319b28e0b239eba74d29537fd1a63
+index 0000000000000000000000000000000000000000..e339301d5e3c9f603b02edae00d77a36785af027
 --- /dev/null
 +++ b/test/guest/msl_resource_arrays.m
 @@ -0,0 +1,115 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +
 +// array<texture2d<float>, N> and array<sampler, N> as arguments of a function made from source: element i is what is set at
@@ -2095,11 +2095,11 @@ index 0000000000000000000000000000000000000000..a4563c3e4748c2af118f458a2eb274bf
 +}
 diff --git a/test/guest/msl_stencil_output.m b/test/guest/msl_stencil_output.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..1f0274967d2b3e2441581253aff7382310e87feb
+index 0000000000000000000000000000000000000000..7ca2b131c66b64097c1e940402e5f0f40174843a
 --- /dev/null
 +++ b/test/guest/msl_stencil_output.m
 @@ -0,0 +1,154 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +
 +// A fragment function that returns [[stencil]]: the draw replaces the stencil value with it, where the depth test passes and
@@ -2255,11 +2255,11 @@ index 0000000000000000000000000000000000000000..1f0274967d2b3e2441581253aff73823
 +}
 diff --git a/test/guest/msl_texture_atomic.m b/test/guest/msl_texture_atomic.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..e2bffe803fbb489ae2be8e9c3994965e8f4a047d
+index 0000000000000000000000000000000000000000..78dca14dae2e370348aec8ae34c742cae35d6b9f
 --- /dev/null
 +++ b/test/guest/msl_texture_atomic.m
 @@ -0,0 +1,94 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +
 +// Atomic operations on the texels of textures made with MTLTextureUsageShaderAtomic, also of an array of many layers that is
@@ -2355,11 +2355,11 @@ index 0000000000000000000000000000000000000000..e2bffe803fbb489ae2be8e9c3994965e
 +}
 diff --git a/test/guest/texture_loader_srgb.m b/test/guest/texture_loader_srgb.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..4156caa8d2e5a4ace1d8f6d08e30cf38bb567667
+index 0000000000000000000000000000000000000000..1d66d041f99ced4a374401628e79236d1ae77670
 --- /dev/null
 +++ b/test/guest/texture_loader_srgb.m
 @@ -0,0 +1,54 @@
-+// SPDX-FileCopyrightText: 2026 Lubos Dolezel
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +//
 +// MTKTextureLoader without MTKTextureLoaderOptionSRGB: an image file and an image in the sRGB color space become an sRGB
@@ -2415,11 +2415,11 @@ index 0000000000000000000000000000000000000000..4156caa8d2e5a4ace1d8f6d08e30cf38
 +}
 diff --git a/test/guest/vertex_formats_packed.m b/test/guest/vertex_formats_packed.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..3f0a7556d7effa06961a3bf6daa804bab58fc648
+index 0000000000000000000000000000000000000000..05b4cfc522a38e4978a34d41201a0ea9c4e5aff1
 --- /dev/null
 +++ b/test/guest/vertex_formats_packed.m
 @@ -0,0 +1,92 @@
-+// SPDX-FileCopyrightText: 2026 Darling Developers
++// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +
 +// Vertex attributes packed into 32 bits: every component arrives normalized and in its place, the first one from the

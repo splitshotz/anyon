@@ -46,6 +46,48 @@ index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de344
 @@ -0,0 +1 @@
 +A
 \ No newline at end of file
+diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
+index 8710c71d1d497fae730e52f0a3644a0e0a55fb92..8e84a512ecb592b6a75bb85943810821fc2b7c6d 100644
+--- a/THIRD-PARTY-NOTICES.md
++++ b/THIRD-PARTY-NOTICES.md
+@@ -32,8 +32,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
+ ## Adwaita icon theme, `src/external/cocotron/AppKit/SystemSymbols` and `SystemImages`
+ 
+ - Copyright the GNOME Project, <https://www.gnome.org>.
+-- Source: adwaita-icon-theme, <https://gitlab.gnome.org/GNOME/adwaita-icon-theme>. The 54 SVG files
+-  in `SystemSymbols` are unmodified copies of its symbolic icons; the PNG files in `SystemImages` are
++- Source: adwaita-icon-theme, <https://gitlab.gnome.org/GNOME/adwaita-icon-theme>. The 131 SVG files
++  in `SystemSymbols` without `tabler-` in their name are unmodified copies of its symbolic icons; the PNG files in `SystemImages` are
+   icons of it rendered with `rsvg-convert` (the versions are listed in its `COPYING.Adwaita`).
+ - Licence: GNU LGPL version 3, or Creative Commons Attribution-Share Alike 3.0 United States
+   (`COPYING.Adwaita` in each of the two directories).
+@@ -42,6 +42,26 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
+   trash, generic document icons and so on). Both are installed in the AppKit framework resources
+   together with their `COPYING.Adwaita`.
+ 
++## Tabler Icons, `src/external/cocotron/AppKit/SystemSymbols/tabler-*.svg`
++
++- Copyright (c) 2020-2026 Paweł Kuna.
++- Source: <https://github.com/tabler/tabler-icons>, most from version 3.62.0; unmodified outline icons.
++- Licence: MIT (`LICENSE.Tabler` in the same directory).
++- Use: as the Adwaita icons above, for system symbols that Adwaita has no icon for. Installed with the licence.
++
++## CLAPACK and CBLAS, `src/external/clapack`
++
++- Copyright (c) 1992-2008 The University of Tennessee and others.
++- Source of `SRC`, `BLAS` and `include/f2c.h`: CLAPACK 3.2.1,
++  <https://www.netlib.org/clapack/clapack-3.2.1-CMAKE.tgz> (SHA-256
++  `0b3f782bc24845d85f36bafbff0f2f1384dc72df730fda4e7924ec1a70baca5a`). The routines with extra precise
++  refinement (`*svxx`, `*rfsx`, `*_extended`) and `xerbla` are left out. Changed: only `f2c.h` (integers of 32 bits, or 64
++  for the ILP64 names).
++- Source of `CBLAS`: Reference-LAPACK 3.12.1, <https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz>
++  (SHA-256 `2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422`), unmodified; `cblas_mangling.h` is ours.
++- Licence: modified BSD (`COPYING` and `CBLAS/LICENSE`). The other files of the directory are Darling's own.
++- Use: compiled into the BLAS and LAPACK libraries of Accelerate.
++
+ ## ASTC reference vectors, `src/libtexturecodec/tests/vectors` and `vectors-random`
+ 
+ - What: test data that is output of the astcenc 5.7.1 release binary
 diff --git a/cmake/PipeWire.cmake b/cmake/PipeWire.cmake
 index 889799ef6af676ff2787c94f69a2b500900b2d3c..f251332a7cdeaab602a128bad27b71952836d38e 100644
 --- a/cmake/PipeWire.cmake
@@ -545,14 +587,14 @@ index 64343cf6677a64f72b963b1b1d6e3941ca0865db..c17c9cc528ca70d1b580a54150a3e7a6
              {
 diff --git a/src/CoreAudio/AudioToolbox/CoreAudioClock.cpp b/src/CoreAudio/AudioToolbox/CoreAudioClock.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..c29fadd2e6b8193ff4eb853a8e1fd8339ad1c835
+index 0000000000000000000000000000000000000000..74dd9cb0f101e1b9b7ec8b19f36afd206b9a6c75
 --- /dev/null
 +++ b/src/CoreAudio/AudioToolbox/CoreAudioClock.cpp
 @@ -0,0 +1,269 @@
 +/*
 +This file is part of Darling.
 +
-+Copyright (C) 2026 Lubos Dolezel
++Copyright (C) 2026 The Anyon contributors
 +
 +Darling is free software: you can redistribute it and/or modify
 +it under the terms of the GNU General Public License as published by
@@ -1150,14 +1192,14 @@ index 2d88b6f05b13cbd7f03edf68ae3aea155dbf6036..94eae82760fc9098388ce9017024bc7a
  #include <AudioToolbox/AUAudioUnit.h>
 diff --git a/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h b/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..17dbe7c501bedd3635e70ce3914559f16ed28aa8
+index 0000000000000000000000000000000000000000..b6af317b08f7a9816930b73bec71b2aa5270cf6c
 --- /dev/null
 +++ b/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,125 @@
 +/*
 +This file is part of Darling.
 +
-+Copyright (C) 2026 Lubos Dolezel
++Copyright (C) 2026 The Anyon contributors
 +
 +Darling is free software: you can redistribute it and/or modify
 +it under the terms of the GNU General Public License as published by
@@ -1172,6 +1214,9 @@ index 0000000000000000000000000000000000000000..17dbe7c501bedd3635e70ce3914559f1
 +You should have received a copy of the GNU General Public License
 +along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Names from https://developer.apple.com/documentation/audiotoolbox/caclockref and the
++// pages beside it; the values are those that the MIT licensed DarwinKit lists (https://github.com/progrium/darwinkit).
 +
 +#ifndef AudioToolbox_CoreAudioClock_h
 +#define AudioToolbox_CoreAudioClock_h
@@ -1709,14 +1754,14 @@ index cc8a9fe0c96e2b6f045f1baad0bf6a7b834fdf81..6d3cf201ef9967f8d9287ad8be2eaa77
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..fe89c7c7840263095eae71097833747d22d628a5
+index 0000000000000000000000000000000000000000..8156829f4e9fc05c8b61b0439670b18a88b429ab
 --- /dev/null
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,99 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2017 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -1731,6 +1776,8 @@ index 0000000000000000000000000000000000000000..fe89c7c7840263095eae71097833747d
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// The interface of https://developer.apple.com/documentation/avfoundation/avcapturephotooutput and the pages below it.
 +
 +#include <Foundation/Foundation.h>
 +#include <CoreGraphics/CGImage.h>
@@ -2394,14 +2441,14 @@ index b606e54e2f2b4f28bb38fd5e7b640fdc62652601..b12cf3b1f52ffe77e21f01cbfb74d6d3
  }
 diff --git a/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m b/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..58b79cf819e13929bdef8222205d13a3d3b0ad40
+index 0000000000000000000000000000000000000000..d55104ab78435b0b1cc6c728902040ae6b5cd1e7
 --- /dev/null
 +++ b/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,279 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2017 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -2416,6 +2463,8 @@ index 0000000000000000000000000000000000000000..58b79cf819e13929bdef8222205d13a3
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Source: https://developer.apple.com/documentation/avfoundation/avcapturephotooutput and the pages below it.
 +
 +#import <AVFoundation/AVCapturePhotoOutput.h>
 +#import <AVFoundation/AVError.h>
@@ -4000,14 +4049,15 @@ index 8a2b9f270dd267d8437a11a7f409de5ac90f8559..5759081c44adca1212cf23cad43f86a2
 +}
 diff --git a/src/frameworks/AVFoundation/src/camera/DarlingCameraJPEG.h b/src/frameworks/AVFoundation/src/camera/DarlingCameraJPEG.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..69ad70e781b3675bce3f6b973055664db854042b
+index 0000000000000000000000000000000000000000..41c13d14c963fb5dd59d1d67976b5a29ed3de5e5
 --- /dev/null
 +++ b/src/frameworks/AVFoundation/src/camera/DarlingCameraJPEG.h
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,58 @@
 +/*
 + This file is part of Darling.
 +
 + Copyright (C) 2017 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -4063,14 +4113,15 @@ index 0000000000000000000000000000000000000000..69ad70e781b3675bce3f6b973055664d
 +#endif
 diff --git a/src/frameworks/AVFoundation/src/camera/DarlingCameraJPEG.m b/src/frameworks/AVFoundation/src/camera/DarlingCameraJPEG.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..a74613311640d824f0830e45c9e827bcc5ebeffb
+index 0000000000000000000000000000000000000000..5cbc14da7a8e038f1a299867727cbb7626b173a5
 --- /dev/null
 +++ b/src/frameworks/AVFoundation/src/camera/DarlingCameraJPEG.m
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,170 @@
 +/*
 + This file is part of Darling.
 +
 + Copyright (C) 2017 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -4085,6 +4136,8 @@ index 0000000000000000000000000000000000000000..a74613311640d824f0830e45c9e827bc
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Uses the documented interfaces of ImageIO (https://developer.apple.com/documentation/imageio) and FFmpeg (https://ffmpeg.org/doxygen/).
 +
 +#import "DarlingCameraJPEG.h"
 +#include <CoreGraphics/CoreGraphics.h>
@@ -4297,14 +4350,14 @@ index d75ffb15ee29a8f468d0d5a9eb23435668a57418..0adfd405591d8a85580ce9d3225a56a8
  set_property(TARGET BLAS PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
 diff --git a/src/frameworks/Accelerate/vecLib/BLAS/src/missing.c b/src/frameworks/Accelerate/vecLib/BLAS/src/missing.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..815b0718f356d00488076bc66b6723a835fa3d10
+index 0000000000000000000000000000000000000000..1fa2d8813b845d41674ecec0f7b1307fc99b4fb4
 --- /dev/null
 +++ b/src/frameworks/Accelerate/vecLib/BLAS/src/missing.c
 @@ -0,0 +1,83 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Darling Developers
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -4422,14 +4475,14 @@ index f03271314c5feb1411e261a9bf00e48d016b8a6f..3e01371477fba019819eca432c997609
  set_property(TARGET LAPACK PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
 diff --git a/src/frameworks/Accelerate/vecLib/LAPACK/src/missing.c b/src/frameworks/Accelerate/vecLib/LAPACK/src/missing.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..2b0b87c387c7c4e4b027543620f9ddd5ae4b5462
+index 0000000000000000000000000000000000000000..222564a26c1360db34c686d60f1c40e23e6559e7
 --- /dev/null
 +++ b/src/frameworks/Accelerate/vecLib/LAPACK/src/missing.c
 @@ -0,0 +1,71 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Darling Developers
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -4547,14 +4600,14 @@ index e893be2f0dc3b2bf6e11ae79d7c14014b00bacfa..c5505e5842d311bd2b87e74b6b3606b5
  
 diff --git a/src/frameworks/AppIntents/src/Donations.swift b/src/frameworks/AppIntents/src/Donations.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..381536c3a050621e6924936ae21f23b87105efa7
+index 0000000000000000000000000000000000000000..cd02a7779e6a2c958a68b8d319842fcde757fcd5
 --- /dev/null
 +++ b/src/frameworks/AppIntents/src/Donations.swift
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,104 @@
 +//
 +// This file is part of Darling.
 +//
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// Darling is free software: you can redistribute it and/or modify
 +// it under the terms of the GNU General Public License as published by
@@ -4568,6 +4621,8 @@ index 0000000000000000000000000000000000000000..381536c3a050621e6924936ae21f23b8
 +//
 +// You should have received a copy of the GNU General Public License
 +// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++
++// Source: https://developer.apple.com/documentation/appintents/intentdonationmanager and the pages below it.
 +
 +import Foundation
 +
@@ -6541,14 +6596,14 @@ index d1d4b427278794180f975ceabf87cbc90af7247b..fee9fa07f6a6d01ebd7341e911f4e1fb
          system
 diff --git a/src/frameworks/NetworkExtension/include/NetworkExtension/NEVPN.h b/src/frameworks/NetworkExtension/include/NetworkExtension/NEVPN.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8e58848159e14706a08f9620b8fb7ea4271d5bd7
+index 0000000000000000000000000000000000000000..ccbb608a600f75ea6a9253a62507033a41d2cdc7
 --- /dev/null
 +++ b/src/frameworks/NetworkExtension/include/NetworkExtension/NEVPN.h
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,276 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -6563,6 +6618,9 @@ index 0000000000000000000000000000000000000000..8e58848159e14706a08f9620b8fb7ea4
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// The interface of https://developer.apple.com/documentation/networkextension/nevpnmanager and the pages beside it. The values
++// are those that the bindings of objc2-network-extension 0.3.2 list (Zlib, Apache-2.0 or MIT, https://github.com/madsmtm/objc2).
 +
 +#ifndef _NEVPN_H_
 +#define _NEVPN_H_
@@ -6653,7 +6711,7 @@ index 0000000000000000000000000000000000000000..8e58848159e14706a08f9620b8fb7ea4
 +	NEVPNIKEv2TLSVersion1_0 = 1,
 +	NEVPNIKEv2TLSVersion1_1 = 2,
 +	NEVPNIKEv2TLSVersion1_2 = 3,
-+	NEVPNIKEv2TLSVersion1_3 = 4,
++	NEVPNIKEv2TLSVersion1_3 = 4, // GUESS: the next value; no published list has it
 +};
 +
 +typedef NS_ENUM(NSInteger, NEOnDemandRuleAction) {
@@ -6837,14 +6895,14 @@ index e8511bf31960174a3ae2858f962636628fd43307..ef977769b4a0fc0ed20ea9b79f5a85b5
  
 diff --git a/src/frameworks/NetworkExtension/src/NEVPN.m b/src/frameworks/NetworkExtension/src/NEVPN.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..bf447543a998cf489a2099a54f5214d2ba189404
+index 0000000000000000000000000000000000000000..754cf8224c7505e58211eccbcab70a6da8b37ef0
 --- /dev/null
 +++ b/src/frameworks/NetworkExtension/src/NEVPN.m
 @@ -0,0 +1,312 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7265,14 +7323,14 @@ index 9b442eb9b398a59bd798e1e39935df7c392b0d15..cc63f40e4653803765d6e20a92e53b44
  		src/QLWarpingWindowEffect.m
 diff --git a/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..6b29c7aa11f6b57bcc34cfbe1ea1000d12b60d59
+index 0000000000000000000000000000000000000000..30e562c2992b95aed0afccb8987966aa68571e66
 --- /dev/null
 +++ b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,79 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7287,6 +7345,8 @@ index 0000000000000000000000000000000000000000..6b29c7aa11f6b57bcc34cfbe1ea1000d
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// The interface of https://developer.apple.com/documentation/quicklookui/qlpreviewreply and the pages below it.
 +
 +#ifndef _QLPREVIEWREPLY_H_
 +#define _QLPREVIEWREPLY_H_
@@ -7360,14 +7420,14 @@ index 741a2e2466e2231d3d6574e60df4d8df1d30b1d8..049af36d82649a1cf6894dc3c692f0eb
  #endif
 diff --git a/src/frameworks/Quartz/QuickLookUI/src/QLPreviewReply.m b/src/frameworks/Quartz/QuickLookUI/src/QLPreviewReply.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..6badab2be41918141ea0c089ee4e5d3a19cd98e7
+index 0000000000000000000000000000000000000000..9a722f32081d1daa807738cb5f7f075a5a661d99
 --- /dev/null
 +++ b/src/frameworks/Quartz/QuickLookUI/src/QLPreviewReply.m
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,128 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7382,6 +7442,8 @@ index 0000000000000000000000000000000000000000..6badab2be41918141ea0c089ee4e5d3a
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Source: https://developer.apple.com/documentation/quicklookui/qlpreviewreply and the pages below it.
 +
 +#import <QuickLookUI/QLPreviewReply.h>
 +
@@ -7504,14 +7566,14 @@ index df0dfda0396a2d36c4482231fd8c766ce442288d..dcea74dfa9d65e33452edef820e6f8c0
      DEPENDENCIES
 diff --git a/src/frameworks/SafariServices/include/SafariServices/SFSafariApplication.h b/src/frameworks/SafariServices/include/SafariServices/SFSafariApplication.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b241147a2581f2a42a2a5209f767cdfc54ffaf55
+index 0000000000000000000000000000000000000000..c32bc6878d1a42cad548605d87c16e7fb55df361
 --- /dev/null
 +++ b/src/frameworks/SafariServices/include/SafariServices/SFSafariApplication.h
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,90 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7526,6 +7588,9 @@ index 0000000000000000000000000000000000000000..b241147a2581f2a42a2a5209f767cdfc
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// The interface of https://developer.apple.com/documentation/safariservices/sfsafariapplication and the pages beside it. The values of
++// the errors are those that the bindings of objc2-safari-services 0.3.2 list (Zlib, Apache-2.0 or MIT, https://github.com/madsmtm/objc2).
 +
 +#ifndef _SFSafariApplication_H_
 +#define _SFSafariApplication_H_
@@ -7609,14 +7674,14 @@ index ff053291a75303ee895abb1c7722d7036882393c..6cc2101532ca6d496f08f00b27e91596
  #endif
 diff --git a/src/frameworks/SafariServices/src/SFSafariApplication.m b/src/frameworks/SafariServices/src/SFSafariApplication.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..feea08f461371deae7239392896798000ad90953
+index 0000000000000000000000000000000000000000..c21d5bf0db4aee708f833ab45082e3bb5b71b1c7
 --- /dev/null
 +++ b/src/frameworks/SafariServices/src/SFSafariApplication.m
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,140 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7631,6 +7696,8 @@ index 0000000000000000000000000000000000000000..feea08f461371deae723939289679800
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Source: https://developer.apple.com/documentation/safariservices/sfsafariapplication and the pages below it.
 +
 +#import <SafariServices/SFSafariApplication.h>
 +
@@ -7788,14 +7855,14 @@ index 0000000000000000000000000000000000000000..4f3009e421db00bec75f0f69ec4c0267
 +)
 diff --git a/src/frameworks/SystemExtensions/include/SystemExtensions/SystemExtensions.h b/src/frameworks/SystemExtensions/include/SystemExtensions/SystemExtensions.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8c002d2108a65cfcc151a405f2285b82e2ac2f2
+index 0000000000000000000000000000000000000000..137f2c663749e87d55bbe50753d29a9eee941778
 --- /dev/null
 +++ b/src/frameworks/SystemExtensions/include/SystemExtensions/SystemExtensions.h
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,94 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Darling Team
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7810,6 +7877,9 @@ index 0000000000000000000000000000000000000000..c8c002d2108a65cfcc151a405f2285b8
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// The interface of https://developer.apple.com/documentation/systemextensions. The values of the errors are those that the
++// bindings of objc2-system-extensions 0.3.2 list (Zlib, Apache-2.0 or MIT, https://github.com/madsmtm/objc2).
 +
 +#import <Foundation/Foundation.h>
 +#import <dispatch/dispatch.h>
@@ -7885,14 +7955,14 @@ index 0000000000000000000000000000000000000000..c8c002d2108a65cfcc151a405f2285b8
 +NS_ASSUME_NONNULL_END
 diff --git a/src/frameworks/SystemExtensions/src/SystemExtensions.m b/src/frameworks/SystemExtensions/src/SystemExtensions.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7a870766dac0827e6dc43aaa576db41607e254e
+index 0000000000000000000000000000000000000000..3df8a2ae6fdc50f03f9b826723eb5a1e4bdc589d
 --- /dev/null
 +++ b/src/frameworks/SystemExtensions/src/SystemExtensions.m
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,133 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Darling Team
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -7907,6 +7977,8 @@ index 0000000000000000000000000000000000000000..d7a870766dac0827e6dc43aaa576db41
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Source: https://developer.apple.com/documentation/systemextensions/ossystemextensionmanager and the pages beside it.
 +
 +// System extensions are drivers, network filters and security clients that macOS loads for an application. They
 +// cannot run here, so a request to activate one is refused the way macOS refuses it when a policy forbids the
@@ -8034,14 +8106,14 @@ index eea7248702cda6b850a6e0b47b003e9ff7eac980..84facc8fb5b0e19c01171570177f6844
          src/VTSessions.c
 diff --git a/src/frameworks/VideoToolbox/src/VTPixelTransferInternal.h b/src/frameworks/VideoToolbox/src/VTPixelTransferInternal.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c3eab77ad261855ea611fb603f5af07e4e2bb558
+index 0000000000000000000000000000000000000000..2ec8829893b89886522d1cf2f07cb1aa2e4c83d2
 --- /dev/null
 +++ b/src/frameworks/VideoToolbox/src/VTPixelTransferInternal.h
 @@ -0,0 +1,36 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -8076,14 +8148,14 @@ index 0000000000000000000000000000000000000000..c3eab77ad261855ea611fb603f5af07e
 +#endif
 diff --git a/src/frameworks/VideoToolbox/src/VTPixelTransferSession.c b/src/frameworks/VideoToolbox/src/VTPixelTransferSession.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..6ab49802f421474f4cab3dfe6b3ee2e675fc210b
+index 0000000000000000000000000000000000000000..880c7d421f2fb835bb15a36401bc3a6d3110d9c6
 --- /dev/null
 +++ b/src/frameworks/VideoToolbox/src/VTPixelTransferSession.c
-@@ -0,0 +1,543 @@
+@@ -0,0 +1,545 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -8098,6 +8170,8 @@ index 0000000000000000000000000000000000000000..6ab49802f421474f4cab3dfe6b3ee2e6
 + You should have received a copy of the GNU General Public License
 + along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +*/
++
++// Source: https://developer.apple.com/documentation/videotoolbox/vtpixeltransfersession and the pages below it.
 +
 +// Copies pictures from one pixel buffer to another, which may have another pixel format and size. The host's libswscale
 +// does the work; a copy between two buffers of the same kind needs no library.
@@ -8998,14 +9072,14 @@ index aa97e6d5b3248abcf1624efb4705a930cf3b1037..2740fc18a7e62fc9ceb636f19cd4f987
  	PPC_SOURCES ${libm_ppc_sources}
 diff --git a/src/libm/Source/simd_math.c b/src/libm/Source/simd_math.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..872cc4caa696025199902ea4fa5fc9093e470cd7
+index 0000000000000000000000000000000000000000..2b121f13c6698e186901eb60d75875542bde8540
 --- /dev/null
 +++ b/src/libm/Source/simd_math.c
 @@ -0,0 +1,100 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Darling Developers
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -9619,11 +9693,11 @@ index e8aaa142620eff70da2fdb9aa17b1d154ffb0419..f1936401be710759345a2827216d169a
  			n_params++;
 diff --git a/src/libpipewire/tests/guest/avcapture_configure_and_photo.m b/src/libpipewire/tests/guest/avcapture_configure_and_photo.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..477bd102378d4b03af39fdf4581a15841d3cc6b7
+index 0000000000000000000000000000000000000000..8a9b41893384a203489a29160c26e67325851eec
 --- /dev/null
 +++ b/src/libpipewire/tests/guest/avcapture_configure_and_photo.m
 @@ -0,0 +1,292 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +//
 +// What programs that use a camera do with it, in the order they do it: find the cameras, read their formats and rates, lock
@@ -9917,12 +9991,12 @@ index 0000000000000000000000000000000000000000..477bd102378d4b03af39fdf4581a1584
 +}
 diff --git a/src/libpipewire/tests/guest/fake_camera.py b/src/libpipewire/tests/guest/fake_camera.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..a133461d11f7ef60850737a54c0bb60d37d8fcc1
+index 0000000000000000000000000000000000000000..6b283cabc53b32ead4956ae9af2561e2b99a84b1
 --- /dev/null
 +++ b/src/libpipewire/tests/guest/fake_camera.py
 @@ -0,0 +1,155 @@
 +#!/usr/bin/env python3
-+# Copyright (C) 2026 Lubos Dolezel
++# Copyright (C) 2026 The Anyon contributors
 +# SPDX-License-Identifier: GPL-3.0-or-later
 +#
 +# Runs a program with cameras that are not there: a PipeWire server of its own whose only nodes are video sources with a
@@ -10134,14 +10208,14 @@ index 61b3141d4022b444bfed5613a7872860e24ed50e..29e0fb09919ca06ef0e7ba7298e3a86b
  #endif
 diff --git a/src/private-frameworks/PIP/include/PIP/PIPViewController.h b/src/private-frameworks/PIP/include/PIP/PIPViewController.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..2acd200b1ff79acd93129c0614e7b4a69f8358da
+index 0000000000000000000000000000000000000000..5b6986766a5099106a9b5df5d91905ee6ba2bca0
 --- /dev/null
 +++ b/src/private-frameworks/PIP/include/PIP/PIPViewController.h
 @@ -0,0 +1,68 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -10247,14 +10321,14 @@ index a1c23e67b6503eb12949e950f8d8f3adc3fedef2..4ecf7e6c3e952689a5f02904288737cc
 +#undef PIP_FWD_METHODS
 diff --git a/src/private-frameworks/PIP/src/PIPViewController.m b/src/private-frameworks/PIP/src/PIPViewController.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..4589100f09d6636fb1e0bb707d23cf6544f113e3
+index 0000000000000000000000000000000000000000..bc850c00f58fb6046d31f141f4f2f872692d3326
 --- /dev/null
 +++ b/src/private-frameworks/PIP/src/PIPViewController.m
 @@ -0,0 +1,257 @@
 +/*
 + This file is part of Darling.
 +
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Darling is free software: you can redistribute it and/or modify
 + it under the terms of the GNU General Public License as published by
@@ -11567,12 +11641,12 @@ index 0000000000000000000000000000000000000000..1bff76a57aba9d2a0d5c3e362975c0ee
 +}
 diff --git a/tests/src/app_linked_constants.m b/tests/src/app_linked_constants.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..b4de0b8902922561d64d10d9ba5b4ec418f031a9
+index 0000000000000000000000000000000000000000..600e94e3ce02d4916c521a5949aafb1c9aef30ec
 --- /dev/null
 +++ b/tests/src/app_linked_constants.m
 @@ -0,0 +1,50 @@
 +// CFLAGS: -framework Foundation -framework AuthenticationServices -framework MediaPlayer -framework QuickLookUI -framework CoreDisplay -framework CoreGraphics
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// Public classes and constants that popular apps bind when they load (Visual Studio Code, IINA, Transmission), with
 +// the little behaviour they have on their own.
@@ -12207,11 +12281,11 @@ index 0000000000000000000000000000000000000000..045e483915a8de3534e4e756a7febcf1
 +}
 diff --git a/tests/src/mach_calendar_clock.c b/tests/src/mach_calendar_clock.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..df90a239da3f7746a1ed0971d49e2deb2995f4b2
+index 0000000000000000000000000000000000000000..bb2ebe7718621d5955d92d6dcb3049bea5a33e30
 --- /dev/null
 +++ b/tests/src/mach_calendar_clock.c
 @@ -0,0 +1,54 @@
-+// Copyright (C) 2026 Darling developers
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// The Mach clock services: the calendar clock agrees with gettimeofday(), the system clock runs, and both have a resolution.
 +// Prints OK, or one line per failure with a non-zero exit status.
@@ -12267,12 +12341,12 @@ index 0000000000000000000000000000000000000000..df90a239da3f7746a1ed0971d49e2deb
 +}
 diff --git a/tests/src/main_thread_stack_alignment.c b/tests/src/main_thread_stack_alignment.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..54b1cab698daeec8b55a68e5d1739edc7ae5e131
+index 0000000000000000000000000000000000000000..8a47f466b9dff637760551f1c456abd41843b869
 --- /dev/null
 +++ b/tests/src/main_thread_stack_alignment.c
 @@ -0,0 +1,50 @@
 +/*
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Licensed under the GPL, version 3 or (at your option) any later version.
 +*/
@@ -12579,12 +12653,12 @@ index f8f1aa476f972f04fd9b537b595d4385ad2267da..0f96965f42b5d96da8a4fdca6ef7c455
  	BOOL gui = [cls isSubclassOfClass:[NSResponder class]];
 diff --git a/tests/src/pip_view_controller.m b/tests/src/pip_view_controller.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..12d84ccfb4dd7d7cff02de229e8cedd35252b54c
+index 0000000000000000000000000000000000000000..204daa37e89c6a6162299c15887eb2574f557c17
 --- /dev/null
 +++ b/tests/src/pip_view_controller.m
 @@ -0,0 +1,73 @@
 +// CFLAGS: -framework AppKit -F/System/Library/PrivateFrameworks -framework PIP
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// PIPViewController as its open source clients use it (WebKit's VideoPresentationInterfaceMac.mm, IINA): a presented
 +// view controller's view is shown in a floating window with the video's aspect ratio; dismissing takes it out again
@@ -12658,11 +12732,11 @@ index 0000000000000000000000000000000000000000..12d84ccfb4dd7d7cff02de229e8cedd3
 +}
 diff --git a/tests/src/proc_signal_with_audittoken.c b/tests/src/proc_signal_with_audittoken.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..150e3c42de2ffc21e478ec3b10f0d482945642e5
+index 0000000000000000000000000000000000000000..a02c7b949bc699aef1491a306d8ee7869940c328
 --- /dev/null
 +++ b/tests/src/proc_signal_with_audittoken.c
 @@ -0,0 +1,48 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// proc_signal_with_audittoken signals the process an audit token was made for and returns 0, or an error number:
 +// EINVAL without a token, ESRCH when the process is gone or the token has another pid version.
@@ -12712,12 +12786,12 @@ index 0000000000000000000000000000000000000000..150e3c42de2ffc21e478ec3b10f0d482
 +}
 diff --git a/tests/src/safariservices_application.m b/tests/src/safariservices_application.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..507697985deea736d6230f67c437c2292b861add
+index 0000000000000000000000000000000000000000..ddf5fd55f4e4316b3adf9a2f83c1cffea0d07890
 --- /dev/null
 +++ b/tests/src/safariservices_application.m
 @@ -0,0 +1,52 @@
 +// CFLAGS: -framework Foundation -framework SafariServices
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// SFSafariApplication without the extension that is asked for: the completion handlers get the documented
 +// SFErrorNoExtensionFound. SFSafariExtensionHandler can be subclassed. There is no Safari on Darling, so its windows
@@ -12770,12 +12844,12 @@ index 0000000000000000000000000000000000000000..507697985deea736d6230f67c437c229
 +}
 diff --git a/tests/src/systemconfiguration_network_set.c b/tests/src/systemconfiguration_network_set.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..688f25d599e4c84af7feac54a69327bb74a12cf4
+index 0000000000000000000000000000000000000000..7f8251287e51e2b6554a1c0b3c5589d554b4c858
 --- /dev/null
 +++ b/tests/src/systemconfiguration_network_set.c
 @@ -0,0 +1,41 @@
 +/*
-+ Copyright (C) 2026 Lubos Dolezel
++ Copyright (C) 2026 The Anyon contributors
 +
 + Licensed under the GPL, version 3 or (at your option) any later version.
 +*/
@@ -12817,12 +12891,12 @@ index 0000000000000000000000000000000000000000..688f25d599e4c84af7feac54a69327bb
 +}
 diff --git a/tests/src/systemconfiguration_store_queries.c b/tests/src/systemconfiguration_store_queries.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..987c8cfdaa3fc5fca5f6a063de84c5bc87766dc7
+index 0000000000000000000000000000000000000000..cab3e3f2ca5b6e9278866b9c1874f338368e2d62
 --- /dev/null
 +++ b/tests/src/systemconfiguration_store_queries.c
 @@ -0,0 +1,47 @@
 +// CFLAGS: -framework CoreFoundation -framework SystemConfiguration
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// SCDynamicStoreCopyKeyList returns the keys that match a regular expression as a whole, an empty array when none
 +// does; SCDynamicStoreCopyMultiple returns the values of the given keys and of those that match the given patterns,
@@ -12951,11 +13025,11 @@ index 0000000000000000000000000000000000000000..1b037dc5f101db45cbc1f3559f13b79b
 +}
 diff --git a/tests/src/videotoolbox_pixel_transfer.c b/tests/src/videotoolbox_pixel_transfer.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..c268b9fa7fd2dc67cc00788046e408daa4967b0a
+index 0000000000000000000000000000000000000000..82476d12907d5206d10a5c56ad4def8487f9014c
 --- /dev/null
 +++ b/tests/src/videotoolbox_pixel_transfer.c
 @@ -0,0 +1,150 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +//
 +// VTPixelTransferSession: a session can always be made, and it copies a picture between pixel buffers of different formats
@@ -13192,11 +13266,11 @@ index 0000000000000000000000000000000000000000..de605e98574b18f52f3441ccda96e5d9
 +}
 diff --git a/tests/src/widgetkit_definition.swift b/tests/src/widgetkit_definition.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2ff897193562f0c6a3c3c11d155796471a77528e
+index 0000000000000000000000000000000000000000..f76cf9cbe15185c07ac3f85163571c3da0fc63ab
 --- /dev/null
 +++ b/tests/src/widgetkit_definition.swift
 @@ -0,0 +1,58 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// The definition side of WidgetKit: a widget with a timeline provider compiles, and its provider works when it is called.
 +// Nothing shows widgets on Darling, so a bundle is only described, never started. Build with SwiftUI and WidgetKit.

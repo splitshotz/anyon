@@ -101,12 +101,12 @@ index 21551780d466ac18770a436d1c63c50c7f92d5b6..e2083a36f09cfd6848fa7f14787e73f7
      copy->_HTTPShouldUsePipelining = _HTTPShouldUsePipelining;
 diff --git a/src/URL/NSURLSessionProxy.h b/src/URL/NSURLSessionProxy.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..35da75536daf57900655b1fb9469527a1292eb59
+index 0000000000000000000000000000000000000000..ce3169c5c181bcbd48deecbacfa681a0e20e2f7a
 --- /dev/null
 +++ b/src/URL/NSURLSessionProxy.h
 @@ -0,0 +1,16 @@
 +//
-+//  Copyright (C) 2026 Lubos Dolezel
++//  Copyright (C) 2026 The Anyon contributors
 +//
 +//  Darling is free software: you can redistribute it and/or modify
 +//  it under the terms of the GNU General Public License as published by
@@ -123,18 +123,20 @@ index 0000000000000000000000000000000000000000..35da75536daf57900655b1fb9469527a
 +void _NSURLSessionProxyConfigure(CURL *easy, const _NSURLSessionCurlAPI *curl, NSURLSessionConfiguration *configuration, NSURL *url);
 diff --git a/src/URL/NSURLSessionProxy.m b/src/URL/NSURLSessionProxy.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..92d64dd43e20ace7b1d4154062a42581e7941b70
+index 0000000000000000000000000000000000000000..e8d9ba4293c4a2b52be28f69bf660d94d037735a
 --- /dev/null
 +++ b/src/URL/NSURLSessionProxy.m
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,120 @@
 +//
-+//  Copyright (C) 2026 Lubos Dolezel
++//  Copyright (C) 2026 The Anyon contributors
 +//
 +//  Darling is free software: you can redistribute it and/or modify
 +//  it under the terms of the GNU General Public License as published by
 +//  the Free Software Foundation, either version 3 of the License, or
 +//  (at your option) any later version.
 +//
++
++// Source: https://developer.apple.com/documentation/foundation/urlsessionconfiguration/connectionproxydictionary
 +#import "NSURLSessionProxy.h"
 +#import <Foundation/Foundation.h>
 +#import <CFNetwork/CFProxySupport.h>

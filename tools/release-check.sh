@@ -37,6 +37,15 @@ proxies() { # web requests, web views and Network's Swift interface go through t
   DPREFIX=$X/rcp HT=150 timeout 200 python3 $N/nsurlsession-proxy-server.py bash -c 'ANYON_ENV="HTTP_PORT=$1 SOCKS_PORT=$2" tools/swifttest.sh engine/src/external/swift/overlays/tests/network_proxy_configuration.swift' x >"$O/$s.txt" 2>&1
   grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
 }
+javascript() {
+  local s=webkit_javascript
+  if DPREFIX=$X/rcjs HT=65 T=55 timeout 100 tools/swifttest.sh "engine/src/external/swift/overlays/tests/$s.swift" -lswift_Concurrency >"$O/$s.txt" 2>&1 &&
+     grep -qx "PASS: $s" "$O/$s.txt"; then
+    echo "PASS $s"
+  else
+    echo "FAIL $s: see $s.txt"
+  fi
+}
 camera() { # finds, configures and reads cameras that a PipeWire and a portal of the test's own offer (needs GStreamer)
   local b s=avcapture_configure_and_photo T=engine/src/libpipewire/tests/guest
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $T/$s.m -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation 2>&1 | tail -1)
@@ -87,6 +96,9 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   DPREFIX=$X/rcw HYPR_FLOAT=1 tools/hyprshot.sh 10 "$O/hyprland-popup.png" tools/waylandrun.sh "$b" >/dev/null 2>&1
   r=$(convert "$O/hyprland-popup.png" -fill black +opaque '#0000ff' -format '%[fx:int(mean.b*w*h)]' info: 2>/dev/null)
   [ "$r" -ge 19000 ] 2>/dev/null && echo "PASS hyprland popup" || echo "FAIL hyprland popup: $r blue pixels of 20000"
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-menu-glass.m -framework AppKit -framework QuartzCore 2>&1 | tail -1)
+  DPREFIX=$X/rcw HYPR_FLOAT=1 tools/hyprshot.sh 14 "$O/hyprland-menus.png" tools/waylandrun.sh "$b" >/dev/null 2>&1
+  grep -aq '^PASS' "$O/hyprland-menus.log" && echo "PASS hyprland menus" || echo "FAIL hyprland menus: $(grep -a FAIL "$O/hyprland-menus.log" | head -1)"
   for n in dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox org.localsend.localsendApp com.googlecode.iterm2; do
     r=$(tools/hyprshot.sh 28 "$O/hyprland-$n.png" target/release/anyon run $n 2>/dev/null | tr '\n' ' ')
     grep -aqE "$SHADER" "$O/hyprland-$n.log" && r="a shader does not compile"
@@ -95,11 +107,12 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
 }
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,rects-being-drawn,display-rect-in-context,borderless-frame-content-size,window-menu-strip-main,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
-    $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
-    engine/tests/src/{videotoolbox_pixel_transfer.c,mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
+    $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
+    engine/src/external/foundation/tests/nstask-nil-current-directory.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/tests/src/{metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
-{ DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
-{ quits; proxies; camera; } >"$O/4-quit.txt" &
+{ DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
+  timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"; } >"$O/3-desktop.txt" 2>&1 &
+{ quits; proxies; javascript; camera; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
 tools/swiftui.sh >"$O/8-swiftui.txt"

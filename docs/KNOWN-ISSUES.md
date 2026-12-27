@@ -20,9 +20,10 @@ On the RTX 4060, the same before and after the fix of 27 December for stale surf
 turn blue), `iosurface_dmabuf.c` (line 321), `iosurface_dmabuf_export.c` and `iosurface_dmabuf_alignment.c` (the size of the exported
 buffer is not the size of the surface). Not looked into yet; whether the sizes come from our own change to the allocation is the first thing to check.
 
-## Symbols are not animated (open)
-`symbolEffect` shows the symbol as it is without the effect. An application fills in the types that hold the effect itself, so the order of
-their fields matters; it follows the order of the parameters and has not been seen confirmed in an application yet.
+## Symbols are drawn as one layer, and only those we have (open)
+SwiftUI's `symbolEffect` moves, scales and fades the whole symbol; effects that work layer by layer (`variableColor`, `drawOn`, `drawOff`)
+change its opacity instead. A symbol name without a drawing gives nil, as an unknown name does on macOS, and is written to the log once:
+an app may show a gap there. Drawings come from Adwaita and Tabler Icons or are our own; Apple's list of names and its drawings are not used.
 
 ## Proxies of single connections (open)
 URL sessions and web views use the proxies that a program sets (`connectionProxyDictionary`, `proxyConfigurations`). A connection of Network

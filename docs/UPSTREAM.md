@@ -95,7 +95,7 @@ person who opens it must be able to explain every line and answers questions per
 | Status items: width, border, views of the program's own | cocotron | `appkit-status-item-views.m` | candidate |
 | A theme change reaches window frames and the menu bar, also in running programs | cocotron, darling | `appkit-appearance-frame-view.m` | candidate |
 | Liquid Glass (`NSGlassEffectView`, containers) | cocotron | `appkit-glass-effect-look.m`, `quartzcore-renderer-glass.m` and 3 more | ask first |
-| SF Symbols: a drawing of our own for every name | cocotron | `appkit-system-symbol-variants.m` | ask first |
+| SF Symbols: drawings from Adwaita, Tabler Icons and our own code; a name without one gives nil and a log line | cocotron | `appkit-system-symbol-variants.m` | ask first |
 
 ## Frameworks
 
@@ -117,6 +117,7 @@ person who opens it must be able to explain every line and answers questions per
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
 | `-[NSPopUpButtonCell attachPopUpWithFrame:inView:]`, `performClickWithFrame:inView:` and `dismissPopUp` were missing: a click on a list in a web page ended the browser | cocotron | `appkit-popup-cell-perform-click.m`: no such methods before, passes after | candidate |
 | Documents a program is started with reached it one run loop pass after its first fetch of events, too late for one that looks after a fetch that does not wait (SDL) | cocotron | `appkit-launch-open-request.m`: 2 of 9 cases fail before, pass after | candidate |
+| Text was painted as in the normal mode in 18 of the 28 blend modes, and full coverage gave 254 of 255 | cocotron | `coregraphics-text-blend-modes.c`: 42 of 56 cases fail before, pass after | candidate |
 | `NSTreatUnknownArgumentsAsOpen` set to NO was ignored: a dialog said that the file is missing for an address on the command line | cocotron | `appkit-unknown-arguments-not-documents.m`: fails before, passes after | candidate |
 | Attributed menu titles without a font or color did not take the menu's | cocotron | `appkit-menu-font.m`: 8 checks fail before, pass after | candidate |
 | `VTPixelTransferSessionCreate()` always failed; formats, sizes, scaling modes and matrices are converted with libswscale | darling | `videotoolbox_pixel_transfer.c`: no session before, all checks pass after | candidate |

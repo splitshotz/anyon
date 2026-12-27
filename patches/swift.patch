@@ -452,11 +452,11 @@ index 0000000000000000000000000000000000000000..3aeb91637d905d4e8934214c17b1cf1c
 +}
 diff --git a/overlays/Network/ProxyConfiguration.swift b/overlays/Network/ProxyConfiguration.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2231a622e23dc8fec68151a89c4f410abedbcb35
+index 0000000000000000000000000000000000000000..729fabf13d1cbc8c27c2c18c122ec804115a6e5d
 --- /dev/null
 +++ b/overlays/Network/ProxyConfiguration.swift
 @@ -0,0 +1,90 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +
 +import Foundation
 +import _SwiftNetworkOverlayShims
@@ -1042,11 +1042,11 @@ index 0000000000000000000000000000000000000000..714543e3825c12f1c683b8f1c65ab1cb
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/network_proxy_configuration.swift b/overlays/tests/network_proxy_configuration.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..83287b82891c3be8ab2219c861b845138193da26
+index 0000000000000000000000000000000000000000..4076bf3a505a510012e24cd12244d2005e98a1bf
 --- /dev/null
 +++ b/overlays/tests/network_proxy_configuration.swift
 @@ -0,0 +1,59 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// ProxyConfiguration of Network, with URL sessions. The server's name does not exist, so an answer can only have come
 +// through the proxy. HTTP_PORT and SOCKS_PORT are the ports of cfnetwork's tests/nsurlsession-proxy-server.py.
@@ -1430,12 +1430,12 @@ index 0000000000000000000000000000000000000000..caa885935f66156042c7ed8b17c8c1a9
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_drag_session_live.sh b/overlays/tests/swiftui_drag_session_live.sh
 new file mode 100755
-index 0000000000000000000000000000000000000000..edad7589633f65f27e4413171109b0b93a517804
+index 0000000000000000000000000000000000000000..d4e6418f12a4cfed4fe5a4e7c367de6c45c16dcd
 --- /dev/null
 +++ b/overlays/tests/swiftui_drag_session_live.sh
 @@ -0,0 +1,31 @@
 +#!/bin/bash
-+# Copyright (C) 2026 Lubos Dolezel
++# Copyright (C) 2026 The Anyon contributors
 +#
 +# Drags from the left half of the window of swiftui_drag_session_live.swift to the right half with XTest (xdotool) on $DISPLAY
 +# and checks what the source and the target were told.
@@ -1467,11 +1467,11 @@ index 0000000000000000000000000000000000000000..edad7589633f65f27e4413171109b0b9
 +exit $status
 diff --git a/overlays/tests/swiftui_drag_session_live.swift b/overlays/tests/swiftui_drag_session_live.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2ae8f9d9e3f742e43118875253fd2e71969d7186
+index 0000000000000000000000000000000000000000..2876c9e2abe1356ff58156822edee52942403163
 --- /dev/null
 +++ b/overlays/tests/swiftui_drag_session_live.swift
 @@ -0,0 +1,44 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// A view that is dragged onto another with the mouse: the phases of the drag session, the operations that its configuration offers, and
 +// draggable(_:) without a preview. swiftui_drag_session_live.sh moves the mouse.
@@ -1697,11 +1697,11 @@ index 0000000000000000000000000000000000000000..77d54ee00eb6bd98f5a204e66cf5cb58
 +ScenesApp.main()
 diff --git a/overlays/tests/swiftui_gui_app_storage_optional.swift b/overlays/tests/swiftui_gui_app_storage_optional.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..e72a5938342bc4769cc39f2dd8a13067050abd2c
+index 0000000000000000000000000000000000000000..38df26ce647947e32c51f560c6163c2bbb3f311c
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_app_storage_optional.swift
 @@ -0,0 +1,61 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// AppStorage with optional values, integer raw values and data. Needs a window server; run by run_swiftui_gui.sh.
 +import AppKit
@@ -1764,11 +1764,11 @@ index 0000000000000000000000000000000000000000..e72a5938342bc4769cc39f2dd8a13067
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_canvas_gradient.swift b/overlays/tests/swiftui_gui_canvas_gradient.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..96eed6e61c49f7d293359a0be36d5d9a75b143cb
+index 0000000000000000000000000000000000000000..9794096ec4b865115d6e914572e9608bd0d876ee
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_canvas_gradient.swift
 @@ -0,0 +1,104 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// Gradients in a Canvas: linear, radial and conic, repeated and mirrored, as fill and as stroke. Needs a window server; run by run_swiftui_gui.sh.
 +import AppKit
@@ -2267,11 +2267,11 @@ index 28413ecc98d93aa3ad1a6d4c2e05a540f4eb6530..4572d894c1ab95252587db5c18e67631
  exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_drop_session.swift b/overlays/tests/swiftui_gui_drop_session.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..3d8d6d3f0ea3043e4d71139471dc1773b0be6c96
+index 0000000000000000000000000000000000000000..0aaef067dc5a54dceabf1f7f81aa04d039e17e13
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_drop_session.swift
 @@ -0,0 +1,141 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// Drop sessions: the phases that onDropSessionUpdated gets, what dropConfiguration decides, dropDestination with a session and isEnabled, and
 +// the values of DragConfiguration. Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh.
@@ -2756,11 +2756,11 @@ index 0000000000000000000000000000000000000000..d259b938ba346065c7d9937cc698af19
 +print("PASS: swiftui_gui_image_rendering")
 diff --git a/overlays/tests/swiftui_gui_menu_bar_extra.swift b/overlays/tests/swiftui_gui_menu_bar_extra.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2248efbf2d7ff9f48dcf0372a3e32311a908c6f7
+index 0000000000000000000000000000000000000000..b87345ecf656e86564f0eca5447e06f4fd4bfbfa
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_menu_bar_extra.swift
 @@ -0,0 +1,87 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// Menu bar extras: one with a menu and an image in its label, one with a window, and the binding that removes it. The
 +// values of the scroll indicators in the environment are looked at in the window. Needs a window server; run by
@@ -3368,11 +3368,11 @@ index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_scroll_indicators.swift b/overlays/tests/swiftui_gui_scroll_indicators.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..2a985a56c6ce89a11151c5a1c36ded7e6fecafc1
+index 0000000000000000000000000000000000000000..4702a0c9cef5b5e9239f39607c8b1f64d4bfb482
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_scroll_indicators.swift
 @@ -0,0 +1,72 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// scrollIndicators(_:axes:): which scroll bars scroll views and text editors have. Needs a window server; run by run_swiftui_gui.sh.
 +import AppKit
@@ -3604,11 +3604,11 @@ index 0000000000000000000000000000000000000000..6ddda014d4ee760ffae8249d16de0f8e
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_symbol_effect.swift b/overlays/tests/swiftui_gui_symbol_effect.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..1fd7712f819e17e81f1dc7f6c6b910d724a1c72e
+index 0000000000000000000000000000000000000000..2b87cd000e6f70e9b7480f2bc7971eb6015dc0e6
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_symbol_effect.swift
 @@ -0,0 +1,64 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +//
 +// symbolEffect(_:options:isActive:) and symbolEffect(_:options:value:): the view is shown with its size and can change. Needs a window server; run by run_swiftui_gui.sh.
 +import AppKit

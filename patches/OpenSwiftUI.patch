@@ -1991,11 +1991,11 @@ index 7585b2acef54a1dd5a8c1a47ff3e9953cadc77fa..85d762200eab268e1b37993adc6e4f2e
          value: Value,
 diff --git a/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift b/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..ffad5e0e9b6bfb99e1a51aa74728ed4b21a8159d
+index 0000000000000000000000000000000000000000..4d0688b05c5c63d6efe85a961319506b3844b48d
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift
 @@ -0,0 +1,107 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +
 +public import OpenSwiftUICore
 +#if os(macOS)
@@ -4060,11 +4060,11 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
      private func setColumnWidth(_ width: SplitColumnWidth?, pane: Int) {
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationColumns.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationColumns.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..fc9dcc510afb6cd57cfdb49f9be9252688ab295f
+index 0000000000000000000000000000000000000000..32abf1ae36867bb40f505f1e2014c9627f420099
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationColumns.swift
 @@ -0,0 +1,131 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +
 +#if os(macOS)
 +import OpenSwiftUICore
@@ -4197,11 +4197,11 @@ index 0000000000000000000000000000000000000000..fc9dcc510afb6cd57cfdb49f9be92526
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationContainer.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationContainer.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..56ac07e01d78bfb3759c0d4a77b75313e70e532f
+index 0000000000000000000000000000000000000000..3e6ffcb2b610806db30c197859373d5f551558f2
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationContainer.swift
 @@ -0,0 +1,229 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +
 +@_spi(ForOpenSwiftUIOnly)
 +import OpenSwiftUICore
@@ -4992,11 +4992,11 @@ index 0add5e9a6fef8ef366023782d8aef16ddf3adb1d..5338133f35b35afa9629e8839d57d8d5
  }
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4c6114dc3583c55115c1aa1aa8a6251db685b900
+index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c6af35f3b
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
 @@ -0,0 +1,288 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +
 +#if os(macOS)
 +public import OpenSwiftUICore
@@ -5286,11 +5286,11 @@ index 0000000000000000000000000000000000000000..4c6114dc3583c55115c1aa1aa8a6251d
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..bc17a609b2657eccce2cb252e506438c3d8bb541
+index 0000000000000000000000000000000000000000..ff7f4c0429e56829b3799c0d7683e927fe83731a
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift
 @@ -0,0 +1,110 @@
-+// Copyright (C) 2026 Lubos Dolezel
++// Copyright (C) 2026 The Anyon contributors
 +
 +#if os(macOS)
 +public import OpenSwiftUICore
