@@ -4719,22 +4719,22 @@ index 0000000000000000000000000000000000000000..70bdd2e3da8c8c9f02351bce50996c12
 +</plist>
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5a6fc06dc
+index 0000000000000000000000000000000000000000..d6c664ad4a89beedd0c31a81e07f0921ac0868ca
 --- /dev/null
 +++ b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,187 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// The accessibility API by which a program reads and controls the user interface of others (Apple's Accessibility Programming
 +// Guide and AXUIElement.h, AXValue.h). There is no way to other programs here: each runs in an environment of its own, and the
-+// Linux programs around it have another interface (AT-SPI). So an element can be made and asked, and answers what macOS answers
-+// for a program that does not respond, instead of the success without a value that programs take for a real answer.
-+//
-+// The process is trusted: the question to allow control in System Settings, which nobody could answer, has no purpose here.
++// Linux programs around it have another interface (AT-SPI). So no process is trusted with it, as on a Mac where the person has not
++// allowed the control in System Settings, and what is asked of an element fails with the error documented for that,
++// kAXErrorAPIDisabled. A program can then say what it needs instead of believing that it moves windows or reads their text.
 +#include <CoreFoundation/CoreFoundation.h>
 +#include <CoreFoundation/CFRuntime.h>
 +#include <CoreGraphics/CoreGraphics.h>
 +#include <HIServices/AXUIElement.h>
 +#include <pthread.h>
++#include <stdio.h>
 +#include <string.h>
 +#include <unistd.h>
 +
@@ -4801,10 +4801,17 @@ index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5
 +
 +#define CREATE(type, id) ((type) _CFRuntimeCreateInstance(kCFAllocatorDefault, id, sizeof(*(type) 0) - sizeof(CFRuntimeBase), NULL))
 +
-+Boolean AXAPIEnabled(void) { return true; }
-+Boolean AXIsProcessTrusted(void) { return true; }
-+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options) { return true; }
-+AXError AXMakeProcessTrusted(CFStringRef path) { return kAXErrorSuccess; }
++static void sayUnavailable(void) { fputs("HIServices: control of other programs (accessibility) is not available here\n", stderr); }
++Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
++{
++	// macOS shows a dialog that leads to System Settings if the options ask for it. Nothing could be allowed here.
++	static pthread_once_t once = PTHREAD_ONCE_INIT;
++	pthread_once(&once, sayUnavailable);
++	return false;
++}
++Boolean AXIsProcessTrusted(void) { return AXIsProcessTrustedWithOptions(NULL); }
++Boolean AXAPIEnabled(void) { return AXIsProcessTrustedWithOptions(NULL); }
++AXError AXMakeProcessTrusted(CFStringRef path) { return path == NULL ? kAXErrorIllegalArgument : kAXErrorFailure; }
 +
 +AXUIElementRef AXUIElementCreateApplication(pid_t pid)
 +{
@@ -4828,11 +4835,11 @@ index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5
 +}
 +AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float seconds) { return seconds < 0 ? kAXErrorIllegalArgument : check(element); }
 +
-+// What is asked of an element: nobody is there who has it (the system-wide one), or who answers (a program's).
++// What is asked of an element
 +static AXError ask(AXUIElementRef element, const void* what)
 +{
 +	AXError error = what == NULL ? kAXErrorIllegalArgument : check(element);
-+	return error != kAXErrorSuccess ? error : element->pid == 0 ? kAXErrorNoValue : kAXErrorCannotComplete;
++	return error != kAXErrorSuccess ? error : kAXErrorAPIDisabled;
 +}
 +#define ASK(element, what, out) do { if ((out) == NULL) return kAXErrorIllegalArgument; *(out) = 0; return ask(element, what); } while (0)
 +
@@ -4870,11 +4877,10 @@ index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5
 +AXError AXObserverCreate(pid_t pid, const void* callback, AXObserverRef* out) { return createObserver(callback, out); }
 +AXError AXObserverCreateWithInfoCallback(pid_t pid, const void* callback, AXObserverRef* out) { return createObserver(callback, out); }
 +CFRunLoopSourceRef AXObserverGetRunLoopSource(AXObserverRef observer) { return observer != NULL ? observer->source : NULL; }
-+// "Unsupported" and not "cannot complete", after which programs try again and again
 +AXError AXObserverAddNotification(AXObserverRef observer, AXUIElementRef e, CFStringRef name, void* info)
 +{
 +	AXError error = observer == NULL || name == NULL ? kAXErrorIllegalArgument : check(e);
-+	return error != kAXErrorSuccess ? error : kAXErrorNotificationUnsupported;
++	return error != kAXErrorSuccess ? error : kAXErrorAPIDisabled;
 +}
 +AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef e, CFStringRef name)
 +{
@@ -5779,6 +5785,266 @@ index 3cf5c6431f17eccf87b0e026ab8623db95f50c6e..846a98c303f0e6c77b2f273883cb976b
  @implementation MPSkipIntervalCommandEvent
  
  @synthesize interval = _interval;
+diff --git a/src/frameworks/MetricKit/include/MetricKit/MetricKit.h b/src/frameworks/MetricKit/include/MetricKit/MetricKit.h
+index 68ba4166a48cc60a8733987ef5c00b95aa7c41d4..12c8d14a80e64275e2e17d1c4ded970a660be8d4 100644
+--- a/src/frameworks/MetricKit/include/MetricKit/MetricKit.h
++++ b/src/frameworks/MetricKit/include/MetricKit/MetricKit.h
+@@ -33,7 +33,94 @@ NS_ASSUME_NONNULL_BEGIN
+ - (NSDictionary *)dictionaryRepresentation;
+ @end
+ 
++// A diagnostic is only ever made by the system, for a payload; applications name the classes to read them.
++
++@interface MXCallStackTree : NSObject <NSSecureCoding>
++- (NSData *)JSONRepresentation;
++@end
++
++@interface MXMetaData : NSObject <NSSecureCoding>
++@property (readonly, strong) NSString *regionFormat;
++@property (readonly, strong) NSString *osVersion;
++@property (readonly, strong) NSString *deviceType;
++@property (readonly, strong) NSString *applicationBuildVersion;
++@property (readonly, strong) NSString *platformArchitecture;
++@property (readonly) NSString *bundleIdentifier;
++@property (readonly) bool lowPowerModeEnabled;
++@property (readonly) bool isTestFlightApp;
++@property (readonly) pid_t pid;
++- (NSData *)JSONRepresentation;
++- (NSDictionary *)dictionaryRepresentation;
++@end
++
++@interface MXSignpostRecord : NSObject <NSSecureCoding>
++@property (readonly, copy) NSString *subsystem;
++@property (readonly, copy) NSString *category;
++@property (readonly, copy) NSString *name;
++@property (readonly, copy) NSDate *beginTimeStamp;
++@property (readonly, copy, nullable) NSDate *endTimeStamp;
++@property (readonly, copy, nullable) NSMeasurement<NSUnitDuration *> *duration;
++@property (readonly) BOOL isInterval;
++- (NSData *)JSONRepresentation;
++- (NSDictionary *)dictionaryRepresentation;
++@end
++
++@interface MXDiagnostic : NSObject <NSSecureCoding>
++@property (readonly, strong) MXMetaData *metaData;
++@property (readonly, strong) NSString *applicationVersion;
++@property (readonly, strong, nullable) NSArray<MXSignpostRecord *> *signpostData;
++- (NSData *)JSONRepresentation;
++- (NSDictionary *)dictionaryRepresentation;
++@end
++
++@interface MXCrashDiagnosticObjectiveCExceptionReason : NSObject <NSSecureCoding>
++@property (readonly, copy) NSString *composedMessage;
++@property (readonly, copy) NSString *formatString;
++@property (readonly, copy) NSArray<NSString *> *arguments;
++@property (readonly, copy) NSString *exceptionType;
++@property (readonly, copy) NSString *className;
++@property (readonly, copy) NSString *exceptionName;
++- (NSData *)JSONRepresentation;
++- (NSDictionary *)dictionaryRepresentation;
++@end
++
++@interface MXCrashDiagnostic : MXDiagnostic
++@property (readonly, strong) MXCallStackTree *callStackTree;
++@property (readonly, strong, nullable) NSString *terminationReason;
++@property (readonly, strong, nullable) NSString *virtualMemoryRegionInfo;
++@property (readonly, strong, nullable) NSNumber *exceptionType;
++@property (readonly, strong, nullable) NSNumber *exceptionCode;
++@property (readonly, strong, nullable) NSNumber *signal;
++@property (readonly, strong, nullable) MXCrashDiagnosticObjectiveCExceptionReason *exceptionReason;
++@end
++
++@interface MXHangDiagnostic : MXDiagnostic
++@property (readonly, strong) MXCallStackTree *callStackTree;
++@property (readonly, strong) NSMeasurement<NSUnitDuration *> *hangDuration;
++@end
++
++@interface MXCPUExceptionDiagnostic : MXDiagnostic
++@property (readonly, strong) MXCallStackTree *callStackTree;
++@property (readonly, strong) NSMeasurement<NSUnitDuration *> *totalCPUTime;
++@property (readonly, strong) NSMeasurement<NSUnitDuration *> *totalSampledTime;
++@end
++
++@interface MXDiskWriteExceptionDiagnostic : MXDiagnostic
++@property (readonly, strong) MXCallStackTree *callStackTree;
++@property (readonly, strong) NSMeasurement<NSUnitInformationStorage *> *totalWritesCaused;
++@end
++
++@interface MXAppLaunchDiagnostic : MXDiagnostic
++@property (readonly, strong) MXCallStackTree *callStackTree;
++@property (readonly, strong) NSMeasurement<NSUnitDuration *> *launchDuration;
++@end
++
+ @interface MXDiagnosticPayload : NSObject <NSSecureCoding>
++@property (readonly, strong, nullable) NSArray<MXCPUExceptionDiagnostic *> *cpuExceptionDiagnostics;
++@property (readonly, strong, nullable) NSArray<MXDiskWriteExceptionDiagnostic *> *diskWriteExceptionDiagnostics;
++@property (readonly, strong, nullable) NSArray<MXHangDiagnostic *> *hangDiagnostics;
++@property (readonly, strong, nullable) NSArray<MXAppLaunchDiagnostic *> *appLaunchDiagnostics;
++@property (readonly, strong, nullable) NSArray<MXCrashDiagnostic *> *crashDiagnostics;
+ @property (readonly, strong) NSDate *timeStampBegin;
+ @property (readonly, strong) NSDate *timeStampEnd;
+ - (NSData *)JSONRepresentation;
+diff --git a/src/frameworks/MetricKit/src/MetricKit.m b/src/frameworks/MetricKit/src/MetricKit.m
+index d97c48cc37b3eab923ed586b16a11201d30ec092..7cb2da3b35e03019815667597235ea5a03ff4a1b 100644
+--- a/src/frameworks/MetricKit/src/MetricKit.m
++++ b/src/frameworks/MetricKit/src/MetricKit.m
+@@ -78,6 +78,156 @@
+ 
+ @end
+ 
++@implementation MXCallStackTree
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	return [super init];
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++}
++
++- (NSData *)JSONRepresentation
++{
++	return [@"{}" dataUsingEncoding: NSUTF8StringEncoding];
++}
++
++@end
++
++@implementation MXMetaData
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	return [super init];
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	return @{};
++}
++
++- (NSData *)JSONRepresentation
++{
++	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++}
++
++@end
++
++@implementation MXSignpostRecord
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	return [super init];
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	return @{};
++}
++
++- (NSData *)JSONRepresentation
++{
++	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++}
++
++@end
++
++@implementation MXDiagnostic
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	return [super init];
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	return @{};
++}
++
++- (NSData *)JSONRepresentation
++{
++	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++}
++
++@end
++
++@implementation MXCrashDiagnosticObjectiveCExceptionReason
++
+++ (BOOL)supportsSecureCoding
++{
++	return YES;
++}
++
++- (instancetype)initWithCoder:(NSCoder *)coder
++{
++	return [super init];
++}
++
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++}
++
++- (NSDictionary *)dictionaryRepresentation
++{
++	return @{};
++}
++
++- (NSData *)JSONRepresentation
++{
++	return [NSJSONSerialization dataWithJSONObject: [self dictionaryRepresentation] options: 0 error: NULL];
++}
++
++@end
++
++@implementation MXCrashDiagnostic
++@end
++
++@implementation MXHangDiagnostic
++@end
++
++@implementation MXCPUExceptionDiagnostic
++@end
++
++@implementation MXDiskWriteExceptionDiagnostic
++@end
++
++@implementation MXAppLaunchDiagnostic
++@end
++
+ @implementation MXMetricManager {
+ 	NSHashTable *_subscribers;
+ }
 diff --git a/src/frameworks/Network/include/Network/Network.h b/src/frameworks/Network/include/Network/Network.h
 index 9cb72a04e30bd5e9d44948d3a59c34c74dd6d2ea..4d31d8a5faeca2f3121b1a95cee1e4eb02a826c9 100644
 --- a/src/frameworks/Network/include/Network/Network.h
@@ -5804,6 +6070,632 @@ index 0000000000000000000000000000000000000000..8c4fa5188d35cae1f9f9c60e6a3510e3
 +#include <nw/proxy_config.h>
 +
 +#endif // _NETWORK_PROXY_CONFIG_H_
+diff --git a/src/frameworks/NetworkExtension/CMakeLists.txt b/src/frameworks/NetworkExtension/CMakeLists.txt
+index d1d4b427278794180f975ceabf87cbc90af7247b..fee9fa07f6a6d01ebd7341e911f4e1fbc5318103 100644
+--- a/src/frameworks/NetworkExtension/CMakeLists.txt
++++ b/src/frameworks/NetworkExtension/CMakeLists.txt
+@@ -19,6 +19,7 @@ add_framework(NetworkExtension
+ 
+     SOURCES
+         src/NetworkExtension.m
++        src/NEVPN.m
+ 
+     DEPENDENCIES
+         system
+diff --git a/src/frameworks/NetworkExtension/include/NetworkExtension/NEVPN.h b/src/frameworks/NetworkExtension/include/NetworkExtension/NEVPN.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e58848159e14706a08f9620b8fb7ea4271d5bd7
+--- /dev/null
++++ b/src/frameworks/NetworkExtension/include/NetworkExtension/NEVPN.h
+@@ -0,0 +1,273 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#ifndef _NEVPN_H_
++#define _NEVPN_H_
++
++#import <Foundation/Foundation.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++// The part of the VPN API with which an application manages its own configuration. The classes that providers subclass are not here.
++
++FOUNDATION_EXPORT NSNotificationName const NEVPNStatusDidChangeNotification;
++FOUNDATION_EXPORT NSNotificationName const NEVPNConfigurationChangeNotification;
++FOUNDATION_EXPORT NSErrorDomain const NEVPNErrorDomain;
++FOUNDATION_EXPORT NSErrorDomain const NEVPNConnectionErrorDomain;
++FOUNDATION_EXPORT NSString * const NEVPNConnectionStartOptionUsername;
++FOUNDATION_EXPORT NSString * const NEVPNConnectionStartOptionPassword;
++
++typedef NS_ERROR_ENUM(NEVPNErrorDomain, NEVPNError) {
++	NEVPNErrorConfigurationInvalid = 1,
++	NEVPNErrorConfigurationDisabled = 2,
++	NEVPNErrorConnectionFailed = 3,
++	NEVPNErrorConfigurationStale = 4,
++	NEVPNErrorConfigurationReadWriteFailed = 5,
++	NEVPNErrorConfigurationUnknown = 6,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNStatus) {
++	NEVPNStatusInvalid = 0,
++	NEVPNStatusDisconnected = 1,
++	NEVPNStatusConnecting = 2,
++	NEVPNStatusConnected = 3,
++	NEVPNStatusReasserting = 4,
++	NEVPNStatusDisconnecting = 5,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNIKEAuthenticationMethod) {
++	NEVPNIKEAuthenticationMethodNone = 0,
++	NEVPNIKEAuthenticationMethodCertificate = 1,
++	NEVPNIKEAuthenticationMethodSharedSecret = 2,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNIKEv2EncryptionAlgorithm) {
++	NEVPNIKEv2EncryptionAlgorithmDES = 1,
++	NEVPNIKEv2EncryptionAlgorithm3DES = 2,
++	NEVPNIKEv2EncryptionAlgorithmAES128 = 3,
++	NEVPNIKEv2EncryptionAlgorithmAES256 = 4,
++	NEVPNIKEv2EncryptionAlgorithmAES128GCM = 5,
++	NEVPNIKEv2EncryptionAlgorithmAES256GCM = 6,
++	NEVPNIKEv2EncryptionAlgorithmChaCha20Poly1305 = 7,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNIKEv2IntegrityAlgorithm) {
++	NEVPNIKEv2IntegrityAlgorithmSHA96 = 1,
++	NEVPNIKEv2IntegrityAlgorithmSHA160 = 2,
++	NEVPNIKEv2IntegrityAlgorithmSHA256 = 3,
++	NEVPNIKEv2IntegrityAlgorithmSHA384 = 4,
++	NEVPNIKEv2IntegrityAlgorithmSHA512 = 5,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNIKEv2DeadPeerDetectionRate) {
++	NEVPNIKEv2DeadPeerDetectionRateNone = 0,
++	NEVPNIKEv2DeadPeerDetectionRateLow = 1,
++	NEVPNIKEv2DeadPeerDetectionRateMedium = 2,
++	NEVPNIKEv2DeadPeerDetectionRateHigh = 3,
++};
++
++// The number of a group is its number in the IKE registry.
++typedef NS_ENUM(NSInteger, NEVPNIKEv2DiffieHellmanGroup) {
++	NEVPNIKEv2DiffieHellmanGroupInvalid = 0,
++	NEVPNIKEv2DiffieHellmanGroup1 = 1, NEVPNIKEv2DiffieHellmanGroup2 = 2, NEVPNIKEv2DiffieHellmanGroup5 = 5,
++	NEVPNIKEv2DiffieHellmanGroup14 = 14, NEVPNIKEv2DiffieHellmanGroup15 = 15, NEVPNIKEv2DiffieHellmanGroup16 = 16,
++	NEVPNIKEv2DiffieHellmanGroup17 = 17, NEVPNIKEv2DiffieHellmanGroup18 = 18, NEVPNIKEv2DiffieHellmanGroup19 = 19,
++	NEVPNIKEv2DiffieHellmanGroup20 = 20, NEVPNIKEv2DiffieHellmanGroup21 = 21, NEVPNIKEv2DiffieHellmanGroup31 = 31,
++	NEVPNIKEv2DiffieHellmanGroup32 = 32,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNIKEv2CertificateType) {
++	NEVPNIKEv2CertificateTypeRSA = 1,
++	NEVPNIKEv2CertificateTypeECDSA256 = 2,
++	NEVPNIKEv2CertificateTypeECDSA384 = 3,
++	NEVPNIKEv2CertificateTypeECDSA521 = 4,
++	NEVPNIKEv2CertificateTypeEd25519 = 5,
++	NEVPNIKEv2CertificateTypeRSAPSS = 6,
++};
++
++typedef NS_ENUM(NSInteger, NEVPNIKEv2TLSVersion) {
++	NEVPNIKEv2TLSVersionDefault = 0,
++	NEVPNIKEv2TLSVersion1_0 = 1,
++	NEVPNIKEv2TLSVersion1_1 = 2,
++	NEVPNIKEv2TLSVersion1_2 = 3,
++	NEVPNIKEv2TLSVersion1_3 = 4,
++};
++
++typedef NS_ENUM(NSInteger, NEOnDemandRuleAction) {
++	NEOnDemandRuleActionConnect = 1,
++	NEOnDemandRuleActionDisconnect = 2,
++	NEOnDemandRuleActionEvaluateConnection = 3,
++	NEOnDemandRuleActionIgnore = 4,
++};
++
++typedef NS_ENUM(NSInteger, NEOnDemandRuleInterfaceType) {
++	NEOnDemandRuleInterfaceTypeAny = 0,
++	NEOnDemandRuleInterfaceTypeEthernet = 1,
++	NEOnDemandRuleInterfaceTypeWiFi = 2,
++};
++
++typedef NS_ENUM(NSInteger, NEEvaluateConnectionRuleAction) {
++	NEEvaluateConnectionRuleActionConnectIfNeeded = 1,
++	NEEvaluateConnectionRuleActionNeverConnect = 2,
++};
++
++@interface NEProxyServer : NSObject <NSCopying, NSSecureCoding>
++- (instancetype)initWithAddress:(NSString *)address port:(NSInteger)port;
++@property (readonly) NSString *address;
++@property (readonly) NSInteger port;
++@property BOOL authenticationRequired;
++@property (copy, nullable) NSString *username;
++@property (copy, nullable) NSString *password;
++@end
++
++@interface NEProxySettings : NSObject <NSCopying, NSSecureCoding>
++@property BOOL autoProxyConfigurationEnabled;
++@property (copy, nullable) NSURL *proxyAutoConfigurationURL;
++@property (copy, nullable) NSString *proxyAutoConfigurationJavaScript;
++@property BOOL HTTPEnabled;
++@property (copy, nullable) NEProxyServer *HTTPServer;
++@property BOOL HTTPSEnabled;
++@property (copy, nullable) NEProxyServer *HTTPSServer;
++@property BOOL excludeSimpleHostnames;
++@property (copy, nullable) NSArray<NSString *> *exceptionList;
++@property (copy, nullable) NSArray<NSString *> *matchDomains;
++@end
++
++@interface NEVPNProtocol : NSObject <NSCopying, NSSecureCoding>
++@property (copy, nullable) NSString *serverAddress;
++@property (copy, nullable) NSString *username;
++@property (copy, nullable) NSData *passwordReference;
++@property (copy, nullable) NSData *identityReference;
++@property (copy, nullable) NSData *identityData;
++@property (copy, nullable) NSString *identityDataPassword;
++@property BOOL disconnectOnSleep;
++@property (copy, nullable) NEProxySettings *proxySettings;
++@property BOOL includeAllNetworks;
++@property BOOL excludeLocalNetworks;
++@property BOOL excludeCellularServices;
++@property BOOL excludeAPNs;
++@property BOOL excludeDeviceCommunication;
++@property BOOL enforceRoutes;
++@property (copy, nullable) NSString *sliceUUID;
++@end
++
++@interface NEVPNProtocolIPSec : NEVPNProtocol
++@property NEVPNIKEAuthenticationMethod authenticationMethod;
++@property BOOL useExtendedAuthentication;
++@property (copy, nullable) NSData *sharedSecretReference;
++@property (copy, nullable) NSString *localIdentifier;
++@property (copy, nullable) NSString *remoteIdentifier;
++@end
++
++@interface NEVPNIKEv2SecurityAssociationParameters : NSObject <NSCopying, NSSecureCoding>
++@property NEVPNIKEv2EncryptionAlgorithm encryptionAlgorithm;
++@property NEVPNIKEv2IntegrityAlgorithm integrityAlgorithm;
++@property NEVPNIKEv2DiffieHellmanGroup diffieHellmanGroup;
++@property (copy) NSArray<NSNumber *> *postQuantumKeyExchangeMethods;
++@property int32_t lifetimeMinutes;
++@end
++
++@interface NEVPNIKEv2PPKConfiguration : NSObject <NSCopying>
++- (instancetype)initWithIdentifier:(NSString *)identifier keychainReference:(NSData *)keychainReference;
++@property (copy, readonly) NSString *identifier;
++@property (copy, readonly) NSData *keychainReference;
++@property BOOL isMandatory;
++@end
++
++@interface NEVPNProtocolIKEv2 : NEVPNProtocolIPSec
++@property NEVPNIKEv2DeadPeerDetectionRate deadPeerDetectionRate;
++@property (copy, nullable) NSString *serverCertificateIssuerCommonName;
++@property (copy, nullable) NSString *serverCertificateCommonName;
++@property NEVPNIKEv2CertificateType certificateType;
++@property BOOL useConfigurationAttributeInternalIPSubnet;
++@property (readonly) NEVPNIKEv2SecurityAssociationParameters *IKESecurityAssociationParameters;
++@property (readonly) NEVPNIKEv2SecurityAssociationParameters *childSecurityAssociationParameters;
++@property BOOL disableMOBIKE;
++@property BOOL disableRedirect;
++@property BOOL enablePFS;
++@property BOOL allowPostQuantumKeyExchangeFallback;
++@property BOOL enableRevocationCheck;
++@property BOOL strictRevocationCheck;
++@property NEVPNIKEv2TLSVersion minimumTLSVersion;
++@property NEVPNIKEv2TLSVersion maximumTLSVersion;
++@property BOOL enableFallback;
++@property NSUInteger mtu;
++@property (copy, nullable) NEVPNIKEv2PPKConfiguration *ppkConfiguration;
++@end
++
++@interface NEOnDemandRule : NSObject <NSCopying, NSSecureCoding>
++@property (readonly) NEOnDemandRuleAction action;
++@property (copy, nullable) NSArray<NSString *> *DNSSearchDomainMatch;
++@property (copy, nullable) NSArray<NSString *> *DNSServerAddressMatch;
++@property NEOnDemandRuleInterfaceType interfaceTypeMatch;
++@property (copy, nullable) NSArray<NSString *> *SSIDMatch;
++@property (copy, nullable) NSURL *probeURL;
++@end
++
++@interface NEOnDemandRuleConnect : NEOnDemandRule
++@end
++
++@interface NEOnDemandRuleDisconnect : NEOnDemandRule
++@end
++
++@interface NEOnDemandRuleIgnore : NEOnDemandRule
++@end
++
++@interface NEEvaluateConnectionRule : NSObject <NSCopying, NSSecureCoding>
++- (instancetype)initWithMatchDomains:(NSArray<NSString *> *)domains andAction:(NEEvaluateConnectionRuleAction)action;
++@property (readonly) NEEvaluateConnectionRuleAction action;
++@property (readonly) NSArray<NSString *> *matchDomains;
++@property (copy, nullable) NSArray<NSString *> *useDNSServers;
++@property (copy, nullable) NSURL *probeURL;
++@end
++
++@interface NEOnDemandRuleEvaluateConnection : NEOnDemandRule
++@property (copy, nullable) NSArray<NEEvaluateConnectionRule *> *connectionRules;
++@end
++
++@class NEVPNManager;
++
++@interface NEVPNConnection : NSObject
++@property (readonly) NEVPNStatus status;
++@property (readonly, nullable) NSDate *connectedDate;
++@property (readonly) NEVPNManager *manager;
++- (BOOL)startVPNTunnelAndReturnError:(NSError **)error;
++- (BOOL)startVPNTunnelWithOptions:(nullable NSDictionary<NSString *, NSObject *> *)options andReturnError:(NSError **)error;
++- (void)stopVPNTunnel;
++- (void)fetchLastDisconnectErrorWithCompletionHandler:(void (^)(NSError * _Nullable error))handler;
++@end
++
++@interface NEVPNManager : NSObject
+++ (NEVPNManager *)sharedManager;
++- (void)loadFromPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable error))completionHandler;
++- (void)removeFromPreferencesWithCompletionHandler:(void (^ _Nullable)(NSError * _Nullable error))completionHandler;
++- (void)saveToPreferencesWithCompletionHandler:(void (^ _Nullable)(NSError * _Nullable error))completionHandler;
++- (void)setAuthorization:(const struct AuthorizationOpaqueRef *)authorization;
++@property (copy, nullable) NSArray<NEOnDemandRule *> *onDemandRules;
++@property (getter=isOnDemandEnabled) BOOL onDemandEnabled;
++@property (copy, nullable) NSString *localizedDescription;
++@property (strong, nullable) NEVPNProtocol *protocol;
++@property (strong, nullable) NEVPNProtocol *protocolConfiguration;
++@property (readonly) NEVPNConnection *connection;
++@property (getter=isEnabled) BOOL enabled;
++@end
++
++NS_ASSUME_NONNULL_END
++
++#endif
+diff --git a/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h b/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h
+index e8511bf31960174a3ae2858f962636628fd43307..ef977769b4a0fc0ed20ea9b79f5a85b51f6d1af7 100644
+--- a/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h
++++ b/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h
+@@ -21,10 +21,11 @@
+ #define _NETWORKEXTENSION_H_
+ 
+ #import <Foundation/Foundation.h>
++#import <NetworkExtension/NEVPN.h>
+ 
+ NS_ASSUME_NONNULL_BEGIN
+ 
+-// Only the Wi-Fi hotspot configuration API.
++// Only the Wi-Fi hotspot configuration API, and the VPN configuration API in NEVPN.h.
+ 
+ FOUNDATION_EXPORT NSErrorDomain const NEHotspotConfigurationErrorDomain;
+ 
+diff --git a/src/frameworks/NetworkExtension/src/NEVPN.m b/src/frameworks/NetworkExtension/src/NEVPN.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf447543a998cf489a2099a54f5214d2ba189404
+--- /dev/null
++++ b/src/frameworks/NetworkExtension/src/NEVPN.m
+@@ -0,0 +1,312 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <NetworkExtension/NEVPN.h>
++#import <objc/runtime.h>
++
++// The network of the host is not managed from inside Darling. An application finds no VPN configuration of its own, as on a Mac where it
++// never saved one, and saving one fails with the documented NEVPNErrorConfigurationReadWriteFailed, so that it does not take the user
++// for protected. The classes that describe a configuration keep what is set.
++// Sources: https://developer.apple.com/documentation/networkextension/nevpnmanager and the pages below it.
++
++// GUESS: the values of the strings; the documentation gives the names only.
++NSNotificationName const NEVPNStatusDidChangeNotification = @"NEVPNStatusDidChangeNotification";
++NSNotificationName const NEVPNConfigurationChangeNotification = @"NEVPNConfigurationChangeNotification";
++NSErrorDomain const NEVPNErrorDomain = @"NEVPNErrorDomain";
++NSErrorDomain const NEVPNConnectionErrorDomain = @"NEVPNConnectionErrorDomain";
++NSString * const NEVPNConnectionStartOptionUsername = @"NEVPNConnectionStartOptionUsername";
++NSString * const NEVPNConnectionStartOptionPassword = @"NEVPNConnectionStartOptionPassword";
++
++// Calls the block with the name of each stored property that the class and its superclasses declare.
++static void eachProperty(Class class, void (^block)(NSString *name))
++{
++	for (; class != [NSObject class]; class = class_getSuperclass(class)) {
++		unsigned count = 0;
++		objc_property_t *properties = class_copyPropertyList(class, &count);
++		for (unsigned i = 0; i < count; i++) {
++			char *variable = property_copyAttributeValue(properties[i], "V");
++			if (variable)
++				block(@(property_getName(properties[i])));
++			free(variable);
++		}
++		free(properties);
++	}
++}
++
++static id copyOfConfiguration(NSObject *object, NSZone *zone)
++{
++	NSObject *copy = [[[object class] allocWithZone: zone] init];
++	eachProperty([object class], ^(NSString *name) {
++		id value = [object valueForKey: name];
++		[copy setValue: [value conformsToProtocol: @protocol(NSCopying)] ? [value copy] : value forKey: name];
++	});
++	return copy;
++}
++
++static void encodeConfiguration(NSObject *object, NSCoder *coder)
++{
++	eachProperty([object class], ^(NSString *name) {
++		[coder encodeObject: [object valueForKey: name] forKey: name];
++	});
++}
++
++static void decodeConfiguration(NSObject *object, NSCoder *coder)
++{
++	NSSet *classes = [NSSet setWithObjects: [NSString class], [NSNumber class], [NSData class], [NSURL class], [NSArray class],
++		[NEProxyServer class], [NEProxySettings class], [NEEvaluateConnectionRule class],
++		[NEVPNIKEv2SecurityAssociationParameters class], nil];
++	eachProperty([object class], ^(NSString *name) {
++		id value = [coder decodeObjectOfClasses: classes forKey: name];
++		if (value)
++			[object setValue: value forKey: name];
++	});
++}
++
++#define CONFIGURATION_CODING \
+++ (BOOL)supportsSecureCoding { return YES; } \
++- (id)copyWithZone:(NSZone *)zone { return copyOfConfiguration(self, zone); } \
++- (void)encodeWithCoder:(NSCoder *)coder { encodeConfiguration(self, coder); } \
++- (instancetype)initWithCoder:(NSCoder *)coder { if ((self = [self init])) decodeConfiguration(self, coder); return self; }
++
++@implementation NEProxyServer
++CONFIGURATION_CODING
++
++- (instancetype)initWithAddress:(NSString *)address port:(NSInteger)port
++{
++	if ((self = [super init])) {
++		_address = [address copy];
++		_port = port;
++	}
++	return self;
++}
++
++@end
++
++@implementation NEProxySettings
++CONFIGURATION_CODING
++@end
++
++@implementation NEVPNProtocol
++CONFIGURATION_CODING
++@end
++
++@implementation NEVPNProtocolIPSec
++@end
++
++@implementation NEVPNIKEv2SecurityAssociationParameters
++CONFIGURATION_CODING
++
++// "The default value is" AES-256, SHA-256 and group 14, says the documentation of the properties.
++- (instancetype)init
++{
++	if ((self = [super init])) {
++		_encryptionAlgorithm = NEVPNIKEv2EncryptionAlgorithmAES256;
++		_integrityAlgorithm = NEVPNIKEv2IntegrityAlgorithmSHA256;
++		_diffieHellmanGroup = NEVPNIKEv2DiffieHellmanGroup14;
++		_postQuantumKeyExchangeMethods = @[];
++	}
++	return self;
++}
++
++@end
++
++@implementation NEVPNIKEv2PPKConfiguration
++
++- (instancetype)initWithIdentifier:(NSString *)identifier keychainReference:(NSData *)keychainReference
++{
++	if ((self = [super init])) {
++		_identifier = [identifier copy];
++		_keychainReference = [keychainReference copy];
++		_isMandatory = YES;
++	}
++	return self;
++}
++
++- (id)copyWithZone:(NSZone *)zone
++{
++	return copyOfConfiguration(self, zone);
++}
++
++@end
++
++@implementation NEVPNProtocolIKEv2
++
++- (instancetype)init
++{
++	if ((self = [super init])) {
++		_deadPeerDetectionRate = NEVPNIKEv2DeadPeerDetectionRateMedium;
++		_certificateType = NEVPNIKEv2CertificateTypeRSA;
++		_IKESecurityAssociationParameters = [NEVPNIKEv2SecurityAssociationParameters new];
++		_childSecurityAssociationParameters = [NEVPNIKEv2SecurityAssociationParameters new];
++	}
++	return self;
++}
++
++@end
++
++@implementation NEOnDemandRule
++CONFIGURATION_CODING
++
++- (NEOnDemandRuleAction)action
++{
++	return 0;
++}
++
++@end
++
++@implementation NEOnDemandRuleConnect
++- (NEOnDemandRuleAction)action { return NEOnDemandRuleActionConnect; }
++@end
++
++@implementation NEOnDemandRuleDisconnect
++- (NEOnDemandRuleAction)action { return NEOnDemandRuleActionDisconnect; }
++@end
++
++@implementation NEOnDemandRuleIgnore
++- (NEOnDemandRuleAction)action { return NEOnDemandRuleActionIgnore; }
++@end
++
++@implementation NEOnDemandRuleEvaluateConnection
++- (NEOnDemandRuleAction)action { return NEOnDemandRuleActionEvaluateConnection; }
++@end
++
++@implementation NEEvaluateConnectionRule
++CONFIGURATION_CODING
++
++- (instancetype)initWithMatchDomains:(NSArray<NSString *> *)domains andAction:(NEEvaluateConnectionRuleAction)action
++{
++	if ((self = [super init])) {
++		_matchDomains = [domains copy];
++		_action = action;
++	}
++	return self;
++}
++
++@end
++
++@implementation NEVPNConnection {
++	__weak NEVPNManager *_manager;
++}
++
++- (instancetype)initWithManager:(NEVPNManager *)manager
++{
++	if ((self = [super init]))
++		_manager = manager;
++	return self;
++}
++
++- (NEVPNManager *)manager
++{
++	return _manager;
++}
++
++// "The VPN is not configured."
++- (NEVPNStatus)status
++{
++	return NEVPNStatusInvalid;
++}
++
++- (NSDate *)connectedDate
++{
++	return nil;
++}
++
++- (BOOL)startVPNTunnelAndReturnError:(NSError **)error
++{
++	return [self startVPNTunnelWithOptions: nil andReturnError: error];
++}
++
++- (BOOL)startVPNTunnelWithOptions:(NSDictionary<NSString *, NSObject *> *)options andReturnError:(NSError **)error
++{
++	if (error)
++		*error = [NSError errorWithDomain: NEVPNErrorDomain code: NEVPNErrorConfigurationInvalid userInfo: nil];
++	return NO;
++}
++
++- (void)stopVPNTunnel
++{
++}
++
++- (void)fetchLastDisconnectErrorWithCompletionHandler:(void (^)(NSError *))handler
++{
++	dispatch_async(dispatch_get_main_queue(), ^{
++		handler(nil);
++	});
++}
++
++@end
++
++@implementation NEVPNManager
++
+++ (NEVPNManager *)sharedManager
++{
++	static NEVPNManager *shared;
++	static dispatch_once_t once;
++	dispatch_once(&once, ^{
++		shared = [NEVPNManager new];
++	});
++	return shared;
++}
++
++- (instancetype)init
++{
++	if ((self = [super init]))
++		_connection = [[NEVPNConnection alloc] initWithManager: self];
++	return self;
++}
++
++- (NEVPNProtocol *)protocol
++{
++	return self.protocolConfiguration;
++}
++
++- (void)setProtocol:(NEVPNProtocol *)protocol
++{
++	self.protocolConfiguration = protocol;
++}
++
++static void answer(void (^handler)(NSError *), NSError *error)
++{
++	if (handler)
++		dispatch_async(dispatch_get_main_queue(), ^{
++			handler(error);
++		});
++}
++
++- (void)loadFromPreferencesWithCompletionHandler:(void (^)(NSError *))completionHandler
++{
++	answer(completionHandler, nil);
++}
++
++- (void)removeFromPreferencesWithCompletionHandler:(void (^)(NSError *))completionHandler
++{
++	answer(completionHandler, nil);
++}
++
++- (void)saveToPreferencesWithCompletionHandler:(void (^)(NSError *))completionHandler
++{
++	NEVPNError code = self.protocolConfiguration ? NEVPNErrorConfigurationReadWriteFailed : NEVPNErrorConfigurationInvalid;
++	answer(completionHandler, [NSError errorWithDomain: NEVPNErrorDomain code: code userInfo: nil]);
++}
++
++- (void)setAuthorization:(const struct AuthorizationOpaqueRef *)authorization
++{
++}
++
++@end
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
 index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc87828aed01d0 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
@@ -10583,6 +11475,93 @@ index 0000000000000000000000000000000000000000..4b462cfacca27258460e9884345da19a
 +	puts(failures ? "FAIL" : "PASS");
 +	return failures != 0;
 +}
+diff --git a/tests/src/dyld_missing_imports.m b/tests/src/dyld_missing_imports.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..47ccc8f0f13f004c4427021b92b36defece3c4c7
+--- /dev/null
++++ b/tests/src/dyld_missing_imports.m
+@@ -0,0 +1,43 @@
++// A program starts although a library of the system, or a name in one, is missing, and ends with the name when a missing function
++// is called. What is not of the system, and dlopen(), fail as before. Built and run by dyld_missing_imports.sh.
++#include <dlfcn.h>
++#include <stdio.h>
++#include <string.h>
++#import <Foundation/Foundation.h>
++
++#if defined(PART)
++// PART 1 is the library to link with; what runs has none of this
++int absentFunction(void) { return 7; }
++int kAbsentValue = 7;
++@interface AbsentClass : NSObject
++@end
++@implementation AbsentClass
++@end
++#elif defined(PLUGIN)
++extern int absentFunction(void);
++int pluginCall(void) { return absentFunction(); }
++#else
++extern int absentFunction(void);
++extern int kAbsentValue;
++@interface AbsentClass : NSObject
++@end
++@interface ChildOfAbsentClass : AbsentClass
++@end
++@implementation ChildOfAbsentClass
++@end
++
++int main(int argc, char **argv) {
++    setvbuf(stdout, NULL, _IONBF, 0);
++    printf("started\n");
++    int *volatile value = &kAbsentValue;
++    printf("value %s\n", value == NULL ? "empty" : "there");
++    printf("class %s\n", [AbsentClass class] == Nil ? "empty" : "there");
++    printf("child %s\n", NSClassFromString(@"ChildOfAbsentClass") == Nil ? "empty" : "there");
++    if (argc > 2 && strcmp(argv[1], "dlopen") == 0)
++        printf("dlopen %s\n", dlopen(argv[2], RTLD_NOW) == NULL ? "failed" : "succeeded");
++    if (argc > 1 && strcmp(argv[1], "call") == 0)
++        printf("returned %d\n", absentFunction());
++    printf("done\n");
++    return 0;
++}
++#endif
+diff --git a/tests/src/dyld_missing_imports.sh b/tests/src/dyld_missing_imports.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..76cb7267f5d8b17b321ff19ffd894d3d23bfa139
+--- /dev/null
++++ b/tests/src/dyld_missing_imports.sh
+@@ -0,0 +1,32 @@
++#!/bin/bash
++# Builds and runs dyld_missing_imports.m, see there. MACBUILD builds a Mac program from a source file and linker flags and prints
++# its path; MACRUN runs one.
++here=$(cd "$(dirname "$0")" && pwd); tools=$here/../../../tools
++MACBUILD=${MACBUILD:-$tools/macbuild.sh} MACRUN=${MACRUN:-$tools/run.sh}
++work=$(mktemp -d) || exit 2
++trap 'rm -rf "$work"' EXIT
++src=$here/dyld_missing_imports.m; failed=0
++# build <name> <flags for the compiler> <linker flags...>
++build() { local n=$1 f=$2; shift 2; cp "$src" "$work/$n.m"; MBFLAGS="$f" "$MACBUILD" "$work/$n.m" "$@"; }
++# expect <what> <text that must be there> <text that must not> <program> [arguments...]
++expect() {
++	local what=$1 want=$2 not=$3 out; shift 3; out=$("$MACRUN" "$@" 2>&1)
++	if grep -qF -- "$want" <<<"$out" && ! grep -qF -- "$not" <<<"$out"; then echo "ok: $what"; else echo "FAILED: $what"; echo "$out" | tail -8; failed=1; fi
++}
++gone=$(build missing_gone -DPART=1 -dylib -install_name /System/Library/Frameworks/AbsentForTest.framework/Versions/A/AbsentForTest) || exit 2
++name=$(build missing_name -DPART=1 -dylib -install_name /usr/lib/libz.1.dylib) || exit 2
++other=$(build missing_other -DPART=1 -dylib -install_name @rpath/libabsentfortest.dylib) || exit 2
++plugin=$(build missing_plugin -DPLUGIN -bundle "$name") || exit 2
++for kind in gone name; do
++	program=$(build missing_with_$kind "" "${!kind}") || exit 2
++	expect "$kind: starts and ends by itself" done "Symbol not found" "$program"
++	expect "$kind: missing data is empty" "value empty" "value there" "$program"
++	expect "$kind: a missing class is empty" "class empty" "class there" "$program"
++	expect "$kind: so is its subclass" "child empty" "child there" "$program"
++	expect "$kind: a call names the function" "Symbol not found: _absentFunction" returned "$program" call
++	expect "$kind: dlopen fails" "dlopen failed" "dlopen succeeded" "$program" dlopen "$plugin"
++	ANYON_ENV="$ANYON_ENV DARLING_DYLD_MISSING_IMPORTS=fail" expect "$kind: no stand-ins when they are off" "not " started "$program"
++done
++program=$(build missing_with_other "" "$other") || exit 2
++expect "a missing library that is not of the system" "Library not loaded" started "$program"
++exit $failed
 diff --git a/tests/src/dyld_weak_bind_own_definition.c b/tests/src/dyld_weak_bind_own_definition.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..4dd287d7e965ed5c6f42e1f72e6fce4502070602
@@ -10724,11 +11703,12 @@ index 0000000000000000000000000000000000000000..f320b273bcc9a19dd718852576e5e657
 +exec "$MACRUN" "$program"
 diff --git a/tests/src/hiservices_ax_elements.c b/tests/src/hiservices_ax_elements.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..e4af014ba57f295eff11e161ca377895eb2efa20
+index 0000000000000000000000000000000000000000..045e483915a8de3534e4e756a7febcf1f563f54d
 --- /dev/null
 +++ b/tests/src/hiservices_ax_elements.c
-@@ -0,0 +1,36 @@
-+// The accessibility API answers with documented errors, never with success and no value, and its values keep what is put in.
+@@ -0,0 +1,41 @@
++// The accessibility API can control no other program here, so it says that the process is not trusted and answers with the error
++// documented for that, never with success and no value. Its values keep what is put in.
 +// cc hiservices_ax_elements.c -framework ApplicationServices
 +#include <ApplicationServices/ApplicationServices.h>
 +#include <stdio.h>
@@ -10739,7 +11719,8 @@ index 0000000000000000000000000000000000000000..e4af014ba57f295eff11e161ca377895
 +extern CFRunLoopSourceRef AXObserverGetRunLoopSource(CFTypeRef);
 +extern CFTypeID AXUIElementGetTypeID(void);
 +extern Value AXValueCreate(uint32_t, const void*);
-+extern Boolean AXValueGetValue(Value, uint32_t, void*), AXIsProcessTrusted(void);
++extern Boolean AXValueGetValue(Value, uint32_t, void*), AXIsProcessTrusted(void), AXIsProcessTrustedWithOptions(CFDictionaryRef), AXAPIEnabled(void);
++extern AXError AXMakeProcessTrusted(CFStringRef), AXUIElementPerformAction(AXUIElementRef, CFStringRef);
 +static int bad;
 +#define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); bad = 1; } } while (0)
 +static void called(void) {}
@@ -10749,17 +11730,20 @@ index 0000000000000000000000000000000000000000..e4af014ba57f295eff11e161ca377895
 +	CHECK(app && all && CFGetTypeID(app) == AXUIElementGetTypeID() && CFEqual(app, again) && CFHash(app) == CFHash(again) && !CFEqual(app, all));
 +	CHECK(AXUIElementGetPid(app, &pid) == kAXErrorSuccess && pid == 4242);
 +	CFTypeRef value = (CFTypeRef) 1;
-+	CHECK(AXUIElementCopyAttributeValue(app, CFSTR("AXWindows"), &value) == kAXErrorCannotComplete && value == NULL);
-+	CHECK(AXUIElementCopyAttributeValue(all, CFSTR("AXFocusedApplication"), &value) == kAXErrorNoValue && value == NULL);
++	CHECK(AXUIElementCopyAttributeValue(app, CFSTR("AXWindows"), &value) == kAXErrorAPIDisabled && value == NULL);
++	CHECK(AXUIElementCopyAttributeValue(all, CFSTR("AXFocusedApplication"), &value) == kAXErrorAPIDisabled && value == NULL);
 +	CHECK(AXUIElementCopyAttributeValue(all, NULL, &value) == kAXErrorIllegalArgument);
 +	CFTypeRef observer = NULL;
 +	CHECK(AXObserverCreate(4242, called, &observer) == kAXErrorSuccess && observer);
 +	CHECK(AXObserverGetRunLoopSource(observer) != NULL);
-+	CHECK(AXObserverAddNotification(observer, app, CFSTR("AXWindowCreated"), NULL) == kAXErrorNotificationUnsupported);
++	CHECK(AXObserverAddNotification(observer, app, CFSTR("AXWindowCreated"), NULL) == kAXErrorAPIDisabled);
 +	CGRect in = CGRectMake(1, 2, 3, 4), out;
 +	Value rect = AXValueCreate(3, &in);
 +	CHECK(rect && AXValueGetValue(rect, 3, &out) && CGRectEqualToRect(in, out) && !AXValueGetValue(rect, 1, &out));
-+	CHECK(AXValueCreate(9, &in) == NULL && AXIsProcessTrusted());
++	CHECK(AXValueCreate(9, &in) == NULL);
++	CHECK(!AXIsProcessTrusted() && !AXIsProcessTrustedWithOptions(NULL) && !AXAPIEnabled());
++	CHECK(AXMakeProcessTrusted(CFSTR("/bin/ls")) != kAXErrorSuccess);
++	CHECK(AXUIElementPerformAction(app, CFSTR("AXRaise")) == kAXErrorAPIDisabled);
 +	CFRelease(observer); CFRelease(rect); CFRelease(app); CFRelease(again); CFRelease(all);
 +	puts(bad ? "FAIL" : "PASS");
 +	return bad;
@@ -10879,6 +11863,109 @@ index 0000000000000000000000000000000000000000..54b1cab698daeec8b55a68e5d1739edc
 +
 +	puts(failures ? "FAIL" : "PASS");
 +	return failures ? 1 : 0;
++}
+diff --git a/tests/src/metrickit_diagnostic_classes.m b/tests/src/metrickit_diagnostic_classes.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b85f371327578a4ce3f0b953b2338123ae21aac
+--- /dev/null
++++ b/tests/src/metrickit_diagnostic_classes.m
+@@ -0,0 +1,25 @@
++// CFLAGS: -framework MetricKit -framework Foundation
++// The classes of diagnostics that applications name to read payloads (TablePlus and Raycast import them). No diagnostics are collected.
++#import <Foundation/Foundation.h>
++#import <MetricKit/MetricKit.h>
++#import <objc/runtime.h>
++#include <stdio.h>
++
++int main(void) {
++    int failures = 0;
++    @autoreleasepool {
++        Class classes[] = { [MXCrashDiagnostic class], [MXHangDiagnostic class], [MXCPUExceptionDiagnostic class],
++                            [MXDiskWriteExceptionDiagnostic class], [MXAppLaunchDiagnostic class] };
++        for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
++            BOOL ok = [classes[i] isSubclassOfClass: [MXDiagnostic class]] && [classes[i] instancesRespondToSelector: @selector(callStackTree)] &&
++                      [classes[i] supportsSecureCoding];
++            printf("%s %s\n", ok ? "PASS" : "FAIL", class_getName(classes[i]));
++            failures += !ok;
++        }
++        BOOL empty = [[MXMetricManager sharedManager] pastDiagnosticPayloads].count == 0;
++        printf("%s no diagnostics are there\n", empty ? "PASS" : "FAIL");
++        failures += !empty;
++    }
++    printf(failures ? "FAILED: %d\n" : "ALL PASSED\n", failures);
++    return failures != 0;
++}
+diff --git a/tests/src/networkextension_vpn_configuration.m b/tests/src/networkextension_vpn_configuration.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..bfc0b9e3f3d71f86482fbfd8e1a2dc4f41f4e73b
+--- /dev/null
++++ b/tests/src/networkextension_vpn_configuration.m
+@@ -0,0 +1,66 @@
++// CFLAGS: -framework NetworkExtension -framework Foundation
++// The VPN classes an application configures its own VPN with (Brave imports them). Without a VPN of the system the manager says that none
++// is configured, and saving or starting one is an error, never a success.
++#import <Foundation/Foundation.h>
++#import <NetworkExtension/NetworkExtension.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expect(BOOL ok, const char *what) {
++    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
++    failures += !ok;
++}
++
++static void wait_for(BOOL *done) {
++    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow: 5];
++    while (!*done && [limit timeIntervalSinceNow] > 0)
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.01]];
++}
++
++int main(void) {
++    @autoreleasepool {
++        NEVPNProtocolIKEv2 *ike = [[NEVPNProtocolIKEv2 alloc] init];
++        // the defaults that the documentation of the properties gives
++        expect(ike.deadPeerDetectionRate == NEVPNIKEv2DeadPeerDetectionRateMedium, "the default dead peer detection rate");
++        expect(ike.IKESecurityAssociationParameters.encryptionAlgorithm == NEVPNIKEv2EncryptionAlgorithmAES256 &&
++               ike.childSecurityAssociationParameters.integrityAlgorithm == NEVPNIKEv2IntegrityAlgorithmSHA256 &&
++               ike.IKESecurityAssociationParameters.diffieHellmanGroup == NEVPNIKEv2DiffieHellmanGroup14, "the default algorithms");
++
++        ike.serverAddress = @"vpn.example.com";
++        ike.IKESecurityAssociationParameters.lifetimeMinutes = 77;
++        ike.proxySettings = [[NEProxySettings alloc] init];
++        ike.proxySettings.HTTPServer = [[NEProxyServer alloc] initWithAddress: @"proxy.example.com" port: 8080];
++        NEVPNProtocolIKEv2 *copy = [ike copy];
++        expect([copy.serverAddress isEqual: ike.serverAddress] && copy.IKESecurityAssociationParameters.lifetimeMinutes == 77 &&
++               copy.IKESecurityAssociationParameters != ike.IKESecurityAssociationParameters, "a copy has the settings");
++        NSError *error = nil;
++        NSData *data = [NSKeyedArchiver archivedDataWithRootObject: ike requiringSecureCoding: YES error: &error];
++        NEVPNProtocolIKEv2 *read = data ? [NSKeyedUnarchiver unarchivedObjectOfClass: [NEVPNProtocolIKEv2 class] fromData: data error: &error] : nil;
++        expect([read.serverAddress isEqual: @"vpn.example.com"] && read.IKESecurityAssociationParameters.lifetimeMinutes == 77 &&
++               [read.proxySettings.HTTPServer.address isEqual: @"proxy.example.com"] && read.proxySettings.HTTPServer.port == 8080,
++               "the settings survive an archive");
++
++        NEOnDemandRuleConnect *rule = [[NEOnDemandRuleConnect alloc] init];
++        rule.interfaceTypeMatch = NEOnDemandRuleInterfaceTypeWiFi;
++        expect(rule.action == NEOnDemandRuleActionConnect && [[rule copy] interfaceTypeMatch] == NEOnDemandRuleInterfaceTypeWiFi, "a connect rule");
++
++        NEVPNManager *manager = [NEVPNManager sharedManager];
++        expect(manager == [NEVPNManager sharedManager] && manager.connection.manager == manager, "one manager with its connection");
++        __block BOOL done = NO;
++        __block NSError *result = nil;
++        [manager loadFromPreferencesWithCompletionHandler: ^(NSError *e) { result = [e retain]; done = YES; }];
++        wait_for(&done);
++        expect(done && result == nil && manager.protocolConfiguration == nil, "loading finds no configuration");
++        expect(manager.connection.status == NEVPNStatusInvalid && manager.connection.connectedDate == nil, "no VPN is configured");
++        manager.protocolConfiguration = ike;
++        done = NO;
++        [manager saveToPreferencesWithCompletionHandler: ^(NSError *e) { result = [e retain]; done = YES; }];
++        wait_for(&done);
++        expect(done && [result.domain isEqual: NEVPNErrorDomain], "saving is an error, not a silent success");
++        error = nil;
++        expect(![manager.connection startVPNTunnelAndReturnError: &error] && error.code == NEVPNErrorConfigurationInvalid, "starting is an error");
++    }
++    printf(failures ? "FAILED: %d\n" : "ALL PASSED\n", failures);
++    return failures != 0;
 +}
 diff --git a/tests/src/pip.m b/tests/src/pip.m
 index f8f1aa476f972f04fd9b537b595d4385ad2267da..0f96965f42b5d96da8a4fdca6ef7c45581d1e606 100644

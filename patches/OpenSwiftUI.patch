@@ -1944,6 +1944,24 @@ index 0000000000000000000000000000000000000000..5b294da6482613982c081bc50f6675d3
 +        #endif
 +    }
 +}
+diff --git a/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift b/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
+index 11a240cb380cd8256d8624b0839398c386be39cd..09c4c80e4698b218d76f100c2dce7aa017628bba 100644
+--- a/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
++++ b/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
+@@ -760,6 +760,13 @@ open class NSHostingView<Content>: NSView, NSUserInterfaceValidations, XcodeView
+         }
+     }
+ 
++    // MARK: - Context menu
++
++    // A click that no view inside takes comes up to here.
++    open override func menu(for event: NSEvent) -> NSMenu? {
++        ContextMenuMarkerView.menu(for: event, in: self) ?? super.menu(for: event)
++    }
++
+     // MARK: - Responder Commands
+ 
+     open override func keyDown(with event: NSEvent) {
 diff --git a/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift b/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift
 index 4e4dffd9a9e748f0db1790b7c338d204ddb9d223..007a68c66359fb441b2b5318ade620b64adbfb9f 100644
 --- a/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift
@@ -1971,6 +1989,119 @@ index 7585b2acef54a1dd5a8c1a47ff3e9953cadc77fa..85d762200eab268e1b37993adc6e4f2e
      @inlinable
      nonisolated public init(
          value: Value,
+diff --git a/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift b/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffad5e0e9b6bfb99e1a51aa74728ed4b21a8159d
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift
+@@ -0,0 +1,107 @@
++// Copyright (C) 2026 Lubos Dolezel
++
++public import OpenSwiftUICore
++#if os(macOS)
++import AppKit
++#endif
++
++/// A container for views that are shown as menu items in a context menu.
++///
++/// See https://developer.apple.com/documentation/swiftui/contextmenu
++@available(OpenSwiftUI_v1_0, *)
++public struct ContextMenu<MenuItems> where MenuItems: View {
++    let menuItems: MenuItems
++
++    public init(@ViewBuilder menuItems: () -> MenuItems) {
++        self.menuItems = menuItems()
++    }
++}
++
++@available(*, unavailable)
++extension ContextMenu: Sendable {}
++
++@available(OpenSwiftUI_v1_0, *)
++extension View {
++    /// Adds a context menu to the view, made of the views in `menuItems`. Without items there is no menu.
++    nonisolated public func contextMenu<MenuItems>(
++        @ViewBuilder menuItems: () -> MenuItems
++    ) -> some View where MenuItems: View {
++        contextMenu(ContextMenu(menuItems: menuItems))
++    }
++
++    /// Adds a context menu to the view, or none for nil.
++    nonisolated public func contextMenu<MenuItems>(
++        _ contextMenu: ContextMenu<MenuItems>?
++    ) -> some View where MenuItems: View {
++        #if os(macOS)
++        background(contextMenu.map { ContextMenuMarker(content: AnyView($0.menuItems)) })
++        #else
++        self
++        #endif
++    }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++extension View {
++    /// Adds a context menu with a preview to the view. macOS shows the menu alone.
++    nonisolated public func contextMenu<M, P>(
++        @ViewBuilder menuItems: () -> M,
++        @ViewBuilder preview: () -> P
++    ) -> some View where M: View, P: View {
++        contextMenu(menuItems: menuItems)
++    }
++}
++
++#if os(macOS)
++/// Marks the area of a view with a context menu, without taking its clicks.
++@available(OpenSwiftUI_v1_0, *)
++private struct ContextMenuMarker: NSViewRepresentable {
++    let content: AnyView
++
++    func makeNSView(context: Context) -> ContextMenuMarkerView { ContextMenuMarkerView() }
++
++    func updateNSView(_ view: ContextMenuMarkerView, context: Context) {
++        view.content = content
++        view.environment = context.environment
++    }
++
++    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ContextMenuMarkerView, context: Context) -> CGSize? {
++        proposal.replacingUnspecifiedDimensions(by: .zero)
++    }
++}
++
++final class ContextMenuMarkerView: NSView {
++    fileprivate var content: AnyView?
++    fileprivate var environment = EnvironmentValues()
++    // NSMenu does not retain the targets of its items or its delegate.
++    private var shown: AppKitEntriesMenu?
++
++    override func hitTest(_ point: NSPoint) -> NSView? { nil }
++
++    /// The menu of the innermost view with one at the place of a click in `view`, or nil.
++    static func menu(for event: NSEvent, in view: NSView) -> NSMenu? {
++        // The marker is behind its view, so those of views inside it come later.
++        for subview in view.subviews.reversed() where !subview.isHidden {
++            guard subview.bounds.contains(subview.convert(event.locationInWindow, from: nil)) else { continue }
++            if let marker = subview as? ContextMenuMarkerView {
++                if let menu = marker.makeMenu() { return menu }
++            } else if let menu = menu(for: event, in: subview) {
++                return menu
++            }
++        }
++        return nil
++    }
++
++    private func makeMenu() -> NSMenu? {
++        guard let content else { return nil }
++        let environment = environment
++        // AppKit asks again before it shows the menu.
++        let menu = AppKitEntriesMenu { $0.setContent(content, environment: environment) }
++        menu.menuNeedsUpdate(menu.menu)
++        guard !menu.menu.items.isEmpty else { return nil }
++        shown?.detach()
++        shown = menu
++        return menu.menu
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
 index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830f0d487c1 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
@@ -3066,6 +3197,88 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +    }
 +}
 +#endif
+diff --git a/Sources/OpenSwiftUI/View/List/AppKitList.swift b/Sources/OpenSwiftUI/View/List/AppKitList.swift
+index c32a07cea2a9bfb1024cd069a1ace9a971b4a279..c1e83703ff302271af959855b699e97fd1c297ee 100644
+--- a/Sources/OpenSwiftUI/View/List/AppKitList.swift
++++ b/Sources/OpenSwiftUI/View/List/AppKitList.swift
+@@ -184,7 +184,9 @@ extension ListRows: View {
+             } else {
+                 switch child[TagValueTraitKey<Value>.self] {
+                 case let .tagged(tag): value = tag
+-                case .untagged: value = child.id(as: Value.self)
++                case .untagged:
++                    // A link with a value stands for that value.
++                    value = child.id(as: Value.self) ?? child[NavigationLinkRowTraitKey.self]?.value?.base as? Value
+                 }
+             }
+             return Row(id: .init(childID: childID, occurrence: occurrence), content: child,
+@@ -230,7 +232,8 @@ extension ListRows: View {
+     @ViewBuilder
+     @MainActor
+     private func selectableRow(_ row: Row, rows: [Row]) -> some View {
+-        let selected = row.selectionValue.map { selection.contains($0) } ?? false
++        let link = row.content[NavigationLinkRowTraitKey.self]
++        let selected = row.selectionValue.map { selection.contains($0) } ?? false || link?.isPresented == true
+         let customBackground = row.content[ListRowBackgroundTraitKey.self]
+         let background = rowBackground(selected: selected, index: row.index, hasCustom: customBackground != nil)
+         let badge = row.content[BadgeTraitKey.self]
+@@ -238,7 +241,9 @@ extension ListRows: View {
+         // Always the same stacks, so that a row keeps its state when its badge comes or goes.
+         // The inner one keeps a Divider row horizontal.
+         let content = HStack(spacing: 8) {
+-            VStack(alignment: .leading, spacing: 0) { tintedRowContent(row) }
++            VStack(alignment: .leading, spacing: 0) {
++                tintedRowContent(row).environment(\.navigationLinkFillsRow, link != nil)
++            }
+                 .frame(maxWidth: .infinity, alignment: .leading)
+             if badge != 0 {
+                 Text(verbatim: String(badge))
+@@ -272,6 +277,7 @@ extension ListRows: View {
+                             toggling: event.modifiers.contains(.command)
+                         )
+                         keyboard.click(value)
++                        if let link, link.value == nil { link.activate() }
+                         guard let primaryAction else { return }
+                         guard event.modifiers.isDisjoint(with: [.command, .shift]) else {
+                             lastClick = nil
+@@ -286,6 +292,8 @@ extension ListRows: View {
+                         }
+                     }
+             )
++        } else if let link {
++            view.contentShape(Rectangle()).onTapGesture { link.activate() }
+         } else {
+             view
+         }
+diff --git a/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift b/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift
+index ca9785f3a501058a8b4d9bdfe32929fd6e18650f..147c2359327528ccd9417c0998ff3c159e4800b0 100644
+--- a/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift
++++ b/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift
+@@ -10,7 +10,6 @@ public import OpenSwiftUICore
+ /// What a view hierarchy has recorded through the modifiers in this file.
+ struct ActionContentKey: HostPreferenceKey {
+     enum Kind {
+-        case contextMenu
+         case contextAction
+         case sectionActions
+         case accessibilityRepresentation
+@@ -30,16 +29,6 @@ struct ActionContentKey: HostPreferenceKey {
+ 
+ @available(OpenSwiftUI_v1_0, *)
+ extension View {
+-    /// Adds a context menu to the view, made of the views in `menuItems`.
+-    ///
+-    /// Stub: the menu items are recorded in the view hierarchy's preferences and no menu is shown; how a
+-    /// hosted hierarchy turns menu item views into a native menu is not established.
+-    nonisolated public func contextMenu<MenuItems>(
+-        @ViewBuilder menuItems: () -> MenuItems
+-    ) -> some View where MenuItems: View {
+-        preference(key: ActionContentKey.self, value: [.init(kind: .contextMenu, content: AnyView(menuItems()))])
+-    }
+-
+     /// Registers the action that is performed with the selection of a table or list when the user activates
+     /// it with the context action.
+     ///
 diff --git a/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..d0fc92c128a00918e2ff2a18ae0a577c628a35e6
@@ -3485,11 +3698,674 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
      }
  
      private func setColumnWidth(_ width: SplitColumnWidth?, pane: Int) {
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationColumns.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationColumns.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc9dcc510afb6cd57cfdb49f9be9252688ab295f
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationColumns.swift
+@@ -0,0 +1,131 @@
++// Copyright (C) 2026 Lubos Dolezel
++
++#if os(macOS)
++import OpenSwiftUICore
++#if OPENSWIFTUI_OPENCOMBINE
++import OpenCombine
++#else
++import Combine
++#endif
++
++/// One column: what a link has put in it, and which of its own links is presented in the next one.
++@MainActor
++final class NavigationColumnState: ObservableObject {
++    struct Presentation {
++        let presenter: NavigationPresenter
++        var view: AnyView
++        let onEnd: () -> Void
++    }
++
++    @Published var presentation: Presentation?
++    @Published var active: NavigationPresenter?
++
++    nonisolated init() {}
++}
++
++/// Presents the destination of a link in the column after the link's.
++@MainActor
++final class NavigationColumnsContainer: NavigationContainer {
++    let destinations = NavigationDestinations()
++    // A split view has three at most.
++    private let columns = [NavigationColumnState(), NavigationColumnState(), NavigationColumnState()]
++    private var stacks: [Int: WeakStack] = [:]
++    var count = 2
++
++    private struct WeakStack {
++        weak var stack: NavigationStackModel?
++    }
++
++    nonisolated init() {}
++
++    subscript(column: Int) -> NavigationColumnState { columns[column] }
++
++    /// The stack that takes the values of links in the column before.
++    func adopt(_ stack: NavigationStackModel, in column: Int) {
++        stacks[column] = WeakStack(stack: stack)
++    }
++
++    func present(_ request: NavigationLinkRequest, by presenter: NavigationPresenter, from column: Int, onEnd: @escaping () -> Void) {
++        let target = min(column + 1, count - 1)
++        let view: AnyView
++        switch request {
++        case let .view(destination):
++            view = destination
++        case .value(nil):
++            return
++        case let .value(value?):
++            if let stack = stacks[target]?.stack {
++                stack.replacePath(with: value)
++                return
++            }
++            view = destinations.view(for: value)
++        }
++        // What is further to the right belongs to what is replaced.
++        for index in (target ..< columns.count).reversed() {
++            end(in: index)
++        }
++        columns[column].active = presenter
++        columns[target].presentation = .init(presenter: presenter, view: view, onEnd: onEnd)
++    }
++
++    func update(_ view: AnyView, of presenter: NavigationPresenter) {
++        for column in columns where column.presentation?.presenter === presenter {
++            // A turn later: this runs while the graph updates.
++            Task { @MainActor in
++                if column.presentation?.presenter === presenter {
++                    column.presentation?.view = view
++                }
++            }
++        }
++    }
++
++    func dismiss(_ presenter: NavigationPresenter) {
++        guard let index = columns.firstIndex(where: { $0.presentation?.presenter === presenter }) else { return }
++        for index in (index ..< columns.count).reversed() {
++            end(in: index)
++        }
++    }
++
++    func isPresenting(_ presenter: NavigationPresenter) -> Bool {
++        columns.contains { $0.presentation?.presenter === presenter }
++    }
++
++    private func end(in index: Int) {
++        guard let ended = columns[index].presentation else { return }
++        columns[index].presentation = nil
++        for column in columns where column.active === ended.presenter {
++            column.active = nil
++        }
++        ended.onEnd()
++    }
++}
++
++/// The content of one column, until a link in the column before it presents something there.
++struct NavigationColumn<Content: View>: View {
++    @ObservedObject private var state: NavigationColumnState
++    private let container: NavigationColumnsContainer
++    private let index: Int
++    private let content: Content
++
++    init(_ container: NavigationColumnsContainer, _ index: Int, content: Content) {
++        self.container = container
++        self.index = index
++        self.content = content
++        _state = ObservedObject(wrappedValue: container[index])
++    }
++
++    var body: some View {
++        Group {
++            if let presentation = state.presentation {
++                // Another link's destination is another view, with a state of its own.
++                presentation.view.id(ObjectIdentifier(presentation.presenter))
++            } else {
++                content
++            }
++        }
++        .environment(\.navigationContext, NavigationContext(
++            container: container, column: index, presented: state.active.map { [$0] } ?? []
++        ))
++    }
++}
++#endif
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationContainer.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationContainer.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..56ac07e01d78bfb3759c0d4a77b75313e70e532f
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationContainer.swift
+@@ -0,0 +1,229 @@
++// Copyright (C) 2026 Lubos Dolezel
++
++@_spi(ForOpenSwiftUIOnly)
++import OpenSwiftUICore
++import Dispatch
++#if OPENSWIFTUI_OPENCOMBINE
++import OpenCombine
++#else
++import Combine
++#endif
++
++/// Stands for a link, or for a modifier that presents a view, for as long as it exists.
++final class NavigationPresenter {
++    nonisolated init() {}
++}
++
++/// What a link asks its container to present.
++enum NavigationLinkRequest {
++    case view(AnyView)
++    case value(AnyHashable?)
++}
++
++/// The view that presents the destinations of the links inside it: the columns of a split view, or a stack.
++@MainActor
++protocol NavigationContainer: AnyObject {
++    var destinations: NavigationDestinations { get }
++
++    /// `onEnd` runs when something else than the presenter ends the presentation.
++    func present(_ request: NavigationLinkRequest, by presenter: NavigationPresenter, from column: Int, onEnd: @escaping () -> Void)
++
++    /// Gives a presented view the values its presenter has now.
++    func update(_ view: AnyView, of presenter: NavigationPresenter)
++
++    func dismiss(_ presenter: NavigationPresenter)
++
++    func isPresenting(_ presenter: NavigationPresenter) -> Bool
++}
++
++/// The container a view is in, its column there, and which presenters of that column are presented.
++struct NavigationContext: Equatable {
++    let container: any NavigationContainer
++    let column: Int
++    let presented: [NavigationPresenter]
++
++    static func == (lhs: NavigationContext, rhs: NavigationContext) -> Bool {
++        lhs.container === rhs.container && lhs.column == rhs.column
++            && lhs.presented.elementsEqual(rhs.presented, by: ===)
++    }
++}
++
++private struct NavigationContextKey: EnvironmentKey {
++    static var defaultValue: NavigationContext? { nil }
++}
++
++extension EnvironmentValues {
++    var navigationContext: NavigationContext? {
++        get { self[NavigationContextKey.self] }
++        set { self[NavigationContextKey.self] = newValue }
++    }
++}
++
++// MARK: - Destinations by type
++
++/// What `navigationDestination(for:destination:)` registered for one type.
++@MainActor
++final class NavigationDestination: ObservableObject {
++    private weak var owner: NavigationPresenter?
++    private var isUpdateScheduled = false
++    fileprivate(set) var makeView: ((AnyHashable) -> AnyView?)?
++
++    /// Of several registrations of a type the first one counts, which is the outermost: a destination can hold
++    /// the same modifier for the level after it.
++    func register(by presenter: NavigationPresenter, _ makeView: @escaping (AnyHashable) -> AnyView?) {
++        guard owner == nil || owner === presenter else { return }
++        owner = presenter
++        self.makeView = makeView
++        // A turn later: this runs while the graph updates.
++        guard !isUpdateScheduled else { return }
++        isUpdateScheduled = true
++        DispatchQueue.main.async { [weak self] in
++            guard let self else { return }
++            isUpdateScheduled = false
++            objectWillChange.send()
++        }
++    }
++}
++
++@MainActor
++final class NavigationDestinations {
++    private var destinations: [ObjectIdentifier: NavigationDestination] = [:]
++
++    nonisolated init() {}
++
++    subscript(type: Any.Type) -> NavigationDestination {
++        if let destination = destinations[ObjectIdentifier(type)] {
++            return destination
++        }
++        let destination = NavigationDestination()
++        destinations[ObjectIdentifier(type)] = destination
++        return destination
++    }
++
++    func view(for value: AnyHashable) -> AnyView {
++        AnyView(NavigationValueView(destination: self[type(of: value.base)], value: value))
++    }
++}
++
++private struct NavigationValueView: View {
++    @ObservedObject var destination: NavigationDestination
++    let value: AnyHashable
++
++    var body: some View {
++        if let view = destination.makeView?(value) {
++            view
++        } else {
++            // No destination is registered for the type.
++            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.yellow)
++        }
++    }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++struct NavigationDestinationRegistration<D: Hashable, C: View>: ViewModifier {
++    let destination: (D) -> C
++    @Environment(\.navigationContext) private var context
++    @State private var presenter = NavigationPresenter()
++
++    init(destination: @escaping (D) -> C) {
++        self.destination = destination
++    }
++
++    func body(content: Content) -> some View {
++        let destination = destination
++        context?.container.destinations[D.self].register(by: presenter) { value in
++            (value.base as? D).map { AnyView(destination($0)) }
++        }
++        // The graph evaluates this body only for something that depends on it, which the content alone does not.
++        return content.onAppear {}
++    }
++}
++
++// MARK: - Presentation by a binding
++
++/// Keeps a presentation and the binding that asks for it the same.
++struct NavigationPresentation: ViewModifier {
++    let request: NavigationLinkRequest
++    // Not optional, so that the graph sees the binding and follows its state.
++    @Binding var isActive: Bool
++    let isBound: Bool
++    let presenter: NavigationPresenter
++    let context: NavigationContext?
++
++    func body(content: Content) -> some View {
++        if case let .view(view) = request, let context, context.presented.contains(where: { $0 === presenter }) {
++            context.container.update(view, of: presenter)
++        }
++        return content
++            .onAppear { synchronize() }
++            .onChange(of: isActive) { synchronize() }
++    }
++
++    func present() {
++        if isBound, !isActive {
++            isActive = true
++        }
++        guard let context, !context.container.isPresenting(presenter) else { return }
++        let binding = $isActive
++        let isBound = isBound
++        context.container.present(request, by: presenter, from: context.column) {
++            if isBound, binding.wrappedValue {
++                binding.wrappedValue = false
++            }
++        }
++    }
++
++    private func synchronize() {
++        guard isBound, let context else { return }
++        if isActive {
++            present()
++        } else if context.container.isPresenting(presenter) {
++            context.container.dismiss(presenter)
++        }
++    }
++}
++
++/// Presents a view for a binding, without a link.
++struct NavigationBoundDestination: ViewModifier {
++    let view: AnyView
++    @Binding var isPresented: Bool
++    @Environment(\.navigationContext) private var context
++    @State private var presenter = NavigationPresenter()
++
++    init(view: AnyView, isPresented: Binding<Bool>) {
++        self.view = view
++        self._isPresented = isPresented
++    }
++
++    func body(content: Content) -> some View {
++        content.modifier(NavigationPresentation(
++            request: .view(view), isActive: $isPresented, isBound: true, presenter: presenter, context: context
++        ))
++    }
++}
++
++/// Whether an optional holds a given value. Setting it to true stores the value, to false removes it.
++struct OptionalIsValue<V: Hashable>: Projection {
++    let value: V
++
++    func get(base: V?) -> Bool { base == value }
++
++    func set(base: inout V?, newValue: Bool) {
++        if newValue {
++            base = value
++        } else if base == value {
++            base = nil
++        }
++    }
++}
++
++/// Whether an optional holds anything. Only removing is possible.
++struct OptionalIsPresent<V: Hashable>: Projection {
++    func get(base: V?) -> Bool { base != nil }
++
++    func set(base: inout V?, newValue: Bool) {
++        if !newValue {
++            base = nil
++        }
++    }
++}
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift
+index 687eba13e24d613075a85144c16ade56b3bef6df..4f6ce137f57c5e023829f122f8bc50ac17424a9b 100644
+--- a/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift
+@@ -1,13 +1,14 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ 
++@_spi(ForOpenSwiftUIOnly)
+ public import OpenSwiftUICore
+ 
+ /// A view that controls a navigation presentation.
+ ///
+ /// A link made with a destination view presents that view when it is activated; a link made with a value
+ /// presents the destination a `navigationDestination(for:destination:)` modifier registered for the value's
+-/// type. A link whose view hierarchy has no navigation container presents nothing, and only runs the
+-/// activation the container installed in the environment, if there is one.
++/// type. In a split view it appears in the next column, in a stack over the view with the link. A link whose view
++/// hierarchy has no navigation container presents nothing.
+ @available(OpenSwiftUI_v1_0, *)
+ public struct NavigationLink<Label, Destination>: View where Label: View, Destination: View {
+     enum Target {
+@@ -17,9 +18,8 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
+ 
+     private let target: Target
+     private let label: Label
+-
+-    @Environment(\.navigationLinkActivation) private var activation
+-    @Environment(\.isEnabled) private var isEnabled
++    private var isActive = Binding<Bool>.constant(false)
++    private var isBound = false
+ 
+     /// Creates a navigation link that presents the destination view.
+     public init(destination: Destination, @ViewBuilder label: () -> Label) {
+@@ -33,15 +33,41 @@ public struct NavigationLink<Label, Destination>: View where Label: View, Destin
+         self.init(destination: destination(), label: label)
+     }
+ 
++    /// Creates a navigation link that presents the destination view while `isActive` is true.
++    public init(destination: Destination, isActive: Binding<Bool>, @ViewBuilder label: () -> Label) {
++        self.init(destination: destination, label: label)
++        self.isActive = isActive
++        isBound = true
++    }
++
++    /// The same, with a view builder for the destination.
++    @_alwaysEmitIntoClient
++    public init(isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) {
++        self.init(destination: destination(), isActive: isActive, label: label)
++    }
++
++    /// Creates a navigation link that presents the destination view while `selection` is `tag`.
++    public init<V>(
++        destination: Destination, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Label
++    ) where V: Hashable {
++        self.init(destination: destination, isActive: selection.projecting(OptionalIsValue(value: tag)), label: label)
++    }
++
++    /// The same, with a view builder for the destination.
++    @_alwaysEmitIntoClient
++    public init<V>(
++        tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label
++    ) where V: Hashable {
++        self.init(destination: destination(), tag: tag, selection: selection, label: label)
++    }
++
+     @MainActor
+     public var body: some View {
+-        label.onTapGesture {
+-            guard isEnabled else { return }
+-            switch target {
+-            case let .destination(view): activation?(.view(AnyView(view)))
+-            case let .value(value): activation?(.value(value))
+-            }
++        let request: NavigationLinkRequest = switch target {
++        case let .destination(view): .view(AnyView(view))
++        case let .value(value): .value(value)
+         }
++        NavigationLinkContent(request: request, isActive: isActive, isBound: isBound, label: label)
+     }
+ }
+ 
+@@ -83,20 +109,105 @@ extension NavigationLink where Label == Text, Destination == Never {
+     }
+ }
+ 
+-/// What a navigation link asks its navigation container to present.
+-enum NavigationLinkRequest {
+-    case view(AnyView)
+-    case value(AnyHashable?)
++@available(OpenSwiftUI_v1_0, *)
++extension NavigationLink where Label == Text {
++    public init(_ titleKey: LocalizedStringKey, destination: Destination, isActive: Binding<Bool>) {
++        self.init(destination: destination, isActive: isActive) { Text(titleKey) }
++    }
++
++    public init<S>(_ title: S, destination: Destination, isActive: Binding<Bool>) where S: StringProtocol {
++        self.init(destination: destination, isActive: isActive) { Text(title) }
++    }
++
++    public init<V>(_ titleKey: LocalizedStringKey, destination: Destination, tag: V, selection: Binding<V?>) where V: Hashable {
++        self.init(destination: destination, tag: tag, selection: selection) { Text(titleKey) }
++    }
++
++    public init<S, V>(
++        _ title: S, destination: Destination, tag: V, selection: Binding<V?>
++    ) where S: StringProtocol, V: Hashable {
++        self.init(destination: destination, tag: tag, selection: selection) { Text(title) }
++    }
++
++    @_alwaysEmitIntoClient
++    public init(_ titleKey: LocalizedStringKey, @ViewBuilder destination: () -> Destination) {
++        self.init(titleKey, destination: destination())
++    }
++
++    @_alwaysEmitIntoClient
++    public init<S>(_ title: S, @ViewBuilder destination: () -> Destination) where S: StringProtocol {
++        self.init(title, destination: destination())
++    }
+ }
+ 
+-private struct NavigationLinkActivationKey: EnvironmentKey {
+-    static var defaultValue: ((NavigationLinkRequest) -> Void)? { nil }
++// MARK: - NavigationLinkContent
++
++/// The link that is the whole of a list row. The list draws it as selected, and a click anywhere in the row activates it.
++struct NavigationLinkRow {
++    let isPresented: Bool
++    /// The value of the link, which a list of such values selects.
++    let value: AnyHashable?
++    let activate: @MainActor () -> Void
++}
++
++struct NavigationLinkRowTraitKey: _ViewTraitKey {
++    static var defaultValue: NavigationLinkRow? { nil }
++}
++
++private struct NavigationLinkFillsRowKey: EnvironmentKey {
++    static var defaultValue: Bool { false }
+ }
+ 
+ extension EnvironmentValues {
+-    /// Set by a navigation container to receive the activation of the links inside it.
+-    var navigationLinkActivation: ((NavigationLinkRequest) -> Void)? {
+-        get { self[NavigationLinkActivationKey.self] }
+-        set { self[NavigationLinkActivationKey.self] = newValue }
++    /// Set for a list row that is a link: the row takes its clicks.
++    var navigationLinkFillsRow: Bool {
++        get { self[NavigationLinkFillsRowKey.self] }
++        set { self[NavigationLinkFillsRowKey.self] = newValue }
++    }
++}
++
++private struct NavigationLinkContent<Label: View>: View {
++    let request: NavigationLinkRequest
++    @Binding var isActive: Bool
++    let isBound: Bool
++    let label: Label
++
++    @Environment(\.navigationContext) private var context
++    @Environment(\.isEnabled) private var isEnabled
++    @Environment(\.navigationLinkFillsRow) private var fillsRow
++    @State private var presenter = NavigationPresenter()
++
++    init(request: NavigationLinkRequest, isActive: Binding<Bool>, isBound: Bool, label: Label) {
++        self.request = request
++        self._isActive = isActive
++        self.isBound = isBound
++        self.label = label
++    }
++
++    var body: some View {
++        let presentation = NavigationPresentation(
++            request: request, isActive: $isActive, isBound: isBound, presenter: presenter, context: context
++        )
++        let isEnabled = isEnabled
++        let activate: @MainActor () -> Void = {
++            if isEnabled {
++                presentation.present()
++            }
++        }
++        let value: AnyHashable? = if case let .value(value) = request { value } else { nil }
++        content(activate)
++            .modifier(presentation)
++            ._trait(NavigationLinkRowTraitKey.self, NavigationLinkRow(
++                isPresented: context?.presented.contains { $0 === presenter } ?? false, value: value, activate: activate
++            ))
++    }
++
++    @ViewBuilder
++    private func content(_ activate: @escaping @MainActor () -> Void) -> some View {
++        if fillsRow {
++            label
++        } else {
++            label.contentShape(Rectangle()).onTapGesture { activate() }
++        }
+     }
+ }
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift
+index 84ffab5abec43fa2ef0a16f9b6b2b0dcb63940b6..1e79ced22edd40cee3517ecb823ed5cb8b96623a 100644
+--- a/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift
+@@ -40,28 +40,10 @@ extension View {
+ 
+ // MARK: - navigationDestination
+ 
+-/// A destination a `navigationDestination(for:destination:)` modifier registered for one data type.
+-struct NavigationDestinationRegistration {
+-    let dataType: ObjectIdentifier
+-    let makeView: (AnyHashable) -> AnyView?
+-}
+-
+-/// The destinations registered by the views of a hierarchy, innermost first.
+-struct NavigationDestinationsKey: HostPreferenceKey {
+-    static var defaultValue: [NavigationDestinationRegistration] { [] }
+-
+-    static func reduce(value: inout [NavigationDestinationRegistration], nextValue: () -> [NavigationDestinationRegistration]) {
+-        value.append(contentsOf: nextValue())
+-    }
+-}
+-
+ @available(OpenSwiftUI_v4_0, *)
+ extension View {
+     /// Associates a destination view with a presented data type for use within a navigation stack.
+     ///
+-    /// Stub: no navigation container exists yet, so a registered destination is only recorded in the
+-    /// view hierarchy's preferences and never presented; how a container resolves it is not established.
+-    ///
+     /// - Parameters:
+     ///   - data: The type of data that this destination matches.
+     ///   - destination: A view builder that defines a view to display when the stack's navigation state
+@@ -70,9 +52,26 @@ extension View {
+         for data: D.Type,
+         @ViewBuilder destination: @escaping (D) -> C
+     ) -> some View where D: Hashable, C: View {
+-        let registration = NavigationDestinationRegistration(dataType: ObjectIdentifier(data)) { value in
+-            (value.base as? D).map { AnyView(destination($0)) }
+-        }
+-        return preference(key: NavigationDestinationsKey.self, value: [registration])
++        modifier(NavigationDestinationRegistration(destination: destination))
++    }
++
++    /// Associates a destination view with a binding that can be used to push the view onto a navigation stack.
++    nonisolated public func navigationDestination<V>(
++        isPresented: Binding<Bool>,
++        @ViewBuilder destination: () -> V
++    ) -> some View where V: View {
++        modifier(NavigationBoundDestination(view: AnyView(destination()), isPresented: isPresented))
++    }
++}
++
++@available(OpenSwiftUI_v5_0, *)
++extension View {
++    /// Associates a destination view with a bound value for use within a navigation stack.
++    nonisolated public func navigationDestination<D, C>(
++        item: Binding<D?>,
++        @ViewBuilder destination: @escaping (D) -> C
++    ) -> some View where D: Hashable, C: View {
++        let view = item.wrappedValue.map { AnyView(destination($0).id($0)) } ?? AnyView(EmptyView())
++        return modifier(NavigationBoundDestination(view: view, isPresented: item.projecting(OptionalIsPresent())))
+     }
+ }
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift
+index 0bdf012358687e6debc182d1ffb4e17392bb4ca7..4edfd04337e07460109edd4306a84dca81d9eb7f 100644
+--- a/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift
+@@ -17,6 +17,8 @@ public struct NavigationPath {
+ 
+     private var entries: [Entry] = []
+ 
++    var values: [AnyHashable] { entries.map(\.value) }
++
+     /// The number of values in the path.
+     public var count: Int { entries.count }
+ 
+@@ -70,6 +72,16 @@ public struct NavigationPath {
+         ))
+     }
+ 
++    /// Appends the value in `value` as one of its own type, so that a path of `Codable` values stays serializable.
++    mutating func append(erased value: AnyHashable) {
++        func appendCodable<V: Decodable & Encodable & Hashable>(_ value: V) { append(value) }
++        if let codable = value.base as? any (Decodable & Encodable & Hashable) {
++            appendCodable(codable)
++        } else {
++            entries.append(Entry(value: value, typeName: _typeName(type(of: value.base), qualified: true), encode: nil))
++        }
++    }
++
+     /// Removes values from the end of this path. Removing more values than the path holds is a programmer error.
+     public mutating func removeLast(_ k: Int = 1) {
+         precondition(k <= entries.count, "attempting to remove \(k) items from path with \(entries.count) items")
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift
-index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..529792f5938d441431632eda085ae7b086de840e 100644
+index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..67bba8c5fc9ea421909947d6f0f98ade3bfbab41 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationSplitView.swift
-@@ -3,13 +3,13 @@
+@@ -3,14 +3,15 @@
  #if os(macOS)
  public import OpenSwiftUICore
  
@@ -3504,9 +4380,11 @@ index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..529792f5938d441431632eda085ae7b0
 +    // nil for two columns.
 +    private var content: Content?
      private var detail: Detail
++    @State private var container = NavigationColumnsContainer()
  
      /// A sidebar and a detail column.
-@@ -32,15 +32,57 @@ nonisolated public struct NavigationSplitView<Sidebar, Content, Detail>: View wh
+     public init(
+@@ -32,15 +33,59 @@ nonisolated public struct NavigationSplitView<Sidebar, Content, Detail>: View wh
          self.detail = detail()
      }
  
@@ -3545,12 +4423,14 @@ index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..529792f5938d441431632eda085ae7b0
 -        )
 +        let visibility = columnVisibility ?? .constant(.all)
 +        let isBound = columnVisibility != nil
-+        if let content {
++        container.count = content == nil ? 2 : 3
++        let sidebar = NavigationColumn(container, 0, content: sidebar)
++        return Group { if let content {
 +            AppKitNavigationSplitView(
 +                sidebar: sidebar,
 +                detail: AppKitNavigationSplitView(
-+                    sidebar: content,
-+                    detail: detail,
++                    sidebar: NavigationColumn(container, 1, content: content),
++                    detail: NavigationColumn(container, 2, content: detail),
 +                    visibility: visibility,
 +                    isVisibilityBound: isBound,
 +                    column: .content
@@ -3562,14 +4442,424 @@ index 1846bfa2774c5f4ed8b25dd96d779384bc6cf7c3..529792f5938d441431632eda085ae7b0
 +        } else {
 +            AppKitNavigationSplitView(
 +                sidebar: sidebar,
-+                detail: detail,
++                detail: NavigationColumn(container, 1, content: detail),
 +                visibility: visibility,
 +                isVisibilityBound: isBound
 +            )
-+        }
++        } }
      }
  }
  
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c6114dc3583c55115c1aa1aa8a6251db685b900
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
+@@ -0,0 +1,288 @@
++// Copyright (C) 2026 Lubos Dolezel
++
++#if os(macOS)
++public import OpenSwiftUICore
++#if OPENSWIFTUI_OPENCOMBINE
++import OpenCombine
++#else
++import Combine
++#endif
++
++/// A view that shows a root view and the views pushed over it, of which the last one is visible.
++///
++/// See https://developer.apple.com/documentation/swiftui/navigationstack
++@available(OpenSwiftUI_v4_0, *)
++nonisolated public struct NavigationStack<Data, Root>: View where Root: View {
++    @Binding private var path: Data
++    @State private var ownPath = NavigationPath()
++    private let isBound: Bool
++    private let access: (Binding<Data>) -> NavigationStackPath
++    private let root: Root
++
++    /// A stack that keeps its path itself.
++    public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
++        _path = .constant(NavigationPath())
++        isBound = false
++        access = NavigationStackPath.init
++        self.root = root()
++    }
++
++    /// A stack with a path of values of several types.
++    public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
++        _path = path
++        isBound = true
++        access = NavigationStackPath.init
++        self.root = root()
++    }
++
++    /// A stack with a path of values of one type.
++    public init(
++        path: Binding<Data>,
++        @ViewBuilder root: () -> Root
++    ) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
++        _path = path
++        isBound = true
++        access = NavigationStackPath.init
++        self.root = root()
++    }
++
++    @MainActor
++    @preconcurrency
++    public var body: some View {
++        NavigationStackLevels(path: isBound ? access($path) : NavigationStackPath($ownPath), root: root)
++    }
++}
++
++@available(*, unavailable)
++extension NavigationStack: Sendable {}
++
++/// The values of a path, and how to change it, whatever its type.
++struct NavigationStackPath {
++    let values: [AnyHashable]
++    /// Keeps the first values, and adds one.
++    let change: (_ kept: Int, _ added: AnyHashable?) -> Void
++
++    init(_ path: Binding<NavigationPath>) {
++        values = path.wrappedValue.values
++        change = { kept, added in
++            var new = path.wrappedValue
++            new.removeLast(max(0, new.count - kept))
++            if let added {
++                new.append(erased: added)
++            }
++            path.wrappedValue = new
++        }
++    }
++
++    init<Data>(_ path: Binding<Data>)
++    where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
++        values = path.wrappedValue.map { AnyHashable($0) }
++        change = { kept, added in
++            var new = path.wrappedValue
++            new.removeLast(max(0, new.count - kept))
++            if let added {
++                // A path of one type cannot hold a value of another one.
++                guard let element = added.base as? Data.Element else { return }
++                new.append(element)
++            }
++            path.wrappedValue = new
++        }
++    }
++}
++
++/// What is over the root of one stack: the values of the path, and the views of links without a value.
++@MainActor
++final class NavigationStackModel: ObservableObject, NavigationContainer {
++    final class PushedView: ObservableObject {
++        let presenter: NavigationPresenter
++        // The number of values of the path below it.
++        let depth: Int
++        let onEnd: () -> Void
++        @Published var view: AnyView
++
++        init(presenter: NavigationPresenter, depth: Int, view: AnyView, onEnd: @escaping () -> Void) {
++            self.presenter = presenter
++            self.depth = depth
++            self.view = view
++            self.onEnd = onEnd
++        }
++    }
++
++    let destinations = NavigationDestinations()
++    @Published private(set) var pushed: [PushedView] = []
++    var path: NavigationStackPath?
++
++    nonisolated init() {}
++
++    func present(_ request: NavigationLinkRequest, by presenter: NavigationPresenter, from column: Int, onEnd: @escaping () -> Void) {
++        let count = path?.values.count ?? 0
++        switch request {
++        case let .view(view):
++            pushed.append(PushedView(presenter: presenter, depth: count, view: view, onEnd: onEnd))
++        case let .value(value?):
++            path?.change(count, value)
++        case .value(nil):
++            break
++        }
++    }
++
++    func update(_ view: AnyView, of presenter: NavigationPresenter) {
++        guard let level = pushed.first(where: { $0.presenter === presenter }) else { return }
++        // A turn later: this runs while the graph updates.
++        Task { @MainActor in level.view = view }
++    }
++
++    func dismiss(_ presenter: NavigationPresenter) {
++        guard let index = pushed.firstIndex(where: { $0.presenter === presenter }) else { return }
++        let depth = pushed[index].depth
++        removeViews(from: index)
++        if let path, path.values.count > depth {
++            path.change(depth, nil)
++        }
++    }
++
++    func isPresenting(_ presenter: NavigationPresenter) -> Bool {
++        pushed.contains { $0.presenter === presenter }
++    }
++
++    func replacePath(with value: AnyHashable) {
++        removeViews(from: 0)
++        path?.change(0, value)
++    }
++
++    /// Goes back one level.
++    func pop() {
++        let count = path?.values.count ?? 0
++        if let last = pushed.last, last.depth >= count {
++            removeViews(from: pushed.count - 1)
++        } else if count > 0 {
++            path?.change(count - 1, nil)
++        }
++    }
++
++    /// Removes the views over values that the path no longer has.
++    func trim(to count: Int) {
++        if let index = pushed.firstIndex(where: { $0.depth > count }) {
++            removeViews(from: index)
++        }
++    }
++
++    private func removeViews(from index: Int) {
++        let ended = pushed[index...]
++        pushed.removeSubrange(index...)
++        ended.reversed().forEach { $0.onEnd() }
++    }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++private struct NavigationStackLevels<Root: View>: View {
++    private enum Level: Identifiable {
++        case root
++        case value(Int, AnyHashable)
++        case view(NavigationStackModel.PushedView)
++
++        enum ID: Hashable {
++            case root
++            case value(Int, AnyHashable)
++            case view(ObjectIdentifier)
++        }
++
++        var id: ID {
++            switch self {
++            case .root: .root
++            case let .value(index, value): .value(index, value)
++            case let .view(pushed): .view(ObjectIdentifier(pushed))
++            }
++        }
++    }
++
++    let path: NavigationStackPath
++    let root: Root
++    @StateObject private var model = NavigationStackModel()
++    @Environment(\.navigationContext) private var outer
++
++    init(path: NavigationStackPath, root: Root) {
++        self.path = path
++        self.root = root
++    }
++
++    private var levels: [Level] {
++        var levels = [Level.root] + model.pushed.filter { $0.depth == 0 }.map(Level.view)
++        for (index, value) in path.values.enumerated() {
++            levels.append(.value(index, value))
++            levels += model.pushed.filter { $0.depth == index + 1 }.map(Level.view)
++        }
++        return levels
++    }
++
++    var body: some View {
++        model.path = path
++        if let outer, let columns = outer.container as? NavigationColumnsContainer {
++            columns.adopt(model, in: outer.column)
++        }
++        let levels = levels
++        let top = levels.last?.id
++        return ZStack {
++            // The views below the visible one keep their state.
++            ForEach(levels) { level in
++                content(of: level)
++                    .frame(maxWidth: .infinity, maxHeight: .infinity)
++                    .modifier(NavigationStackLevel(isRoot: level.id == .root, isTop: level.id == top, model: model))
++            }
++        }
++        .environment(\.navigationContext, NavigationContext(
++            container: model, column: 0, presented: model.pushed.map(\.presenter)
++        ))
++        .onChange(of: path.values.count) { model.trim(to: path.values.count) }
++    }
++
++    @ViewBuilder
++    private func content(of level: Level) -> some View {
++        switch level {
++        case .root: root
++        case let .value(_, value): model.destinations.view(for: value)
++        case let .view(pushed): NavigationPushedView(pushed: pushed)
++        }
++    }
++}
++
++private struct NavigationPushedView: View {
++    @ObservedObject var pushed: NavigationStackModel.PushedView
++
++    var body: some View { pushed.view }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++private struct NavigationStackLevel: ViewModifier {
++    let isRoot: Bool
++    let isTop: Bool
++    let model: NavigationStackModel
++
++    func body(content: Content) -> some View {
++        level(content)
++            .opacity(isTop ? 1 : 0)
++            .allowsHitTesting(isTop)
++            .accessibilityHidden(!isTop)
++            // The window shows the title and the toolbar of the visible view.
++            .transformPreference(NavigationTitleKey.self) { if !isTop { $0 = nil } }
++            .transformPreference(NavigationSubtitleKey.self) { if !isTop { $0 = nil } }
++            .transformPreference(ToolbarPreferenceKey.self) { if !isTop { $0 = [] } }
++    }
++
++    @ViewBuilder
++    private func level(_ content: Content) -> some View {
++        if isRoot {
++            content
++        } else {
++            content
++                .toolbar {
++                    ToolbarItem(placement: .navigation) {
++                        Button(action: { model.pop() }) { Image(systemName: "chevron.left") }
++                            .accessibilityLabel("Back")
++                    }
++                }
++                .transformEnvironment(\.self) { $0.setPresented { [weak model] in model?.pop() } }
++        }
++    }
++}
++#endif
+diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc17a609b2657eccce2cb252e506438c3d8bb541
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift
+@@ -0,0 +1,110 @@
++// Copyright (C) 2026 Lubos Dolezel
++
++#if os(macOS)
++public import OpenSwiftUICore
++
++/// A view that presents a stack of views, which on macOS are columns beside each other.
++///
++/// The first view of the content is the sidebar. The destination of a link in it takes the place of the second, and so on.
++/// See https://developer.apple.com/documentation/swiftui/navigationview
++@available(OpenSwiftUI_v1_0, *)
++nonisolated public struct NavigationView<Content>: View where Content: View {
++    private var content: Content
++
++    public init(@ViewBuilder content: () -> Content) {
++        self.content = content()
++    }
++
++    @MainActor
++    @preconcurrency
++    public var body: some View {
++        // GUESS: a content of one view is a sidebar beside an empty column.
++        let columns = (content as? any NavigationViewColumns)?.columns ?? [AnyView(content)]
++        if #available(OpenSwiftUI_v4_0, *), let sidebar = columns.first {
++            if columns.count < 3 {
++                NavigationSplitView {
++                    sidebar
++                } detail: {
++                    columns.count > 1 ? columns[1] : AnyView(Color.clear)
++                }
++            } else {
++                NavigationSplitView {
++                    sidebar
++                } content: {
++                    columns[1]
++                } detail: {
++                    columns[2]
++                }
++            }
++        }
++    }
++}
++
++@available(*, unavailable)
++extension NavigationView: Sendable {}
++
++private protocol NavigationViewColumns {
++    var columns: [AnyView] { get }
++}
++
++extension TupleView: NavigationViewColumns {
++    fileprivate var columns: [AnyView] {
++        Mirror(reflecting: value).children.compactMap { child in
++            (child.value as? any View).map { AnyView($0) }
++        }
++    }
++}
++
++// MARK: - Styles
++
++/// The look of a navigation view. On macOS all of them show columns.
++///
++/// See https://developer.apple.com/documentation/swiftui/navigationviewstyle
++@available(OpenSwiftUI_v1_0, *)
++public protocol NavigationViewStyle {}
++
++@available(OpenSwiftUI_v1_0, *)
++public struct DefaultNavigationViewStyle: NavigationViewStyle {
++    public init() {}
++}
++
++@available(*, unavailable)
++extension DefaultNavigationViewStyle: Sendable {}
++
++@available(OpenSwiftUI_v1_0, *)
++public struct DoubleColumnNavigationViewStyle: NavigationViewStyle {
++    public init() {}
++}
++
++@available(*, unavailable)
++extension DoubleColumnNavigationViewStyle: Sendable {}
++
++@available(OpenSwiftUI_v3_0, *)
++public struct ColumnNavigationViewStyle: NavigationViewStyle {
++    @usableFromInline
++    init() {}
++}
++
++@available(*, unavailable)
++extension ColumnNavigationViewStyle: Sendable {}
++
++@available(OpenSwiftUI_v1_0, *)
++extension NavigationViewStyle where Self == DefaultNavigationViewStyle {
++    @_alwaysEmitIntoClient
++    public static var automatic: DefaultNavigationViewStyle { .init() }
++}
++
++@available(OpenSwiftUI_v3_0, *)
++extension NavigationViewStyle where Self == ColumnNavigationViewStyle {
++    @_alwaysEmitIntoClient
++    public static var columns: ColumnNavigationViewStyle { .init() }
++}
++
++@available(OpenSwiftUI_v1_0, *)
++extension View {
++    /// Sets the style for navigation views within this view.
++    nonisolated public func navigationViewStyle<S>(_ style: S) -> some View where S: NavigationViewStyle {
++        self
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Navigation/SidebarRowSize.swift b/Sources/OpenSwiftUI/View/Navigation/SidebarRowSize.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..a77f52aa8b61bb5dc48514cca0ae47b08b6a9952
@@ -3713,6 +5003,26 @@ index 0000000000000000000000000000000000000000..cba5d306077581ae09720e7da0954950
 +    }
 +}
 +#endif
+diff --git a/Sources/OpenSwiftUI/View/Presentation/Sheet.swift b/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
+index 1088500694e51364549a4cb65e700157631026eb..12fddc9e048a93e069b369c90d9b6d8965d77e48 100644
+--- a/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
++++ b/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
+@@ -82,6 +82,15 @@ extension EnvironmentValues {
+     }
+ }
+ 
++@available(OpenSwiftUI_v3_0, *)
++extension EnvironmentValues {
++    /// For the content of any presentation, with what ends it.
++    mutating func setPresented(dismiss: @escaping @MainActor @Sendable () -> Void) {
++        self[SheetDismissKey.self] = DismissAction(action: dismiss)
++        self[IsSheetPresentedKey.self] = true
++    }
++}
++
+ @available(OpenSwiftUI_v3_0, *)
+ private struct SheetDismissKey: EnvironmentKey {
+     static let defaultValue = DismissAction(action: {})
 diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
 index 3254c326896e87a3a1fa4046281d29f7f1745327..1348603878e4ba24fecd16b3aed09a4ac9838d50 100644
 --- a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
@@ -3850,6 +5160,30 @@ index e5d49f3f7c45d81359eb93a3b0aef48f7b1b09ca..8a1a87d91e442c919bf6f44319d23c25
      override func viewDidMoveToWindow() {
          super.viewDidMoveToWindow()
          didFlashIndicators = false
+diff --git a/Sources/OpenSwiftUI/View/Table/Table.swift b/Sources/OpenSwiftUI/View/Table/Table.swift
+index c91dc4f449aa824b94178af182eca8d514c5c3d2..1deebe048e2c9807a30afd79b73a9a60b7955471 100644
+--- a/Sources/OpenSwiftUI/View/Table/Table.swift
++++ b/Sources/OpenSwiftUI/View/Table/Table.swift
+@@ -127,6 +127,19 @@ where Value == Rows.TableRowValue, Value == Columns.TableRowValue {
+         self.sorting = TableSorting(sortOrder)
+     }
+ 
++    /// The same, for a selection of one row.
++    public init<Data: RandomAccessCollection, Sort: SortComparator>(
++        _ data: Data,
++        selection: Binding<Value.ID?>,
++        sortOrder: Binding<[Sort]>,
++        @TableColumnBuilder<Value, Sort> columns: () -> Columns
++    ) where Rows == TableForEachContent<Data>, Columns.TableRowValue == Data.Element, Data.Element == Sort.Compared {
++        self.rows = TableForEachContent(data: data)
++        self.columns = columns()
++        self.selection = .optional(selection)
++        self.sorting = TableSorting(sortOrder)
++    }
++
+     @MainActor
+     public var body: some View {
+         TableContent(rows: rows._tableRows(), columns: columns._tableColumns(),
 diff --git a/Sources/OpenSwiftUI/View/Toggle/Toggle.swift b/Sources/OpenSwiftUI/View/Toggle/Toggle.swift
 index 96709f804db73a84ca82300b8f0138c2a80a1a38..c0c2fad98a529b095038439d402e2992700eb3a8 100644
 --- a/Sources/OpenSwiftUI/View/Toggle/Toggle.swift

@@ -10,3 +10,99 @@ index 4122ce92df036686217104130ca8e9aa27db049e..e629e4d52a092a25e9e74741d611a9fd
  @property SSLProtocol TLSMinimumSupportedProtocol;
  @property SSLProtocol TLSMaximumSupportedProtocol;
  @property BOOL HTTPShouldUsePipelining;
+diff --git a/src/NSTask.m b/src/NSTask.m
+index 117aa96d67ed91112da7fe45c96bfc51a42d3a3e..41af1f16ff1258ec39c133661208dd7403c37f69 100644
+--- a/src/NSTask.m
++++ b/src/NSTask.m
+@@ -918,12 +918,14 @@ static void waiterCallback(void* info) {
+ 
+ - (NSURL*)currentDirectoryURL
+ {
+-	return [NSURL fileURLWithPath: self.currentDirectoryPath isDirectory: YES];
++	NSString* path = self.currentDirectoryPath;
++	return path == nil ? nil : [NSURL fileURLWithPath: path isDirectory: YES];
+ }
+ 
+ - (void)setCurrentDirectoryURL: (NSURL*)currentDirectoryURL
+ {
+-	if (!currentDirectoryURL.isFileURL) {
++	// nil is allowed (the property is nullable): the task starts in the directory of its parent, as when none was set.
++	if (currentDirectoryURL != nil && !currentDirectoryURL.isFileURL) {
+ 		[NSException raise: NSInvalidArgumentException format: @"URL (%@) was not a file URL", currentDirectoryURL];
+ 	}
+ 	self.currentDirectoryPath = currentDirectoryURL.standardizedURL.path;
+diff --git a/tests/nstask-nil-current-directory.m b/tests/nstask-nil-current-directory.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..af77509fe8ac36d2726df012fa7191cff1bc5e78
+--- /dev/null
++++ b/tests/nstask-nil-current-directory.m
+@@ -0,0 +1,69 @@
++// CFLAGS: -framework Foundation
++//
++// The directory of a task may be nil (currentDirectoryURL is declared nullable; it "defaults to the current directory" of the process):
++// the task then runs in the directory of its parent, also when another one was set before. A URL that is not a file's is refused.
++// Not run on a Mac yet.
++//
++// Prints ok or FAIL lines, then PASS or FAILED.
++#import <Foundation/Foundation.h>
++#include <stdio.h>
++#include <unistd.h>
++
++static int failures;
++static void expect(BOOL condition, NSString *what)
++{
++    printf("%s: %s\n", condition ? "ok" : "FAIL", [what UTF8String]);
++    failures += !condition;
++}
++
++static NSString *directoryOf(void (^prepare)(NSTask *))
++{
++    NSTask *task = [[[NSTask alloc] init] autorelease];
++    NSPipe *output = [NSPipe pipe];
++    task.launchPath = @"/bin/sh";
++    task.arguments = [NSArray arrayWithObjects:@"-c", @"/bin/pwd -P", nil];
++    task.standardOutput = output;
++    @try {
++        prepare(task);
++        [task launch];
++    } @catch (NSException *exception) {
++        return [exception description];
++    }
++    NSData *data = [[output fileHandleForReading] readDataToEndOfFile];
++    [task waitUntilExit];
++    NSString *text = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
++    return [text stringByTrimmingCharactersInSet:[NSCharacterSet newlineCharacterSet]];
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        chdir("/usr/lib");
++        NSURL *other = [NSURL fileURLWithPath:@"/usr/share" isDirectory:YES];
++        NSString *got = directoryOf(^(NSTask *task) { task.currentDirectoryURL = nil; });
++        expect([got isEqual:@"/usr/lib"], [@"nil URL: the directory of the parent: " stringByAppendingString:got]);
++        got = directoryOf(^(NSTask *task) { task.currentDirectoryURL = other; });
++        expect([got isEqual:@"/usr/share"], [@"a URL: that directory: " stringByAppendingString:got]);
++        got = directoryOf(^(NSTask *task) { task.currentDirectoryURL = other; task.currentDirectoryURL = nil; });
++        expect([got isEqual:@"/usr/lib"], [@"nil after a URL: the directory of the parent: " stringByAppendingString:got]);
++
++        NSString *raised = nil;
++        @try {
++            NSTask *task = [[[NSTask alloc] init] autorelease];
++            task.currentDirectoryURL = nil;
++            (void) task.currentDirectoryURL;
++        } @catch (NSException *exception) {
++            raised = [exception description];
++        }
++        expect(raised == nil, @"the URL can be read after nil was set");
++        raised = nil;
++        @try {
++            [[[[NSTask alloc] init] autorelease] setCurrentDirectoryURL:[NSURL URLWithString:@"https://example.org/"]];
++        } @catch (NSException *exception) {
++            raised = [exception name];
++        }
++        expect([raised isEqual:NSInvalidArgumentException], @"a URL that is not a file's is refused");
++    }
++    puts(failures ? "FAILED" : "PASS");
++    return failures != 0;
++}

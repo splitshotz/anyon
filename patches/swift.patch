@@ -575,7 +575,7 @@ index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985d
 +_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
 +_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
 diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
-index 7408c7591671f9ea6307556fb41b6ccee601a76d..e407cf11aa9dcb92aee8bdae5a9c689f4cbae2bf 100644
+index 7408c7591671f9ea6307556fb41b6ccee601a76d..d43499d6e39f4ab09d4607693b35371dc6007e8e 100644
 --- a/overlays/OpenSwiftUI/openswiftui.cmake
 +++ b/overlays/OpenSwiftUI/openswiftui.cmake
 @@ -599,7 +599,7 @@ add_darling_swift_library(SwiftUICore
@@ -595,43 +595,147 @@ index 7408c7591671f9ea6307556fb41b6ccee601a76d..e407cf11aa9dcb92aee8bdae5a9c689f
  foreach(library IN ITEMS swiftSwiftUICore swiftSwiftUI)
  	reexport(${library} OpenSwiftUIStubCoreTransferable
  		"${CMAKE_CURRENT_BINARY_DIR}/libopenswiftui-stub-CoreTransferable.dylib")
+@@ -673,6 +674,10 @@ if (COMPONENT_gui)
+ 		if (declaration)
+ 			list(APPEND swiftui_uikit_flags -DOPENSWIFTUI_HAS_LIST_ROW_MODIFIERS)
+ 		endif()
++		file(STRINGS "${source}" declaration REGEX "^(nonisolated )?public struct NavigationView[^A-Za-z0-9_]")
++		if (declaration)
++			list(APPEND swiftui_uikit_flags -DOPENSWIFTUI_HAS_NAVIGATION_VIEW)
++		endif()
+ 	endforeach()
+ 	add_darling_swift_object(SwiftUIUIKit
+ 		SOURCES "${swiftui_uikit_dir}/UIViewRepresentable.swift" "${swiftui_uikit_dir}/Compatibility.swift"
+diff --git a/overlays/SwiftUIUIKit/Compatibility.swift b/overlays/SwiftUIUIKit/Compatibility.swift
+index af7a9db114ea590517489236e0a02014f69f1781..488bcbbea8dffacc645173405d5f07b9a2f21a64 100644
+--- a/overlays/SwiftUIUIKit/Compatibility.swift
++++ b/overlays/SwiftUIUIKit/Compatibility.swift
+@@ -5,12 +5,15 @@
+ import SwiftUI
+ import UIKit
+ 
++#if !OPENSWIFTUI_HAS_NAVIGATION_VIEW
+ public protocol NavigationViewStyle {}
++#endif
+ 
+ public struct StackNavigationViewStyle: NavigationViewStyle {
+ 	public init() {}
+ }
+ 
++#if !OPENSWIFTUI_HAS_NAVIGATION_VIEW
+ public struct NavigationView<Content: View>: View {
+ 	private let content: Content
+ 
+@@ -20,6 +23,7 @@ public struct NavigationView<Content: View>: View {
+ 
+ 	public var body: some View { content }
+ }
++#endif
+ 
+ public struct NavigationBarItem: Sendable {
+ 	public enum TitleDisplayMode: Sendable {
+@@ -48,7 +52,9 @@ extension View {
+ #endif
+ 
+ extension View {
++	#if !OPENSWIFTUI_HAS_NAVIGATION_VIEW
+ 	public func navigationViewStyle<S: NavigationViewStyle>(_ style: S) -> some View { self }
++	#endif
+ 	public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { self }
+ 	public func navigationBarItems<L: View>(leading: L) -> some View { self }
+ 	public func keyboardType(_ type: UIKeyboardType) -> some View { self }
 diff --git a/overlays/WebKit/WebKit.swift b/overlays/WebKit/WebKit.swift
-index f914224839d088f3946c466830037b825515a821..4c6c78b3d5690d30fc1cddac26e15faac2bf971f 100644
+index f914224839d088f3946c466830037b825515a821..62dd9bbfd26a1f9da23cfa4382e48f376cb5e12b 100644
 --- a/overlays/WebKit/WebKit.swift
 +++ b/overlays/WebKit/WebKit.swift
-@@ -3,6 +3,7 @@
+@@ -3,33 +3,82 @@
  
  import _DarlingWebKitShim
  import Foundation
 +import Network
++
++// WebKit owns frame validity, global objects, argument serialization and promise resolution.
++// Keep undefined (nil) distinct from JavaScript null (NSNull) in the async API.
++private typealias ScriptReply = (Any?, Error?) -> Void
++
++private func resultHandler(_ completion: ((Result<Any, Error>) -> Void)?) -> ScriptReply? {
++    guard let completion else { return nil }
++    return { value, error in
++        if let error { completion(.failure(error)) }
++        else { completion(.success(value as Any)) }
++    }
++}
++
++private func resume(_ continuation: CheckedContinuation<Any?, Error>) -> ScriptReply {
++    { value, error in
++        if let error { continuation.resume(throwing: error) }
++        else { continuation.resume(returning: value) }
++    }
++}
  
  extension WKWebView {
-     // Frames and content worlds are not separated: the script runs in the main frame's page world.
-@@ -18,6 +19,20 @@ extension WKWebView {
-         }
-     }
- 
+-    // Frames and content worlds are not separated: the script runs in the main frame's page world.
++    // Builds without the WebKit component lack these selectors. Never fall back to
++    // executing a client-world script in the page or a subframe script in the main frame.
++    private func unavailable(_ reply: ScriptReply?) {
++        NSLog("WebKit: JavaScript in a content world requires the WebKit component")
++        DispatchQueue.main.async { reply?(nil, NSError(domain: "WKErrorDomain", code: 1)) }
++    }
++
++    private func evaluate(_ script: String, frame: WKFrameInfo?, world: WKContentWorld, reply: ScriptReply?) {
++        guard responds(to: #selector(WKWebView.__evaluate(_:frame:world:completionHandler:))) else {
++            return unavailable(reply)
++        }
++        __evaluate(script, frame: frame, world: world, completionHandler: reply)
++    }
++
++    private func call(_ body: String, arguments: [String: Any], frame: WKFrameInfo?, world: WKContentWorld, reply: ScriptReply?) {
++        guard responds(to: #selector(WKWebView.__call(_:arguments:frame:world:completionHandler:))) else {
++            return unavailable(reply)
++        }
++        __call(body, arguments: arguments, frame: frame, world: world, completionHandler: reply)
++    }
++
+     public func evaluateJavaScript(_ javaScript: String, in frame: WKFrameInfo? = nil, in contentWorld: WKContentWorld,
+                                    completionHandler: ((Result<Any, Error>) -> Void)? = nil) {
+-        evaluateJavaScript(javaScript) { value, error in
+-            guard let completionHandler = completionHandler else { return }
+-            if let error = error {
+-                completionHandler(.failure(error))
+-            } else {
+-                completionHandler(.success(value as Any))
+-            }
++        evaluate(javaScript, frame: frame, world: contentWorld, reply: resultHandler(completionHandler))
++    }
++
 +    @MainActor
 +    public func evaluateJavaScript(_ javaScript: String, in frame: WKFrameInfo? = nil,
 +                                   contentWorld: WKContentWorld) async throws -> Any? {
-+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
-+            evaluateJavaScript(javaScript) { value, error in
-+                if let error = error {
-+                    continuation.resume(throwing: error)
-+                } else {
-+                    continuation.resume(returning: value)
-+                }
-+            }
-+        }
-+    }
-+
++        try await withCheckedThrowingContinuation { continuation in
++            evaluate(javaScript, frame: frame, world: contentWorld, reply: resume(continuation))
+         }
+     }
+ 
      public func callAsyncJavaScript(_ functionBody: String, arguments: [String: Any] = [:], in frame: WKFrameInfo? = nil,
                                      in contentWorld: WKContentWorld,
                                      completionHandler: ((Result<Any, Error>) -> Void)? = nil) {
-@@ -33,3 +48,12 @@ extension WKWebView {
-         throw NSError(domain: "WKErrorDomain", code: 4)
+-        // Waiting for the promise of an async function needs support that Darling's WebKit lacks, so the call
+-        // fails as a script that threw would (WKErrorJavaScriptExceptionOccurred).
+-        DispatchQueue.main.async {
+-            completionHandler?(.failure(NSError(domain: "WKErrorDomain", code: 4)))
+-        }
++        call(functionBody, arguments: arguments, frame: frame, world: contentWorld, reply: resultHandler(completionHandler))
      }
- }
+ 
++    @MainActor
+     public func callAsyncJavaScript(_ functionBody: String, arguments: [String: Any] = [:], in frame: WKFrameInfo? = nil,
+                                     contentWorld: WKContentWorld) async throws -> Any? {
+-        throw NSError(domain: "WKErrorDomain", code: 4)
++        try await withCheckedThrowingContinuation { continuation in
++            call(functionBody, arguments: arguments, frame: frame, world: contentWorld, reply: resume(continuation))
++        }
++    }
++}
 +
 +@available(macOS 14.0, iOS 17.0, *)
 +extension WKWebsiteDataStore {
@@ -639,25 +743,71 @@ index f914224839d088f3946c466830037b825515a821..4c6c78b3d5690d30fc1cddac26e15faa
 +    public var proxyConfigurations: [ProxyConfiguration] {
 +        get { ProxyConfiguration._configurations(__proxyConfigurations) }
 +        set { __proxyConfigurations = ProxyConfiguration._objects(newValue) }
-+    }
-+}
+     }
+ }
 diff --git a/overlays/WebKit/shims/WebKitShim.h b/overlays/WebKit/shims/WebKitShim.h
-index 13f7acdf8df94b6cb8f05d7bee42d52c8fd1cce5..bf2188ea68d331a5b7ade0adb782401bd6a129f7 100644
+index 13f7acdf8df94b6cb8f05d7bee42d52c8fd1cce5..b77b96f634132d8ade0271def69f546a2396aaa9 100644
 --- a/overlays/WebKit/shims/WebKitShim.h
 +++ b/overlays/WebKit/shims/WebKitShim.h
-@@ -19,6 +19,12 @@ NS_ASSUME_NONNULL_BEGIN
-          completionHandler:(void (^ _Nullable)(id _Nullable result, NSError * _Nullable error))completionHandler;
+@@ -1,7 +1,7 @@
+ #ifndef DARLING_WEBKIT_SHIM_H
+ #define DARLING_WEBKIT_SHIM_H
+ 
+-// The parts of WebKit's public interface that the Swift methods in WebKit.swift use, declared here because
++// The parts of WebKit's public interface used by the Swift overlay and its tests, declared here because
+ // Darling's WebKit headers are not importable as a Clang module by every build configuration.
+ 
+ #import <Foundation/Foundation.h>
+@@ -9,14 +9,49 @@
+ NS_ASSUME_NONNULL_BEGIN
+ 
+ @interface WKFrameInfo : NSObject
++@property (nonatomic, readonly, getter=isMainFrame) BOOL mainFrame;
++@end
++
++@class WKUserContentController;
++@interface WKScriptMessage : NSObject
++@property (nonatomic, readonly, copy) WKFrameInfo *frameInfo;
++@end
++
++@protocol WKScriptMessageHandler <NSObject>
++- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message;
++@end
++
++@interface WKUserContentController : NSObject
++- (void)addScriptMessageHandler:(id<WKScriptMessageHandler>)handler name:(NSString *)name;
++@end
++
++@interface WKWebViewConfiguration : NSObject
++@property (nonatomic, strong) WKUserContentController *userContentController;
  @end
  
+ @interface WKContentWorld : NSObject
++@property (class, nonatomic, readonly) WKContentWorld *pageWorld NS_SWIFT_NAME(page);
++@property (class, nonatomic, readonly) WKContentWorld *defaultClientWorld NS_SWIFT_NAME(defaultClient);
+++ (WKContentWorld *)worldWithName:(NSString *)name NS_SWIFT_NAME(world(name:));
+ @end
+ 
+ @interface WKWebView : NSObject
++- (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)configuration;
+ - (void)evaluateJavaScript:(NSString *)javaScriptString
+          completionHandler:(void (^ _Nullable)(id _Nullable result, NSError * _Nullable error))completionHandler;
++- (void)evaluateJavaScript:(NSString *)script inFrame:(nullable WKFrameInfo *)frame inContentWorld:(WKContentWorld *)world
++         completionHandler:(void (^ _Nullable)(id _Nullable, NSError * _Nullable))handler
++    NS_SWIFT_NAME(__evaluate(_:frame:world:completionHandler:));
++- (void)callAsyncJavaScript:(NSString *)body arguments:(nullable NSDictionary<NSString *, id> *)arguments
++                    inFrame:(nullable WKFrameInfo *)frame inContentWorld:(WKContentWorld *)world
++          completionHandler:(void (^ _Nullable)(id _Nullable, NSError * _Nullable))handler
++    NS_SWIFT_NAME(__call(_:arguments:frame:world:completionHandler:));
++@end
++
 +@interface WKWebsiteDataStore : NSObject
 ++ (WKWebsiteDataStore *)nonPersistentDataStore;
 +// of nw_proxy_config_t
 +@property (nullable, nonatomic, copy) NSArray *proxyConfigurations NS_REFINED_FOR_SWIFT;
-+@end
-+
- NS_ASSUME_NONNULL_END
+ @end
  
- #endif
+ NS_ASSUME_NONNULL_END
 diff --git a/overlays/shims/NetworkOverlayShims.h b/overlays/shims/NetworkOverlayShims.h
 index 01a18913c76ef56556019927698b8f403896ac4f..3b66bd4bd06f992b95f8edf02e580807b130d38f 100644
 --- a/overlays/shims/NetworkOverlayShims.h
@@ -1972,6 +2122,192 @@ index 0000000000000000000000000000000000000000..e4ea216b0d6276adef266f6c2ab98d28
 +
 +if failures == 0 { print("PASS: swiftui_gui_navigation_columns") }
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_navigation_containers.swift b/overlays/tests/swiftui_gui_navigation_containers.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..85e1a4f0d75ea0916699bb72d5230921e1d66979
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_navigation_containers.swift
+@@ -0,0 +1,180 @@
++// NavigationView, NavigationStack, the links and destinations in them, and contextMenu. Needs a window server (X11 or Wayland); run by
++// run_swiftui_gui.sh (CTest: openswiftui_gui). Written from Apple's documentation and not run on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++
++// Marks where a view is, with a text that can change.
++var places: [String: NSView] = [:]
++var texts: [String: String] = [:]
++struct Marker: NSViewRepresentable {
++    let name: String
++    var text = ""
++    func makeNSView(context: Context) -> NSView {
++        let view = NSView()
++        places[name] = view
++        return view
++    }
++    func updateNSView(_ view: NSView, context: Context) { texts[name] = text }
++    static func dismantleNSView(_ view: NSView, coordinator: ()) {
++        for (name, place) in places where place === view { places[name] = nil }
++    }
++}
++func isShown(_ name: String) -> Bool {
++    var view = places[name]
++    guard view?.window != nil else { return false }
++    while let current = view {
++        if current.isHidden || current.alphaValue == 0 { return false }
++        view = current.superview
++    }
++    return true
++}
++func shown(_ names: [String]) -> [String] { names.filter(isShown) }
++
++final class Model: ObservableObject {
++    @Published var selection: String?
++    @Published var counter = 0
++    @Published var path = NavigationPath()
++    @Published var isPresented = false
++    var picked: [String] = []
++}
++let model = Model()
++var popTop: (() -> Void)?
++
++struct Columns: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        NavigationView {
++            List {
++                ForEach(["one", "two"], id: \.self) { name in
++                    NavigationLink(destination: Marker(name: "detail " + name, text: "\(model.counter)"), tag: name, selection: $model.selection) {
++                        Marker(name: "row " + name).frame(width: 60, height: 20)
++                    }
++                    .contextMenu {
++                        Button("Pick " + name) { model.picked.append(name) }
++                        Divider()
++                        Button("Other") {}
++                    }
++                }
++            }
++            Marker(name: "placeholder")
++        }
++    }
++}
++struct Pushed: View {
++    let name: String
++    @Environment(\.dismiss) var dismiss
++    var body: some View {
++        Marker(name: name).onAppear { popTop = { dismiss() } }
++    }
++}
++struct Stack: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        NavigationStack(path: $model.path) {
++            VStack {
++                Marker(name: "root")
++                NavigationLink(value: 7) { Marker(name: "value link").frame(width: 60, height: 20) }
++                NavigationLink(destination: Pushed(name: "by view")) { Marker(name: "view link").frame(width: 60, height: 20) }
++            }
++            .navigationDestination(for: Int.self) { Pushed(name: "number \($0)") }
++            .navigationDestination(isPresented: $model.isPresented) { Pushed(name: "by binding") }
++        }
++    }
++}
++
++let app = NSApplication.shared
++let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 800, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
++func event(_ type: NSEvent.EventType, _ point: NSPoint, _ time: Double) -> NSEvent {
++    NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: time, windowNumber: window.windowNumber,
++                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
++}
++func center(_ name: String) -> NSPoint? {
++    guard let view = places[name] else { check(false, "\(name) is there"); return nil }
++    return view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
++}
++func click(_ name: String) {
++    guard let point = center(name) else { return }
++    let time = ProcessInfo.processInfo.systemUptime
++    window.sendEvent(event(.leftMouseDown, point, time))
++    window.sendEvent(event(.leftMouseUp, point, time + 0.05))
++    spin(0.8)
++}
++/// The menu that a right click on the view gets, from the first view up the hierarchy that has one.
++func menu(on name: String) -> NSMenu? {
++    guard let point = center(name), let content = window.contentView else { return nil }
++    let click = event(.rightMouseDown, point, ProcessInfo.processInfo.systemUptime)
++    var view = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
++    while let current = view {
++        if let menu = current.menu(for: click) { return menu }
++        view = current.superview
++    }
++    return nil
++}
++
++window.contentView = NSHostingView(rootView: Columns(model: model))
++window.makeKeyAndOrderFront(nil)
++spin(1.5)
++let details = ["placeholder", "detail one", "detail two"]
++check(shown(["row one", "row two"]).count == 2, "NavigationView shows its sidebar")
++check(shown(details) == ["placeholder"], "and the second view beside it (\(shown(details)))")
++if let row = places["row one"], let detail = places["placeholder"] {
++    check(row.convert(row.bounds, to: nil).maxX < detail.convert(detail.bounds, to: nil).minX + 1, "as columns")
++}
++click("row one")
++check(shown(details) == ["detail one"], "a link presents its destination in the next column (\(shown(details)))")
++check(model.selection == "one", "and sets the selection to its tag (\(model.selection ?? "nil"))")
++model.counter = 5
++spin(0.6)
++check(texts["detail one"] == "5", "a presented view gets new values (\(texts["detail one"] ?? "nil"))")
++model.selection = "two"
++spin(0.8)
++check(shown(details) == ["detail two"], "a changed selection presents the other link (\(shown(details)))")
++model.selection = nil
++spin(0.8)
++check(shown(details) == ["placeholder"], "no selection brings the second view back (\(shown(details)))")
++
++let rowMenu = menu(on: "row two")
++check(rowMenu?.items.map(\.title) == ["Pick two", "", "Other"], "a right click gets the context menu of the row (\(rowMenu?.items.map(\.title) ?? []))")
++if let rowMenu, !rowMenu.items.isEmpty { rowMenu.performActionForItem(at: 0) }
++spin(0.3)
++check(model.picked == ["two"], "and its items run their actions (\(model.picked))")
++check(menu(on: "placeholder") == nil, "a view without a context menu has none")
++
++window.contentView = NSHostingView(rootView: Stack(model: model))
++spin(1.2)
++let levels = ["root", "number 7", "number 8", "by view", "by binding"]
++check(shown(levels) == ["root"], "NavigationStack shows its root (\(shown(levels)))")
++click("value link")
++check(shown(levels) == ["number 7"], "a link with a value pushes the destination for its type (\(shown(levels)))")
++check(model.path == NavigationPath([7]) && model.path.codable != nil, "and adds the value to the path")
++check(places["root"] != nil, "the root is kept below it")
++model.path.append(8)
++spin(0.8)
++check(shown(levels) == ["number 8"], "a value added to the path is pushed (\(shown(levels)))")
++popTop?()
++spin(0.8)
++check(shown(levels) == ["number 7"] && model.path.count == 1, "dismiss goes back one level (\(shown(levels)), \(model.path.count))")
++model.path = NavigationPath()
++spin(0.8)
++check(shown(levels) == ["root"], "an empty path shows the root (\(shown(levels)))")
++click("view link")
++check(shown(levels) == ["by view"] && model.path.isEmpty, "a link with a view pushes it (\(shown(levels)))")
++popTop?()
++spin(0.8)
++check(shown(levels) == ["root"], "and goes back (\(shown(levels)))")
++model.isPresented = true
++spin(0.8)
++check(shown(levels) == ["by binding"], "isPresented pushes its view (\(shown(levels)))")
++popTop?()
++spin(0.8)
++check(shown(levels) == ["root"] && !model.isPresented, "going back sets it to false (\(shown(levels)), \(model.isPresented))")
++
++if failures == 0 { print("PASS: swiftui_gui_navigation_containers") }
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_path_contains.swift b/overlays/tests/swiftui_gui_path_contains.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997ce9644b8
@@ -2317,3 +2653,116 @@ index 0000000000000000000000000000000000000000..1fd7712f819e17e81f1dc7f6c6b910d7
 +check(found.count == 3, "no view is lost")
 +print(failures == 0 ? "PASS: swiftui_gui_symbol_effect" : "FAILED: \(failures)")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/webkit_javascript.swift b/overlays/tests/webkit_javascript.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ff0603c5154e47bf67dce7ffdabe86b71db32ea
+--- /dev/null
++++ b/overlays/tests/webkit_javascript.swift
+@@ -0,0 +1,107 @@
++// WKContentWorld keeps JavaScript globals separate but shares the document.
++// WKWebView.callAsyncJavaScript binds the arguments by name and awaits the returned promise.
++// https://developer.apple.com/documentation/webkit/wkcontentworld
++// https://developer.apple.com/documentation/webkit/wkwebview/callasyncjavascript(_:arguments:in:contentworld:)
++import AppKit
++import Foundation
++import WebKit
++#if canImport(_DarlingWebKitShim)
++import _DarlingWebKitShim
++#endif
++
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++
++final class FrameReceiver: NSObject, WKScriptMessageHandler {
++    var child: WKFrameInfo?
++    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
++        child = message.frameInfo
++    }
++}
++
++Task { @MainActor in
++    let configuration = WKWebViewConfiguration()
++    let receiver = FrameReceiver()
++    configuration.userContentController.add(receiver, name: "frame")
++    let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 200), configuration: configuration)
++    let world = WKContentWorld.world(name: "reader")
++    do {
++        let page = try await view.evaluateJavaScript("window.scope = 'page'; document.title = 'shared'; scope", in: nil, contentWorld: .page)
++        check(page as? String == "page", "page global")
++        let isolated = try await view.evaluateJavaScript("typeof window.scope + ':' + document.title", in: nil, contentWorld: world)
++        check(isolated as? String == "undefined:shared", "async evaluation isolates globals and shares the DOM")
++        let result: Result<Any, Error> = await withCheckedContinuation { done in
++            view.evaluateJavaScript("window.scope = 'reader'; scope", in: nil, in: world) { done.resume(returning: $0) }
++        }
++        check((try? result.get()) as? String == "reader", "completion handler gets a value")
++        let other: Result<Any, Error> = await withCheckedContinuation { done in
++            view.evaluateJavaScript("typeof window.scope", in: nil, in: .defaultClient) { done.resume(returning: $0) }
++        }
++        check((try? other.get()) as? String == "undefined", "default client is also separate")
++        let thrown: Result<Any, Error> = await withCheckedContinuation { done in
++            view.evaluateJavaScript("throw new Error('test')", in: nil, in: world) { done.resume(returning: $0) }
++        }
++        if case .failure(let error) = thrown {
++            let ns = error as NSError
++            check(ns.domain == "WKErrorDomain" && ns.code == 4, "script exceptions reach the completion handler")
++        } else {
++            check(false, "expected a script exception")
++        }
++        let original = try await view.evaluateJavaScript("window.scope", in: nil, contentWorld: .page)
++        check(original as? String == "page", "client writes leave page variables alone")
++        // Obtain a real WKFrameInfo from a message sent by a local child frame.
++        _ = try await view.evaluateJavaScript("""
++            const child = document.createElement('iframe');
++            child.srcdoc = "<script>window.webkit.messageHandlers.frame.postMessage('ready')</script>";
++            document.documentElement.appendChild(child); void 0
++            """, in: nil, contentWorld: .page)
++        for _ in 0..<250 {
++            if receiver.child != nil { break }
++            try await Task.sleep(nanoseconds: 20_000_000)
++        }
++        if let frame = receiver.child {
++            check(!frame.isMainFrame, "message came from the child")
++            let target = try await view.evaluateJavaScript("window === top ? 'top' : 'child'", in: frame, contentWorld: .page)
++            check(target as? String == "child", "evaluation targets the requested frame")
++            let targetCall: Result<Any, Error> = await withCheckedContinuation { done in
++                view.callAsyncJavaScript("return window === top ? 'top' : 'child'", in: frame, in: world) {
++                    done.resume(returning: $0)
++                }
++            }
++            check((try? targetCall.get()) as? String == "child", "async call targets the requested frame")
++        } else {
++            check(false, "no message from the child frame")
++        }
++        let value: Result<Any, Error> = await withCheckedContinuation { done in
++            view.callAsyncJavaScript("return Promise.resolve(scope + suffix)", arguments: ["suffix": "'!"], in: nil, in: world) {
++                done.resume(returning: $0)
++            }
++        }
++        check((try? value.get()) as? String == "reader'!", "named arguments and resolved promise in the named world")
++        let sum = try await view.callAsyncJavaScript("return await Promise.resolve(a + b)", arguments: ["a": 17, "b": 25], in: nil, contentWorld: .page)
++        check((sum as? NSNumber)?.intValue == 42, "async function can await")
++        let absent = try await view.callAsyncJavaScript("return undefined", in: nil, contentWorld: .page)
++        check(absent == nil, "undefined becomes nil")
++        let null = try await view.callAsyncJavaScript("return null", in: nil, contentWorld: .page)
++        check(null is NSNull, "null is NSNull")
++        do {
++            _ = try await view.callAsyncJavaScript("return Promise.reject('failure')", in: nil, contentWorld: .page)
++            check(false, "rejected promise throws")
++        } catch {
++            check((error as NSError).domain == "WKErrorDomain", "rejected promise gives a WebKit error")
++        }
++    } catch {
++        print("FAIL: unexpected error", error)
++        failures += 1
++    }
++    if failures == 0 { print("PASS: webkit_javascript") }
++    exit(failures == 0 ? 0 : 1)
++}
++RunLoop.main.run(until: Date(timeIntervalSinceNow: 30))
++print("FAIL: timed out waiting for WebKit")
++exit(1)
