@@ -17,6 +17,9 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
+| Wayland on Hyprland: no drop worked inside a program or from another one (the action is told before the drag enters, and once); the source was told of no drop | cocotron | `appkit-drag-local-operations.sh` | candidate |
+| Drags: a program's own windows were offered what other programs may do (X11) or what both lists share (Wayland), so "move here, copy elsewhere" was refused | cocotron | `appkit-drag-local-operations.sh` | candidate |
+| SwiftUI: the last drop destination of a window never registered its types, so a window with one took no drops | OpenSwiftUI | `swiftui_gui_drop_destination.swift` | candidate |
 | Wayland: a surface's preferred colors that change while the last answer is on its way end the program (use after free; seen with Firefox) | cocotron | `wayland-color-session.sh preference` | candidate |
 | Weak symbols: tables that are not in name order, and pointers to an image's own definitions | dyld | `dyld_weak_coalescing.sh` | **prepared** |
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |

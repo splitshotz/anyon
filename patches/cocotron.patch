@@ -14579,6 +14579,224 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
          NSData *bytes = [host dataUsingEncoding: NSUTF8StringEncoding];
          if ([result length] + 9 + 3 * [bytes length] > DarlingURITransferLimit) return nil;
          [result appendBytes: "file://" length: 7];
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h b/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h
+index ff1fde1b336e629d7d7b193f9eb7bf30f60657e0..73d461a07a53c8b338d61c534a75f15426bd0859 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h
++++ b/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h
+@@ -33,6 +33,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+     id _drag;
+     // The actions each offer the device introduced says its source allows, by wl_data_offer.
+     NSMutableDictionary *_offerActions;
++    NSMutableDictionary *_offerSelectedActions; // what the compositor chose, for offers that no drag brought in yet
+     // The MIME types of every offer the device introduced, by wl_data_offer.
+     NSMutableDictionary *_offers;
+     NSMutableArray *_types;
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandClipboard.m b/CoreGraphics/Wayland.backend/CGSWaylandClipboard.m
+index 1f80616e5e53f8a4a045486447566b7a86091e1d..5f7ca269f26a88c389584abd17f86d83ca0410f9 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandClipboard.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandClipboard.m
+@@ -62,6 +62,7 @@ static BOOL selectionUnchanged(void *context) {
+         _manager = manager;
+         _offers = [NSMutableDictionary new];
+         _offerActions = [NSMutableDictionary new];
++        _offerSelectedActions = [NSMutableDictionary new];
+         _types = [NSMutableArray new];
+         union wl_argument args[2] = {{.o = NULL}, {.o = (struct wl_object *) seat}};
+         _device = [connection createObject: manager
+@@ -85,6 +86,7 @@ static BOOL selectionUnchanged(void *context) {
+         destroyProxy([key pointerValue], WP_DATA_OFFER_DESTROY);
+     [_offers removeAllObjects];
+     [_offerActions removeAllObjects];
++    [_offerSelectedActions removeAllObjects];
+     _selection = NULL;
+     if (_device != NULL) {
+         if (WL.wl_proxy_get_version(_device) >= 2)
+@@ -103,6 +105,7 @@ static BOOL selectionUnchanged(void *context) {
+ #endif
+     [_offers release];
+     [_offerActions release];
++    [_offerSelectedActions release];
+     [_types release];
+     [_sourceData release];
+     [super dealloc];
+@@ -322,6 +325,7 @@ static BOOL selectionUnchanged(void *context) {
+         return;
+     [_offers removeObjectForKey: [NSValue valueWithPointer: offer]];
+     [_offerActions removeObjectForKey: [NSValue valueWithPointer: offer]];
++    [_offerSelectedActions removeObjectForKey: [NSValue valueWithPointer: offer]];
+     destroyProxy(offer, WP_DATA_OFFER_DESTROY);
+ }
+ 
+@@ -365,6 +369,8 @@ static BOOL selectionUnchanged(void *context) {
+             uint32_t actions = [[_offerActions objectForKey: key] unsignedIntValue];
+             [_offers removeObjectForKey: key];
+             [_offerActions removeObjectForKey: key];
++            NSNumber *selected = [[[_offerSelectedActions objectForKey: key] retain] autorelease];
++            [_offerSelectedActions removeObjectForKey: key];
+             CGPoint point = CGPointMake(wl_fixed_to_double(args[2].f), wl_fixed_to_double(args[3].f));
+             if (_drag != nil) {
+                 [(CGSWaylandDrag *) _drag deviceEnteredSurface: (struct wl_proxy *) args[1].o
+@@ -373,6 +379,8 @@ static BOOL selectionUnchanged(void *context) {
+                                                          mimes: mimes
+                                                  sourceActions: actions
+                                                        atPoint: point];
++                if (selected != nil)
++                    [(CGSWaylandDrag *) _drag offer: offer action: [selected unsignedIntValue]];
+             } else {
+                 destroyProxy(offer, WP_DATA_OFFER_DESTROY);
+             }
+@@ -390,7 +398,10 @@ static BOOL selectionUnchanged(void *context) {
+         else
+             [_offerActions setObject: [NSNumber numberWithUnsignedInt: args[0].u] forKey: [NSValue valueWithPointer: proxy]];
+     } else if (kind == CGSWaylandObjectDataOffer && opcode == WP_DATA_OFFER_EV_ACTION) {
+-        [(CGSWaylandDrag *) _drag offer: proxy action: args[0].u];
++        if ([(CGSWaylandDrag *) _drag ownsOffer: proxy])
++            [(CGSWaylandDrag *) _drag offer: proxy action: args[0].u];
++        else // a compositor may choose before the drag comes over the window, and Hyprland says it only then
++            [_offerSelectedActions setObject: [NSNumber numberWithUnsignedInt: args[0].u] forKey: [NSValue valueWithPointer: proxy]];
+     } else if (kind == CGSWaylandObjectDataOffer && opcode == WP_DATA_OFFER_EV_OFFER) {
+         if (args[0].s) {
+             NSString *mime = [NSString stringWithUTF8String: args[0].s];
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandDrag.m b/CoreGraphics/Wayland.backend/CGSWaylandDrag.m
+index 6260046e6bd9755ed2c45fc3e3f799d5a7021c1e..486b8dc0ab4ddfa8dc26dd95f3e2940a849dfadd 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandDrag.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandDrag.m
+@@ -242,7 +242,7 @@ static void destroyProxy(struct wl_proxy *proxy, uint32_t opcode) {
+     NSString *_localMime;
+     id _localSession; // the session that reads the local snapshot, not retained
+     uint32_t _offeredActions, _action, _completedLocalAction;
+-    BOOL _localOnly, _finished, _dropped, _closed;
++    BOOL _localOnly, _finished, _dropped, _closed, _toldAction;
+     double _dropDeadline;
+ }
+ - (instancetype) initWithDrag: (CGSWaylandDrag *) drag description: (const CGSDragDescription *) description;
+@@ -316,10 +316,7 @@ static BOOL offerUnchanged(void *context) {
+ }
+ 
+ - (void) updateSourceOperations {
+-    uint32_t actions = _sourceActions;
+-    if (_fromThisProcess)
+-        actions &= actionsFromOperations(_localOperations);
+-    _sourceOperationsMask = operationsFromActions(actions);
++    _sourceOperationsMask = operationsFromActions([self effectiveActions]);
+ }
+ 
+ - (void) dealloc {
+@@ -428,11 +425,22 @@ static BOOL offerUnchanged(void *context) {
+     return nil;
+ }
+ 
++// What the source allows here. The compositor knows one set of actions for a drag, the one for other applications; what
++// this application's own windows may do is settled in this process.
+ - (uint32_t) effectiveActions {
+-    uint32_t actions = _sourceActions;
+-    if (_fromThisProcess)
+-        actions &= actionsFromOperations(_localOperations);
+-    return actions;
++    return _fromThisProcess ? actionsFromOperations(_localOperations) : _sourceActions;
++}
++
++// The action of a drop that is performed now, or 0.
++- (uint32_t) finalAction {
++    uint32_t actions = _acceptedActions & [self effectiveActions];
++    if (!isFinalAction(_action))
++        return 0;
++    // A compositor that chose an action this side does not accept has not followed what it accepts (Hyprland chooses once,
++    // as the offer is made): then the accepted one holds, as it does within the process.
++    if (!_fromThisProcess && (_action & actions))
++        return _action;
++    return (actions & CGSWaylandActionCopy) ? CGSWaylandActionCopy : (actions & CGSWaylandActionMove);
+ }
+ 
+ - (void) motionToPointValue: (NSValue *) value {
+@@ -506,8 +514,10 @@ static BOOL offerUnchanged(void *context) {
+     union wl_argument args[2] = {{.u = _serial}, {.s = _accepted ? [mime UTF8String] : NULL}};
+     WaylandMarshal(_offer, WP_DATA_OFFER_ACCEPT, NULL, 0, args);
+     if (WL.wl_proxy_get_version(_offer) >= 3) {
+-        args[0].u = _acceptedActions;
+-        args[1].u = (_acceptedActions & CGSWaylandActionCopy) ? CGSWaylandActionCopy : (_acceptedActions & CGSWaylandActionMove);
++        // For a drag of this process any action that the compositor knows of makes it perform the drop.
++        uint32_t actions = _fromThisProcess && _acceptedActions != 0 ? _sourceActions : _acceptedActions;
++        args[0].u = actions;
++        args[1].u = (actions & CGSWaylandActionCopy) ? CGSWaylandActionCopy : (actions & CGSWaylandActionMove);
+         WaylandMarshal(_offer, WP_DATA_OFFER_SET_ACTIONS, NULL, 0, args);
+     }
+     [_drag->_connection flush];
+@@ -524,8 +534,7 @@ static BOOL offerUnchanged(void *context) {
+ }
+ 
+ - (BOOL) hasAcceptedAction {
+-    return _offer != NULL && _accepted && (_localSnapshot == nil || [self hasLocalAccess]) && isFinalAction(_action) &&
+-           (_action & _acceptedActions & [self effectiveActions]) != 0;
++    return _offer != NULL && _accepted && (_localSnapshot == nil || [self hasLocalAccess]) && [self finalAction] != 0;
+ }
+ 
+ - (void) drop {
+@@ -535,12 +544,13 @@ static BOOL offerUnchanged(void *context) {
+     id<CGSDragDestination> destination = _entered ? _destination : nil;
+     @try {
+         if (destination != nil) {
+-            CGSDragOperation operation = [self hasAcceptedAction] ? operationsFromActions(_action) : kCGSDragOperationNone;
++            uint32_t action = [self hasAcceptedAction] ? [self finalAction] : 0;
++            CGSDragOperation operation = operationsFromActions(action);
+             CGSDragOperation performed = [destination dropSession: self performWithOperation: operation];
+             if (performed != kCGSDragOperationNone && operation != kCGSDragOperationNone && [self hasAcceptedAction]) {
+                 CGSWaylandDragSession *outgoing = _drag->_outgoing;
+-                // A drag only this process may read is complete when its destination says so.
+-                if (_localSnapshot == nil || (outgoing != nil && [outgoing completeLocalSession: self action: _action])) {
++                // A drag of this process is complete when its destination says so, and did what that says.
++                if (!_fromThisProcess || (outgoing != nil && [outgoing completeLocalSession: self action: action])) {
+                     if (WL.wl_proxy_get_version(_offer) >= 3)
+                         WaylandMarshal(_offer, WP_DATA_OFFER_FINISH, NULL, 0, NULL);
+                 }
+@@ -777,9 +787,12 @@ static BOOL offerUnchanged(void *context) {
+ }
+ 
+ - (BOOL) completeLocalSession: (id) session action: (uint32_t) action {
+-    if (![self permitsLocalSession: session] || !isFinalAction(action) || !(action & _offeredActions))
++    if (![self active] || (_localOnly && session != _localSession) || !isFinalAction(action) ||
++        !(action & actionsFromOperations(_localOperations)))
+         return NO;
++    // The drag is over. The compositor may still call it cancelled, because nobody read the data from it.
+     _completedLocalAction = action;
++    _finished = YES;
+     return YES;
+ }
+ 
+@@ -814,6 +827,7 @@ static BOOL offerUnchanged(void *context) {
+         return;
+     if (opcode == WP_DATA_SOURCE_EV_ACTION) {
+         _action = args[0].u;
++        _toldAction = YES;
+     } else if (opcode == WP_DATA_SOURCE_EV_DROP_PERFORMED) {
+         _dropped = YES;
+         if (!monotonicSeconds(&_dropDeadline))
+@@ -823,6 +837,9 @@ static BOOL offerUnchanged(void *context) {
+     } else if (opcode == WP_DATA_SOURCE_EV_CANCELLED) {
+         [self cancel];
+     } else if (opcode == WP_DATA_SOURCE_EV_FINISHED) {
++        // Hyprland never says which action it was. Of two it is taken for a copy: the source then deletes nothing.
++        if (!_toldAction)
++            _action = (_offeredActions & CGSWaylandActionCopy) ? CGSWaylandActionCopy : CGSWaylandActionMove;
+         if (!_dropped || !isFinalAction(_action) || !(_action & _offeredActions))
+             _action = 0;
+         _finished = YES;
+@@ -846,10 +863,11 @@ static BOOL offerUnchanged(void *context) {
+         }
+         pump([NSDate dateWithTimeIntervalSinceNow: 0.02], context);
+     }
+-    if (_finished && isFinalAction(_action) && (_action & _offeredActions) &&
+-        (!_localOnly || _completedLocalAction == _action))
+-        return operationsFromActions(_action);
+-    return kCGSDragOperationNone;
++    if (_completedLocalAction != 0)
++        return operationsFromActions(_completedLocalAction);
++    if (!_finished || !isFinalAction(_action) || !(_action & _offeredActions))
++        return kCGSDragOperationNone;
++    return _localOnly ? kCGSDragOperationNone : operationsFromActions(_action);
+ }
+ 
+ - (void) close {
 diff --git a/CoreGraphics/WaylandSupport/WaylandColor.m b/CoreGraphics/WaylandSupport/WaylandColor.m
 index e4ac1cb3589b269902b99705e9b7149eeedc6f40..14dfad9df1d2629f29487543b2d804b737af0f95 100644
 --- a/CoreGraphics/WaylandSupport/WaylandColor.m
@@ -14762,6 +14980,126 @@ index b7e1b44793df54401850c490c6f28798d3be13c5..06fd6520006424d013412e0e06379d40
  }
  
  static CGFloat backingScaleFactor(void);
+diff --git a/CoreGraphics/X11.backend/CGSX11Drag.m b/CoreGraphics/X11.backend/CGSX11Drag.m
+index 147dc23f781e6494a0c2d850d14db72ac1b75b9b..71c0309dc4df41209c8ab803ee212c033eee0206 100644
+--- a/CoreGraphics/X11.backend/CGSX11Drag.m
++++ b/CoreGraphics/X11.backend/CGSX11Drag.m
+@@ -114,7 +114,8 @@ static NSString* atomName(Display* display, Atom atom)
+ -(CGSDragOperation) updateAtRootX:(int) rootX rootY:(int) rootY requestedActions:(CGSDragOperation) actions;
+ -(CGSDragOperation) performDrop;
+ -(void) leave;
+--(void) setFromThisProcess:(BOOL) local;
++// For a drag of this process, with what it allows to the windows of this process.
++-(void) setLocalOperations:(CGSDragOperation) operations;
+ @end
+ 
+ @implementation CGSX11DropSession
+@@ -153,9 +154,10 @@ static NSString* atomName(Display* display, Atom atom)
+ 	[super dealloc];
+ }
+ 
+--(void) setFromThisProcess:(BOOL) local
++-(void) setLocalOperations:(CGSDragOperation) operations
+ {
+-	_fromThisProcess = local;
++	_fromThisProcess = YES;
++	_sourceOperations = operations;
+ }
+ 
+ -(BOOL) matchesSource:(Window) source
+@@ -279,7 +281,8 @@ static NSString* atomName(Display* display, Atom atom)
+ 	Window _pointerWindow;
+ 	Atom* _dragTypes;
+ 	unsigned long _dragTypeCount;
+-	CGSDragOperation _offeredOperations, _chosenOperations;
++	// What other applications may do, what this application's windows may, and which of the two holds for the entered window.
++	CGSDragOperation _offeredOperations, _localOperations, _targetOperations, _chosenOperations;
+ 	BOOL _localOnly; // the source allows nothing outside this application: only its windows are targets
+ 	CGRect _suppressionRect;
+ 	Atom _dropAction;
+@@ -288,12 +291,18 @@ static NSString* atomName(Display* display, Atom atom)
+ }
+ -(instancetype) initWithManager:(CGSX11Drag*) manager description:(const CGSDragDescription*) description;
+ -(Window) dragWindow;
++-(CGSDragOperation) localOperations;
+ -(void) handleStatus:(XClientMessageEvent*) message;
+ -(void) handleFinished:(XClientMessageEvent*) message;
+ @end
+ 
+ @implementation CGSX11DragSession
+ 
++-(CGSDragOperation) localOperations
++{
++	return _localOperations;
++}
++
+ -(Window) dragWindow
+ {
+ 	return _dragWindow;
+@@ -397,6 +406,7 @@ static NSArray<NSString*>* selectionTargets(NSArray<NSString*>* types)
+ 	_window = origin->_window;
+ 
+ 	_offeredOperations = operations;
++	_localOperations = description->localOperations & CGSXdndOperations;
+ 	_localOnly = localOnly;
+ 	manager->_drag = self;
+ 
+@@ -495,7 +505,7 @@ static NSArray<NSString*>* selectionTargets(NSArray<NSString*>* types)
+ 	// The target's own report of what it performed is the only thing that can turn this drag into a result, and
+ 	// only an action this source offered counts, so a target that performed nothing reports nothing.
+ 	if (_dropAction != None)
+-		return [_manager operationForAction: _dropAction] & _offeredOperations;
++		return [_manager operationForAction: _dropAction] & _targetOperations;
+ 	return kCGSDragOperationNone;
+ }
+ 
+@@ -525,13 +535,13 @@ static NSArray<NSString*>* selectionTargets(NSArray<NSString*>* types)
+ 		// A target older than version 2 accepts with an empty action field, and the protocol's default action is
+ 		// copy.
+ 		_chosenOperations = action != None ? [_manager operationForAction: action]
+-				: (_offeredOperations & kCGSDragOperationCopy);
++				: (_targetOperations & kCGSDragOperationCopy);
+ 	}
+ 	else
+ 		_chosenOperations = kCGSDragOperationNone;
+ 	// A target that reports an action this source never offered has agreed to nothing, and agreeing to that would
+ 	// be the one way a refusal could turn into a reported success.
+-	_chosenOperations &= _offeredOperations;
++	_chosenOperations &= _targetOperations;
+ 	_targetAccepts = _chosenOperations != kCGSDragOperationNone;
+ 	long origin = message->data.l[2], size = message->data.l[3];
+ 	_suppressionRect = CGRectMake((origin >> 16) & 0xFFFF, origin & 0xFFFF, (size >> 16) & 0xFFFF, size & 0xFFFF);
+@@ -586,7 +596,11 @@ static NSArray<NSString*>* selectionTargets(NSArray<NSString*>* types)
+ 	// A target is told about the drag when the pointer enters its window, so sending a position to a new one has
+ 	// to tell it first: a target that was never sent an XdndEnter does not know a drag is happening at all.
+ 	Window target = [self xdndAwareWindowAtRootX: rootX rootY: rootY];
+-	if (_localOnly && target != None && [_manager->_connection _cgsWindowForNativeWindow: target] == nil)
++	BOOL ownWindow = target != None && [_manager->_connection _cgsWindowForNativeWindow: target] != nil;
++	if (_localOnly && !ownWindow)
++		target = None;
++	_targetOperations = ownWindow ? _localOperations : _offeredOperations;
++	if (_targetOperations == kCGSDragOperationNone)
+ 		target = None;
+ 	if (target != _enteredWindow)
+ 	{
+@@ -610,7 +624,7 @@ static NSArray<NSString*>* selectionTargets(NSArray<NSString*>* types)
+ 	// timestamp, and a drag's selection is a window and an atom of its own, so a time could not tell this drag
+ 	// from the next one either.
+ 	long fields[5] = { (long) _dragWindow, 0, ((long) (rootX & 0xFFFF) << 16) | (rootY & 0xFFFF), 0,
+-			(long) [_manager atomForOperations: [_source dragOperationsNarrowing: _offeredOperations]] };
++			(long) [_manager atomForOperations: [_source dragOperationsNarrowing: _targetOperations]] };
+ 	[self sendXdndMessage: _manager->_atom.position destination: target fields: fields];
+ 	_awaitingStatus = YES;
+ }
+@@ -959,7 +973,7 @@ static NSArray<NSString*>* selectionTargets(NSArray<NSString*>* types)
+ 	_session = [[CGSX11DropSession alloc] initWithManager: self source: source target: window types: types
+ 			sourceOperations: [self operationsFromSource: source version: version]];
+ 	if (_drag != nil && source == [_drag dragWindow])
+-		[_session setFromThisProcess: YES];
++		[_session setLocalOperations: [_drag localOperations]];
+ }
+ 
+ -(void) handlePosition:(XClientMessageEvent*) message toWindow:(CGSWindowX11*) window
 diff --git a/CoreGraphics/X11.backend/CGSX11Selection.m b/CoreGraphics/X11.backend/CGSX11Selection.m
 index 153383c90cad57ef33f02009b73ca67e81c93b80..f6345bfc5749d93a056bda24df8ea5ab3053e11f 100644
 --- a/CoreGraphics/X11.backend/CGSX11Selection.m
@@ -18078,6 +18416,125 @@ index 0000000000000000000000000000000000000000..33c8ea1735d11209ad7ffe6406e83309
 +  [f displayRectIgnoringOpacity: NSMakeRect(0, 0, 5, 10) inContext: context(10)];
 +  expect([hex(2) isEqual: @"0000ffff"] && [hex(8) isEqual: @"00000000"], @"only the rect is drawn");
 +  puts(failures ? "FAIL" : "PASS"); return failures != 0; } }
+diff --git a/tests/appkit-drag-local-operations.m b/tests/appkit-drag-local-operations.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..977f0374859cd6540c1057d4acc64368a9f8d25d
+--- /dev/null
++++ b/tests/appkit-drag-local-operations.m
+@@ -0,0 +1,80 @@
++// CFLAGS: -framework AppKit
++// A source that lets its own application move the items and other applications copy them, dragged onto a view of the same window that only
++// takes a move, as a list does whose rows are put in another order. appkit-drag-local-operations.sh moves the pointer.
++#import <AppKit/AppKit.h>
++
++static void say(NSString *line) {
++    printf("%s\n", [line UTF8String]);
++    fflush(stdout);
++}
++
++@interface Source : NSView <NSDraggingSource>
++@end
++@implementation Source
++- (void) mouseDragged: (NSEvent *) event {
++    NSPasteboardItem *text = [[[NSPasteboardItem alloc] init] autorelease];
++    [text setString: @"row" forType: NSPasteboardTypeString];
++    NSDraggingItem *item = [[[NSDraggingItem alloc] initWithPasteboardWriter: text] autorelease];
++    [item setDraggingFrame: NSMakeRect(0, 0, 32, 32) contents: nil];
++    [self beginDraggingSessionWithItems: [NSArray arrayWithObject: item] event: event source: self];
++}
++- (NSDragOperation) draggingSession: (NSDraggingSession *) session sourceOperationMaskForDraggingContext: (NSDraggingContext) context {
++    return context == NSDraggingContextWithinApplication ? NSDragOperationMove : NSDragOperationCopy;
++}
++- (void) draggingSession: (NSDraggingSession *) session endedAtPoint: (NSPoint) point operation: (NSDragOperation) operation {
++    say([NSString stringWithFormat: @"SOURCE ended=%lu", (unsigned long) operation]);
++}
++@end
++
++@interface Target : NSView
++@end
++@implementation Target
++- (NSDragOperation) draggingEntered: (id<NSDraggingInfo>) info {
++    say([NSString stringWithFormat: @"TARGET mask=%lu", (unsigned long) [info draggingSourceOperationMask]]);
++    return NSDragOperationMove;
++}
++- (NSDragOperation) draggingUpdated: (id<NSDraggingInfo>) info {
++    return NSDragOperationMove;
++}
++- (BOOL) performDragOperation: (id<NSDraggingInfo>) info {
++    say([NSString stringWithFormat: @"TARGET dropped=%@", [[info draggingPasteboard] stringForType: NSPasteboardTypeString]]);
++    return YES;
++}
++@end
++
++@interface Delegate : NSObject <NSApplicationDelegate>
++@end
++@implementation Delegate
++- (void) applicationDidFinishLaunching: (NSNotification *) note {
++    // The whole screen: the pointer is moved by the size of the screen.
++    NSRect frame = [[NSScreen mainScreen] frame];
++    NSWindow *window = [[NSWindow alloc] initWithContentRect: frame styleMask: NSWindowStyleMaskBorderless | NSWindowStyleMaskResizable
++                                                     backing: NSBackingStoreBuffered defer: NO];
++    [window setTitle: @"drag-local"];
++    NSRect left, right;
++    NSDivideRect(NSMakeRect(0, 0, frame.size.width, frame.size.height), &left, &right, frame.size.width / 2, NSMinXEdge);
++    Source *source = [[[Source alloc] initWithFrame: left] autorelease];
++    Target *target = [[[Target alloc] initWithFrame: right] autorelease];
++    [source setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable | NSViewMaxXMargin];
++    [target setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable | NSViewMinXMargin];
++    [target registerForDraggedTypes: [NSArray arrayWithObject: NSPasteboardTypeString]];
++    [[window contentView] addSubview: source];
++    [[window contentView] addSubview: target];
++    [window makeKeyAndOrderFront: nil];
++    [self performSelector: @selector(ready) withObject: nil afterDelay: 1];
++}
++- (void) ready {
++    say(@"READY");
++}
++@end
++
++int main(void) {
++    @autoreleasepool {
++        NSApplication *app = [NSApplication sharedApplication];
++        [app setActivationPolicy: NSApplicationActivationPolicyRegular];
++        [app setDelegate: [[Delegate alloc] init]];
++        [app performSelector: @selector(terminate:) withObject: nil afterDelay: 40];
++        [app run];
++    }
++    return 0;
++}
+diff --git a/tests/appkit-drag-local-operations.sh b/tests/appkit-drag-local-operations.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..b09cef85b64bf8c4699726ba00c5dbc2dc6e9be2
+--- /dev/null
++++ b/tests/appkit-drag-local-operations.sh
+@@ -0,0 +1,27 @@
++#!/bin/bash
++# Drags from the left to the right half of a 1280x800 screen that the window of appkit-drag-local-operations.m fills, and checks which
++# operations the target was offered and which one the source was told. With XTest (xdotool) on $DISPLAY, or, if VIRTUAL_POINTER is the built
++# wayland-virtual-pointer.c, on $WAYLAND_DISPLAY.
++# Usage: appkit-drag-local-operations.sh <command that runs the program>
++set -u
++out=$(mktemp) fifo=$(mktemp -u); vp=
++"$@" > "$out" 2>&1 < /dev/null &
++pid=$!
++trap 'exec 3>&-; kill $pid $vp 2>/dev/null; rm -f "$out" "$fifo"' EXIT
++for _ in $(seq 600); do grep -q '^READY' "$out" && break; sleep 0.1; done
++grep -q '^READY' "$out" || { echo "FAIL: the program never became ready"; cat "$out"; exit 1; }
++sleep 1
++if [ -n "${VIRTUAL_POINTER:-}" ]; then
++    # Its coordinates are those of a screen of 1920x1080, whatever the size is.
++    # Its coordinates are those of a screen of 1920x1080, whatever the size is.
++    # Its coordinates are those of a screen of 1920x1080, whatever the size is.
++    mkfifo "$fifo"; "$VIRTUAL_POINTER" < "$fifo" & vp=$!
++    exec 3> "$fifo"; sleep 1; echo "drag 480 540 960 0" >&3; sleep 5
++else
++    xdotool mousemove 320 400; sleep 0.3; xdotool mousedown 1; sleep 0.3
++    for i in $(seq 1 20); do xdotool mousemove $((320 + i * 32)) 400; sleep 0.08; done
++    sleep 0.3; xdotool mouseup 1; sleep 2
++fi
++found=$(grep '^TARGET\|^SOURCE' "$out" | uniq | tr '\n' ' ')
++want="TARGET mask=16 TARGET dropped=row SOURCE ended=16 "
++if [ "$found" = "$want" ]; then echo "PASS: moved within the application: $found"; else echo "FAIL: '$found', expected '$want'"; exit 1; fi
 diff --git a/tests/appkit-empty-layer-above-layer.m b/tests/appkit-empty-layer-above-layer.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..50267cb91d54153f8bf6880abea6285717ee8f0d
@@ -22425,3 +22882,161 @@ index de0af8cee5eb516ac89de4e6936268752c2a44b9..f99512f6bbbcb6d26898699d09c13bbb
      else if (argc > 2) {
          if (strcmp(argv[2], "syncobj") == 0)
              sync_mode = 1;
+diff --git a/tests/wlr-virtual-pointer-unstable-v1.xml b/tests/wlr-virtual-pointer-unstable-v1.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea243e7c80e4e19f3a19bf35f0c4b1e8ddee8471
+--- /dev/null
++++ b/tests/wlr-virtual-pointer-unstable-v1.xml
+@@ -0,0 +1,152 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="wlr_virtual_pointer_unstable_v1">
++  <copyright>
++    Copyright © 2019 Josef Gajdusek
++
++    Permission is hereby granted, free of charge, to any person obtaining a
++    copy of this software and associated documentation files (the "Software"),
++    to deal in the Software without restriction, including without limitation
++    the rights to use, copy, modify, merge, publish, distribute, sublicense,
++    and/or sell copies of the Software, and to permit persons to whom the
++    Software is furnished to do so, subject to the following conditions:
++
++    The above copyright notice and this permission notice (including the next
++    paragraph) shall be included in all copies or substantial portions of the
++    Software.
++
++    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
++    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++    DEALINGS IN THE SOFTWARE.
++  </copyright>
++
++  <interface name="zwlr_virtual_pointer_v1" version="2">
++    <description summary="virtual pointer">
++      This protocol allows clients to emulate a physical pointer device. The
++      requests are mostly mirror opposites of those specified in wl_pointer.
++    </description>
++
++    <enum name="error">
++      <entry name="invalid_axis" value="0"
++        summary="client sent invalid axis enumeration value" />
++      <entry name="invalid_axis_source" value="1"
++        summary="client sent invalid axis source enumeration value" />
++    </enum>
++
++    <request name="motion">
++      <description summary="pointer relative motion event">
++        The pointer has moved by a relative amount to the previous request.
++
++        Values are in the global compositor space.
++      </description>
++      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
++      <arg name="dx" type="fixed" summary="displacement on the x-axis"/>
++      <arg name="dy" type="fixed" summary="displacement on the y-axis"/>
++    </request>
++
++    <request name="motion_absolute">
++      <description summary="pointer absolute motion event">
++        The pointer has moved in an absolute coordinate frame.
++
++        Value of x can range from 0 to x_extent, value of y can range from 0
++        to y_extent.
++      </description>
++      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
++      <arg name="x" type="uint" summary="position on the x-axis"/>
++      <arg name="y" type="uint" summary="position on the y-axis"/>
++      <arg name="x_extent" type="uint" summary="extent of the x-axis"/>
++      <arg name="y_extent" type="uint" summary="extent of the y-axis"/>
++    </request>
++
++    <request name="button">
++      <description summary="button event">
++        A button was pressed or released.
++      </description>
++      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
++      <arg name="button" type="uint" summary="button that produced the event"/>
++      <arg name="state" type="uint" enum="wl_pointer.button_state" summary="physical state of the button"/>
++    </request>
++
++    <request name="axis">
++      <description summary="axis event">
++        Scroll and other axis requests.
++      </description>
++      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
++      <arg name="axis" type="uint" enum="wl_pointer.axis" summary="axis type"/>
++      <arg name="value" type="fixed" summary="length of vector in touchpad coordinates"/>
++    </request>
++
++    <request name="frame">
++      <description summary="end of a pointer event sequence">
++        Indicates the set of events that logically belong together.
++      </description>
++    </request>
++
++    <request name="axis_source">
++      <description summary="axis source event">
++        Source information for scroll and other axis.
++      </description>
++      <arg name="axis_source" type="uint" enum="wl_pointer.axis_source" summary="source of the axis event"/>
++    </request>
++
++    <request name="axis_stop">
++      <description summary="axis stop event">
++        Stop notification for scroll and other axes.
++      </description>
++      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
++      <arg name="axis" type="uint" enum="wl_pointer.axis" summary="the axis stopped with this event"/>
++    </request>
++
++    <request name="axis_discrete">
++      <description summary="axis click event">
++        Discrete step information for scroll and other axes.
++
++        This event allows the client to extend data normally sent using the axis
++        event with discrete value.
++      </description>
++      <arg name="time" type="uint" summary="timestamp with millisecond granularity"/>
++      <arg name="axis" type="uint" enum="wl_pointer.axis" summary="axis type"/>
++      <arg name="value" type="fixed" summary="length of vector in touchpad coordinates"/>
++      <arg name="discrete" type="int" summary="number of steps"/>
++    </request>
++
++    <request name="destroy" type="destructor" since="1">
++      <description summary="destroy the virtual pointer object"/>
++    </request>
++  </interface>
++
++  <interface name="zwlr_virtual_pointer_manager_v1" version="2">
++    <description summary="virtual pointer manager">
++      This object allows clients to create individual virtual pointer objects.
++    </description>
++
++    <request name="create_virtual_pointer">
++      <description summary="Create a new virtual pointer">
++        Creates a new virtual pointer. The optional seat is a suggestion to the
++        compositor.
++      </description>
++      <arg name="seat" type="object" interface="wl_seat" allow-null="true"/>
++      <arg name="id" type="new_id" interface="zwlr_virtual_pointer_v1"/>
++    </request>
++
++    <request name="destroy" type="destructor" since="1">
++      <description summary="destroy the virtual pointer manager"/>
++    </request>
++
++    <!-- Version 2 additions -->
++    <request name="create_virtual_pointer_with_output" since="2">
++      <description summary="Create a new virtual pointer">
++        Creates a new virtual pointer. The seat and the output arguments are
++        optional. If the seat argument is set, the compositor should assign the
++        input device to the requested seat. If the output argument is set, the
++        compositor should map the input device to the requested output.
++      </description>
++      <arg name="seat" type="object" interface="wl_seat" allow-null="true"/>
++      <arg name="output" type="object" interface="wl_output" allow-null="true"/>
++      <arg name="id" type="new_id" interface="zwlr_virtual_pointer_v1"/>
++    </request>
++  </interface>
++</protocol>

@@ -1559,34 +1559,17 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index ff80fcf86618fb771c71061845039f697d6251c0..bdf26d0c9e28a2bfe3436bce2b0a7ad3307966d7 100644
+index 77f5d7f66665e19b87d3465ddb9e8825fe45ce89..0e65c6aad796d4ea81fd42fbc3d781b14aa0caf8 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
-@@ -13,6 +13,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
- 			src/AppIntents.swift
+@@ -14,6 +14,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+ 			src/ShortcutParameters.swift
  			src/TypeDisplayRepresentation.swift
  			src/DisplayRepresentation.swift
 +			src/Donations.swift
  			src/DisplayProtocols.swift
  			src/EntityIdentifierConvertible.swift
  			src/IntentValue.swift
-diff --git a/src/frameworks/AppIntents/src/AppIntents.swift b/src/frameworks/AppIntents/src/AppIntents.swift
-index f9df501017eed0843745823a007a9ce318a14be2..2d61a5b67259b71ecefaccac9abe596477fc8e6d 100644
---- a/src/frameworks/AppIntents/src/AppIntents.swift
-+++ b/src/frameworks/AppIntents/src/AppIntents.swift
-@@ -209,6 +209,12 @@ public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Senda
-                 text += "${applicationName}"
-             }
-         }
-+
-+        /// A parameter of the intent, whose suggested values make a phrase each.
-+        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
-+            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {
-+            text += "${parameter}"
-+        }
-     }
- 
-     let text: String
 diff --git a/src/frameworks/AppIntents/src/DisplayRepresentation.swift b/src/frameworks/AppIntents/src/DisplayRepresentation.swift
 index e893be2f0dc3b2bf6e11ae79d7c14014b00bacfa..c5505e5842d311bd2b87e74b6b3606b5e20790e5 100644
 --- a/src/frameworks/AppIntents/src/DisplayRepresentation.swift
@@ -1708,29 +1691,6 @@ index 0000000000000000000000000000000000000000..381536c3a050621e6924936ae21f23b8
 +        self.init(title, nil, requestValueDialog, disambiguation: requestDisambiguationDialog)
 +    }
 +}
-diff --git a/src/frameworks/AppIntents/src/StandardIntentValues.swift b/src/frameworks/AppIntents/src/StandardIntentValues.swift
-index ef11250da87245729697060f38f63c41d9c391f0..c498d3745969b770ee3492ffbdf8d0b540652f82 100644
---- a/src/frameworks/AppIntents/src/StandardIntentValues.swift
-+++ b/src/frameworks/AppIntents/src/StandardIntentValues.swift
-@@ -46,6 +46,18 @@ extension Bool: _IntentValue {
-     public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<Bool>() }
- }
- 
-+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
-+extension URL: _IntentValue {
-+    /// The resolvers for the type.
-+    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<URL>() }
-+}
-+
-+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
-+extension Date: _IntentValue {
-+    /// The resolvers for the type.
-+    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<Date>() }
-+}
-+
- @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
- extension Never: _IntentValue {
-     /// No other type is converted to Never.
 diff --git a/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift b/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift
 index fade32a3453cf05db95507c695ef078eec2a253d..af9c94a370c98cf979f0f7408312dd1ab791abca 100644
 --- a/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift
@@ -2469,7 +2429,7 @@ index 4006406e32860f333c7b8b4dd1ff7d8d8b5fa85d..f869fe2ceb3d1d31ab420bc77259f875
  			(surfaceProperties && CFGetTypeID(surfaceProperties) == CFDictionaryGetTypeID()) ? (CFDictionaryRef) surfaceProperties : NULL,
  			buffer, format);
 diff --git a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
-index 559b82c37dca4f537ba1ce3e885b0c2c1d0858ac..f7635343278fd8f050f9d1868f5cda64accc3a79 100644
+index 791d0b319ac8f26a5c7ae2355e6919e7ce27a3a0..cc418fa538110c1167abb3e39459acafdca3238a 100644
 --- a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 +++ b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 @@ -265,6 +265,16 @@ void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks *callbacks);
@@ -2486,11 +2446,11 @@ index 559b82c37dca4f537ba1ce3e885b0c2c1d0858ac..f7635343278fd8f050f9d1868f5cda64
 +// Runs the writeback callbacks if another process may read the surface's memory.
 +// For the thread that is about to give a ticket back; it does not wait for it.
 +void _IOSurfaceWriteBackShared(IOSurfaceRef surface);
- // A number that changes when a write to the surface's memory ends: at the
- // unlock of a CPU write, and when GPU rendering has reached the memory, in
- // any process. (The seed changes when the lock for writing is taken.) A GPU
+ // Whether rendering reported with _IOSurfaceGPUDidWrite has yet to reach the surface's memory. A writeback
+ // callback can ask it, to leave such rendering alone.
+ bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef surface);
 diff --git a/src/frameworks/IOSurface/src/IOSurfaceObjC.m b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
-index 5a991df69cb6e028e661c75e81b844e728ef1bba..48b398d623d97acf336c40f3c67b5eebb66a4f1d 100644
+index 51b91ab42116b991c1e69bfb01eba5dfb8645d0b..e8f8d2f68e9891f4df0deef4d2c53a30666c00d9 100644
 --- a/src/frameworks/IOSurface/src/IOSurfaceObjC.m
 +++ b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
 @@ -105,6 +105,14 @@ struct SharedHeader
@@ -2642,7 +2602,7 @@ index 5a991df69cb6e028e661c75e81b844e728ef1bba..48b398d623d97acf336c40f3c67b5eeb
 +	t_inSharedWriteback = false;
 +}
 +
- uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
+ bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef buffer)
  {
  	if (!buffer)
 diff --git a/src/frameworks/IOSurface/src/dmabuf.c b/src/frameworks/IOSurface/src/dmabuf.c
@@ -2788,7 +2748,7 @@ index 3cf5c6431f17eccf87b0e026ab8623db95f50c6e..846a98c303f0e6c77b2f273883cb976b
  
  @synthesize interval = _interval;
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
-index ebd9225d7750110d709dc3157a59bb1369e70042..91edbcb7d3a8d0ad92fd9359cbc36de51b34168c 100644
+index b6c18a219f14a2c8f77c07f43879f0cdae157149..9ed2df992a1a59795cce632dfbd180e952c45cb5 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
 +++ b/src/frameworks/OpenGL/OpenGL.c
 @@ -2504,14 +2504,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
@@ -3814,87 +3774,56 @@ index 39f85f2737cc6b0b86e4704ce73f592be16f42a3..e96832fbdeae0fb66956ade0c1229ce3
  	wrap_elf(xkbfile libxkbfile.so)
  
  	# Wayland stack: wayland-client, wayland-cursor and xkbcommon form an indivisible
-diff --git a/src/private-frameworks/CMakeLists.txt b/src/private-frameworks/CMakeLists.txt
-index accd42c40ece21d5473cec761bbdd549c5e9a0a3..7656d4fdad5c204cb95f1ddfb3161b38a30a5114 100644
---- a/src/private-frameworks/CMakeLists.txt
-+++ b/src/private-frameworks/CMakeLists.txt
-@@ -375,4 +375,5 @@ if (COMPONENT_gui)
- 		darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
- 	endif()
- 	darling_add_unit(pfw-ConsoleKit ConsoleKit)
-+	darling_add_unit(pfw-PIP PIP)
- endif()
 diff --git a/src/private-frameworks/PIP/CMakeLists.txt b/src/private-frameworks/PIP/CMakeLists.txt
-new file mode 100644
-index 0000000000000000000000000000000000000000..a9734df680b64da93c14c5af6356cb42b81bfc52
---- /dev/null
+index f908471c3dce1d5871367ee5d4ef7854854437a2..b934964eca614400a49264bd4a1b8ffea3a5401c 100644
+--- a/src/private-frameworks/PIP/CMakeLists.txt
 +++ b/src/private-frameworks/PIP/CMakeLists.txt
-@@ -0,0 +1,33 @@
-+project(PIP)
-+
-+remove_sdk_framework(PIP PRIVATE)
-+
-+set(DYLIB_COMPAT_VERSION "1.0.0")
-+set(DYLIB_CURRENT_VERSION "1.0.0")
-+
-+set(FRAMEWORK_VERSION "A")
-+
-+generate_sdk_framework(PIP
-+	VERSION ${FRAMEWORK_VERSION}
-+	HEADER "include/PIP"
-+	PRIVATE
-+)
-+
-+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
-+
-+add_framework(PIP
-+	FAT
-+	CURRENT_VERSION
-+	PRIVATE
-+	VERSION ${FRAMEWORK_VERSION}
-+
-+	SOURCES
+@@ -25,6 +25,7 @@ add_framework(PIP
+ 
+ 	SOURCES
+ 		src/PIP.m
 +		src/PIPViewController.m
-+
-+	DEPENDENCIES
-+		system
-+		objc
-+		Foundation
-+		AppKit
-+		CoreGraphics
-+)
+ 
+ 	DEPENDENCIES
+ 		system
+diff --git a/src/private-frameworks/PIP/PROVENANCE.md b/src/private-frameworks/PIP/PROVENANCE.md
+index 2391052e821b445a4d57e7bc6ccd84746cc19dc7..4fd341ef4d59c479dfc2dfe76026ff85c0ff19b9 100644
+--- a/src/private-frameworks/PIP/PROVENANCE.md
++++ b/src/private-frameworks/PIP/PROVENANCE.md
+@@ -1,6 +1,6 @@
+ # PIP.framework Clean-Room Provenance
+ 
+-Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 1 `NSString` constants, 4 other symbols, and minimal catch-all forwarding for 5 classes only, not PIP functionality.
++Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 1 `NSString` constants, 4 other symbols, and minimal catch-all forwarding for 5 classes. `PIPViewController` also shows its content in a floating window: its interface is the one that WebKit (`PIPSPI.h`) and IINA declare for themselves, and its behaviour is what they rely on.
+ 
+ | Fact | Rung | Source |
+ |---|---|---|
+@@ -17,5 +17,5 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
+ 
+ Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
+ The guest probe saw some of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding`; in this stub they do not.
+-Internal layout, properties, protocols, methods of all 5 classes, and the meaning of the 4 other symbols remain unknown. The functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
++Internal layout, properties, protocols, methods of the other 4 classes, and the meaning of the 4 other symbols remain unknown. The functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
+ The 102 Swift names of the `.tbd` are not provided, nor is `PIPFenceHandle`, which the library in the guest did not have. None of the apps that were checked imports one.
 diff --git a/src/private-frameworks/PIP/include/PIP/PIP.h b/src/private-frameworks/PIP/include/PIP/PIP.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..a1e3ef910e5e71daf2cb90579b8ea5584aad54b9
---- /dev/null
+index 61b3141d4022b444bfed5613a7872860e24ed50e..29e0fb09919ca06ef0e7ba7298e3a86b8fe59d4a 100644
+--- a/src/private-frameworks/PIP/include/PIP/PIP.h
 +++ b/src/private-frameworks/PIP/include/PIP/PIP.h
-@@ -0,0 +1,20 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 Lubos Dolezel
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
+@@ -23,6 +23,7 @@ PIP_EXPORT @interface PIPAgentProxy : NSObject @end
+ PIP_EXPORT @interface PIPPlaybackState : NSObject @end
+ PIP_EXPORT @interface PIPPrerollAttributes : NSObject @end
+ PIP_EXPORT @interface PIPMutablePlaybackState : PIPPlaybackState @end
+-PIP_EXPORT @interface PIPViewController : NSViewController @end
 +
 +#import <PIP/PIPViewController.h>
+ 
+ #endif
 diff --git a/src/private-frameworks/PIP/include/PIP/PIPViewController.h b/src/private-frameworks/PIP/include/PIP/PIPViewController.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..afd89d1b06c7d2e9ea96327fe095d3a1646e4f34
+index 0000000000000000000000000000000000000000..2acd200b1ff79acd93129c0614e7b4a69f8358da
 --- /dev/null
 +++ b/src/private-frameworks/PIP/include/PIP/PIPViewController.h
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,68 @@
 +/*
 + This file is part of Darling.
 +
@@ -3924,7 +3853,9 @@ index 0000000000000000000000000000000000000000..afd89d1b06c7d2e9ea96327fe095d3a1
 +
 +@protocol PIPViewControllerDelegate;
 +
++__attribute__((visibility("default")))
 +@interface PIPViewController : NSViewController {
++@private
 +	id<PIPViewControllerDelegate> _delegate;
 +	NSWindow *_replacementWindow;
 +	NSRect _replacementRect;
@@ -3961,6 +3892,45 @@ index 0000000000000000000000000000000000000000..afd89d1b06c7d2e9ea96327fe095d3a1
 +@end
 +
 +#endif
+diff --git a/src/private-frameworks/PIP/src/PIP.m b/src/private-frameworks/PIP/src/PIP.m
+index a1c23e67b6503eb12949e950f8d8f3adc3fedef2..4ecf7e6c3e952689a5f02904288737ccc502f930 100644
+--- a/src/private-frameworks/PIP/src/PIP.m
++++ b/src/private-frameworks/PIP/src/PIP.m
+@@ -26,8 +26,7 @@ static inline void PIPForwardInvocation(id receiver, NSInvocation *invocation)
+ 	errno = saved_errno;
+ }
+ 
+-#define PIP_FWD_CLASS(Cls) \
+-	PIP_EXPORT @implementation Cls \
++#define PIP_FWD_METHODS \
+ 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+ 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+ 		return sig ? sig : DarlingStubMethodSignature(s); \
+@@ -37,13 +36,22 @@ static inline void PIPForwardInvocation(id receiver, NSInvocation *invocation)
+ 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+ 		return sig ? sig : DarlingStubMethodSignature(s); \
+ 	} \
+-	- (void)forwardInvocation:(NSInvocation *)inv { PIPForwardInvocation(self, inv); } \
++	- (void)forwardInvocation:(NSInvocation *)inv { PIPForwardInvocation(self, inv); }
++
++#define PIP_FWD_CLASS(Cls) \
++	PIP_EXPORT @implementation Cls \
++	PIP_FWD_METHODS \
+ 	@end
+ 
+ PIP_FWD_CLASS(PIPAgentProxy)
+ PIP_FWD_CLASS(PIPPlaybackState)
+ PIP_FWD_CLASS(PIPPrerollAttributes)
+ PIP_FWD_CLASS(PIPMutablePlaybackState)
+-PIP_FWD_CLASS(PIPViewController)
++
++/* The class itself is in PIPViewController.m; methods it does not have are answered like those of the others. */
++@implementation PIPViewController (Forwarding)
++PIP_FWD_METHODS
++@end
+ 
+ #undef PIP_FWD_CLASS
++#undef PIP_FWD_METHODS
 diff --git a/src/private-frameworks/PIP/src/PIPViewController.m b/src/private-frameworks/PIP/src/PIPViewController.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..4589100f09d6636fb1e0bb707d23cf6544f113e3
@@ -5554,6 +5524,20 @@ index 0000000000000000000000000000000000000000..54b1cab698daeec8b55a68e5d1739edc
 +	puts(failures ? "FAIL" : "PASS");
 +	return failures ? 1 : 0;
 +}
+diff --git a/tests/src/pip.m b/tests/src/pip.m
+index f8f1aa476f972f04fd9b537b595d4385ad2267da..0f96965f42b5d96da8a4fdca6ef7c45581d1e606 100644
+--- a/tests/src/pip.m
++++ b/tests/src/pip.m
+@@ -308,7 +308,8 @@ static int check_class(void *h, const void *fbase, const char *name)
+ 	int f = check_sym_owner(cp, fbase, csym) + check_sym_owner(mp, fbase, msym);
+ 	if ((Class)cp != cls || (Class)mp != object_getClass(cls)) { fprintf(stderr, "FAIL class sym mismatch %s\n", name); ++f; }
+ 	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
+-	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
++	// PIPViewController shows a window and has the state of it; pip_view_controller.m tests that.
++	if (ivc != 0 && strcmp(name, "PIPViewController") != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
+ 	f += check_fwd_pipe((id)cls, NSSelectorFromString(@"pipPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"pipPipeClsIndSel"), 0, name);
+ 	f += check_fwd_closed((id)cls, NSSelectorFromString(@"pipClosedClsDirSel"), 1, name) + check_fwd_closed((id)cls, NSSelectorFromString(@"pipClosedClsIndSel"), 0, name);
+ 	BOOL gui = [cls isSubclassOfClass:[NSResponder class]];
 diff --git a/tests/src/pip_view_controller.m b/tests/src/pip_view_controller.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..12d84ccfb4dd7d7cff02de229e8cedd35252b54c

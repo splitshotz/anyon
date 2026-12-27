@@ -704,6 +704,93 @@ index 0000000000000000000000000000000000000000..caa885935f66156042c7ed8b17c8c1a9
 +
 +print(failures == 0 ? "PASS" : "FAIL")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_drag_session_live.sh b/overlays/tests/swiftui_drag_session_live.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..edad7589633f65f27e4413171109b0b93a517804
+--- /dev/null
++++ b/overlays/tests/swiftui_drag_session_live.sh
+@@ -0,0 +1,31 @@
++#!/bin/bash
++# Copyright (C) 2026 Lubos Dolezel
++#
++# Drags from the left half of the window of swiftui_drag_session_live.swift to the right half with XTest (xdotool) on $DISPLAY
++# and checks what the source and the target were told.
++# Usage: swiftui_drag_session_live.sh <command that runs the program>. Needs xdotool.
++set -u
++out=$(mktemp)
++"$@" > "$out" 2>&1 < /dev/null &
++pid=$!
++trap 'kill $pid 2>/dev/null; rm -f "$out"' EXIT
++for _ in $(seq 600); do grep -q '^READY' "$out" && break; sleep 0.1; done
++grep -q '^READY' "$out" || { echo "FAIL: the program never became ready"; cat "$out"; exit 1; }
++sleep 1
++eval "$(xdotool getwindowgeometry --shell "$(xdotool search --name '^swiftui-drag$' | head -1)")"
++y=$((Y + HEIGHT / 2))
++xdotool mousemove $((X + WIDTH / 4)) $y; sleep 0.3; xdotool mousedown 1; sleep 0.3
++for i in $(seq 1 20); do xdotool mousemove $((X + WIDTH / 4 + i * WIDTH / 40)) $y; sleep 0.08; done
++sleep 0.3; xdotool mouseup 1; sleep 2
++
++status=0
++check() { # <what> <expected> <found>
++    if [ "$3" = "$2" ]; then echo "PASS: $1: $3"; else echo "FAIL: $1: '$3', expected '$2'"; status=1; fi
++}
++check "the source's phases" "initial active ended(SwiftUI.DropOperation.move) dataTransferCompleted " "$(sed -n 's/^SOURCE \([^ ]*\).*/\1/p' "$out" | uniq | tr '\n' ' ')"
++check "the target's phases" "entering active ended(SwiftUI.DropOperation.move) dataTransferCompleted " "$(sed -n 's/^TARGET //p' "$out" | uniq | tr '\n' ' ')"
++check "what the source offers" "OFFERS copy=false move=true" "$(grep '^OFFERS' "$out" | sort -u)"
++check "the items" 'ITEMS ["the text"] local=true' "$(grep '^ITEMS' "$out")"
++check "the location while it moves" "inside=true index=0" "$(sed -n 's/^SOURCE active //p' "$out" | sort -u)"
++[ $status = 0 ] || cat "$out"
++exit $status
+diff --git a/overlays/tests/swiftui_drag_session_live.swift b/overlays/tests/swiftui_drag_session_live.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ae8f9d9e3f742e43118875253fd2e71969d7186
+--- /dev/null
++++ b/overlays/tests/swiftui_drag_session_live.swift
+@@ -0,0 +1,44 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// A view that is dragged onto another with the mouse: the phases of the drag session, the operations that its configuration offers, and
++// draggable(_:) without a preview. swiftui_drag_session_live.sh moves the mouse.
++import AppKit
++import CoreTransferable
++import SwiftUI
++
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++
++// The whole screen: a hidden gamescope display enlarges smaller windows, and the pointer is somewhere else then.
++let size = NSScreen.main!.frame.size
++
++struct Content: View {
++    var body: some View {
++        HStack(spacing: 0) {
++            Color.blue
++                .draggable("the text")
++                .dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowCopy: false, allowMove: true)))
++                .onDragSessionUpdated { session in
++                    let inside = session.location.x > 0 && session.location.y > 0 && session.location.y < size.height
++                    print("SOURCE \(session.phase) inside=\(inside) index=\(session.draggedItemIndex)")
++                }
++            Color.green
++                .dropDestination(for: String.self) { items, session in print("ITEMS \(items) local=\(session.localSession != nil)") }
++                .dropConfiguration { session in
++                    print("OFFERS copy=\(session.suggestedOperations.contains(.copy)) move=\(session.suggestedOperations.contains(.move))")
++                    return DropConfiguration(operation: session.suggestedOperations.contains(.move) ? .move : .copy)
++                }
++                .onDropSessionUpdated { print("TARGET \($0.phase)") }
++        }
++        .frame(width: size.width, height: size.height)
++    }
++}
++
++let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
++window.title = "swiftui-drag"
++window.contentView = NSHostingView(rootView: Content())
++window.makeKeyAndOrderFront(nil)
++DispatchQueue.main.asyncAfter(deadline: .now() + 1) { print("READY") }
++DispatchQueue.main.asyncAfter(deadline: .now() + 25) { exit(0) }
++app.run()
 diff --git a/overlays/tests/swiftui_frozen_types.txt b/overlays/tests/swiftui_frozen_types.txt
 index 49dca7fe318ac978c139aa3b3683e8e6d4bb000d..12f88dd0b4ead783169692f19a2472efe041c520 100644
 --- a/overlays/tests/swiftui_frozen_types.txt
@@ -884,6 +971,172 @@ index 0000000000000000000000000000000000000000..77d54ee00eb6bd98f5a204e66cf5cb58
 +    exit(failures == 0 ? 0 : 1)
 +}
 +ScenesApp.main()
+diff --git a/overlays/tests/swiftui_gui_drop_destination.swift b/overlays/tests/swiftui_gui_drop_destination.swift
+index 28413ecc98d93aa3ad1a6d4c2e05a540f4eb6530..4572d894c1ab95252587db5c18e67631c8449857 100644
+--- a/overlays/tests/swiftui_gui_drop_destination.swift
++++ b/overlays/tests/swiftui_gui_drop_destination.swift
+@@ -129,5 +129,14 @@ drag = FakeDrag([(NSPasteboard.PasteboardType(name), Data([1]))], at: NSPoint(x:
+ check(undeclared.draggingEntered(drag) == .copy && undeclared.performDragOperation(drag), "an undeclared type matches by its name")
+ third.close()
+ 
++// AppKit only offers a drag to a view that registered for one of its types.
++let (fourth, several) = host(HStack {
++    Color.red.dropDestination(for: String.self) { _, _ in true }
++    VStack { Color.blue.onDrop(of: [.png], isTargeted: nil) { _ in true } }
++})
++let registered = Set(several.registeredDraggedTypes.compactMap { ($0 as? NSPasteboard.PasteboardType)?.rawValue ?? $0 as? String })
++check(registered.isSuperset(of: ["public.utf8-plain-text", "public.png"]), "the hosting view registers for the types of all destinations: \(registered.sorted())")
++fourth.close()
++
+ print(failures == 0 ? "PASS: swiftui_gui_drop_destination" : "FAIL: \(failures) check(s)")
+ exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_drop_session.swift b/overlays/tests/swiftui_gui_drop_session.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d8d6d3f0ea3043e4d71139471dc1773b0be6c96
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_drop_session.swift
+@@ -0,0 +1,141 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Drop sessions: the phases that onDropSessionUpdated gets, what dropConfiguration decides, dropDestination with a session and isEnabled, and
++// the values of DragConfiguration. Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++/// Runs the run loop until the condition holds, at most three seconds.
++func settle(_ condition: () -> Bool) {
++    let end = Date(timeIntervalSinceNow: 3)
++    repeat { spin(0.05) } while !condition() && Date() < end
++}
++func find<T>(_ type: T.Type, in view: NSView) -> T? {
++    (view as? T) ?? view.subviews.lazy.compactMap { find(type, in: $0) }.first
++}
++/// Hosts a view in a window of the given size.
++func host<Content: View>(_ content: Content, width: CGFloat = 200, height: CGFloat = 200) -> (NSWindow, NSHostingView<Content>) {
++    let frame = NSRect(x: 100, y: 100, width: width, height: height)
++    let hosting = NSHostingView(rootView: content)
++    let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
++    window.isReleasedWhenClosed = false
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    spin(0.3)
++    hosting.layoutSubtreeIfNeeded()
++    return (window, hosting)
++}
++
++import CoreTransferable
++import UniformTypeIdentifiers
++
++/// A drag over a window, with its own pasteboard. Darling's NSDraggingInfo declares methods where Apple's
++/// declares properties, so this program is written for Darling.
++final class FakeDrag: NSObject, NSDraggingInfo {
++    private let pasteboard = NSPasteboard.withUniqueName()
++    private let location: NSPoint
++
++    init(_ items: [(NSPasteboard.PasteboardType, Data)], at location: NSPoint) {
++        self.location = location
++        super.init()
++        pasteboard.clearContents()
++        pasteboard.writeObjects(items.map { type, data in
++            let item = NSPasteboardItem()
++            item.setData(data, forType: type)
++            return item
++        })
++    }
++
++    func draggingPasteboard() -> NSPasteboard? { pasteboard }
++    func draggingLocation() -> NSPoint { location }
++    func draggingDestinationWindow() -> NSWindow? { nil }
++    func draggingSourceOperationMask() -> NSDragOperation { [.copy, .move] }
++    func draggedImageLocation() -> NSPoint { location }
++    func draggedImage() -> NSImage? { nil }
++    func draggingSource() -> Any? { nil }
++    func draggingSequenceNumber() -> Int { 7 }
++    var draggingFormation: NSDraggingFormation = .default
++    var animatesToDestination = false
++    var numberOfValidItemsForDrop = 1
++    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
++    func slideDraggedImage(to screenPoint: NSPoint) {}
++    func resetSpringLoading() {}
++    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass]?,
++        searchOptions: [AnyHashable: Any]?, using block: ((NSDraggingItem?, Int, UnsafeMutablePointer<ObjCBool>?) -> Void)?) {}
++}
++
++let text = NSPasteboard.PasteboardType(UTType.utf8PlainText.identifier)
++
++var inner: [DropSession] = [], outer: [DropSession] = []
++var dropped: [([String], DropSession)] = []
++var asked = 0
++var (window, view) = host(
++    Color.red
++        .dropDestination(for: String.self) { items, session in dropped.append((items, session)) }
++        .dropConfiguration { session in
++            asked += 1
++            var configuration = DropConfiguration(operation: session.suggestedOperations.contains(.move) ? .move : .copy)
++            configuration.acceptedItemCount = 1
++            return configuration
++        }
++        .onDropSessionUpdated { inner.append($0) }
++        .frame(width: 100, height: 100)
++        .onDropSessionUpdated { outer.append($0) }
++)
++let drag = FakeDrag([(text, Data("one".utf8)), (text, Data("two".utf8))], at: NSPoint(x: 30, y: 80))
++check(view.draggingEntered(drag) == .move, "dropConfiguration chooses to move")
++check(drag.numberOfValidItemsForDrop == 1, "and takes one item")
++check(inner.map(\.phase) == [.entering], "the drag enters")
++check(view.draggingUpdated(drag) == .move && inner.last?.phase == .active, "and moves")
++view.draggingExited(drag)
++check(inner.last?.phase == .exiting, "and leaves")
++check(view.draggingEntered(drag) == .move && view.performDragOperation(drag), "it is dropped")
++settle { !dropped.isEmpty }
++check(inner.map(\.phase) == [.entering, .active, .exiting, .entering, .ended(.move), .dataTransferCompleted], "phases: \(inner.map(\.phase))")
++check(outer.map(\.phase) == inner.map(\.phase), "the outer modifier sees the same")
++check(dropped.map { $0.0 } == [["one", "two"]], "the action gets the items: \(dropped.map { $0.0 })")
++if let session = dropped.first?.1 {
++    check(session.location == CGPoint(x: 30, y: 20), "the location in the destination: \(session.location)")
++    check(session.size == CGSize(width: 100, height: 100), "its size: \(session.size)")
++    check(session.itemsCount == 2 && session.suggestedOperations == [.copy, .move], "what the source offers")
++    check(session.localSession == nil, "a drag from elsewhere is not local")
++    check(session.matches(drag) && session.id == inner.first?.id, "the session has an identity")
++}
++check(asked >= 3, "dropConfiguration is asked again as the drag moves")
++window.close()
++
++inner = []; dropped = []
++(window, _) = host(Color.red.dropDestination(for: String.self, isEnabled: false) { items, session in dropped.append((items, session)) }
++    .onDropSessionUpdated { inner.append($0) })
++let disabled = window.contentView!
++check(disabled.draggingEntered(drag) == [] && !disabled.performDragOperation(drag) && inner.isEmpty, "a destination that is not enabled takes nothing")
++window.close()
++
++inner = []
++struct Refuse: DropDelegate {
++    func performDrop(info: DropInfo) -> Bool { true }
++    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .delete) }
++}
++(window, _) = host(Color.red.onDrop(of: [.plainText], delegate: Refuse()).onDropSessionUpdated { inner.append($0) })
++let delegated = window.contentView!
++check(delegated.draggingEntered(drag) == .delete && delegated.performDragOperation(drag), "a delegate can propose to delete")
++check(inner.map(\.phase) == [.entering, .ended(.delete), .dataTransferCompleted], "and its sessions are followed: \(inner.map(\.phase))")
++window.close()
++
++var configuration = DragConfiguration(allowMove: true)
++configuration.operationsOutsideApp.allowAlias = true
++check(configuration.operationsOutsideApp.allowAlias && !configuration.operationsWithinApp.allowAlias, "DragConfiguration keeps both sides")
++_ = DragConfiguration(operationsWithinApp: .init(allowMove: true, allowDelete: true), operationsOutsideApp: .init(allowCopy: false))
++
++print(failures == 0 ? "PASS: swiftui_gui_drop_session" : "FAIL: \(failures) check(s)")
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_focused_value.swift b/overlays/tests/swiftui_gui_focused_value.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..3398ce34f23151faae46cd0aa455ba674d528c41

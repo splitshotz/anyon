@@ -2501,6 +2501,718 @@ index 0000000000000000000000000000000000000000..33b6d199cd993be26334c291037a049b
 +        return NSRange(range, in: text)
 +    }
 +}
+diff --git a/Sources/OpenSwiftUI/View/DragDrop/Drag.swift b/Sources/OpenSwiftUI/View/DragDrop/Drag.swift
+index a9c5d880ce4f9e44240cfc2900e72743f4188144..9d97e1d29c791201a33cda89d682afd352cad432 100644
+--- a/Sources/OpenSwiftUI/View/DragDrop/Drag.swift
++++ b/Sources/OpenSwiftUI/View/DragDrop/Drag.swift
+@@ -35,6 +35,8 @@ nonisolated private struct DragModifier<Preview: View>: ViewModifier {
+     var data: () -> NSItemProvider
+     var preview: Preview
+     @State private var source = DragSource()
++    @Environment(\.dragConfiguration) private var configuration
++    @Environment(\.dragSessionObserver) private var observer
+ 
+     init(data: @escaping () -> NSItemProvider, preview: Preview) {
+         self.data = data
+@@ -43,7 +45,9 @@ nonisolated private struct DragModifier<Preview: View>: ViewModifier {
+ 
+     @MainActor
+     func body(content: Content) -> some View {
+-        content
++        source.configuration = configuration
++        source.observer = observer
++        return content
+             .background(DragAnchor(source: source))
+             .simultaneousGesture(
+                 DragGesture(minimumDistance: 4)
+@@ -102,6 +106,8 @@ private final class DragAnchorView: NSView {
+ @preconcurrency @MainActor
+ final class DragSource: NSObject {
+     weak var view: NSView?
++    var configuration = DragConfiguration()
++    var observer: SessionObserver<DragSession>?
+ 
+     var isButtonDown: @MainActor () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+ 
+@@ -197,6 +203,17 @@ final class DragSource: NSObject {
+         return image
+     }
+ 
++    func send(_ session: NSDraggingSession, _ phase: DragSession.Phase, at screenPoint: NSPoint) {
++        guard let observer else { return }
++        var location = CGPoint.zero
++        if let view, let window = view.window {
++            location = view.convert(window.convertPoint(fromScreen: screenPoint), from: nil)
++            if !view.isFlipped { location.y = view.bounds.height - location.y }
++        }
++        observer.send(DragSession(id: .init(number: session.draggingSequenceNumber), phase: phase, location: location,
++                                  draggedItemIndex: session.draggingLeaderIndex))
++    }
++
+     func sessionEnded() {
+         // The drag took the release, so the gestures are still in the press. The press may be in a hosting view
+         // inside the dragged view (a scroll view's content), so the window is searched too.
+@@ -257,11 +274,24 @@ extension DragSource: @preconcurrency NSDraggingSource {
+         _ session: NSDraggingSession,
+         sourceOperationMaskFor context: NSDraggingContext
+     ) -> NSDragOperation {
+-        .copy
++        configuration.operations(for: context)
++    }
++
++    @objc(draggingSession:willBeginAtPoint:)
++    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
++        send(session, .initial, at: screenPoint)
++    }
++
++    @objc(draggingSession:movedToPoint:)
++    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
++        send(session, .active, at: screenPoint)
+     }
+ 
+     @objc(draggingSession:endedAtPoint:operation:)
+     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
++        send(session, .ended(DropOperation(operation)), at: screenPoint)
++        // The destination has read the items by then.
++        if operation != [] { send(session, .dataTransferCompleted, at: screenPoint) }
+         sessionEnded()
+     }
+ }
+diff --git a/Sources/OpenSwiftUI/View/DragDrop/DragSession.swift b/Sources/OpenSwiftUI/View/DragDrop/DragSession.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..348ea33112bf7d9b9b297f7040791b9c9694b75e
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/DragDrop/DragSession.swift
+@@ -0,0 +1,180 @@
++// What a drag source offers and how it follows its drag: View.dragConfiguration(_:), View.onDragSessionUpdated(_:).
++
++#if os(macOS)
++public import AppKit
++public import OpenSwiftUICore
++
++/// The operations that a drag source offers.
++@available(OpenSwiftUI_v7_0, *)
++public struct DragConfiguration {
++    /// The operations offered to destinations in the same application.
++    public struct OperationsWithinApp {
++        var allowCopy: Bool
++        var allowMove: Bool
++        var allowDelete: Bool
++        /// Whether a destination may make an alias of the items.
++        public var allowAlias: Bool = false
++
++        public init(allowCopy: Bool = true, allowMove: Bool = false, allowDelete: Bool = false) {
++            self.allowCopy = allowCopy
++            self.allowMove = allowMove
++            self.allowDelete = allowDelete
++        }
++    }
++
++    /// The operations offered to other applications.
++    public struct OperationsOutsideApp {
++        var allowCopy: Bool
++        var allowMove: Bool
++        var allowDelete: Bool
++        /// Whether a destination may make an alias of the items.
++        public var allowAlias: Bool = false
++
++        public init(allowCopy: Bool = true, allowMove: Bool = false, allowDelete: Bool = false) {
++            self.allowCopy = allowCopy
++            self.allowMove = allowMove
++            self.allowDelete = allowDelete
++        }
++    }
++
++    public var operationsWithinApp: OperationsWithinApp
++    public var operationsOutsideApp: OperationsOutsideApp
++
++    public init(operationsWithinApp: OperationsWithinApp = .init(), operationsOutsideApp: OperationsOutsideApp = .init()) {
++        self.operationsWithinApp = operationsWithinApp
++        self.operationsOutsideApp = operationsOutsideApp
++    }
++
++    /// Offers to copy, and to move if that is allowed.
++    public init(allowMove: Bool) {
++        self.init(allowMove: allowMove, allowDelete: false)
++    }
++
++    /// Offers to copy, and to move and to delete if that is allowed.
++    public init(allowMove: Bool, allowDelete: Bool) {
++        self.init(
++            operationsWithinApp: .init(allowMove: allowMove, allowDelete: allowDelete),
++            operationsOutsideApp: .init(allowMove: allowMove, allowDelete: allowDelete)
++        )
++    }
++
++    func operations(for context: NSDraggingContext) -> NSDragOperation {
++        let within = operationsWithinApp, outside = operationsOutsideApp
++        return context == .withinApplication
++            ? Self.mask(copy: within.allowCopy, move: within.allowMove, delete: within.allowDelete, alias: within.allowAlias)
++            : Self.mask(copy: outside.allowCopy, move: outside.allowMove, delete: outside.allowDelete, alias: outside.allowAlias)
++    }
++
++    private static func mask(copy: Bool, move: Bool, delete: Bool, alias: Bool) -> NSDragOperation {
++        var mask: NSDragOperation = []
++        if copy { mask.insert(.copy) }
++        if move { mask.insert(.move) }
++        if delete { mask.insert(.delete) }
++        if alias { mask.insert(.link) }
++        return mask
++    }
++}
++
++/// The state of a drag that one of the application's views started.
++@available(OpenSwiftUI_v7_0, *)
++public struct DragSession: Identifiable {
++    public struct ID: Hashable, Sendable {
++        let number: Int
++    }
++
++    public enum Phase: Equatable, Sendable {
++        /// The drag is about to begin.
++        case initial
++        /// The drag has moved.
++        case active
++        /// The items were dropped, or the drag was given up: then the operation is `.cancel`.
++        case ended(DropOperation)
++        /// The destination has the items.
++        case dataTransferCompleted
++    }
++
++    public let id: ID
++    public internal(set) var phase: Phase
++    /// The position of the drag in the coordinates of the dragged view.
++    public var location: CGPoint
++    /// The index of the dragged item under the pointer.
++    public let draggedItemIndex: Int
++
++    /// The identifiers of the dragged items. A drag here does not know those of its items, so there are none.
++    public func draggedItemIDs<ItemID>(for type: ItemID.Type) -> [ItemID] where ItemID: Hashable { [] }
++
++    public func matches(_ dragSession: NSDraggingSession) -> Bool {
++        id.number == dragSession.draggingSequenceNumber
++    }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++extension View {
++    /// Sets the operations that the drags of the views inside this one offer.
++    nonisolated public func dragConfiguration(_ configuration: DragConfiguration) -> some View {
++        environment(\.dragConfiguration, configuration)
++    }
++
++    /// Calls the closure each time a drag of a view inside this one begins, moves or ends.
++    nonisolated public func onDragSessionUpdated(_ onUpdate: @escaping (DragSession) -> Void) -> some View {
++        modifier(SessionObserverModifier(key: \.dragSessionObserver, update: onUpdate))
++    }
++}
++
++// MARK: - Observers
++
++/// Holds the closure of a modifier. The environment has the object and not the closure, so that a new closure does not
++/// update every view inside.
++final class SessionObserver<Session>: @unchecked Sendable {
++    var update: ((Session) -> Void)?
++    var parent: SessionObserver?
++
++    func send(_ session: Session) {
++        update?(session)
++        parent?.send(session)
++    }
++}
++
++nonisolated struct SessionObserverModifier<Session>: ViewModifier {
++    @State private var observer = SessionObserver<Session>()
++    @Environment private var parent: SessionObserver<Session>?
++    private let key: WritableKeyPath<EnvironmentValues, SessionObserver<Session>?>
++    private let update: (Session) -> Void
++
++    init(key: WritableKeyPath<EnvironmentValues, SessionObserver<Session>?>, update: @escaping (Session) -> Void) {
++        self.key = key
++        self.update = update
++        _parent = Environment(key)
++    }
++
++    @MainActor
++    func body(content: Content) -> some View {
++        observer.update = update
++        observer.parent = parent
++        return content.environment(key, observer)
++    }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++private struct DragConfigurationKey: EnvironmentKey {
++    static var defaultValue: DragConfiguration { DragConfiguration() }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++private struct DragSessionObserverKey: EnvironmentKey {
++    static var defaultValue: SessionObserver<DragSession>? { nil }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++extension EnvironmentValues {
++    var dragConfiguration: DragConfiguration {
++        get { self[DragConfigurationKey.self] }
++        set { self[DragConfigurationKey.self] = newValue }
++    }
++
++    var dragSessionObserver: SessionObserver<DragSession>? {
++        get { self[DragSessionObserverKey.self] }
++        set { self[DragSessionObserverKey.self] = newValue }
++    }
++}
++#endif
+diff --git a/Sources/OpenSwiftUI/View/DragDrop/Draggable.swift b/Sources/OpenSwiftUI/View/DragDrop/Draggable.swift
+index 4489d126723c7f682b4056e0b8169cfb94d14cb3..46c4f20be2944ea29e30220b7fc5426b55bce777 100644
+--- a/Sources/OpenSwiftUI/View/DragDrop/Draggable.swift
++++ b/Sources/OpenSwiftUI/View/DragDrop/Draggable.swift
+@@ -12,12 +12,18 @@ extension View {
+         _ payload: @autoclosure @escaping () -> T,
+         @ViewBuilder preview: () -> V
+     ) -> some View {
+-        onDrag({
+-            let item = payload()
+-            let provider = NSItemProvider()
+-            provider.register(item)
+-            return provider
+-        }, preview: preview)
++        onDrag({ itemProvider(for: payload()) }, preview: preview)
+     }
++
++    /// Makes the view the source of a drag of a transferable item, shown with a picture of the view itself.
++    nonisolated public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some View {
++        onDrag { itemProvider(for: payload()) }
++    }
++}
++
++private func itemProvider<T: Transferable>(for item: T) -> NSItemProvider {
++    let provider = NSItemProvider()
++    provider.register(item)
++    return provider
+ }
+ #endif
+diff --git a/Sources/OpenSwiftUI/View/DragDrop/Drop.swift b/Sources/OpenSwiftUI/View/DragDrop/Drop.swift
+index b2ac18e69450a5dda1f9dbff81de5c501441b78b..30c5f2791ba39f74b63951398c69b2a7eed3cac0 100644
+--- a/Sources/OpenSwiftUI/View/DragDrop/Drop.swift
++++ b/Sources/OpenSwiftUI/View/DragDrop/Drop.swift
+@@ -13,6 +13,28 @@ public enum DropOperation: Sendable {
+     case forbidden
+     case copy
+     case move
++    /// The items are deleted, for example because they were dropped on the Trash.
++    @available(OpenSwiftUI_v7_0, *)
++    case delete
++    @available(OpenSwiftUI_v7_0, *)
++    case alias
++
++    /// Several operations.
++    @available(OpenSwiftUI_v7_0, *)
++    public struct Set: OptionSet, Sendable {
++        public let rawValue: Int
++
++        public init(rawValue: Int) {
++            self.rawValue = rawValue
++        }
++
++        public static let cancel = Set(rawValue: 1 << 0)
++        public static let forbidden = Set(rawValue: 1 << 1)
++        public static let copy = Set(rawValue: 1 << 2)
++        public static let move = Set(rawValue: 1 << 3)
++        public static let delete = Set(rawValue: 1 << 4)
++        public static let alias = Set(rawValue: 1 << 5)
++    }
+ }
+ 
+ /// What a drop destination proposes to do with a drop.
+@@ -88,7 +110,9 @@ extension View {
+         isTargeted: Binding<Bool>?,
+         perform action: @escaping (_ providers: [NSItemProvider], _ location: CGPoint) -> Bool
+     ) -> some View {
+-        dropTarget(of: supportedContentTypes, isTargeted: { isTargeted?.wrappedValue = $0 }, perform: action)
++        dropTarget(of: supportedContentTypes, isTargeted: { isTargeted?.wrappedValue = $0 }) { providers, session in
++            action(providers, session.location)
++        }
+     }
+ 
+     /// Lets a delegate handle drags of the given types over this view.
+@@ -106,7 +130,7 @@ extension View {
+     nonisolated func dropTarget(
+         of contentTypes: [UTType],
+         isTargeted: @escaping (Bool) -> Void,
+-        perform action: @escaping ([NSItemProvider], CGPoint) -> Bool
++        perform action: @escaping ([NSItemProvider], DropSession) -> Bool
+     ) -> some View {
+         overlay {
+             DropHost(contentTypes: contentTypes, handler: .closure(isTargeted: isTargeted, perform: action))
+@@ -164,7 +188,7 @@ private func registrationTypes(for contentTypes: [UTType]) -> [String] {
+ // MARK: - Destination view
+ 
+ private enum DropHandler {
+-    case closure(isTargeted: (Bool) -> Void, perform: ([NSItemProvider], CGPoint) -> Bool)
++    case closure(isTargeted: (Bool) -> Void, perform: ([NSItemProvider], DropSession) -> Bool)
+     case delegate(any DropDelegate)
+ }
+ 
+@@ -178,6 +202,8 @@ private struct DropHost: NSViewRepresentable {
+ 
+     func updateNSView(_ view: DropTargetView, context: Context) {
+         view.handler = handler
++        view.observer = context.environment.dropSessionObserver
++        view.configuration = context.environment.dropConfiguration
+         // Finding the concrete types asks the type database, too slow for every update.
+         guard view.contentTypes != contentTypes else { return }
+         view.contentTypes = contentTypes
+@@ -190,6 +216,8 @@ private struct DropHost: NSViewRepresentable {
+ final class DropTargetView: NSView {
+     fileprivate var contentTypes: [UTType] = []
+     fileprivate var handler: DropHandler?
++    fileprivate var observer: SessionObserver<DropSession>?
++    fileprivate var configuration: ((DropSession) -> DropConfiguration)?
+     fileprivate var isCurrent = false
+     fileprivate var isValidated = false
+     fileprivate var operation: NSDragOperation = []
+@@ -209,21 +237,48 @@ final class DropTargetView: NSView {
+             view = candidate.superview
+         }
+         guard let view else { return }
+-        let types = dropTargets(in: view).flatMap { registrationTypes(for: $0.contentTypes) }
+-        view.registerForDraggedTypes(Array(Set(types)).map { NSPasteboard.PasteboardType($0) })
++        // Added to what the other destinations registered. They are not looked for: a view that is told of its window may not
++        // be among the subviews of its superview yet.
++        let known = (view.registeredDraggedTypes as [Any]).compactMap { ($0 as? NSPasteboard.PasteboardType)?.rawValue ?? $0 as? String }
++        let types = Set(known).union(registrationTypes(for: contentTypes))
++        view.registerForDraggedTypes(types.map { NSPasteboard.PasteboardType($0) })
+     }
+ 
+     private func info(for sender: any NSDraggingInfo) -> DropInfo {
+         DropInfo(location: convert(sender.location, from: nil), pasteboard: sender.pasteboard)
+     }
+ 
++    private func session(for sender: any NSDraggingInfo, phase: DropSession.Phase) -> DropSession {
++        DropSession(
++            id: .init(number: sender.sequenceNumber),
++            phase: phase,
++            suggestedOperations: .init(sender.sourceOperations),
++            itemsCount: sender.pasteboard.pasteboardItems?.count ?? 0,
++            location: convert(sender.location, from: nil),
++            size: bounds.size,
++            localSession: sender.isLocal ? .init() : nil
++        )
++    }
++
++    /// Lets the closure of dropConfiguration(_:) decide, if there is one.
++    private func configure(_ session: DropSession, _ sender: any NSDraggingInfo) {
++        guard let configuration = configuration?(session) else { return }
++        operation = configuration.operation.dragOperation
++        if let count = configuration.acceptedItemCount {
++            sender.numberOfValidItemsForDrop = count
++        }
++    }
++
+     @MainActor
+     fileprivate func enter(_ sender: any NSDraggingInfo) {
+         isCurrent = true
+         isValidated = false
++        let session = session(for: sender, phase: .entering)
++        defer { observer?.send(session) }
+         switch handler {
+         case let .closure(isTargeted, _):
+             operation = .copy
++            configure(session, sender)
+             isTargeted(true)
+         case let .delegate(delegate):
+             let info = info(for: sender)
+@@ -233,7 +288,7 @@ final class DropTargetView: NSView {
+             }
+             isValidated = true
+             delegate.dropEntered(info: info)
+-            update(sender)
++            propose(delegate, session, sender)
+         case nil:
+             operation = []
+         }
+@@ -241,17 +296,25 @@ final class DropTargetView: NSView {
+ 
+     @MainActor
+     fileprivate func update(_ sender: any NSDraggingInfo) {
+-        guard case let .delegate(delegate) = handler, isValidated else { return }
+-        switch delegate.dropUpdated(info: info(for: sender))?.operation {
+-        case .copy, nil: operation = .copy
+-        case .move: operation = .move
+-        case .cancel, .forbidden: operation = []
++        let session = session(for: sender, phase: .active)
++        defer { observer?.send(session) }
++        switch handler {
++        case let .delegate(delegate) where isValidated: propose(delegate, session, sender)
++        case .closure: configure(session, sender)
++        default: break
+         }
+     }
+ 
++    @MainActor
++    private func propose(_ delegate: any DropDelegate, _ session: DropSession, _ sender: any NSDraggingInfo) {
++        operation = (delegate.dropUpdated(info: info(for: sender))?.operation ?? .copy).dragOperation
++        configure(session, sender)
++    }
++
+     @MainActor
+     fileprivate func exit(_ sender: (any NSDraggingInfo)?) {
+         isCurrent = false
++        if let sender { observer?.send(session(for: sender, phase: .exiting)) }
+         switch handler {
+         case let .closure(isTargeted, _):
+             isTargeted(false)
+@@ -266,12 +329,20 @@ final class DropTargetView: NSView {
+ 
+     @MainActor
+     fileprivate func perform(_ sender: any NSDraggingInfo) -> Bool {
+-        defer { isCurrent = false }
++        var session = session(for: sender, phase: .ended(DropOperation(operation)))
++        // The items are read while the drop is performed, so afterwards the source is not needed any more.
++        defer {
++            isCurrent = false
++            if let observer {
++                observer.send(session)
++                session.phase = .dataTransferCompleted
++                observer.send(session)
++            }
++        }
+         switch handler {
+         case let .closure(isTargeted, action):
+             isTargeted(false)
+-            let info = info(for: sender)
+-            return action(info.itemProviders(for: contentTypes), info.location)
++            return action(info(for: sender).itemProviders(for: contentTypes), session)
+         case let .delegate(delegate):
+             return delegate.performDrop(info: info(for: sender))
+         case nil:
+@@ -280,17 +351,6 @@ final class DropTargetView: NSView {
+     }
+ }
+ 
+-// Darling declares both as methods, macOS as properties.
+-private extension NSDraggingInfo {
+-    #if OPENSWIFTUI_DARLING
+-    var location: NSPoint { draggingLocation() }
+-    var pasteboard: NSPasteboard { draggingPasteboard()! }
+-    #else
+-    var location: NSPoint { draggingLocation }
+-    var pasteboard: NSPasteboard { draggingPasteboard }
+-    #endif
+-}
+-
+ // MARK: - Container
+ 
+ /// The hosting view, seen without its generic parameter.
+diff --git a/Sources/OpenSwiftUI/View/DragDrop/DropDestination.swift b/Sources/OpenSwiftUI/View/DragDrop/DropDestination.swift
+index 3a0e3bcdc63e79251ea987989d3b8239d3fa3263..372ffd4e00534ec558aa2dc61bca2985f65b23c9 100644
+--- a/Sources/OpenSwiftUI/View/DragDrop/DropDestination.swift
++++ b/Sources/OpenSwiftUI/View/DragDrop/DropDestination.swift
+@@ -17,11 +17,29 @@ extension View {
+         action: @escaping (_ items: [T], _ location: CGPoint) -> Bool,
+         isTargeted: @escaping (Bool) -> Void = { _ in }
+     ) -> some View {
+-        let types = importedTypes(of: payloadType)
+-        return dropTarget(of: types, isTargeted: isTargeted) { providers, location in
++        transferTarget(for: payloadType, isTargeted: isTargeted) { items, session in _ = action(items, session.location) }
++    }
++
++    /// Accepts dropped items of a transferable type on this view, unless it is not enabled.
++    @available(OpenSwiftUI_v7_0, *)
++    nonisolated public func dropDestination<T: Transferable>(
++        for type: T.Type = T.self,
++        isEnabled: Bool = true,
++        action: @escaping (_ items: [T], _ session: DropSession) -> Void
++    ) -> some View {
++        transferTarget(for: type, isEnabled: isEnabled, isTargeted: { _ in }, action: action)
++    }
++
++    nonisolated private func transferTarget<T: Transferable>(
++        for payloadType: T.Type,
++        isEnabled: Bool = true,
++        isTargeted: @escaping (Bool) -> Void,
++        action: @escaping ([T], DropSession) -> Void
++    ) -> some View {
++        dropTarget(of: isEnabled ? importedTypes(of: payloadType) : [], isTargeted: isTargeted) { providers, session in
+             loadItems(of: payloadType, from: providers) { items in
+                 if !items.isEmpty {
+-                    _ = action(items, location)
++                    action(items, session)
+                 }
+             }
+             return !providers.isEmpty
+@@ -46,7 +64,9 @@ extension View {
+         isTargeted: Binding<Bool>?,
+         perform action: @escaping (_ providers: [NSItemProvider], _ location: CGPoint) -> Bool
+     ) -> some View {
+-        dropTarget(of: contentTypes(supportedTypes), isTargeted: { isTargeted?.wrappedValue = $0 }, perform: action)
++        dropTarget(of: contentTypes(supportedTypes), isTargeted: { isTargeted?.wrappedValue = $0 }) { providers, session in
++            action(providers, session.location)
++        }
+     }
+ 
+     /// Lets a delegate handle drags of the types with the given identifiers over this view.
+diff --git a/Sources/OpenSwiftUI/View/DragDrop/DropSession.swift b/Sources/OpenSwiftUI/View/DragDrop/DropSession.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b591b9021632cefd66260e1b6641a7d3e1a9a35
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/DragDrop/DropSession.swift
+@@ -0,0 +1,153 @@
++// How a drop destination follows and answers a drop: View.onDropSessionUpdated(_:), View.dropConfiguration(_:).
++
++#if os(macOS)
++public import AppKit
++public import OpenSwiftUICore
++
++/// The state of a drag over a drop destination.
++@available(OpenSwiftUI_v7_0, *)
++public struct DropSession: Identifiable {
++    public struct ID: Hashable, Sendable {
++        let number: Int
++    }
++
++    public enum Phase: Equatable, Sendable {
++        /// The drag comes over the destination.
++        case entering
++        /// The drag moves over the destination.
++        case active
++        /// The drag left the destination.
++        case exiting
++        /// The items were dropped.
++        case ended(DropOperation)
++        /// The destination has the items.
++        case dataTransferCompleted
++    }
++
++    /// What is known of a drag that began in this application.
++    public struct LocalSession {
++        /// The identifiers of the dragged items. A drag here does not know those of its items, so there are none.
++        public func draggedItemIDs<ItemID>(for type: ItemID.Type) -> [ItemID] where ItemID: Hashable { [] }
++    }
++
++    public let id: ID
++    public internal(set) var phase: Phase
++    /// The operations that the source offers.
++    public var suggestedOperations: DropOperation.Set
++    public var itemsCount: Int
++    /// The position of the drag in the destination's coordinates.
++    public var location: CGPoint
++    /// The size of the destination.
++    public var size: CGSize
++    /// Nil if the drag comes from another application.
++    public var localSession: LocalSession?
++
++    public func matches(_ dragInfo: any NSDraggingInfo) -> Bool {
++        id.number == dragInfo.sequenceNumber
++    }
++}
++
++/// What a destination does with a drop.
++@available(OpenSwiftUI_v7_0, *)
++public struct DropConfiguration {
++    public let operation: DropOperation
++    /// The number of items that the destination takes, or nil for all.
++    public var acceptedItemCount: Int?
++
++    public init(operation: DropOperation) {
++        self.operation = operation
++    }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++extension View {
++    /// Calls the closure each time a drag over a drop destination inside this view enters, moves, leaves or ends.
++    nonisolated public func onDropSessionUpdated(_ onUpdate: @escaping (DropSession) -> Void) -> some View {
++        modifier(SessionObserverModifier(key: \.dropSessionObserver, update: onUpdate))
++    }
++
++    /// Asks the closure what the drop destinations inside this view do with a drop.
++    nonisolated public func dropConfiguration(_ configuration: @escaping (DropSession) -> DropConfiguration) -> some View {
++        environment(\.dropConfiguration, configuration)
++    }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++private struct DropSessionObserverKey: EnvironmentKey {
++    static var defaultValue: SessionObserver<DropSession>? { nil }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++private struct DropConfigurationKey: EnvironmentKey {
++    static var defaultValue: ((DropSession) -> DropConfiguration)? { nil }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++extension EnvironmentValues {
++    var dropSessionObserver: SessionObserver<DropSession>? {
++        get { self[DropSessionObserverKey.self] }
++        set { self[DropSessionObserverKey.self] = newValue }
++    }
++
++    var dropConfiguration: ((DropSession) -> DropConfiguration)? {
++        get { self[DropConfigurationKey.self] }
++        set { self[DropConfigurationKey.self] = newValue }
++    }
++}
++
++// MARK: - AppKit
++
++extension DropOperation {
++    /// The operation that AppKit names in the end: one, or none.
++    init(_ operation: NSDragOperation) {
++        if operation.contains(.move) {
++            self = .move
++        } else if operation.contains(.delete) {
++            self = .delete
++        } else if operation.contains(.copy) || operation.contains(.generic) {
++            self = .copy
++        } else if operation.contains(.link) {
++            self = .alias
++        } else {
++            self = .cancel
++        }
++    }
++
++    var dragOperation: NSDragOperation {
++        switch self {
++        case .cancel, .forbidden: []
++        case .copy: .copy
++        case .move: .move
++        case .delete: .delete
++        case .alias: .link
++        }
++    }
++}
++
++extension DropOperation.Set {
++    init(_ mask: NSDragOperation) {
++        self = []
++        if mask.contains(.copy) { insert(.copy) }
++        if mask.contains(.move) { insert(.move) }
++        if mask.contains(.delete) { insert(.delete) }
++        if mask.contains(.link) { insert(.alias) }
++    }
++}
++
++// Darling declares these as methods, macOS as properties.
++extension NSDraggingInfo {
++    #if OPENSWIFTUI_DARLING
++    var location: NSPoint { draggingLocation() }
++    var pasteboard: NSPasteboard { draggingPasteboard()! }
++    var sequenceNumber: Int { draggingSequenceNumber() }
++    var sourceOperations: NSDragOperation { draggingSourceOperationMask() }
++    var isLocal: Bool { draggingSource() != nil }
++    #else
++    var location: NSPoint { draggingLocation }
++    var pasteboard: NSPasteboard { draggingPasteboard }
++    var sequenceNumber: Int { draggingSequenceNumber }
++    var sourceOperations: NSDragOperation { draggingSourceOperationMask }
++    var isLocal: Bool { draggingSource != nil }
++    #endif
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..7e0d0832c1a26ad0fc63909f6b997c6a26322b48
