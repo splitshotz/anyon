@@ -376,10 +376,10 @@ index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..0d8c493adb9a97d92213f4d9d4eec276
          host = [host substringToIndex: [host length] - 1];
      if ([host rangeOfString: @"\0"].location != NSNotFound ||
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e4336275494047 100644
+index 410811296e993458370f754f06424122bfde30d3..9900b139bb72599e955312a435fa8f13e54fb2c6 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
-@@ -212,6 +212,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
+@@ -213,6 +213,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
  - (void) _openURLs: (NSArray *) urls;
  - (BOOL) _openFileNames: (NSArray *) openFiles;
  - (void) _openUntitledFileIfNeeded;
@@ -387,7 +387,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  - (void) _checkForAppActivation;
  - (void) _finishLaunchingIsDefault: (BOOL) isDefault;
  - (void) _updateWindowsIfNeededInMode: (NSRunLoopMode) mode;
-@@ -691,11 +692,20 @@ static BOOL initialEventHandled = NO;
+@@ -692,11 +693,20 @@ static BOOL initialEventHandled = NO;
  static BOOL launchComplete = NO;
  static BOOL finishLaunchingDeferred = NO;
  static BOOL argumentDocumentsOpened = NO;
@@ -408,7 +408,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
      if (initialEventHandled || (initialEventKind != InitialEventNone && !waitingForInitialEvent)) {
          if (kind == InitialEventOpenDocuments && [paths count] > 0) {
              if (pendingOpenFiles == nil)
-@@ -1337,12 +1347,15 @@ static void invalidateSystemAppearance(void) {
+@@ -1336,12 +1346,15 @@ static void invalidateSystemAppearance(void) {
                  [window willChangeValueForKey: @"effectiveAppearance"];
                  [window didChangeValueForKey: @"effectiveAppearance"];
              }
@@ -428,7 +428,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
                  }
              }
          }
-@@ -1907,6 +1920,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1906,6 +1919,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  - (void) markAppLaunchComplete {
  }
  
@@ -516,7 +516,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  - (void) finishLaunching {
      // The launch notifications are delivered once. Applications may call
      // this themselves before -run, which calls it as well.
-@@ -1939,9 +2033,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1938,9 +2032,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  
      // Documents named on the command line are opened first; an initial open-application event then
      // creates no untitled document.
@@ -538,7 +538,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  
      if (!initialEventHandled) {
          if (initialEventKind != InitialEventNone) {
-@@ -1969,6 +2072,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1968,6 +2071,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
          finishLaunchingDeferred = NO;
          [self _finishLaunchingIsDefault: NO];
      }
@@ -547,7 +547,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  
      [pool release];
  }
-@@ -2052,6 +2157,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -2051,6 +2156,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
      NS_ENDHANDLER
  
      launchComplete = YES;
@@ -559,7 +559,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
      if ([pendingOpenFiles count] > 0) {
          NSArray *paths = [pendingOpenFiles autorelease];
  
-@@ -2116,6 +2226,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2115,6 +2225,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      return YES;
  }
  
@@ -574,7 +574,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  - (void) _scheduleTerminateCheck {
      // After the close or order-out has completed, on the next run-loop pass.
      [self performSelector: @selector(_checkForTerminate)
-@@ -2129,11 +2247,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2128,11 +2246,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      if (!windowCountsAsApplicationWindow(window))
          return;
      NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
@@ -587,7 +587,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
          NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
      [self _scheduleTerminateCheck];
  }
-@@ -2147,15 +2261,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2146,15 +2260,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
  // also for the last of several windows ordered out one by one.
  // Test: tests/appkit-terminate-after-last-window.sh, "delegate YES: quits when
  // the last window is ordered out". It only concerns the delegate; the
@@ -608,7 +608,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  // The application's own value wins; otherwise the user's org.darlinghq.AppKit
  // domain decides, so that it can be set for all applications.
  static BOOL terminateAfterLastWindowClosedSetting(void) {
-@@ -2167,7 +2284,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2166,7 +2283,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (!valid)
          flag = CFPreferencesGetAppBooleanValue(
                  key, CFSTR("org.darlinghq.AppKit"), &valid);
@@ -624,7 +624,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  }
  
  // Terminates the application once its last window has been closed, if the
-@@ -2180,10 +2304,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2179,10 +2303,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
  // deactivation and ordinary windows of any style still count as open.
  //
  // Darling has no Dock, so an application that stays running without a window
@@ -641,7 +641,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
  - (void) _checkForTerminate {
      BOOL closed = NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck;
      BOOL closedByUser = NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck;
-@@ -2196,22 +2322,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2195,22 +2321,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (NS_EXTRA(NSApplication, self)->_terminateInProgress)
          return;
  
@@ -669,7 +669,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
      }
  
      // (A program outside an application bundle is prohibited until it sets a policy, but has always
-@@ -2221,6 +2340,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2220,6 +2339,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
           (!NS_EXTRA(NSApplication, self)->_activationPolicySet &&
            [[NSRunningApplication currentApplication] _isOutsideApplicationBundle])) &&
          ![NSStatusBar _hasStatusItems])
@@ -682,7 +682,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
          [self terminate: self];
  }
  
-@@ -2654,6 +2779,9 @@ static BOOL responderChainContains(id start, id obj) {
+@@ -2653,6 +2778,9 @@ static BOOL responderChainContains(id start, id obj) {
  
      target = [self targetForAction: action to: target from: sender];
      if (target != nil) {
@@ -692,7 +692,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
          [target performSelector: action withObject: sender];
          return YES;
      }
-@@ -3284,6 +3412,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -3283,6 +3411,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -703,7 +703,7 @@ index bfd20fc244fccf82541478520e54531e8cbe1892..26953cabd253b96d2905435d17e43362
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
-@@ -3732,7 +3864,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3731,7 +3863,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
      Class class = [bundle principalClass];
      NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
  
@@ -739,7 +739,7 @@ index 5c00083d4631d91488c8b9b34e0bed78c60dae77..8c6b21a6c812a87323ea2f851eaf64b5
  
  - (BOOL) hasDestructiveAction {
 diff --git a/AppKit/NSColor.subproj/NSColor.m b/AppKit/NSColor.subproj/NSColor.m
-index 2b577bb512cd55cbff265121aae64b4f4c165450..8aefde0c92c6716ae9f45ef0e3046c06adf09c26 100644
+index 83c5e5be00a377b02c959c054bca5b330973bba5..7bf31964d48944bfec7062b92ed3b602da992e3e 100644
 --- a/AppKit/NSColor.subproj/NSColor.m
 +++ b/AppKit/NSColor.subproj/NSColor.m
 @@ -140,6 +140,19 @@ void NSColorInitializeDynamicSystemColors(void);
@@ -762,7 +762,7 @@ index 2b577bb512cd55cbff265121aae64b4f4c165450..8aefde0c92c6716ae9f45ef0e3046c06
  + (NSColor *) colorWithCGColor: (CGColorRef) color {
      if (color == NULL)
          return nil;
-@@ -1654,6 +1667,12 @@ static void releasePatternInfo(void *info) {
+@@ -1668,6 +1681,12 @@ static void releasePatternInfo(void *info) {
          return [self colorUsingColorSpaceName: NSDeviceWhiteColorSpace];
      case kCGColorSpaceModelCMYK:
          return [self colorUsingColorSpaceName: NSDeviceCMYKColorSpace];
@@ -2208,7 +2208,7 @@ index d6a6de7e41cf14e4a9ac214980ee207dfbbf1136..2e99eaf6074b4ef3d6e48080d1bce51d
  
  @end
 diff --git a/AppKit/NSImageSymbolGlyphs.m b/AppKit/NSImageSymbolGlyphs.m
-index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6ec77720a 100644
+index c3ce02dd736090b3974b63b394e5e2b8b06fd572..d8d03de9788f5123b2be87f3e7de2abeb1724051 100644
 --- a/AppKit/NSImageSymbolGlyphs.m
 +++ b/AppKit/NSImageSymbolGlyphs.m
 @@ -4,17 +4,21 @@
@@ -2235,7 +2235,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
  #import <Foundation/NSString.h>
  #include <math.h>
  #include <string.h>
-@@ -899,6 +903,122 @@ static void drawTextSquareFilled(NSRect box, CGFloat line) {
+@@ -921,6 +925,122 @@ static void drawTextSquareFilled(NSRect box, CGFloat line) {
      [path fill];
  }
  
@@ -2358,7 +2358,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
  static const struct {
      const char *name;
      GlyphDrawer draw;
-@@ -907,35 +1027,66 @@ static const struct {
+@@ -929,35 +1049,66 @@ static const struct {
      { "appearance", drawAppearance },
      { "applewatch", drawWatch },
      { "archivebox", drawArchiveBox },
@@ -2425,7 +2425,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "document.viewfinder.fill", drawDocViewfinderFill },
      { "eject.fill", drawEjectFill },
      { "escape", drawEscape },
-@@ -943,43 +1094,62 @@ static const struct {
+@@ -965,12 +1116,17 @@ static const struct {
      { "folder", drawFolder },
      { "folder.fill", drawFolderFill },
      { "globe", drawNetwork },
@@ -2442,7 +2442,8 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
 +    { "inset.filled.topthird.middlethird.bottomthird.rectangle", drawRectangleRows },
      { "ipad.landscape.and.iphone", drawIpadAndIphone },
      { "laptopcomputer", drawLaptop },
-     { "location", drawLocation },
+     { "list.triangle", drawListTriangle },
+@@ -978,6 +1134,7 @@ static const struct {
      { "macbook.and.vision.pro", drawLaptopHeadset },
      { "macwindow", drawMacWindow },
      { "memorychip", drawChip },
@@ -2450,9 +2451,10 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "metal", drawHexagonM },
      { "minus.forwardslash.plus", drawMinusSlashPlus },
      { "network", drawNetwork },
-     { "number", drawNumber },
+@@ -985,25 +1142,38 @@ static const struct {
      { "paintbrush", drawBrush },
      { "paintbrush.pointed", drawBrush },
+     { "person.crop.circle", drawPersonCircle },
 +    { "pip", drawPictureInPicture },
 +    { "pip.enter", drawPictureInPictureEnter },
 +    { "pip.exit", drawPictureInPictureExit },
@@ -2488,7 +2490,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "square.resize", drawSquareResize },
      { "square.stack.3d.down.right", drawOverlapPlain },
      { "square.stack.fill", drawSquareStackFill },
-@@ -1015,6 +1185,8 @@ static const struct {
+@@ -1039,6 +1209,8 @@ static const struct {
      const char *symbol;
      const char *svg;
  } adwaitaSymbols[] = {
@@ -2497,7 +2499,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "antenna.radiowaves.left.and.right", "network-wireless-signal-excellent-symbolic" },
      { "apple.intelligence", "star-new-symbolic" },
      { "apple.terminal", "utilities-terminal-symbolic" },
-@@ -1022,18 +1194,32 @@ static const struct {
+@@ -1046,18 +1218,32 @@ static const struct {
      { "appstore.app.fill", "system-software-install-symbolic" },
      { "arrow.clockwise", "view-refresh-symbolic" },
      { "arrow.counterclockwise", "edit-undo-symbolic" },
@@ -2530,7 +2532,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "bold", "format-text-bold-symbolic" },
      { "bold.italic.underline", "format-text-bold-symbolic" },
      { "book", "user-bookmarks-symbolic" },
-@@ -1041,10 +1227,12 @@ static const struct {
+@@ -1065,10 +1251,12 @@ static const struct {
      { "book.closed.fill", "user-bookmarks-symbolic" },
      { "bookmark", "user-bookmarks-symbolic" },
      { "bookmark.fill", "user-bookmarks-symbolic" },
@@ -2543,7 +2545,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "checkmark", "checkbox-checked-symbolic" },
      { "checkmark.circle", "checkbox-checked-symbolic" },
      { "checkmark.square", "checkbox-checked-symbolic" },
-@@ -1052,13 +1240,18 @@ static const struct {
+@@ -1076,13 +1264,18 @@ static const struct {
      { "chevron.compact.right", "go-next-symbolic" },
      { "chevron.down", "go-down-symbolic" },
      { "chevron.forward", "go-next-symbolic" },
@@ -2562,7 +2564,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "doc", "text-x-generic-symbolic" },
      { "doc.badge.gearshape", "preferences-system-symbolic" },
      { "doc.badge.gearshape.fill", "preferences-system-symbolic" },
-@@ -1068,58 +1261,95 @@ static const struct {
+@@ -1092,58 +1285,95 @@ static const struct {
      { "document.on.clipboard", "edit-paste-symbolic" },
      { "document.on.document", "edit-copy-symbolic" },
      { "ellipsis", "view-more-horizontal-symbolic" },
@@ -2658,7 +2660,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "pin", "view-pin-symbolic" },
      { "play", "media-playback-start-symbolic" },
      { "play.fill", "media-playback-start-symbolic" },
-@@ -1130,53 +1360,96 @@ static const struct {
+@@ -1154,53 +1384,96 @@ static const struct {
      { "plus.rectangle", "list-add-symbolic" },
      { "plus.square.dashed", "list-add-symbolic" },
      { "point.3.connected.trianglepath.dotted", "network-workgroup-symbolic" },
@@ -2755,7 +2757,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "wrench.and.screwdriver", "preferences-other-symbolic" },
      { "xmark", "window-close-symbolic" },
      { "xmark.circle", "window-close-symbolic" },
-@@ -1192,6 +1465,9 @@ static const struct {
+@@ -1216,6 +1489,9 @@ static const struct {
      // The enclosure is not drawn, as for the other circle names.
      { "line.3.horizontal.decrease.circle", "tabler-filter" },
      { "ruler", "tabler-ruler-2" },
@@ -2765,7 +2767,7 @@ index 35583717294bd01baab747fc1a03ff90f5c72b29..064bf9b6b57509d8035a72f3197479b6
      { "square.stack.3d.up", "tabler-stack-2" },
      { "text.viewfinder", "tabler-text-scan-2" },
  };
-@@ -1242,13 +1518,78 @@ static NSBitmapImageRep *renderedRepForSymbol(const char *svgName, NSSize size)
+@@ -1266,13 +1542,78 @@ static NSBitmapImageRep *renderedRepForSymbol(const char *svgName, NSSize size)
      }
  }
  
@@ -4732,7 +4734,7 @@ index c88db47de3b967fa1d192923c6cec062b86ee507..3000c853f79a231fe725a6f93bebeb48
  - (void) _closeOnBehalfOfUser;
  - (void) _setVisible: (BOOL) visible;
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 3632df8a2d720f562320ae4329ecdbf7412289f9..b903c88c457ab0dadc8c2ceac7bb724052484dfd 100644
+index 78127aae662080e28c84ee1eb8d7454af0a106ac..3384287a846b3ec6327afcd1d8ea653d5687ec9d 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -15098,7 +15100,7 @@ index e264b3b827800f74e5df25fb8a7510919abfa5b4..7ec47e061e22eb42114cf910a56f8611
                                                     height: size.height];
          O2BitmapContext *context =
 diff --git a/Onyx2D/O2Font_freetype.m b/Onyx2D/O2Font_freetype.m
-index 4de77a334bad900f079f9c0a53fcba69027f9149..6dcc4e28f553293f97d29e91e523581b64207318 100644
+index 984c21c3e83075569484bcf179c028a037e4230c..59de085cf7643508ae28e3407e5d9082e1db79c0 100644
 --- a/Onyx2D/O2Font_freetype.m
 +++ b/Onyx2D/O2Font_freetype.m
 @@ -1020,6 +1020,39 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
@@ -15840,7 +15842,7 @@ index 8240b6fc1075bbebeea7308ca63888a085a51242..2e93f43c97f4fee3fd92d30ec5399f19
  @implementation CAMediaTimingFunction
  
 diff --git a/QuartzCore/CAMetalDrawable.mm b/QuartzCore/CAMetalDrawable.mm
-index 88aa0c74c81e5d50e7e74e3501a7702e41707632..737dfc44e95b6fddf43334c5cc7276c07e019751 100644
+index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371e304d16e 100644
 --- a/QuartzCore/CAMetalDrawable.mm
 +++ b/QuartzCore/CAMetalDrawable.mm
 @@ -31,6 +31,7 @@
@@ -16023,7 +16025,7 @@ index 88aa0c74c81e5d50e7e74e3501a7702e41707632..737dfc44e95b6fddf43334c5cc7276c0
  };
  
 diff --git a/QuartzCore/CAMetalDrawableInternal.h b/QuartzCore/CAMetalDrawableInternal.h
-index da13421cd7917cd77ddfd18256edcfdbe518d0be..38223e928a6ae273bf1cb8f7a4996abd8b45066b 100644
+index 15341990225cc36c83c45c4427368944494a380c..bf168d936e455e4ddff2ad15d5964865e2d26bf1 100644
 --- a/QuartzCore/CAMetalDrawableInternal.h
 +++ b/QuartzCore/CAMetalDrawableInternal.h
 @@ -79,6 +79,7 @@ class CAMetalDrawableTexture: public Indium::PrivateTexture {
@@ -16035,7 +16037,7 @@ index da13421cd7917cd77ddfd18256edcfdbe518d0be..38223e928a6ae273bf1cb8f7a4996abd
  public:
  	CAMetalDrawableTexture(CGSize size, Indium::PixelFormat pixelFormat, bool linearLight, bool framebufferOnly, bool exportsSemaphore, std::shared_ptr<Indium::PrivateDevice> privateDevice);
 diff --git a/QuartzCore/CAMetalLayer.mm b/QuartzCore/CAMetalLayer.mm
-index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba089c704a7 100644
+index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac751163e6 100644
 --- a/QuartzCore/CAMetalLayer.mm
 +++ b/QuartzCore/CAMetalLayer.mm
 @@ -858,6 +858,16 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
@@ -16068,7 +16070,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  	_drawableSizeExplicitlySet = YES;
  	_drawableSize = drawableSize;
  	[self recreateDrawables];
-@@ -916,6 +932,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -928,6 +944,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  		return [self nextSwapchainDrawable];
  	}
  
@@ -16081,46 +16083,15 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  	std::shared_ptr<CAMetalDrawableActual> drawable = nullptr;
  
  	[_drawableCondition lock];
-@@ -977,17 +999,31 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
- 		// after the check above is rendered here too: the main thread cannot run the block that would do it.
- 		BOOL isMainThread = [NSThread isMainThread];
- 		BOOL timedOut = NO;
--		if (isMainThread) {
--			_mainThreadWaitingForDrawable = YES;
--		}
--		if (_allowsNextDrawableTimeout) {
-+		// On a Mac a queued frame is shown without the application's main thread. Here a render pass on that thread takes
-+		// it, and the thread may itself be waiting for this one: Qt Quick blocks its main thread until the render thread has
-+		// taken over a frame. So a queued present that is not taken for a few refreshes is superseded by the frame being
-+		// made now, and its drawable reused. Test: tests/quartzcore-metal-drawable-blocked-main-thread.m
-+		const BOOL maySupersede = !isMainThread && _queuedDrawableCount > 0;
-+		const NSUInteger takenBeforeWait = _takenPresentCount;
-+		if (maySupersede) {
-+			NSDate* patience = [NSDate dateWithTimeIntervalSinceNow: 0.05];
-+			const BOOL lastWait = _allowsNextDrawableTimeout && [endTime compare: patience] == NSOrderedAscending;
-+			const BOOL woken = [_drawableCondition waitUntilDate: lastWait ? endTime : patience];
-+			if (!woken && _usableDrawablesBitmap == 0 && _queuedDrawableCount > 0 && _takenPresentCount == takenBeforeWait) {
-+				std::shared_ptr<CAMetalDrawableActual> superseded = _drawables[_queuedDrawables[0]];
-+				--_queuedDrawableCount;
-+				std::copy(_queuedDrawables.begin() + 1, _queuedDrawables.end(), _queuedDrawables.begin());
+@@ -945,6 +967,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 			if ([dropTime timeIntervalSinceNow] > 0) {
+ 				[_drawableCondition waitUntilDate: dropTime];
+ 			} else if (_queuedDrawableCount > 0 && _drawables[_queuedDrawables[0]]->texture()->waitForRendering(0)) {
 +				_timerIsLate = YES;
-+				[_drawableCondition unlock];
-+				superseded->didDrop();
-+				[_drawableCondition lock];
-+			}
-+			timedOut = _allowsNextDrawableTimeout && [endTime timeIntervalSinceNow] <= 0;
-+		} else if (_allowsNextDrawableTimeout) {
- 			timedOut = ![_drawableCondition waitUntilDate: endTime];
- 		} else {
- 			[_drawableCondition wait];
- 		}
--		if (isMainThread) {
--			_mainThreadWaitingForDrawable = NO;
--		}
- 		if (timedOut) {
- 			break;
- 		}
-@@ -995,7 +1031,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 				[self dropOldestQueuedPresent];
+ 			} else if (_allowsNextDrawableTimeout && [endTime timeIntervalSinceNow] <= 0) {
+ 				break;
+@@ -1017,7 +1040,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	if (_usableDrawablesBitmap == 0) {
  		// timeout reached
@@ -16131,7 +16102,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  		return nil;
  	}
  
-@@ -1280,7 +1319,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1302,7 +1328,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	swapchain->setFramebufferSize(surface.pixelSize.width, surface.pixelSize.height);
  	swapchain->setImageCount(_maximumDrawableCount);
@@ -16140,7 +16111,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  	// Where an in-order present can block for ever (see metalSurfacePresentsCanStall) the swapchain replaces the
  	// queued frame instead, and -nextDrawable keeps to the display's rate.
  	const BOOL stalls = [subwindow respondsToSelector: @selector(metalSurfacePresentsCanStall)] &&
-@@ -1372,6 +1411,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1394,6 +1420,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	return [[[CAMetalDrawableInternal alloc] initWithLayer: self drawable: wrapped] autorelease];
  }
  
@@ -16237,7 +16208,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  - (void)releaseSwapchainDrawable
  {
  	[_drawableCondition lock];
-@@ -1382,6 +1511,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1404,6 +1520,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	[_drawableCondition unlock];
  }
  
@@ -16264,22 +16235,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  - (void)queuePresent: (NSUInteger)drawableID
  {
  	std::shared_ptr<CAMetalDrawableActual> overflowed;
-@@ -1395,10 +1544,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
- 	if (_queuedDrawableCount < _drawables.size()) {
- 		_queuedDrawables[_queuedDrawableCount] = drawableID;
- 		++_queuedDrawableCount;
--		if (_mainThreadWaitingForDrawable) {
--			// Broadcast, because other threads may wait on the same condition.
--			[_drawableCondition broadcast];
--		}
-+		// Every thread that waits for a drawable looks again: the main thread renders the present itself, another one
-+		// may supersede it when the main thread does not take it. One that began to wait while nothing was queued yet (a
-+		// frame is only queued when its commands are done) would otherwise wait for a main thread that waits for it.
-+		[_drawableCondition broadcast];
- 	} else {
- 		overflowed = _drawables[drawableID];
- 	}
-@@ -1413,7 +1562,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1435,7 +1571,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	// Get the presented drawable composited. Not through -display: presenting
  	// does not ask the delegate to display the layer again.
@@ -16295,7 +16251,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  }
  
  // Reports the drawable shown by the last composited present as presented, which
-@@ -1611,6 +1767,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1633,6 +1776,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  		drawable = _drawables[_queuedDrawables[0]];
  		--_queuedDrawableCount;
  		++_takenPresentCount;
@@ -16306,7 +16262,7 @@ index 04f846b44972432dd0fed302385feb10a5975bbd..e3bb4738cdee5f80957350ff35437ba0
  	}
  	[_drawableCondition unlock];
 diff --git a/QuartzCore/CAMetalLayerInternal.h b/QuartzCore/CAMetalLayerInternal.h
-index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..6950b307dc305ef71376be54d0c9de68934fb0f3 100644
+index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..64829648779568f3a9e18e3978ea4849a6e9b147 100644
 --- a/QuartzCore/CAMetalLayerInternal.h
 +++ b/QuartzCore/CAMetalLayerInternal.h
 @@ -33,7 +33,12 @@ namespace IndiumKit {
@@ -16323,7 +16279,7 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..6950b307dc305ef71376be54d0c9de68
  	id<MTLDevice> _device;
  	MTLPixelFormat _pixelFormat;
  	CGColorSpaceRef _colorspace;
-@@ -55,10 +60,12 @@ namespace IndiumKit {
+@@ -55,6 +60,10 @@ namespace IndiumKit {
  	NSUInteger _queuedDrawableCount;
  	// how many queued presents the render passes have taken, under _drawableCondition
  	NSUInteger _takenPresentCount;
@@ -16333,12 +16289,8 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..6950b307dc305ef71376be54d0c9de68
 +	BOOL _compositesInPlace;
  	uint8_t _usableDrawablesBitmap;
  	NSCondition* _drawableCondition;
--	// YES while the main thread waits for a drawable in -nextDrawable; guarded by _drawableCondition.
--	BOOL _mainThreadWaitingForDrawable;
- 	std::shared_ptr<CAMetalDrawableActual> _lastPresentedDrawable;
- 
- 	GLuint _tex;
-@@ -92,6 +99,9 @@ namespace IndiumKit {
+ 	// YES while the main thread waits for a drawable in -nextDrawable; guarded by _drawableCondition.
+@@ -92,6 +101,9 @@ namespace IndiumKit {
  	id<CAMetalLayerSurfaceProvider> _surfaceProvider;
  	CANativeSurface _nativeSurface;
  	CGRect _surfaceFrame;
@@ -16348,7 +16300,7 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..6950b307dc305ef71376be54d0c9de68
  	// Drawables handed out and not presented yet, and the next drawable ID; guarded by _drawableCondition.
  	NSUInteger _swapchainOutstanding;
  	NSUInteger _nextSwapchainDrawableID;
-@@ -113,6 +123,8 @@ namespace IndiumKit {
+@@ -113,6 +125,8 @@ namespace IndiumKit {
  - (void)releaseDisplayedDrawable;
  // A drawable from the swapchain is no longer in use.
  - (void)releaseSwapchainDrawable;

@@ -24,10 +24,10 @@ index f3a8de30104eb8cb86381efcdd4d6025ac9fbda1..21ccb6d796a7350f289963d358554c60
  {
  	if (!isInterface(interface)) {
 diff --git a/darling/src/SystemConfiguration.fproj/stubs.c b/darling/src/SystemConfiguration.fproj/stubs.c
-index 29ebae5fe68e63ca4c3c5f70e133c0dec27e0fd4..687fdd71ac4577fd1188ee537b495266d7a98ded 100644
+index e0fb9616e06378569a91c8565d6872e0f15e581e..483f89e1eb06421ab979ab25e9d7e3cf8dc4604c 100644
 --- a/darling/src/SystemConfiguration.fproj/stubs.c
 +++ b/darling/src/SystemConfiguration.fproj/stubs.c
-@@ -29,6 +29,12 @@ __attribute__((visibility("hidden"))) void setSCError(int status);
+@@ -31,6 +31,12 @@ __attribute__((visibility("hidden"))) void setSCError(int status);
  
  const CFStringRef kSCDynamicStoreUseSessionKeys = CFSTR("UseSessionKeys");
  
@@ -40,7 +40,7 @@ index 29ebae5fe68e63ca4c3c5f70e133c0dec27e0fd4..687fdd71ac4577fd1188ee537b495266
  const CFStringRef kSCNetworkInterfaceType6to4      = CFSTR("6to4");
  const CFStringRef kSCNetworkInterfaceTypeBluetooth  = CFSTR("Bluetooth");
  const CFStringRef kSCNetworkInterfaceTypeBond       = CFSTR("Bond");
-@@ -301,6 +307,71 @@ CFArrayRef SCNetworkSetCopyServices(SCNetworkSetRef set)
+@@ -384,6 +390,71 @@ CFArrayRef SCNetworkSetCopyServices(SCNetworkSetRef set)
  	return services;
  }
  
@@ -112,7 +112,7 @@ index 29ebae5fe68e63ca4c3c5f70e133c0dec27e0fd4..687fdd71ac4577fd1188ee537b495266
  CFDictionaryRef SCPreferencesPathGetValue(SCPreferencesRef prefs, CFStringRef path)
  {
      STUB();
-@@ -944,6 +1015,27 @@ CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef store, CFStringRef patter
+@@ -1336,6 +1407,27 @@ CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef store, CFStringRef patter
  	return keys;
  }
  

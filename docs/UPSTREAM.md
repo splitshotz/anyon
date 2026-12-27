@@ -33,11 +33,11 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | Layer-backed views are shown opaque on Wayland where the driver has `EGL_EXT_present_opaque` (since "CGL: show the window surfaces of an opaque context opaque") | cocotron | `appkit-empty-layer-above-layer.m`, `appkit-layer-backed-transparency.m` | candidate |
 | IOSurface: a lock waits for the GPU work of every process, and flushes the CPU's cache | darling, metal | `iosurface_gpu_write.m` | candidate |
-| CAMetalLayer: drawables for render threads while the main thread is blocked, every waiting thread is woken, locks around the queue | cocotron | `quartzcore-metal-drawable-blocked-main-thread.m`, `quartzcore-metal-present-busy-main-thread.m` | candidate |
+| CAMetalLayer: presents are composited in place while the main thread stays busy, locks around the queue | cocotron | `quartzcore-metal-drawable-blocked-main-thread.m`, `quartzcore-metal-present-busy-main-thread.m` | candidate |
 | OpenGL: 4.1 core contexts on NVIDIA; memory-object support is asked of the host's driver | darling, cocotron | **none yet** | candidate |
 | Argument buffers of tier 2 for shaders compiled from source, barycentric coordinates | metal, indium, mslc | `device_capability_queries.m`, `device_queries.m` and 11 more | candidate |
 | Stencil output on devices without stencil export, integer attachments, texture atomics, attachments of different sizes, packed vertex attributes | indium, metal | `stencil-export-unsupported.cpp`, `framebuffer_fetch.m` and 2 more | candidate |
-| Arrays of textures and samplers; resource indices from function constants | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
+| Resource indices from function constants; arrays of textures and samplers in shaders compiled from source | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
 | Pipelines are compiled when they are made | metal, indium | `render-pipeline-topology.cpp` | candidate |
 | Shader language: pointers to `array<T, N>`, conversion operators, member templates, pointer casts, `##` with numbers and more, one change for each | mslc | `array_pointers_expected_test.py`, `diffcheck_corpus_test.py` and 43 more | split |
 

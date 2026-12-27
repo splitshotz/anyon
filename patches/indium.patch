@@ -15,7 +15,7 @@ index 8cbfb3972d3e0f5da5f1759d26931b6221faa485..6f6f6fef9470aa02c35a2ff186606452
  	};
  };
 diff --git a/include/indium/device.hpp b/include/indium/device.hpp
-index b85dd523d11f689402affaf262fa1f1fe1cdcf59..3afb50afbe714e949cf8aebdde707a9b569dff5d 100644
+index 98a13b81f7b0a847e0442b4adf48e0965e3df433..ab0966923d105c0bdcbeb38f061f8247ff754981 100644
 --- a/include/indium/device.hpp
 +++ b/include/indium/device.hpp
 @@ -176,6 +176,20 @@ namespace Indium {
@@ -40,7 +40,7 @@ index b85dd523d11f689402affaf262fa1f1fe1cdcf59..3afb50afbe714e949cf8aebdde707a9b
  		 * Whether color and depth render targets with `sampleCount` samples per pixel can be created.
  		 */
 diff --git a/include/indium/library.hpp b/include/indium/library.hpp
-index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c13f1c59d 100644
+index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1f2966be9 100644
 --- a/include/indium/library.hpp
 +++ b/include/indium/library.hpp
 @@ -50,6 +50,8 @@ namespace Indium {
@@ -65,20 +65,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  		/**
  		 * Only meaningful for BindingType::Texture: the function declares a texture_buffer, which is bound as a
  		 * texel buffer (uniform for Sample and Read, storage for Write and ReadWrite) and has to be a
-@@ -131,6 +139,12 @@ namespace Indium {
- 		 */
- 		uint32_t arraySize = 1;
- 
-+		/**
-+		 * Only meaningful for BindingType::Texture and BindingType::Sampler: the N of an `array<texture2d<float>, N>`
-+		 * argument. The binding is an array of that many descriptors, and element i is what is set at index + i.
-+		 */
-+		uint32_t elementCount = 1;
-+
- 		/**
- 		 * Only meaningful for BindingType::Texture: the function samples the texture through a constant sampler that
- 		 * takes coordinates in texels, so it is bound through a view of its first level and layer.
-@@ -152,6 +166,8 @@ namespace Indium {
+@@ -159,6 +167,8 @@ namespace Indium {
  		Sampler = 1,
  		/** A `device T*` or `constant T*` member: the address of a buffer. */
  		Pointer = 2,
@@ -87,7 +74,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  	};
  
  	/**
-@@ -172,6 +188,18 @@ namespace Indium {
+@@ -179,6 +189,18 @@ namespace Indium {
  		 */
  		size_t internalIndex = 0;
  
@@ -106,7 +93,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  		/** Texture members only: how the function uses the texture (see BindingDescriptor). */
  		TextureAccessType textureAccessType = TextureAccessType::Sample;
  		/** Texture members only: a texture_buffer, bound as a texel buffer (see BindingDescriptor::texelBuffer). */
-@@ -183,6 +211,8 @@ namespace Indium {
+@@ -190,6 +212,8 @@ namespace Indium {
  		 * `offset + 8 * j`.
  		 */
  		size_t offset = 0;
@@ -115,7 +102,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  
  		/**
  		 * Pointer members only: the index of the member of the address block that holds the buffer's address. None
-@@ -202,6 +232,8 @@ namespace Indium {
+@@ -209,6 +233,8 @@ namespace Indium {
  	struct ArgumentBufferInfo {
  		/** The Metal buffer index the app binds the argument buffer at. */
  		size_t index = 0;
@@ -124,7 +111,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  		std::string name;
  		/** The bytes the argument buffer takes (MTLArgumentEncoder's encodedLength): every member lies inside it. */
  		size_t encodedLength = 0;
-@@ -333,6 +365,22 @@ namespace Indium {
+@@ -340,6 +366,22 @@ namespace Indium {
  		size_t componentCount() const { return 1 + componentSpecializationIDs.size(); }
  	};
  
@@ -147,7 +134,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  	/**
  	 * Values for the function constants of a function, by index or by name.
  	 */
-@@ -453,6 +501,9 @@ namespace Indium {
+@@ -460,6 +502,9 @@ namespace Indium {
  		 */
  		std::vector<FunctionConstantInfo> functionConstants;
  
@@ -157,7 +144,7 @@ index 87523feef6d1622bef89544a8220a32495af9df1..3b78c677e5dc7fb62994f5ae706ba23c
  		/**
  		 * For a kernel only: the specialization constants, one per dimension, that hold the grid size the kernel
  		 * keeps its threads inside. A kernel that has them skips every thread whose position in the grid is
-@@ -520,6 +571,13 @@ namespace Indium {
+@@ -527,6 +572,13 @@ namespace Indium {
  		 * distinct from those of the other bindings. A member has an arrayLength of at least 1.
  		 */
  		std::vector<ArgumentBufferInfo> argumentBuffers;
@@ -185,10 +172,10 @@ index a56fc91ddb3f867146db4d8bfa986b08d3125b28..f12519fbb06ed9665e0809e8fa86abc6
  	INDIUM_BITFLAG_ENUM_CLASS(TextureUsage);
  
 diff --git a/include/iridium/iridium.hpp b/include/iridium/iridium.hpp
-index dfd7fdfe35eb651faeae601679307e3537248a35..602f0bdb9568b2f00a93d75b2dcbaddafb6525b0 100644
+index 92ee1c8dfa1a061686c16bd87e9dff6fa87d50ad..02b5bc917601301e0c97e70ec44235dc0f000939 100644
 --- a/include/iridium/iridium.hpp
 +++ b/include/iridium/iridium.hpp
-@@ -235,6 +235,10 @@ namespace Iridium {
+@@ -254,6 +254,10 @@ namespace Iridium {
  		FetchImages = 3,
  		/** VK_DESCRIPTOR_TYPE_SAMPLER: the samplers with their compare function, for depth comparisons. */
  		ComparisonSamplers = 4,
@@ -221,41 +208,10 @@ index aa2e4136934297c2278afdf6c23f52d69b9fcfe6..17114ced87b08fd85a0a36dcd05da5cf
  	private:
  		// the member that owns `id`, which has to be of `kind`; throws std::invalid_argument
 diff --git a/private-include/indium/command-encoder.private.hpp b/private-include/indium/command-encoder.private.hpp
-index d81a945f794a1c1b34de15848608b2b17a2dfd8d..1b9f84b181f0f1fdce277fc545bc16fe17547766 100644
+index 74c9793b95eaebfae44d54609bae7e9d14ead12a..ea7e178bb6efba65893c83bf88c667687cb67cc0 100644
 --- a/private-include/indium/command-encoder.private.hpp
 +++ b/private-include/indium/command-encoder.private.hpp
-@@ -257,19 +257,18 @@ namespace Indium {
- 				}
- 				fn(buffer->hazardRange(resources.buffers[binding.index].second), VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
- 			} else if (binding.type == BindingType::Texture) {
--				if (binding.index >= resources.textures.size()) {
--					continue;
--				}
--				auto texture = std::dynamic_pointer_cast<PrivateTexture>(resources.textures[binding.index]);
--				if (!texture || !textureFitsBinding(info, binding, *texture)) {
--					continue;
--				}
--				if (texture->hazardTrackingMode() == HazardTrackingMode::HazardTrackingModeUntracked) {
--					untracked = true;
--					continue;
-+				for (size_t index = binding.index; index < resources.textures.size() && index - binding.index < binding.elementCount; ++index) {
-+					auto texture = std::dynamic_pointer_cast<PrivateTexture>(resources.textures[index]);
-+					if (!texture || !textureFitsBinding(info, binding, *texture)) {
-+						continue;
-+					}
-+					if (texture->hazardTrackingMode() == HazardTrackingMode::HazardTrackingModeUntracked) {
-+						untracked = true;
-+						continue;
-+					}
-+					VkAccessFlags2 access = textureAccessFlags(binding.textureAccessType);
-+					fn(texture->hazardRange(), access);
- 				}
--				VkAccessFlags2 access = textureAccessFlags(binding.textureAccessType);
--				fn(texture->hazardRange(), access);
- 			}
- 		}
- 
-@@ -280,7 +279,7 @@ namespace Indium {
+@@ -279,7 +279,7 @@ namespace Indium {
  				continue;
  			}
  			for (const auto& member: argumentBuffer.members) {
@@ -264,7 +220,7 @@ index d81a945f794a1c1b34de15848608b2b17a2dfd8d..1b9f84b181f0f1fdce277fc545bc16fe
  					continue;
  				}
  				for (size_t element = 0; element < member.arrayLength; ++element) {
-@@ -294,7 +293,8 @@ namespace Indium {
+@@ -293,7 +293,8 @@ namespace Indium {
  						access = member.writable ? access : VK_ACCESS_2_SHADER_READ_BIT;
  					} else {
  						resource = table->texture(member.id + element);
@@ -274,18 +230,7 @@ index d81a945f794a1c1b34de15848608b2b17a2dfd8d..1b9f84b181f0f1fdce277fc545bc16fe
  					}
  					if (!resource) {
  						continue;
-@@ -465,16 +465,16 @@ namespace Indium {
- 			}
- 			for (const auto& binding: info.bindings) {
- 				if (binding.type == BindingType::Texture) {
--					totals[textureDescriptorType(binding)] += 1;
-+					totals[textureDescriptorType(binding)] += binding.elementCount;
- 				} else if (binding.type == BindingType::Sampler) {
--					totals[VK_DESCRIPTOR_TYPE_SAMPLER] += 1;
-+					totals[VK_DESCRIPTOR_TYPE_SAMPLER] += binding.elementCount;
- 				} else if (binding.type == BindingType::InputAttachment) {
- 					totals[VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT] += 1;
- 				}
+@@ -473,7 +474,7 @@ namespace Indium {
  			}
  			for (const auto& argumentBuffer: info.argumentBuffers) {
  				for (const auto& member: argumentBuffer.members) {
@@ -294,80 +239,7 @@ index d81a945f794a1c1b34de15848608b2b17a2dfd8d..1b9f84b181f0f1fdce277fc545bc16fe
  						continue;
  					}
  					auto type = member.kind == ArgumentBufferMemberKind::Sampler ? VK_DESCRIPTOR_TYPE_SAMPLER : textureDescriptorType(bindingOfMember(member));
-@@ -505,18 +505,20 @@ namespace Indium {
- 		uint32_t* nullBits = block.data() + (flags.nullMaskOffset - flags.pushConstantOffset) / 4;
- 		uint32_t* srgbBits = block.data() + (flags.srgbWriteMaskOffset - flags.pushConstantOffset) / 4;
- 		for (const auto& binding: info.bindings) {
--			if (binding.type != BindingType::Texture || binding.index >= 128) {
-+			if (binding.type != BindingType::Texture) {
- 				continue;
- 			}
--			std::shared_ptr<PrivateTexture> texture;
--			if (binding.index < resources.textures.size()) {
--				texture = std::dynamic_pointer_cast<PrivateTexture>(resources.textures[binding.index]);
--			}
--			const uint32_t bit = 1u << (binding.index % 32);
--			if (!texture || !textureFitsBinding(info, binding, *texture)) {
--				nullBits[binding.index / 32] |= bit;
--			} else if ((binding.textureAccessType == TextureAccessType::Write || binding.textureAccessType == TextureAccessType::ReadWrite) && texture->storesSrgb()) {
--				srgbBits[binding.index / 32] |= bit;
-+			for (size_t index = binding.index; index < 128 && index - binding.index < binding.elementCount; ++index) {
-+				std::shared_ptr<PrivateTexture> texture;
-+				if (index < resources.textures.size()) {
-+					texture = std::dynamic_pointer_cast<PrivateTexture>(resources.textures[index]);
-+				}
-+				const uint32_t bit = 1u << (index % 32);
-+				if (!texture || !textureFitsBinding(info, binding, *texture)) {
-+					nullBits[index / 32] |= bit;
-+				} else if ((binding.textureAccessType == TextureAccessType::Write || binding.textureAccessType == TextureAccessType::ReadWrite) && texture->storesSrgb()) {
-+					srgbBits[index / 32] |= bit;
-+				}
- 			}
- 		}
- 		DynamicVK::vkCmdPushConstants(commandBuffer, layout, stage, flags.pushConstantOffset, flags.pushConstantSize, block.data());
-@@ -728,11 +730,13 @@ namespace Indium {
- 				auto& bindingInfo = funcInfo.bindings[j];
- 
- 				if (bindingInfo.type == BindingType::Texture) {
--					std::shared_ptr<PrivateTexture> privateTexture;
--					if (bindingInfo.index < functionResources.textures.size()) {
--						privateTexture = std::dynamic_pointer_cast<PrivateTexture>(functionResources.textures[bindingInfo.index]);
-+					for (uint32_t element = 0; element < bindingInfo.elementCount; ++element) {
-+						std::shared_ptr<PrivateTexture> privateTexture;
-+						if (bindingInfo.index + element < functionResources.textures.size()) {
-+							privateTexture = std::dynamic_pointer_cast<PrivateTexture>(functionResources.textures[bindingInfo.index + element]);
-+						}
-+						writeTexture(bindingInfo, std::move(privateTexture), element);
- 					}
--					writeTexture(bindingInfo, std::move(privateTexture), 0);
- 				} else if (bindingInfo.type == BindingType::InputAttachment) {
- 					// the texture is the render pass's color attachment, set up by the encoder
- 					std::shared_ptr<PrivateTexture> privateTexture;
-@@ -757,14 +761,16 @@ namespace Indium {
- 					descSet.descriptorCount = 1;
- 					descSet.pImageInfo = &info;
- 				} else if (bindingInfo.type == BindingType::Sampler) {
--					// an index of SIZE_MAX means this binding uses an embedded sampler
--					std::shared_ptr<SamplerState> sampler;
--					if (bindingInfo.index == SIZE_MAX) {
--						sampler = funcInfo.embeddedSamplerStates[bindingInfo.embeddedSamplerIndex];
--					} else if (bindingInfo.index < functionResources.samplers.size()) {
--						sampler = functionResources.samplers[bindingInfo.index];
-+					for (uint32_t element = 0; element < bindingInfo.elementCount; ++element) {
-+						// an index of SIZE_MAX means this binding uses an embedded sampler
-+						std::shared_ptr<SamplerState> sampler;
-+						if (bindingInfo.index == SIZE_MAX) {
-+							sampler = funcInfo.embeddedSamplerStates[bindingInfo.embeddedSamplerIndex];
-+						} else if (bindingInfo.index + element < functionResources.samplers.size()) {
-+							sampler = functionResources.samplers[bindingInfo.index + element];
-+						}
-+						writeSampler(bindingInfo.internalIndex, std::move(sampler), element);
- 					}
--					writeSampler(bindingInfo.internalIndex, std::move(sampler), 0);
- 				}
- 			}
- 
-@@ -777,7 +783,7 @@ namespace Indium {
+@@ -782,7 +783,7 @@ namespace Indium {
  				}
  
  				for (const auto& member: argumentBuffer.members) {
@@ -377,7 +249,7 @@ index d81a945f794a1c1b34de15848608b2b17a2dfd8d..1b9f84b181f0f1fdce277fc545bc16fe
  					}
  					const auto binding = bindingOfMember(member);
 diff --git a/private-include/indium/device.private.hpp b/private-include/indium/device.private.hpp
-index bbc72d89504ffae2f6f1c84609598d1254c53569..b740158e830bae205ecb516364606204487677bf 100644
+index 74f7e58b377b947973c31c8629f6deada88cf415..09871bbcb410bdcec2bb58dbe0de6b5ad0800587 100644
 --- a/private-include/indium/device.private.hpp
 +++ b/private-include/indium/device.private.hpp
 @@ -176,6 +176,7 @@ namespace Indium {
@@ -412,7 +284,7 @@ index bbc72d89504ffae2f6f1c84609598d1254c53569..b740158e830bae205ecb516364606204
  		/**
  		 * Where buffers and textures get their device memory from.
 diff --git a/private-include/indium/library.private.hpp b/private-include/indium/library.private.hpp
-index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c47518590 100644
+index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c42390801448ae984f6 100644
 --- a/private-include/indium/library.private.hpp
 +++ b/private-include/indium/library.private.hpp
 @@ -84,6 +84,7 @@ namespace Indium {
@@ -439,13 +311,7 @@ index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c
  		bool usesResourceHeap = false;
  	};
  
-@@ -144,12 +147,12 @@ namespace Indium {
- 		};
- 		for (const auto& binding: info.bindings) {
- 			if (binding.type == BindingType::Texture || binding.type == BindingType::Sampler) {
--				add(binding, 1);
-+				add(binding, binding.elementCount);
- 			}
+@@ -149,7 +152,7 @@ namespace Indium {
  		}
  		for (const auto& argumentBuffer: info.argumentBuffers) {
  			for (const auto& member: argumentBuffer.members) {
@@ -454,8 +320,8 @@ index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c
  					add(bindingOfMember(member), member.arrayLength);
  				}
  			}
-@@ -161,7 +164,7 @@ namespace Indium {
- 	inline bool hasResourceArrays(const FunctionInfo& info) {
+@@ -166,7 +169,7 @@ namespace Indium {
+ 		}
  		for (const auto& argumentBuffer: info.argumentBuffers) {
  			for (const auto& member: argumentBuffer.members) {
 -				if (member.kind != ArgumentBufferMemberKind::Pointer && member.arrayLength > 1) {
@@ -463,7 +329,7 @@ index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c
  					return true;
  				}
  			}
-@@ -217,12 +220,19 @@ namespace Indium {
+@@ -222,12 +225,19 @@ namespace Indium {
  	 * which the functions that write them still may but which go nowhere. The names of the entry points that
  	 * use such a variable are added to `writers`, as they cannot be what they are on this device.
  	 *
@@ -484,7 +350,7 @@ index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c
  
  	/**
  	 * The floating-point widths for which a module's entry points carry the SignedZeroInfNanPreserve execution mode
-@@ -289,6 +299,9 @@ namespace Indium {
+@@ -294,6 +304,9 @@ namespace Indium {
  		 */
  		bool specialize(const FunctionConstantValues& values, std::string& errorMessage);
  
@@ -494,7 +360,7 @@ index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c
  		/** Gives the function the specialization constants of `other`, a translation of the same function. */
  		void copySpecialization(const PrivateFunction& other);
  
-@@ -301,10 +314,15 @@ namespace Indium {
+@@ -306,10 +319,15 @@ namespace Indium {
  		INDIUM_PROPERTY_READONLY_OBJECT(PrivateDevice, p, P,rivateDevice);
  
  		INDIUM_PROPERTY_OBJECT(PrivateLibrary, l, L,ibrary);
@@ -512,32 +378,10 @@ index 520abc3c845a383c6e8a183824cd781b3418cd7a..5f41b4412dd66b233038bb3add99ae0c
  		std::vector<VkSpecializationMapEntry> _specializationEntries;
  		std::vector<uint32_t> _specializationData;
 diff --git a/private-include/indium/pipeline.private.hpp b/private-include/indium/pipeline.private.hpp
-index 40e1fccde7b58c5bd046cd237471087104fd95ca..21b85b59a3b5f76593c0af2eaec418f60e36ae20 100644
+index 218f03cb85c74e7ebd2295d9c666c324d84c2e7a..06ab7661d8d9a1aaea40c43230bf3728ee675407 100644
 --- a/private-include/indium/pipeline.private.hpp
 +++ b/private-include/indium/pipeline.private.hpp
-@@ -75,8 +75,11 @@ namespace Indium {
- 						auto& binding = bindings.emplace_back();
- 						binding.binding = bindingInfo.internalIndex;
- 						binding.descriptorType = textureDescriptorType(bindingInfo);
--						binding.descriptorCount = bindingInfo.arraySize;
-+						binding.descriptorCount = bindingInfo.elementCount > 1 ? bindingInfo.elementCount : bindingInfo.arraySize;
- 						binding.stageFlags = functionTypeToVkShaderStageFlags(function->functionInfo().functionType);
-+						if (bindingInfo.elementCount > 1) {
-+							partiallyBound.insert(binding.binding);
-+						}
- 					} else if (bindingInfo.type == BindingType::InputAttachment) {
- 						auto& binding = bindings.emplace_back();
- 						binding.binding = bindingInfo.internalIndex;
-@@ -87,7 +90,7 @@ namespace Indium {
- 						auto& binding = bindings.emplace_back();
- 						binding.binding = bindingInfo.internalIndex;
- 						binding.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
--						binding.descriptorCount = 1;
-+						binding.descriptorCount = bindingInfo.elementCount;
- 						binding.stageFlags = functionTypeToVkShaderStageFlags(function->functionInfo().functionType);
- 					}
- 				}
-@@ -98,6 +101,8 @@ namespace Indium {
+@@ -102,6 +102,8 @@ namespace Indium {
  					for (const auto& member: argumentBuffer.members) {
  						if (member.kind == ArgumentBufferMemberKind::Pointer) {
  							needUBO = true;
@@ -766,11 +610,11 @@ index 5cf28892877cb1cc7211f0cf4f728cf0ead32b4f..f843f482497a53b42e62da7e579c9ce6
  
  	if (_descriptor.stageInputDescriptor) {
 diff --git a/src/indium/device.cpp b/src/indium/device.cpp
-index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7854d886e 100644
+index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16c294d54f 100644
 --- a/src/indium/device.cpp
 +++ b/src/indium/device.cpp
-@@ -99,7 +99,7 @@ namespace {
- 		bool textureArrays = false;
+@@ -107,7 +107,7 @@ namespace {
+ 		}
  		for (const auto& argumentBuffer: function.argumentBuffers) {
  			for (const auto& member: argumentBuffer.members) {
 -				if (member.kind == Kind::Pointer || member.arrayLength == 1) {
@@ -778,7 +622,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  					continue;
  				}
  				textureArrays = textureArrays || member.kind == Kind::Texture;
-@@ -625,6 +625,21 @@ Indium::PrivateDevice::PrivateDevice(VkPhysicalDevice physicalDevice):
+@@ -637,6 +637,21 @@ Indium::PrivateDevice::PrivateDevice(VkPhysicalDevice physicalDevice):
  		}
  	}
  
@@ -800,7 +644,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  	// Lets the device's timestamps be correlated with the host clock (sampleTimestamps()).
  	if (std::any_of(extProps.begin(), extProps.end(), [](const VkExtensionProperties& prop) {
  		return strcmp(prop.extensionName, VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) == 0;
-@@ -754,6 +769,14 @@ void Indium::PrivateDevice::createLogicalDevice() {
+@@ -766,6 +781,14 @@ void Indium::PrivateDevice::createLogicalDevice() {
  		features13.pNext = &maintenance5;
  	}
  
@@ -815,7 +659,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  	// enable the float atomics the device has, and nothing else the extension offers
  	VkPhysicalDeviceShaderAtomicFloatFeaturesEXT atomicFloat {};
  	if (!!(_features & Feature::ShaderAtomicFloat)) {
-@@ -909,6 +932,15 @@ Indium::PrivateDevice::~PrivateDevice() {
+@@ -921,6 +944,15 @@ Indium::PrivateDevice::~PrivateDevice() {
  	DynamicVK::vkDestroyDevice(_device, nullptr);
  };
  
@@ -831,7 +675,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  Indium::ResourceHeap& Indium::PrivateDevice::resourceHeap() {
  	std::call_once(_resourceHeapOnce, [&]() {
  		_resourceHeap = std::make_unique<ResourceHeap>(*this);
-@@ -1339,7 +1371,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
+@@ -1351,7 +1383,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
  
  std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newRenderPipelineState(const RenderPipelineDescriptor& descriptor) {
  	ensureLogicalDevice();
@@ -843,7 +687,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  };
  
  std::shared_ptr<Indium::ComputePipelineState> Indium::PrivateDevice::newComputePipelineState(const ComputePipelineDescriptor& descriptor, PipelineOption options, std::shared_ptr<ComputePipelineReflection> reflection) {
-@@ -1499,7 +1534,67 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
+@@ -1511,7 +1546,67 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
  	return chooseMemoryType(memoryProperties(), memoryTypeBits, storageMode, cacheMode);
  };
  
@@ -912,7 +756,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  	auto key = renderPassKey(info);
  	std::unique_lock lock(_renderPassMutex, std::defer_lock);
  
-@@ -1643,6 +1738,10 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1655,6 +1750,10 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  	if (!spirvScan) {
  		return fail("SPIR-V module is malformed");
  	}
@@ -923,24 +767,28 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  
  	for (const auto& [name, functionReflection]: reflection.functions) {
  		if (name.empty()) {
-@@ -1701,6 +1800,16 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1713,12 +1812,14 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				return fail("function '" + name + "' has a binding with an unknown texture access type");
  			}
  
+-			if (binding.arrayLength == 0) {
+-				return fail("function '" + name + "' has a binding that is an array of no elements");
+-			}
+-			if (binding.arrayLength > 1 && ((binding.type != BindingType::Texture && binding.type != BindingType::Sampler)
+-				|| binding.index > std::numeric_limits<size_t>::max() - binding.arrayLength)) {
+-				return fail("function '" + name + "' has an array of " + std::to_string(binding.arrayLength) + " at index " + std::to_string(binding.index) + ", which is not one of textures or samplers");
 +			// an array of textures or samplers takes as many indices of its argument table, which has 128 or 16
-+			if (binding.elementCount != 1) {
++			if (binding.arrayLength != 1) {
 +				const size_t limit = binding.type == BindingType::Texture ? 128 : 16;
-+				if ((binding.type != BindingType::Texture && binding.type != BindingType::Sampler) || binding.arraySize != 1
-+					|| binding.elementCount == 0 || binding.elementCount > limit
-+					|| (binding.functionConstant.empty() && binding.index > limit - binding.elementCount)) {
-+					return fail("function '" + name + "' has an array of " + std::to_string(binding.elementCount) + " resources at index " + std::to_string(binding.index) + ", which is more than there are");
++				if ((binding.type != BindingType::Texture && binding.type != BindingType::Sampler)
++					|| binding.arrayLength == 0 || binding.arrayLength > limit
++					|| (binding.functionConstant.empty() && binding.index > limit - binding.arrayLength)) {
++					return fail("function '" + name + "' has an array of " + std::to_string(binding.arrayLength) + " resources at index " + std::to_string(binding.index) + ", which is more than there are");
 +				}
-+			}
-+
+ 			}
+ 
  			if (binding.type == BindingType::Sampler && binding.index == std::numeric_limits<size_t>::max()) {
- 				// The address-buffer walk indexes embeddedSamplerStates with this
- 				// and nothing checks it, so an out-of-range value is a read past
-@@ -1776,7 +1885,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1796,7 +1897,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				std::map<size_t, size_t> byteRanges;
  
  				for (const auto& member: argumentBuffer.members) {
@@ -949,7 +797,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  						return fail(where + " has a member of an unknown kind");
  					}
  					if (member.arrayLength == 0) {
-@@ -1796,7 +1905,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1816,7 +1917,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  					}
  					idRanges.emplace(member.id, member.id + member.arrayLength);
  
@@ -958,7 +806,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  					if (member.offset > argumentBuffer.encodedLength || bytes > argumentBuffer.encodedLength - member.offset) {
  						return fail(where + " has the member '" + member.name + "' at bytes " + std::to_string(member.offset) + " to " + std::to_string(member.offset + bytes) + ", outside its encoded length of " + std::to_string(argumentBuffer.encodedLength));
  					}
-@@ -1807,7 +1916,11 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1827,7 +1928,11 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  					}
  					byteRanges.emplace(member.offset, member.offset + bytes);
  
@@ -971,7 +819,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  						if (!usedInternalIndices.insert(member.internalIndex).second) {
  							return fail(where + " has the member '" + member.name + "' at descriptor binding " + std::to_string(member.internalIndex) + ", which another binding has");
  						}
-@@ -1828,7 +1941,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1848,7 +1953,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				// a descriptor of another type than the module's image is a GPU fault, not an error Vulkan reports
  				const auto entryIt = spirvScan->entryPoints.find({ spirvExecutionModelForFunctionType(functionReflection.functionType), name });
  				for (const auto& member: argumentBuffer.members) {
@@ -980,7 +828,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  						continue;
  					}
  					const auto key = static_cast<uint32_t>(member.internalIndex);
-@@ -1934,6 +2047,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1954,6 +2059,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.stageInterface = functionReflection.stageInterface;
@@ -988,7 +836,7 @@ index 1dde9eaeeae72ce9fd41ea43c9d822aed9eafa34..9c72d76a06899647da20f65d505b06c7
  		}
  
  		{
-@@ -1962,6 +2076,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1982,6 +2088,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.functionConstants = functionReflection.functionConstants;
@@ -2151,10 +1999,10 @@ index 2510a566fb70b9f18d428909ff6722f81c41da28..99102aabb1f2e16b11ec88a66ea5a4ed
  	return true;
  };
 diff --git a/src/indium/texture.cpp b/src/indium/texture.cpp
-index 17550ca8be735ba3e663878f950d41b2c206c7b4..710b76d683c06256c734eb4eff179cbdc00a082d 100644
+index 29b3789199eb427524d71a48d0f1b36333e9eed6..1880f2142ab4e920ff04bc6c445812175057e45c 100644
 --- a/src/indium/texture.cpp
 +++ b/src/indium/texture.cpp
-@@ -807,10 +807,19 @@ Indium::ConcreteTexture::ConcreteTexture(std::shared_ptr<PrivateDevice> device,
+@@ -823,10 +823,19 @@ Indium::ConcreteTexture::ConcreteTexture(std::shared_ptr<PrivateDevice> device,
  	// when they differ the image is given the pitch through an explicit DRM format modifier layout instead (see below).
  	bool explicitPitch = false;
  

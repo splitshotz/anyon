@@ -4093,10 +4093,10 @@ index 39f85f2737cc6b0b86e4704ce73f592be16f42a3..e96832fbdeae0fb66956ade0c1229ce3
  
  	# Wayland stack: wayland-client, wayland-cursor and xkbcommon form an indivisible
 diff --git a/src/private-frameworks/CMakeLists.txt b/src/private-frameworks/CMakeLists.txt
-index f53466a331b28a7e6f44d8ced6f9f626eb89799a..cabf1a54ee4e09c1e90fc2bdc1c17880599f92a8 100644
+index accd42c40ece21d5473cec761bbdd549c5e9a0a3..7656d4fdad5c204cb95f1ddfb3161b38a30a5114 100644
 --- a/src/private-frameworks/CMakeLists.txt
 +++ b/src/private-frameworks/CMakeLists.txt
-@@ -371,4 +371,5 @@ if (COMPONENT_gui)
+@@ -375,4 +375,5 @@ if (COMPONENT_gui)
  		darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
  	endif()
  	darling_add_unit(pfw-ConsoleKit ConsoleKit)
