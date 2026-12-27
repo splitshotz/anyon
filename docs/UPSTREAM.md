@@ -56,6 +56,7 @@ person who opens it must be able to explain every line and answers questions per
 | Resource indices from function constants; arrays of textures and samplers in shaders compiled from source | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
 | Pipelines are compiled when they are made | metal, indium | `render-pipeline-topology.cpp` | candidate |
 | Shader language: pointers to `array<T, N>`, conversion operators, member templates, pointer casts, `##` with numbers and more, one change for each | mslc | `array_pointers_expected_test.py`, `diffcheck_corpus_test.py` and 43 more | split |
+| Shader language: fixed 1-D arrays of texture/sampler-pointer structs (e.g. ANGLE's `metal::array<TextureEnv<texture2d<float>>, N>`) with constant in-bounds indices, re-emitting `OpAccessChain` in helpers | mslc | `texture_env_array.metal`, `texture_env_array_dynamic_index_rejected.metal`, `texture_env_array_unassigned_rejected.metal` | candidate |
 
 ## Windows, controls and drawing
 

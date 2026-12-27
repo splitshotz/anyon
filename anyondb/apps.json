@@ -99,7 +99,7 @@
   {"name": "Obsidian", "kind": "app", "made_with": "Electron", "site": "https://obsidian.md", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "mostly", "seen": "creates a local vault without --no-sandbox, edits and saves Markdown notes to disk; Graph view fails to compile WebGL shader in mslc (ANGLE_TextureEnv pointer member)", "session": "X11"}]},
+    {"date": "2026-12-27", "rating": "mostly", "seen": "creates a local vault without --no-sandbox, edits and saves Markdown notes to disk, and renders Graph view over WebGL/Metal", "session": "X11"}]},
   {"name": "Ollama", "kind": "app", "made_with": "", "site": "https://ollama.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "X11"}]},
   {"name": "OpenCode", "kind": "app", "made_with": "", "site": "https://opencode.ai", "reports": [

@@ -68,7 +68,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
 | OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
 | Obsidian | Electron | Wayland | Opens | start screen draws |
-| Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk; Graph view fails to compile WebGL shader in mslc (ANGLE_TextureEnv pointer member) |
+| Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk, and renders Graph view over WebGL/Metal |
 | Ollama |  | X11 | Opens | welcome page draws |
 | OpenCode |  | X11 | Opens | first window draws |
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
