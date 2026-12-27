@@ -45,6 +45,10 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   for m in implicit-dmabuf reject-dmabuf; do
     DPREFIX=$X/rcw T=80 timeout 100 bash $C/appkit-wayland-release-after-done.sh "$b" "$PWD/tools/waylandrun.sh" "$O/wayland-$m-guest.log" $m >"$O/wayland-$m.txt" 2>&1 && echo "PASS wayland $m" || echo "FAIL wayland $m: see wayland-$m.txt"
   done
+  # A surface that Metal drew again is shown with its new picture; it went wrong in most runs, not in all
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/quartzcore-layer-surface-gpu-redraw.m -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework CoreGraphics -framework Foundation 2>&1 | tail -1)
+  n=0; for r in 1 2 3 4 5 6; do DPREFIX=$X/rcw tools/hid.sh tools/run.sh "$b" 2>&1 | grep -aq '^PASS' && n=$((n+1)); done
+  [ $n = 6 ] && echo "PASS redrawn surface" || echo "FAIL redrawn surface: $n of 6"
   # Dragging with a real pointer: within a program, on both kinds of display, and between SwiftUI views
   local v=$O/pointer x=wlr-virtual-pointer-unstable-v1 T=engine/src/external/swift/overlays/tests; mkdir -p $v
   wayland-scanner client-header $C/$x.xml $v/$x-client-protocol.h && wayland-scanner private-code $C/$x.xml $v/$x.c &&

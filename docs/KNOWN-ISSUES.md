@@ -15,7 +15,7 @@ the RTX 4060 with X11 under gamescope: 5 runs in one of 3 pictures while drawing
 `-[NSLayoutManager locationForGlyphAtIndex:]` gives positions in the text container; macOS gives them in the line fragment. Apps that add the two, for line numbers for
 example, would draw in the wrong place.
 
-## A surface redrawn by Metal and shown again can keep its old picture (OpenGL compositing, NVIDIA)
-`quartzcore-layer-surface-gpu-redraw.m` fails in most runs, also with engines from before the test existed. What is known: the seed
-changes and the layer uploads again; the surface's memory has the new pixels; OpenGL still draws the old ones. Locking and reading
-the surface before it is shown makes the test pass each time (3 of 3); waiting 0.3 s does not (2 of 3).
+## Surface tests that fail on this PC (open)
+On the RTX 4060, the same before and after the fix of 27 December for stale surfaces: `agl_surface_texture.c` (line 332, a texture does not
+turn blue), `iosurface_dmabuf.c` (line 321), `iosurface_dmabuf_export.c` and `iosurface_dmabuf_alignment.c` (the size of the exported
+buffer is not the size of the surface). Not looked into yet; whether the sizes come from our own change to the allocation is the first thing to check.

@@ -1,4 +1,4 @@
-. a4b12bd622038b1c1209b069302c0fe2137aa996 https://github.com/darlinghq/darling.git
+. b2a6bb7814d3b700b68b6c3dc5997d1cfff24a7b https://github.com/darlinghq/darling.git
 src/external/cocotron 2ef9cf1ff4c62355f38291bdee361a2163a70518 https://github.com/darlinghq/darling-cocotron.git
 src/external/configd c647ae58a9d0e1ebd8a3de19b5dff1473f5785de https://github.com/darlinghq/darling-configd.git
 src/external/corefoundation 11ce30631a4452ada6df622d1a8c8816608ccfa8 https://github.com/darlinghq/darling-corefoundation.git

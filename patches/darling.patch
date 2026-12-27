@@ -2430,7 +2430,7 @@ index 4006406e32860f333c7b8b4dd1ff7d8d8b5fa85d..f869fe2ceb3d1d31ab420bc77259f875
  			(surfaceProperties && CFGetTypeID(surfaceProperties) == CFDictionaryGetTypeID()) ? (CFDictionaryRef) surfaceProperties : NULL,
  			buffer, format);
 diff --git a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
-index 791d0b319ac8f26a5c7ae2355e6919e7ce27a3a0..cc418fa538110c1167abb3e39459acafdca3238a 100644
+index 791d0b319ac8f26a5c7ae2355e6919e7ce27a3a0..5defa17a1a55b0656cd0895ad987a3610a3f72c6 100644
 --- a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 +++ b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 @@ -265,6 +265,16 @@ void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks *callbacks);
@@ -2450,8 +2450,18 @@ index 791d0b319ac8f26a5c7ae2355e6919e7ce27a3a0..cc418fa538110c1167abb3e39459acaf
  // Whether rendering reported with _IOSurfaceGPUDidWrite has yet to reach the surface's memory. A writeback
  // callback can ask it, to leave such rendering alone.
  bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef surface);
+@@ -274,6 +284,9 @@ bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef surface);
+ // API that keeps a copy of the memory reads it before it copies, and copies
+ // again once it has changed.
+ uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef surface);
++// Before the CPU reads the surface's memory without a lock (a GPU API that fills a copy of its own from it): what a
++// device wrote past the processor's cache is seen, as after a lock. It waits for no work.
++void _IOSurfaceCPUWillReadMemory(IOSurfaceRef surface);
+ // Whether a process other than this one holds the surface and may read its
+ // memory, as the IOSurface service counts them (also true while the count is
+ // not known), or the surface is global (kIOSurfaceIsGlobal), so that another
 diff --git a/src/frameworks/IOSurface/src/IOSurfaceObjC.m b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
-index 51b91ab42116b991c1e69bfb01eba5dfb8645d0b..e8f8d2f68e9891f4df0deef4d2c53a30666c00d9 100644
+index 51b91ab42116b991c1e69bfb01eba5dfb8645d0b..21752927f19da70634d07f111a7a97829a6adcda 100644
 --- a/src/frameworks/IOSurface/src/IOSurfaceObjC.m
 +++ b/src/frameworks/IOSurface/src/IOSurfaceObjC.m
 @@ -105,6 +105,14 @@ struct SharedHeader
@@ -2606,6 +2616,19 @@ index 51b91ab42116b991c1e69bfb01eba5dfb8645d0b..e8f8d2f68e9891f4df0deef4d2c53a30
  bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef buffer)
  {
  	if (!buffer)
+@@ -2478,6 +2560,12 @@ bool _IOSurfaceHasPendingGPUWrite(IOSurfaceRef buffer)
+ 	return gpuContentsPending(((ImplData*) ((IOSurface*) buffer)->_impl)->shared);
+ }
+ 
++void _IOSurfaceCPUWillReadMemory(IOSurfaceRef buffer)
++{
++	if (buffer)
++		flushIfUsedByDevices((ImplData*) ((IOSurface*) buffer)->_impl);
++}
++
+ uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef buffer)
+ {
+ 	if (!buffer)
 diff --git a/src/frameworks/IOSurface/src/dmabuf.c b/src/frameworks/IOSurface/src/dmabuf.c
 index 0b6ea0ed0b946e0c290036e98ca9a6bf83baabec..a868a3768fe2ce98c5b8f615c20f86b0ac88d851 100644
 --- a/src/frameworks/IOSurface/src/dmabuf.c
@@ -2749,7 +2772,7 @@ index 3cf5c6431f17eccf87b0e026ab8623db95f50c6e..846a98c303f0e6c77b2f273883cb976b
  
  @synthesize interval = _interval;
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
-index b6c18a219f14a2c8f77c07f43879f0cdae157149..9ed2df992a1a59795cce632dfbd180e952c45cb5 100644
+index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc87828aed01d0 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
 +++ b/src/frameworks/OpenGL/OpenGL.c
 @@ -2504,14 +2504,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
@@ -2813,6 +2836,24 @@ index b6c18a219f14a2c8f77c07f43879f0cdae157149..9ed2df992a1a59795cce632dfbd180e9
  const GLubyte *override_glGetString(GLenum name) {
      if (name == GL_VERSION || name == GL_SHADING_LANGUAGE_VERSION || name == GL_EXTENSIONS) {
          struct cgl_profile_strings *strings = currentProfileStrings();
+@@ -4969,6 +4993,9 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
+         // that memory: a driver that orders its own contexts on the buffer
+         // does not order this read, so do what a lock does.
+         waitForFlushedWork(ioSurface);
++#ifndef __ppc__
++        _IOSurfaceCPUWillReadMemory(ioSurface);
++#endif
+         // A failed import may have emptied the texture. A texture that used
+         // other memory gets storage of its own, so that the upload does not
+         // write into that memory.
+@@ -6098,6 +6125,7 @@ static void refreshBoundTexture(CGLContextObj context, GLenum target, GLuint tex
+             // Rendering that other contexts of this process flushed into the
+             // memory is waited for, as when the texture was specified.
+             waitForFlushedWork(binding.surface);
++            _IOSurfaceCPUWillReadMemory(binding.surface);
+             uploadPlane(target, binding.internalFormat, binding.width, binding.height, binding.format, binding.type,
+                         pixels, rowLength, rowBytes, 1);
+         }
 diff --git a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
 index ccb96e99dc2f41a68d7a03d38beaf85f444647ac..7990405ca48434ea5ebeaece9a2e3e0566447e75 100644
 --- a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h

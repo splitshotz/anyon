@@ -17,6 +17,7 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
+| OpenGL filled its copy of a surface from memory without flushing the processor's cache, then wrote the old picture back over the new one (NVIDIA; needs the cache flush of `dmabuf.c`) | darling | `quartzcore-layer-surface-gpu-redraw.m`: 3 of 10 before, 20 of 20 after | candidate |
 | Files in the guest's own directories (its temporary directory) could not be dragged or copied to programs of the host | cocotron | `appkit-file-uri-list.m` | candidate |
 | `CARenderer`: `addUpdateRect:` and `updateBounds` were missing, so `quartzcore-layer-surface-gpu-redraw.m` could not run | cocotron | that test | candidate |
 | Wayland on Hyprland: no drop worked inside a program or from another one (the action is told before the drag enters, and once); the source was told of no drop | cocotron | `appkit-drag-local-operations.sh` | candidate |
