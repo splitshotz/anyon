@@ -99,7 +99,7 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
-| SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)`, which show the view without the effect | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift` | candidate |
+| SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)` animate views with whole-view transforms and opacity using `@_spi(OpenSwiftUI)` effect/option metadata from `Symbols` (`variableColor`, `drawOn`, and `drawOff` animate whole-symbol opacity because SF Symbols are single-layer drawings) | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift`, `swiftui_gui_symbol_effect_animation.swift` | candidate |
 | SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |
 | SwiftUI: the scroll indicators' visibility in the environment; conic gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data. `CVPixelBufferGetExtendedPixels()` | OpenSwiftUI, swift, darling | `swiftui_gui_{menu_bar_extra,canvas_gradient,app_storage_optional}.swift`, `corevideo-extended-pixels.c` | candidate |
 | HIServices no longer reports accessibility trust without access to other apps. Element calls return `kAXErrorAPIDisabled` while that support is missing | darling | `hiservices_ax_elements.c` | candidate |
