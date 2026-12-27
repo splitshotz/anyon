@@ -71,6 +71,9 @@ person who opens it must be able to explain every line and answers questions per
 | Wayland: a popup waits until its window is on the screen, not only configured | cocotron | `appkit-popup-before-parent-contents.m` | candidate |
 | Wayland menus over an attached panel use the enclosing window as the popup parent. The panel is a subsurface with no xdg_surface of its own | cocotron | `appkit-menu-glass.m` on Hyprland | candidate |
 | Onyx2D applied clip coverage twice to the edges of a gradient, leaving a pale seam | cocotron | `onyx2d-shading-clip-coverage.c` | candidate |
+| Onyx2D: bitmap contexts with 16-bit half-float components (IEEE 754 binary16 round-to-nearest-even, unclamped for extended ranges) | cocotron | `cgbitmapcontext-half-float.m` | candidate |
+| SwiftUI: `GraphicsContext.draw(_:in:style:)` applies `style.isAntialiased` and `Image(size:label:opaque:colorMode:renderer:)` uses the requested color space and 16-bit float backing for `.extendedLinear` | OpenSwiftUI | `swiftui_gui_image_rendering.swift` | candidate |
+| SwiftUI: `ConcentricRectangle` resolves corner radii from the enclosing container shape (including `_Inset` forms, `UnevenRoundedRectangle`, `Capsule`, `Circle`, RTL) and applies `isUniform` | OpenSwiftUI | `swiftui_gui_concentric_rectangle.swift` | candidate |
 | Menus blur what the application draws underneath them, including layers and panels | cocotron | `appkit-menu-glass.m`, `appkit-menu-look.m`, `appkit-menu-dark.m`, `appkit-menu-colours.m` | ask first |
 | `-getRectsBeingDrawn:count:` covers all that `-display` draws, never more than the view, and counts right | cocotron | `appkit-rects-being-drawn.m` | candidate |
 | In-window menu: a dialog has it only while no other window can | cocotron | `appkit-window-menu-strip-main.m` | candidate |
