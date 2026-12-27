@@ -64,10 +64,10 @@ index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c6
  {
  #ifndef TEST
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
-index bf88a97fc141ba1ac12a7948e782a152cf079602..78ae8bd260d372208cff3cb9608cf43a27a5820c 100644
+index 4de01c13f5570b3741bf17898521fa2e011a969a..f2ab00c510d381ba2ed1d783e2b4807413fbe798 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
-@@ -66,6 +66,12 @@ static void guest_mount_name(const struct guest_root* root, const char* mnton, c
+@@ -67,6 +67,12 @@ static void guest_mount_name(const struct guest_root* root, const char* mnton, c
  		strlcpy(name, "/", name_size);
  		*listed = 1;
  	}

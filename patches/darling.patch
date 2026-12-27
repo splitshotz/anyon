@@ -1684,7 +1684,7 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index 5aa9b9f976b1eae017ad2b9b02c6d7680a054e9c..8782e65e05ae864707876f8ffae6834be3706a55 100644
+index ff80fcf86618fb771c71061845039f697d6251c0..bdf26d0c9e28a2bfe3436bce2b0a7ad3307966d7 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
 @@ -13,6 +13,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
@@ -1713,7 +1713,7 @@ index f9df501017eed0843745823a007a9ce318a14be2..2d61a5b67259b71ecefaccac9abe5964
  
      let text: String
 diff --git a/src/frameworks/AppIntents/src/DisplayRepresentation.swift b/src/frameworks/AppIntents/src/DisplayRepresentation.swift
-index 6baab3e9943361ee77cb0b2e4e431389687bf904..d31dcd009d92cf94bc16cbcf91f62c783f9a7a7a 100644
+index e893be2f0dc3b2bf6e11ae79d7c14014b00bacfa..c5505e5842d311bd2b87e74b6b3606b5e20790e5 100644
 --- a/src/frameworks/AppIntents/src/DisplayRepresentation.swift
 +++ b/src/frameworks/AppIntents/src/DisplayRepresentation.swift
 @@ -20,7 +20,7 @@ import Foundation
@@ -2422,7 +2422,7 @@ index 308a98280484de7b0b6ac75108528209f9cbab0f..18c4f45934a5d1644afb3fa4a5eeb810
  {
  	return ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateDenied;
 diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
-index d0e9a73a21e85f498f5d77e696deb1f0b4ef540f..640fa9fa3b1b96fcc59405a1c9d075e203f8b7c4 100644
+index f3c0237a259aebab042edd20eb9da25a0a5d9eff..54c66c654cd7d7c16d7078777a1aa7607300105e 100644
 --- a/src/frameworks/CMakeLists.txt
 +++ b/src/frameworks/CMakeLists.txt
 @@ -140,6 +140,7 @@ if (COMPONENT_gui_stubs)
@@ -4684,10 +4684,10 @@ index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d4
 +
  #endif
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index 721fa042b239d2b20ec6f9510c2044a0f9de1cb6..5801d1337fde2ae344bd05fff2364909fbef7607 100644
+index 036ababdbd7af0e1d95d5a89f31d0211be1641f7..082d518c75c2635853ef6cb395ccf3f9d96a6408 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
-@@ -32,6 +32,7 @@ set(mldr_sources
+@@ -33,6 +33,7 @@ set(mldr_sources
  	tsd_rewrite.c
  	elfcalls/elfcalls.c
  	elfcalls/dlopen_host.c
@@ -4793,7 +4793,7 @@ index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95
  	unsigned long stack_map_size;
  	char* socket_path;
 diff --git a/src/startup/mldr/mldr.c b/src/startup/mldr/mldr.c
-index e36ac9fc659f69453046e1a7b479d52c26b8b11b..4707b5a681c7d7ea117f5d17c167e8f4051e1f24 100644
+index ff17f32879301eb6e6dc3c54a57c8edf1fec3053..9bcfd06846f1ba2f17214c09d924d4146bead4a0 100644
 --- a/src/startup/mldr/mldr.c
 +++ b/src/startup/mldr/mldr.c
 @@ -421,7 +421,8 @@ int main(int argc, char** argv, char** envp)
@@ -4806,7 +4806,7 @@ index e36ac9fc659f69453046e1a7b479d52c26b8b11b..4707b5a681c7d7ea117f5d17c167e8f4
  
  	start_thread(&mldr_load_results);
  
-@@ -1157,11 +1158,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
+@@ -1163,11 +1164,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
  static void setup_space(struct load_results* lr, bool is_64_bit) {
  	struct rlimit limit;
  	getrlimit(RLIMIT_STACK, &limit);
@@ -4826,7 +4826,7 @@ index e36ac9fc659f69453046e1a7b479d52c26b8b11b..4707b5a681c7d7ea117f5d17c167e8f4
  
  #if DARLING_EMU_GUEST_ARM64
  	if (lr->emulated_arm64) {
-@@ -1209,7 +1215,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1215,7 +1221,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	mldr_apply_exec_policy(lr, false, 0);
  
  	lr->stack_map_size = size;
@@ -4835,7 +4835,7 @@ index e36ac9fc659f69453046e1a7b479d52c26b8b11b..4707b5a681c7d7ea117f5d17c167e8f4
  		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
  		exit(1);
  	}
-@@ -1221,6 +1227,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1227,6 +1233,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	}
  #endif
  

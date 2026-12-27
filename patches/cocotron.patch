@@ -376,7 +376,7 @@ index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..0d8c493adb9a97d92213f4d9d4eec276
          host = [host substringToIndex: [host length] - 1];
      if ([host rangeOfString: @"\0"].location != NSNotFound ||
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index 410811296e993458370f754f06424122bfde30d3..9900b139bb72599e955312a435fa8f13e54fb2c6 100644
+index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe69ea4047c 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
 @@ -213,6 +213,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
@@ -682,17 +682,18 @@ index 410811296e993458370f754f06424122bfde30d3..9900b139bb72599e955312a435fa8f13
          [self terminate: self];
  }
  
-@@ -2653,6 +2778,9 @@ static BOOL responderChainContains(id start, id obj) {
+@@ -2653,6 +2778,10 @@ static BOOL responderChainContains(id start, id obj) {
  
      target = [self targetForAction: action to: target from: sender];
      if (target != nil) {
 +        // The close button and the Close menu item; windows may have a -performClose: of their own.
-+        if (sel_isEqual(action, @selector(performClose:)) && [target isKindOfClass: [NSWindow class]])
++        if ((sel_isEqual(action, @selector(_close:)) || sel_isEqual(action, @selector(performClose:))) &&
++            [target isKindOfClass: [NSWindow class]])
 +            [target _userAsksToClose];
          [target performSelector: action withObject: sender];
          return YES;
      }
-@@ -3283,6 +3411,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -3283,6 +3412,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -703,7 +704,7 @@ index 410811296e993458370f754f06424122bfde30d3..9900b139bb72599e955312a435fa8f13
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
-@@ -3731,7 +3863,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3731,7 +3864,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
      Class class = [bundle principalClass];
      NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
  
@@ -4115,10 +4116,10 @@ index 477bdb8b57be30289ba925cdda8a1374f4144da9..1fa199428f47c09ea8aec0a43d103d1b
  
      if (selectorNames != nil) {
 diff --git a/AppKit/NSTextView.subproj/NSTextView.m b/AppKit/NSTextView.subproj/NSTextView.m
-index e6205342badd94471ec88bdb70b95d0213e6279c..c0e105f40921a31a47ae48c8ff43ba044a1e6202 100644
+index f14e96d30fa62244f6525eb50a59706673e92824..cbd178e2cbb8358039e3b98fb126623ab340102d 100644
 --- a/AppKit/NSTextView.subproj/NSTextView.m
 +++ b/AppKit/NSTextView.subproj/NSTextView.m
-@@ -747,7 +747,16 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+@@ -748,7 +748,16 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
  }
  
  - (NSDictionary *) linkTextAttributes {
@@ -4136,7 +4137,7 @@ index e6205342badd94471ec88bdb70b95d0213e6279c..c0e105f40921a31a47ae48c8ff43ba04
  }
  
  - (NSDictionary *) markedTextAttributes {
-@@ -2218,84 +2227,59 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
+@@ -2219,84 +2228,59 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
      [self deleteBackward: sender];
  }
  
@@ -4712,7 +4713,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
  
  - (void) drawRect: (NSRect) rect {
 diff --git a/AppKit/NSWindow-Private.h b/AppKit/NSWindow-Private.h
-index c88db47de3b967fa1d192923c6cec062b86ee507..3000c853f79a231fe725a6f93bebeb4892bc302c 100644
+index 3f348b1002d9834e70ae1016f8ec602be6e05220..69a6cabd8a1ddb50b0d8a6b3a24c3189ab5d06f0 100644
 --- a/AppKit/NSWindow-Private.h
 +++ b/AppKit/NSWindow-Private.h
 @@ -44,6 +44,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -4732,9 +4733,9 @@ index c88db47de3b967fa1d192923c6cec062b86ee507..3000c853f79a231fe725a6f93bebeb48
 +- (void) _userAsksToClose;
  - (BOOL) _isClosingByUser;
  - (void) _closeOnBehalfOfUser;
- - (void) _setVisible: (BOOL) visible;
+ // What -performClose: and -_close: do
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 78127aae662080e28c84ee1eb8d7454af0a106ac..3384287a846b3ec6327afcd1d8ea653d5687ec9d 100644
+index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70ba4c279ac 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -5033,7 +5034,7 @@ index 78127aae662080e28c84ee1eb8d7454af0a106ac..3384287a846b3ec6327afcd1d8ea653d
  
      [self _updateOcclusionState];
      [NSViewController _didPerformAppearanceTransitions: appearance];
-@@ -5201,8 +5270,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -5214,8 +5283,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -5050,7 +5051,7 @@ index 78127aae662080e28c84ee1eb8d7454af0a106ac..3384287a846b3ec6327afcd1d8ea653d
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -6231,6 +6307,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6244,6 +6320,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -14052,6 +14053,27 @@ index 048bc1f0edfb2ac0384ca7f8ea82b024037b82f2..d884bfd53152e6208379cee4dce76860
  - (NSEvent *) applyControlActsAsCommandToKeyEvent: (NSEvent *) event;
  // The application icon (-[NSApplication applicationIconImage]) drawn into a square of side x side pixels:
  // premultiplied alpha, 32 bits per pixel, blue in the lowest byte (the wl_shm ARGB8888 layout). nil when the
+diff --git a/CoreGraphics/CGColor.m b/CoreGraphics/CGColor.m
+index 61bb87e95ca425147624434627b03b1c3969e719..ae7a03da114df9fa3399c9a5a6b3c88b3cc56dba 100644
+--- a/CoreGraphics/CGColor.m
++++ b/CoreGraphics/CGColor.m
+@@ -69,6 +69,16 @@ CGColorRef CGColorCreateGenericGray(CGFloat gray, CGFloat a) {
+     return (CGColorRef)O2ColorCreateGenericGray(gray, a);
+ }
+ 
++CGColorRef CGColorCreateGenericGrayGamma2_2(CGFloat gray, CGFloat alpha) {
++    const CGFloat components[] = { gray, alpha };
++    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceGenericGrayGamma2_2);
++    if (space == NULL)
++        return NULL;
++    CGColorRef color = CGColorCreate(space, components);
++    CGColorSpaceRelease(space);
++    return color;
++}
++
+ CGColorRef CGColorCreateGenericRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+     return (CGColorRef)O2ColorCreateGenericRGB(r, g, b, a);
+ }
 diff --git a/CoreGraphics/CGEventSource.m b/CoreGraphics/CGEventSource.m
 index f0d5f0bd8f4714febd38a179de8d9ced406b5597..e39762ac9ca4c7ad1a2bb56ef49513ba060621ec 100644
 --- a/CoreGraphics/CGEventSource.m
@@ -14602,6 +14624,19 @@ index 9a503ea69ad404fd1964ad50895101d117cc5011..521ab0876e3095d0615b5173ae2dfd36
  		fontconfig
  		xkbfile
  )
+diff --git a/CoreGraphics/include/CoreGraphics/CGColor.h b/CoreGraphics/include/CoreGraphics/CGColor.h
+index f6183981eb6200f0f20c800d0ae899bf71c488a2..f2a333d30e3737b042b6bb6b3008b8f2db7c1227 100644
+--- a/CoreGraphics/include/CoreGraphics/CGColor.h
++++ b/CoreGraphics/include/CoreGraphics/CGColor.h
+@@ -38,6 +38,8 @@ COREGRAPHICS_EXPORT CGColorRef CGColorCreate(CGColorSpaceRef colorSpace,
+     CF_SWIFT_NAME(CGColor.init(colorSpace:components:));
+ COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericGray(CGFloat gray,
+                                                         CGFloat a);
++COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericGrayGamma2_2(CGFloat gray,
++                                                                CGFloat alpha);
+ COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericRGB(CGFloat r, CGFloat g,
+                                                        CGFloat b, CGFloat a);
+ COREGRAPHICS_EXPORT CGColorRef CGColorCreateSRGB(CGFloat red, CGFloat green,
 diff --git a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
 index caede99484e696484a7e526f2a84ff3c054c2b24..1f8918ac7e563dda87b87405f4c85efccdd1d203 100644
 --- a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
@@ -16310,7 +16345,7 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..64829648779568f3a9e18e3978ea4849
  - (BOOL)presentsThroughSwapchain;
  
 diff --git a/QuartzCore/CAOpenGLLayer.m b/QuartzCore/CAOpenGLLayer.m
-index 67fa00320f4f03b958eaf9c4285749db803eb3be..2ac2f75df51309739a232fdda02f42a94f2cb3c8 100644
+index 37ef480313a7279d44d40127758116752b3771a8..97e5db903877a668ca5c33e6db39e51c69bb47b3 100644
 --- a/QuartzCore/CAOpenGLLayer.m
 +++ b/QuartzCore/CAOpenGLLayer.m
 @@ -49,6 +49,23 @@
@@ -16337,31 +16372,7 @@ index 67fa00320f4f03b958eaf9c4285749db803eb3be..2ac2f75df51309739a232fdda02f42a9
  - (BOOL) canDrawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts {
      return YES;
  }
-@@ -417,6 +434,13 @@ static IOSurfaceRef createFrameSurface(GLsizei width, GLsizei height) {
- }
- 
- - (BOOL) _drawLayerContents: (CGRect) bounds opacity: (CGFloat) opacity {
-+    return [self _drawLayerContents: bounds opacity: opacity flipped: NO];
-+}
-+
-+// The frame is upright on screen as images are, also in a layer whose y axis points down (that of a flipped view):
-+// Sublime Text draws its flipped view that way.
-+// Test: tests/quartzcore-opengl-layer-flipped.m
-+- (BOOL) _drawLayerContents: (CGRect) bounds opacity: (CGFloat) opacity flipped: (BOOL) flipped {
-     GLuint frameTexture = [self _hostTextureForContext: CGLGetCurrentContext()];
-     if (frameTexture == 0)
-         return NO;
-@@ -470,7 +494,8 @@ static IOSurfaceRef createFrameSurface(GLsizei width, GLsizei height) {
-     glEnableClientState(GL_VERTEX_ARRAY);
-     glBindTexture(GL_TEXTURE_2D, frameTexture);
- 
--    const GLfloat uprightTexture[4 * 2] = {0, 0, 1, 0, 0, 1, 1, 1};
-+    const GLfloat bottom = flipped ? 1 : 0, top = 1 - bottom;
-+    const GLfloat uprightTexture[4 * 2] = {0, bottom, 1, bottom, 0, top, 1, top};
-     const GLfloat vertices[4 * 2] = {
-         0, 0,
-         (GLfloat) bounds.size.width, 0,
-@@ -532,6 +557,7 @@ static IOSurfaceRef createFrameSurface(GLsizei width, GLsizei height) {
+@@ -540,6 +557,7 @@ static IOSurfaceRef createFrameSurface(GLsizei width, GLsizei height) {
          if (GLX(self)->_slotSurface[i] != NULL)
              CFRelease(GLX(self)->_slotSurface[i]);
      }
@@ -20882,6 +20893,34 @@ index 0000000000000000000000000000000000000000..f632a4641c43f1a76e0a01d49c40b2b1
 +		CFRelease(event);
 +	return failures != 0;
 +}
+diff --git a/tests/coregraphics-gray-gamma22-color.m b/tests/coregraphics-gray-gamma22-color.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..ebbdff9b7cf7e24b93bc6ab747f3b30a0517d5cb
+--- /dev/null
++++ b/tests/coregraphics-gray-gamma22-color.m
+@@ -0,0 +1,22 @@
++// CGColorCreateGenericGrayGamma2_2 makes a gray color in the color space of that name
++#include <CoreGraphics/CoreGraphics.h>
++#include <math.h>
++#include <stdio.h>
++
++int main(void)
++{
++	CGColorRef color = CGColorCreateGenericGrayGamma2_2(0.25, 0.5);
++	if (color == NULL) {
++		puts("FAIL: no color");
++		return 1;
++	}
++	CFStringRef name = CGColorSpaceCopyName(CGColorGetColorSpace(color));
++	const CGFloat *c = CGColorGetComponents(color);
++	int ok = CGColorGetNumberOfComponents(color) == 2 && fabs(c[0] - 0.25) < 1e-6 && fabs(c[1] - 0.5) < 1e-6 &&
++		name != NULL && CFEqual(name, kCGColorSpaceGenericGrayGamma2_2);
++	puts(ok ? "PASS" : "FAIL: other components or another color space");
++	if (name != NULL)
++		CFRelease(name);
++	CGColorRelease(color);
++	return !ok;
++}
 diff --git a/tests/coregraphics-legacy-process-events.m b/tests/coregraphics-legacy-process-events.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..f2f41f71d43573d362743571f279315900c2f5e1
@@ -21584,114 +21623,6 @@ index 0000000000000000000000000000000000000000..cfc6320f22f6f8e0805924b9048b03e7
 +            CFRelease(name);
 +        layer.colorspace = NULL;
 +        CHECK(layer.colorspace == NULL);
-+    }
-+    puts(failures ? "FAIL" : "PASS");
-+    return failures != 0;
-+}
-diff --git a/tests/quartzcore-opengl-layer-flipped.m b/tests/quartzcore-opengl-layer-flipped.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..abafceb25217fb18d52d63fec7eab63452cfb952
---- /dev/null
-+++ b/tests/quartzcore-opengl-layer-flipped.m
-@@ -0,0 +1,102 @@
-+// The frame of a CAOpenGLLayer is upright on screen, whether the y axis of the layer points up or down (geometryFlipped, as
-+// the layer of a flipped view has). Needs a GL-capable backend. Exit 2/3: no GL context.
-+#import <AppKit/AppKit.h>
-+#import <OpenGL/OpenGL.h>
-+#import <OpenGL/gl.h>
-+#import <QuartzCore/QuartzCore.h>
-+#include <stdio.h>
-+
-+#define W 64
-+#define H 64
-+
-+static int failures;
-+#define CHECK(cond, ...) do { if (!(cond)) { failures++; fprintf(stderr, "FAIL line %d: ", __LINE__); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
-+
-+static unsigned char pixels[W * H * 4];
-+static CARenderer *renderer;
-+static CALayer *square;
-+
-+static void render(void) {
-+    glClearColor(0, 0, 0, 1);
-+    glClear(GL_COLOR_BUFFER_BIT);
-+    [renderer render];
-+    glFinish();
-+    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-+}
-+
-+static BOOL lit(int x, int y) {
-+    const unsigned char *p = pixels + (y * W + x) * 4;
-+    return p[0] > 200 && p[1] > 200 && p[2] > 200;
-+}
-+
-+// White in its lower half.
-+@interface HalfLayer : CAOpenGLLayer
-+@end
-+
-+@implementation HalfLayer
-+- (void) drawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf
-+             forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts {
-+    glClearColor(0, 0, 0, 1);
-+    glClear(GL_COLOR_BUFFER_BIT);
-+    glEnable(GL_SCISSOR_TEST);
-+    glScissor(0, 0, 32, 16);
-+    glClearColor(1, 1, 1, 1);
-+    glClear(GL_COLOR_BUFFER_BIT);
-+    glDisable(GL_SCISSOR_TEST);
-+}
-+@end
-+
-+int main(void) {
-+    @autoreleasepool {
-+        [NSApplication sharedApplication];
-+        NSRect frame = NSMakeRect(0, 0, W, H);
-+        NSWindow *window = [[NSWindow alloc] initWithContentRect: frame
-+                                                      styleMask: NSBorderlessWindowMask
-+                                                        backing: NSBackingStoreBuffered
-+                                                          defer: NO];
-+        NSOpenGLView *view = [[NSOpenGLView alloc] initWithFrame: frame];
-+        [window setContentView: view];
-+        [view release];
-+        NSOpenGLContext *context = [view openGLContext];
-+        if (context == nil || [context CGLContextObj] == NULL)
-+            return 2;
-+        [view lockFocus];
-+        if (CGLGetCurrentContext() != [context CGLContextObj])
-+            return 3;
-+        glViewport(0, 0, W, H);
-+        glMatrixMode(GL_PROJECTION);
-+        glLoadIdentity();
-+        glOrtho(0, W, 0, H, -1, 1);
-+        glMatrixMode(GL_MODELVIEW);
-+        glLoadIdentity();
-+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
-+
-+        CGColorRef white = CGColorCreateGenericRGB(1, 1, 1, 1);
-+        CALayer *root = [CALayer layer];
-+        root.anchorPoint = CGPointZero;
-+        root.position = CGPointZero;
-+        root.bounds = CGRectMake(0, 0, W, H);
-+        square = [HalfLayer layer];
-+        square.anchorPoint = CGPointZero;
-+        square.position = CGPointZero;
-+        square.bounds = CGRectMake(0, 0, 32, 32);
-+        
-+        [root addSublayer: square];
-+        renderer = [CARenderer rendererWithCGLContext: [context CGLContextObj] options: nil];
-+        renderer.bounds = CGRectMake(0, 0, W, H);
-+        renderer.layer = root;
-+
-+        for (int flipped = 0; flipped < 2; flipped++) {
-+            square.geometryFlipped = flipped;
-+            [square setNeedsDisplay];
-+            render();
-+            CHECK(lit(8, 8) && !lit(8, 24), "flipped %d: the lower half is white", flipped);
-+        }
-+        CGColorRelease(white);
-+        [view unlockFocus];
-+        [NSOpenGLContext clearCurrentContext];
-+        [window release];
 +    }
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;

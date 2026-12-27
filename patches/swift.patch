@@ -566,6 +566,18 @@ index 0000000000000000000000000000000000000000..caa885935f66156042c7ed8b17c8c1a9
 +
 +print(failures == 0 ? "PASS" : "FAIL")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_frozen_types.txt b/overlays/tests/swiftui_frozen_types.txt
+index 49dca7fe318ac978c139aa3b3683e8e6d4bb000d..12f88dd0b4ead783169692f19a2472efe041c520 100644
+--- a/overlays/tests/swiftui_frozen_types.txt
++++ b/overlays/tests/swiftui_frozen_types.txt
+@@ -167,6 +167,7 @@ _PushPopTransactionModifier
+ _RotationEffect
+ _SafeAreaIgnoringLayout
+ _SafeAreaRegionsIgnoringLayout
++_SaturationEffect
+ _ScaleEffect
+ _ShadowEffect
+ _ShadowShapeStyle
 diff --git a/overlays/tests/swiftui_gui_app_scenes.swift b/overlays/tests/swiftui_gui_app_scenes.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..77d54ee00eb6bd98f5a204e66cf5cb587d226e73
@@ -734,6 +746,155 @@ index 0000000000000000000000000000000000000000..77d54ee00eb6bd98f5a204e66cf5cb58
 +    exit(failures == 0 ? 0 : 1)
 +}
 +ScenesApp.main()
+diff --git a/overlays/tests/swiftui_gui_focused_value.swift b/overlays/tests/swiftui_gui_focused_value.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3398ce34f23151faae46cd0aa455ba674d528c41
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_focused_value.swift
+@@ -0,0 +1,143 @@
++// focusedValue(_:_:) publishes its value only while focus is in the view, and the value closest to focus counts; with it
++// saturation(_:), ImageRenderer.nsImage and the task(id:) modifier. Needs a window server (X11 or Wayland); run by
++// run_swiftui_gui.sh (CTest: openswiftui_gui). Written from Apple's documentation and not run on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++
++struct NoteKey: FocusedValueKey { typealias Value = String }
++struct OuterKey: FocusedValueKey { typealias Value = String }
++extension FocusedValues {
++    var note: String? {
++        get { self[NoteKey.self] }
++        set { self[NoteKey.self] = newValue }
++    }
++    var outer: String? {
++        get { self[OuterKey.self] }
++        set { self[OuterKey.self] = newValue }
++    }
++}
++
++final class Seen: @unchecked Sendable {
++    private let lock = NSLock()
++    private var ids: [Int] = []
++    func add(_ id: Int) { lock.lock(); ids.append(id); lock.unlock() }
++    var all: [Int] { lock.lock(); defer { lock.unlock() }; return ids }
++}
++let seen = Seen()
++var note: String?
++var outer: String?
++
++struct Reader: View {
++    @FocusedValue(\.note) private var focusedNote
++    @FocusedValue(\.outer) private var focusedOuter
++
++    var body: some View {
++        note = focusedNote
++        outer = focusedOuter
++        return Text("note \(focusedNote ?? "none")")
++    }
++}
++
++struct MainView: View {
++    @State private var first = "first"
++    @State private var second = "second"
++    @State private var third = "third"
++
++    var body: some View {
++        VStack {
++            VStack {
++                TextField("1", text: $first).focusedValue(\.note, "one")
++                TextField("2", text: $second).focusedValue(\.note, Optional("two"))
++            }
++            .focusedValue(\.note, "around")
++            .focusedValue(\.outer, "outer")
++            TextField("3", text: $third).focusedValue(\.note, nil)
++            Reader()
++        }
++        .modifier(_TaskValueModifier(value: 7, priority: .userInitiated) { seen.add(7) })
++        .frame(width: 300, height: 200)
++    }
++}
++
++struct FocusApp: App {
++    var body: some Scene { WindowGroup("Focus") { MainView() } }
++}
++
++func fields(in view: NSView) -> [NSTextField] {
++    let own = (view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? []
++    return own + view.subviews.flatMap(fields)
++}
++
++func pixel(_ image: CGImage?) -> [Int] {
++    guard let image, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
++    var bytes = [UInt8](repeating: 0, count: 4)
++    bytes.withUnsafeMutableBytes { buffer in
++        guard let context = CGBitmapContextCreate(buffer.baseAddress, 1, 1, 8, 4, space,
++                                                  CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))?.takeRetainedValue() else { return }
++        CGContextDrawImage(context, CGRect(x: 0, y: 0, width: 1, height: 1), image)
++    }
++    return bytes.map(Int.init)
++}
++
++@MainActor func images() {
++    let renderer = ImageRenderer(content: Color(.sRGB, red: 0.8, green: 0.2, blue: 0.2).frame(width: 20, height: 10))
++    renderer.scale = 2
++    let image = renderer.nsImage
++    check(image?.size == NSSize(width: 20, height: 10), "the image is as large as the view: \(String(describing: image?.size))")
++    let red = pixel(renderer.cgImage)
++    check(red.count == 4 && red[0] > red[1] + 100, "the view is red: \(red)")
++    let gray = pixel(ImageRenderer(content: Color(.sRGB, red: 0.8, green: 0.2, blue: 0.2).saturation(0).frame(width: 20, height: 10)).cgImage)
++    check(gray.count == 4 && gray[3] == 255 && abs(gray[0] - gray[1]) <= 2 && abs(gray[1] - gray[2]) <= 2 && gray[0] > 20,
++          "without saturation it is gray: \(gray)")
++    // the marked corner stays where it is: the layer of the effect is not upside down
++    let corner = ZStack(alignment: .topLeading) {
++        Color(.sRGB, red: 0, green: 0, blue: 0)
++        Color(.sRGB, red: 1, green: 1, blue: 1).frame(width: 10, height: 5)
++    }.frame(width: 20, height: 10).colorInvert()
++    let inverted = ImageRenderer(content: corner).cgImage
++    let marked = pixel(inverted.flatMap { CGImageCreateWithImageInRect($0, CGRect(x: 2, y: 1, width: 4, height: 2)) })
++    let rest = pixel(inverted.flatMap { CGImageCreateWithImageInRect($0, CGRect(x: 2, y: 7, width: 4, height: 2)) })
++    check(marked.first.map { $0 < 20 } == true && rest.first.map { $0 > 235 } == true, "inverted colors: \(marked), \(rest)")
++    let same = pixel(ImageRenderer(content: Color(.sRGB, red: 0.8, green: 0.2, blue: 0.2).saturation(1).frame(width: 20, height: 10)).cgImage)
++    check(zip(red, same).allSatisfy { abs($0 - $1) <= 2 } && same.count == 4, "a saturation of 1 changes nothing: \(same)")
++}
++
++func run() {
++    guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Focus" }), let content = window.contentView else {
++        return check(false, "the window opens")
++    }
++    window.makeKeyAndOrderFront(nil)
++    let all = fields(in: content)
++    func field(_ text: String) -> NSTextField? { all.first { $0.stringValue == text } }
++    guard let first = field("first"), let second = field("second"), let third = field("third") else {
++        return check(false, "the window has three fields: \(all.map(\.stringValue))")
++    }
++    func focus(_ view: NSView?) { window.makeFirstResponder(view); spin(0.6) }
++    focus(first)
++    check(note == "one" && outer == "outer", "focus in the first field: \(note ?? "nil"), \(outer ?? "nil")")
++    focus(second)
++    check(note == "two" && outer == "outer", "focus in the second field: \(note ?? "nil"), \(outer ?? "nil")")
++    focus(third)
++    check(note == nil && outer == nil, "focus in a field that publishes nil: \(note ?? "nil"), \(outer ?? "nil")")
++    focus(first)
++    check(note == "one", "and back: \(note ?? "nil")")
++    focus(nil)
++    check(note == nil && outer == nil, "no focus: \(note ?? "nil"), \(outer ?? "nil")")
++    check(seen.all == [7], "the task with a value ran once: \(seen.all)")
++    MainActor.assumeIsolated { images() }
++}
++
++// Not on the main queue, which would hold back what the views put there until run() is over.
++Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in
++    run()
++    print(failures == 0 ? "PASS: swiftui_gui_focused_value" : "FAIL")
++    exit(failures == 0 ? 0 : 1)
++}
++FocusApp.main()
 diff --git a/overlays/tests/swiftui_gui_navigation_columns.swift b/overlays/tests/swiftui_gui_navigation_columns.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..e4ea216b0d6276adef266f6c2ab98d28922a4d20

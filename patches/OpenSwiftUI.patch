@@ -2114,6 +2114,87 @@ index 5817966b6c6c5508ad119d18a833efd615eb5972..fa88eb5b440b7339df07d9e0173bdcdd
 +            .modifier(WindowDefaultsPropertyModifier(property: .toolbarRole(role)))
      }
  }
+diff --git a/Sources/OpenSwiftUI/Event/Focus/FocusedValueModifier.swift b/Sources/OpenSwiftUI/Event/Focus/FocusedValueModifier.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b294da6482613982c081bc50f6675d325440212
+--- /dev/null
++++ b/Sources/OpenSwiftUI/Event/Focus/FocusedValueModifier.swift
+@@ -0,0 +1,75 @@
++//
++//  FocusedValueModifier.swift
++//  OpenSwiftUI
++//
++//  Not in FocusedValue.swift, which is linked into SwiftUICore: FocusState is in SwiftUI.
++
++@_spi(ForOpenSwiftUIOnly)
++import OpenSwiftUICore
++
++// MARK: - View + focusedValue
++
++extension View {
++    /// Publishes a value to the views and commands that read focused values,
++    /// while focus is on this view or in it.
++    ///
++    /// - Parameters:
++    ///   - keyPath: The key path to publish the value under.
++    ///   - value: The value to publish.
++    @available(OpenSwiftUI_v2_0, *)
++    nonisolated public func focusedValue<Value>(
++        _ keyPath: WritableKeyPath<FocusedValues, Value?>,
++        _ value: Value
++    ) -> some View {
++        modifier(FocusedValueModifier(keyPath: keyPath, value: value))
++    }
++
++    /// Publishes a value to the views and commands that read focused values,
++    /// while focus is on this view or in it.
++    ///
++    /// - Parameters:
++    ///   - keyPath: The key path to publish the value under.
++    ///   - value: The value to publish, or `nil` to publish none.
++    @available(OpenSwiftUI_v4_0, *)
++    nonisolated public func focusedValue<Value>(
++        _ keyPath: WritableKeyPath<FocusedValues, Value?>,
++        _ value: Value?
++    ) -> some View {
++        modifier(FocusedValueModifier(keyPath: keyPath, value: value))
++    }
++}
++
++private struct FocusedValueModifier<Value>: ViewModifier {
++    // Key paths are immutable, and the value only goes to the graph of this view.
++    nonisolated(unsafe) var keyPath: WritableKeyPath<FocusedValues, Value?>
++    nonisolated(unsafe) var value: Value?
++    #if os(macOS)
++    @FocusState private var isFocused: Bool
++    #endif
++
++    nonisolated init(keyPath: WritableKeyPath<FocusedValues, Value?>, value: Value?) {
++        self.keyPath = keyPath
++        self.value = value
++    }
++
++    func body(content: Content) -> some View {
++        #if os(macOS)
++        // Not `focused`, which tells the innermost one only: see OnCommandModifier.
++        let observer = $isFocused.focusRequest(matching: true)
++        return content
++            .transformEnvironment(\.focusObservers) { observers in
++                if let observer {
++                    observers.append(observer)
++                }
++            }
++            .transformPreference(FocusedValueList.Key.self) { list in
++                if isFocused, let value {
++                    // The last one counts: before those of the views in this one, which are closer to focus.
++                    list.insert({ $0[keyPath: keyPath] = value }, at: 0)
++                }
++            }
++        #else
++        content
++        #endif
++    }
++}
 diff --git a/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift b/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift
 index 4e4dffd9a9e748f0db1790b7c338d204ddb9d223..007a68c66359fb441b2b5318ade620b64adbfb9f 100644
 --- a/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift
@@ -2129,6 +2210,52 @@ index 4e4dffd9a9e748f0db1790b7c338d204ddb9d223..007a68c66359fb441b2b5318ade620b6
  
          struct SecondaryNavigationBehavior {}
  
+diff --git a/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift b/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift
+index a892afb6d5e8c44975c3cd310dbfea1421b75b40..85d762200eab268e1b37993adc6e4f2e25bd8095 100644
+--- a/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift
++++ b/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift
+@@ -163,7 +163,7 @@ public struct _TaskModifier: ViewModifier {
+     public var priority: TaskPriority
+ 
+     @inlinable
+-    public init(priority: TaskPriority, action: @escaping @Sendable () async -> Void) {
++    nonisolated public init(priority: TaskPriority, action: @escaping @Sendable () async -> Void) {
+         self.priority = priority
+         self.action = action
+     }
+@@ -246,8 +246,9 @@ public struct _TaskValueModifier<Value>: ViewModifier where Value: Equatable {
+ 
+     public var value: Value
+ 
++    // Isolated by ViewModifier, which is @preconcurrency, it would be exported without the @Sendable of the action.
+     @inlinable
+-    public init(
++    nonisolated public init(
+         value: Value,
+         priority: TaskPriority,
+         action: @escaping @Sendable () async -> Void
+diff --git a/Sources/OpenSwiftUI/Render/DisplayList/ImageRendererNSImage.swift b/Sources/OpenSwiftUI/Render/DisplayList/ImageRendererNSImage.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d974819a6a2d818d5aa10fdd50f56fcf1648eb58
+--- /dev/null
++++ b/Sources/OpenSwiftUI/Render/DisplayList/ImageRendererNSImage.swift
+@@ -0,0 +1,16 @@
++//  ImageRenderer.nsImage is in SwiftUI and not in SwiftUICore, where the rest of ImageRenderer is.
++
++#if os(macOS) && OPENSWIFTUI_DARLING
++public import AppKit
++public import OpenSwiftUICore
++
++@available(OpenSwiftUI_v4_0, *)
++extension ImageRenderer {
++    /// The current contents as an image, as large in points as the view is.
++    @MainActor
++    public var nsImage: NSImage? {
++        guard let image = cgImage, scale > 0 else { return nil }
++        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
 index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830f0d487c1 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
@@ -3262,6 +3389,130 @@ index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf
 +    public static var foreground: GraphicsContext.Shading { .color(.primary) }
 +}
 +#endif
+diff --git a/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift b/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
+index 32e2bb7b3ffe669be2381efe06299641364b29bc..ef933096be18d4f0c1e0416feff073aeacb230fb 100644
+--- a/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
++++ b/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
+@@ -109,11 +109,47 @@ private struct OffscreenDisplayListRenderer {
+             draw(children)
+         case .platformGroup:
+             drawPlaceholder(in: bounds)
++        case let .filter(filter):
++            if let matrix = _ColorMatrix(filter) {
++                draw(children, applying: matrix)
++            } else {
++                draw(children)
++            }
+         default:
+             draw(children)
+         }
+     }
+ 
++    /// Draws a list into a bitmap of its own, as large as what can still be seen, and changes the colors of that.
++    private func draw(_ list: DisplayList, applying matrix: _ColorMatrix) {
++        let area = CGContextGetClipBoundingBox(context)
++        guard area.width.isFinite, area.height.isFinite, area.width > 0, area.height > 0,
++              let width = Int(exactly: (area.width * scale).rounded(.up)),
++              let height = Int(exactly: (area.height * scale).rounded(.up)),
++              width <= 16384, height <= 16384,
++              let space = CGColorSpace(name: CGColorSpace.sRGB),
++              let bitmap = CGBitmapContextCreate(
++                  nil, width, height, 8, width * 4, space,
++                  CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
++              )?.takeRetainedValue(),
++              let data = CGBitmapContextGetData(bitmap) else {
++            draw(list)
++            return
++        }
++        bitmap.translateBy(x: 0, y: CGFloat(height))
++        bitmap.scaleBy(x: scale, y: -scale)
++        bitmap.translateBy(x: -area.minX, y: -area.minY)
++        OffscreenDisplayListRenderer(context: bitmap, scale: scale).draw(list)
++        matrix.apply(toPremultipliedPixels: data.assumingMemoryBound(to: UInt8.self), count: width * height)
++        guard let image = bitmap.makeImage() else { return }
++        context.saveGState()
++        // the image is drawn upwards, in coordinates that go down
++        context.translateBy(x: area.minX, y: area.minY + CGFloat(height) / scale)
++        context.scaleBy(x: 1, y: -1)
++        context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: CGFloat(height) / scale))
++        context.restoreGState()
++    }
++
+     private func fill(_ color: Color.Resolved, in bounds: CGRect) {
+         CGContextSetFillColorWithColor(context, color.cgColor)
+         CGContextFillRect(context, bounds)
+@@ -147,4 +183,22 @@ private struct OffscreenDisplayListRenderer {
+         CGContextFillRect(context, bounds)
+     }
+ }
++
++extension _ColorMatrix {
++    /// The matrix is for components that are not multiplied by alpha, the pixels are RGBA that are.
++    fileprivate func apply(toPremultipliedPixels pixels: UnsafeMutablePointer<UInt8>, count: Int) {
++        for i in 0 ..< count {
++            let p = pixels + i * 4
++            let alpha = Float(p[3]) / 255
++            let k = alpha > 0 ? 1 / (255 * alpha) : 0
++            let r = Float(p[0]) * k, g = Float(p[1]) * k, b = Float(p[2]) * k
++            let a = min(max(m41 * r + m42 * g + m43 * b + m44 * alpha + m45, 0), 1)
++            func byte(_ value: Float) -> UInt8 { UInt8((min(max(value, 0), 1) * a * 255).rounded()) }
++            p[0] = byte(m11 * r + m12 * g + m13 * b + m14 * alpha + m15)
++            p[1] = byte(m21 * r + m22 * g + m23 * b + m24 * alpha + m25)
++            p[2] = byte(m31 * r + m32 * g + m33 * b + m34 * alpha + m35)
++            p[3] = UInt8((a * 255).rounded())
++        }
++    }
++}
+ #endif
+diff --git a/Sources/OpenSwiftUICore/Render/RendererEffect/SaturationEffect.swift b/Sources/OpenSwiftUICore/Render/RendererEffect/SaturationEffect.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..92621bba837b96c8d98d29a9c1e2d9a1781a56e1
+--- /dev/null
++++ b/Sources/OpenSwiftUICore/Render/RendererEffect/SaturationEffect.swift
+@@ -0,0 +1,43 @@
++//
++//  SaturationEffect.swift
++//  OpenSwiftUICore
++
++package import Foundation
++
++// MARK: - _SaturationEffect
++
++/// An effect that changes the saturation of a view's colors.
++@available(OpenSwiftUI_v1_0, *)
++@frozen
++public struct _SaturationEffect: RendererEffect, Equatable {
++    public var amount: Double
++
++    @inlinable
++    nonisolated public init(amount: Double) {
++        self.amount = amount
++    }
++
++    public var animatableData: Double {
++        get { amount }
++        set { amount = newValue }
++    }
++
++    package func effectValue(size: CGSize) -> DisplayList.Effect {
++        .filter(.saturation(amount))
++    }
++
++    nonisolated public static func == (a: _SaturationEffect, b: _SaturationEffect) -> Bool {
++        a.amount == b.amount
++    }
++}
++
++// MARK: - View + saturation
++
++@available(OpenSwiftUI_v1_0, *)
++extension View {
++    /// Adjusts the color saturation of this view: 1 leaves it as it is, 0 makes it gray.
++    @inlinable
++    nonisolated public func saturation(_ amount: Double) -> some View {
++        modifier(_SaturationEffect(amount: amount))
++    }
++}
 diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..ca91ab87bdd551c93f148ffccd007168762962fb

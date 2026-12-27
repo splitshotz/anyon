@@ -60,7 +60,9 @@ person who opens it must be able to explain every line and answers questions per
 | In-window menu: a dialog has it only while no other window can | cocotron | `appkit-window-menu-strip-main.m` | candidate |
 | NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
 | QuartzCore: value functions, additive transforms, order of animations; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
-| CAOpenGLLayer: upright in flipped layers, color space | cocotron | `quartzcore-opengl-layer-flipped.m`, `appkit-view-extended-range-surface.m` and 1 more | candidate |
+| SwiftUI: `focusedValue`, `saturation`, `ImageRenderer.nsImage`; color effects in rendered images; the names of the task modifiers' initializers | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
+| `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | candidate |
+| CAOpenGLLayer: color space | cocotron | `appkit-view-extended-range-surface.m` and 1 more | candidate |
 | Onyx2D: alpha-only bitmaps, empty pattern cells; CIE L\*a\*b\* colors | cocotron | `onyx2d-alpha-only-with-color-space.m`, `appkit-pattern-color-empty-image.m` and 1 more | candidate |
 | `NSApplicationMain()` when the principal class is not an application | cocotron | **none yet** | candidate |
 | Status items: width, border, views of the program's own | cocotron | `appkit-status-item-views.m` | candidate |
