@@ -2327,6 +2327,516 @@ index 1f34de4454f2c4ed75addb4d5d48d6b6d7d09051..9b7f455545e29e0f641407ef582e6911
  // GUESS: Apple's footer placement is not documented; it follows the options here.
  @available(OpenSwiftUI_v1_0, *)
  private struct PickerFooter: View {
+diff --git a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
+index 795bd8aec583b3c9e04c282318c329b5a8f48313..b4e8e67beff36754c75b3988ab7049b8cbe3fda3 100644
+--- a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
++++ b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
+@@ -15,6 +15,7 @@ public nonisolated struct TextField<Label: View>: View {
+     private let label: Label
+     private let prompt: Text?
+     private let axis: Axis
++    private var selection: Binding<NSRange?>?
+     private let onEditingChanged: (Bool) -> Void
+     private let onCommit: () -> Void
+     /// Set for a formatted field: whether a draft parses. Such a field writes only on Return and at the end of editing.
+@@ -91,6 +92,7 @@ public nonisolated struct TextField<Label: View>: View {
+             onCommit: onCommit,
+             parses: parses
+         )
++        configuration.selection = selection
+         configuration.isStyleConfiguration = true
+         return configuration
+     }
+@@ -109,6 +111,7 @@ public nonisolated struct TextField<Label: View>: View {
+                 text: $text,
+                 prompt: prompt,
+                 axis: axis,
++                selection: selection,
+                 onEditingChanged: onEditingChanged,
+                 onCommit: onCommit,
+                 parses: parses,
+@@ -224,6 +227,43 @@ extension TextField where Label == Text {
+         self.init(text: text, label: Text(titleKey), prompt: prompt, axis: axis)
+     }
+ 
++    /// Creates a field with a localized title whose selection is read and set through a binding.
++    @available(OpenSwiftUI_v6_0, *)
++    public init(
++        _ titleKey: LocalizedStringKey,
++        text: Binding<String>,
++        selection: Binding<TextSelection?>,
++        prompt: Text? = nil,
++        axis: Axis? = nil
++    ) {
++        self.init(text: text, label: Text(titleKey), prompt: prompt, axis: axis ?? .horizontal)
++        self.selection = Self.ranges(of: selection, in: text)
++    }
++
++    /// Creates a field with a string title whose selection is read and set through a binding.
++    @available(OpenSwiftUI_v6_0, *)
++    @_disfavoredOverload
++    public init<S: StringProtocol>(
++        _ title: S,
++        text: Binding<String>,
++        selection: Binding<TextSelection?>,
++        prompt: Text? = nil,
++        axis: Axis? = nil
++    ) {
++        self.init(text: text, label: Text(verbatim: String(title)), prompt: prompt, axis: axis ?? .horizontal)
++        self.selection = Self.ranges(of: selection, in: text)
++    }
++
++    @available(OpenSwiftUI_v6_0, *)
++    private static func ranges(of selection: Binding<TextSelection?>, in text: Binding<String>) -> Binding<NSRange?> {
++        Binding(
++            get: { selection.wrappedValue?.range(in: text.wrappedValue) },
++            set: { range in
++                selection.wrappedValue = range.flatMap { Range($0, in: text.wrappedValue) }.map { TextSelection(range: $0) }
++            }
++        )
++    }
++
+     /// Creates a field with a string title and a preferred axis for overflowing text.
+     @available(OpenSwiftUI_v4_0, *)
+     @_disfavoredOverload
+@@ -296,6 +336,7 @@ private struct AppKitTextField: NSViewRepresentable {
+     @Binding var text: String
+     var prompt: Text?
+     var axis: Axis
++    var selection: Binding<NSRange?>?
+     var onEditingChanged: (Bool) -> Void
+     var onCommit: () -> Void
+     var parses: ((String) -> Bool)?
+@@ -323,6 +364,7 @@ private struct AppKitTextField: NSViewRepresentable {
+         let placeholder = prompt?.resolveString(in: context.environment)
+         if view.placeholderString != placeholder { view.placeholderString = placeholder }
+         context.coordinator.show(text, in: view)
++        view.show(selection)
+         view.focus.configure(
+             context.environment.observedFocusRequest,
+             exitAction: context.environment.isEnabled ? context.environment.appKitExitAction : nil
+@@ -354,6 +396,26 @@ private struct AppKitTextField: NSViewRepresentable {
+         lazy var focus = AppKitFocusBinding(view: self)
+         private var configuredAxis: Axis?
+         private var configuredBorder = TextFieldBorder.square
++        private var selection: Binding<NSRange?>?
++        private var isShowingSelection = false
++
++        /// The field has a selection only while it is edited.
++        func show(_ selection: Binding<NSRange?>?) {
++            self.selection = selection
++            guard let range = selection?.wrappedValue, let editor = currentEditor(), editor.selectedRange != range else { return }
++            isShowingSelection = true
++            editor.selectedRange = range
++            isShowingSelection = false
++        }
++
++        // Sent by the field editor, whose delegate the field is. NSTextField itself has no such method to call.
++        override func textViewDidChangeSelection(_ notification: Notification) {
++            guard let selection, !isShowingSelection, let editor = currentEditor() else { return }
++            let range = editor.selectedRange
++            DispatchQueue.main.async {
++                if selection.wrappedValue != range { selection.wrappedValue = range }
++            }
++        }
+ 
+         // Darling declares the delegate as a pair of methods, macOS as a property.
+         func connect(_ coordinator: Coordinator?) {
+diff --git a/Sources/OpenSwiftUI/View/Control/TextField/TextFieldSelection.swift b/Sources/OpenSwiftUI/View/Control/TextField/TextFieldSelection.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..33b6d199cd993be26334c291037a049b4b20eba3
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Control/TextField/TextFieldSelection.swift
+@@ -0,0 +1,53 @@
++// The selection of a text field, as a binding (macOS 15).
++
++public import Foundation
++public import OpenSwiftUICore
++
++/// A selection of text, or the place of the insertion point.
++@available(OpenSwiftUI_v6_0, *)
++public struct TextSelection: Equatable, Hashable, Sendable {
++    /// What is selected.
++    public enum Indices: Equatable, Hashable, Sendable {
++        /// One range; an empty one is the insertion point.
++        case selection(Range<String.Index>)
++        /// More than one range.
++        case multiSelection(RangeSet<String.Index>)
++    }
++
++    public var indices: Indices
++
++    public init(range: Range<String.Index>) {
++        indices = .selection(range)
++    }
++
++    public init(ranges: RangeSet<String.Index>) {
++        indices = .multiSelection(ranges)
++    }
++
++    public init(insertionPoint: String.Index) {
++        indices = .selection(insertionPoint ..< insertionPoint)
++    }
++
++    /// Whether nothing is selected.
++    public var isInsertion: Bool {
++        switch indices {
++        case let .selection(range): range.isEmpty
++        case let .multiSelection(ranges): ranges.isEmpty
++        }
++    }
++
++    /// The selection as AppKit has it: a field selects one range, from the first to the last.
++    func range(in text: String) -> NSRange? {
++        let range: Range<String.Index>
++        switch indices {
++        case let .selection(selected):
++            range = selected
++        case let .multiSelection(ranges):
++            guard let first = ranges.ranges.first, let last = ranges.ranges.last else { return nil }
++            range = first.lowerBound ..< last.upperBound
++        }
++        // The indices may be of a longer text.
++        guard range.upperBound <= text.endIndex else { return nil }
++        return NSRange(range, in: text)
++    }
++}
+diff --git a/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e0d0832c1a26ad0fc63909f6b997c6a26322b48
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
+@@ -0,0 +1,146 @@
++// The glass of macOS 26: Glass, View.glassEffect(_:in:) and GlassEffectContainer. The glass itself is NSGlassEffectView's.
++
++#if os(macOS)
++import AppKit
++public import OpenSwiftUICore
++
++/// A configuration of the glass material.
++@available(OpenSwiftUI_v7_0, *)
++public struct Glass: Equatable, Sendable {
++    enum Style: Sendable { case regular, clear, identity }
++
++    var style: Style
++    var tint: Color?
++    /// Kept only: the glass does not react to the pointer yet.
++    var isInteractive = false
++
++    /// The usual glass.
++    public static var regular: Glass { Glass(style: .regular) }
++    /// Glass that lets more of what is behind it through.
++    public static var clear: Glass { Glass(style: .clear) }
++    /// No glass: the content stays as it is.
++    public static var identity: Glass { Glass(style: .identity) }
++
++    /// The same glass in a color.
++    public func tint(_ color: Color?) -> Glass {
++        var copy = self
++        copy.tint = color
++        return copy
++    }
++
++    /// The same glass, reacting to the pointer or not.
++    public func interactive(_ isEnabled: Bool = true) -> Glass {
++        var copy = self
++        copy.isInteractive = isEnabled
++        return copy
++    }
++}
++
++/// The shape a glass effect has when none is given: a capsule.
++@available(OpenSwiftUI_v7_0, *)
++public struct DefaultGlassEffectShape: Shape {
++    nonisolated public init() {}
++
++    nonisolated public func path(in rect: CGRect) -> Path { Capsule().path(in: rect) }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++extension View {
++    /// Puts glass in the given shape behind this view.
++    nonisolated public func glassEffect(
++        _ glass: Glass = .regular,
++        in shape: some Shape = DefaultGlassEffectShape()
++    ) -> some View {
++        modifier(GlassEffectModifier(glass: glass, shape: shape))
++    }
++}
++
++/// A container for views with glass effects.
++///
++/// Each glass is drawn by itself: glasses closer than `spacing` do not flow together yet.
++@available(OpenSwiftUI_v7_0, *)
++public struct GlassEffectContainer<Content: View>: View {
++    let spacing: CGFloat?
++    let content: Content
++
++    nonisolated public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
++        self.spacing = spacing
++        self.content = content()
++    }
++
++    public var body: some View { content }
++}
++
++@available(*, unavailable)
++extension GlassEffectContainer: Sendable {}
++
++@available(OpenSwiftUI_v7_0, *)
++private struct GlassEffectModifier<S: Shape>: ViewModifier {
++    let glass: Glass
++    let shape: S
++
++    nonisolated init(glass: Glass, shape: S) {
++        self.glass = glass
++        self.shape = shape
++    }
++
++    func body(content: Content) -> some View {
++        content.background {
++            if glass.style != .identity {
++                GlassPlate(glass: glass, shape: shape)
++            }
++        }
++    }
++}
++
++@available(OpenSwiftUI_v7_0, *)
++private struct GlassPlate<S: Shape>: NSViewRepresentable {
++    let glass: Glass
++    let shape: S
++
++    func makeNSView(context: Context) -> GlassPlateView { GlassPlateView(frame: .zero) }
++
++    func updateNSView(_ view: GlassPlateView, context: Context) {
++        let style: NSGlassEffectViewStyle = glass.style == .clear ? .clear : .regular
++        if view.style != style { view.style = style }
++        let tint = glass.tint.flatMap { NSColor(cgColor: $0.resolve(in: context.environment).cgColor) }
++        if view.tintColor != tint { view.tintColor = tint }
++        let shape = shape
++        view.path = { shape.path(in: $0) }
++        view.updateCornerRadius()
++    }
++}
++
++private final class GlassPlateView: NSGlassEffectView {
++    var path: ((CGRect) -> Path)?
++
++    /// The glass is a rectangle with equal round corners, so it gets those of the shape at its first corner.
++    func updateCornerRadius() {
++        guard let path, bounds.width > 0, bounds.height > 0 else { return }
++        let radius = path(bounds).cornerRadius(in: bounds)
++        if abs(cornerRadius - radius) > 0.01 { cornerRadius = radius }
++    }
++
++    override func setFrameSize(_ size: NSSize) {
++        super.setFrameSize(size)
++        updateCornerRadius()
++    }
++
++    override func hitTest(_ point: NSPoint) -> NSView? { nil }
++}
++
++extension Path {
++    /// The radius of the circle that rounds the first corner of a path that fills a rectangle.
++    fileprivate func cornerRadius(in rect: CGRect) -> CGFloat {
++        // The path begins on the diagonal at (1 - 1/sqrt 2) of the radius.
++        var outside: CGFloat = 0, inside = min(rect.width, rect.height) / 2
++        func contains(_ inset: CGFloat) -> Bool { self.contains(CGPoint(x: rect.minX + inset, y: rect.minY + inset)) }
++        guard contains(inside), !contains(0.02) else { return 0 }
++        while inside - outside > 0.01 {
++            let middle = (inside + outside) / 2
++            if contains(middle) { inside = middle } else { outside = middle }
++        }
++        return min(inside / 0.29289, min(rect.width, rect.height) / 2)
++    }
++}
++#endif
+diff --git a/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift b/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e823611e3d87f2a627a22e2539a275e40d2ec09
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift
+@@ -0,0 +1,178 @@
++// The pointer over a view: View.pointerStyle(_:) and the styles of macOS 15.
++
++#if os(macOS)
++import AppKit
++public import OpenSwiftUICore
++
++/// A style of the pointer while it is over a view.
++@available(OpenSwiftUI_v6_0, *)
++public struct PointerStyle: Hashable, Sendable {
++    enum Kind: Hashable, Sendable {
++        case `default`, horizontalText, verticalText, rectSelection, grabIdle, grabActive, link, zoomIn, zoomOut
++        case columnResize(HorizontalDirection.Set), rowResize(Int8)
++    }
++
++    var kind: Kind
++
++    /// The arrow.
++    public static var `default`: PointerStyle { PointerStyle(kind: .default) }
++    /// The pointer for selecting text on horizontal lines.
++    public static var horizontalText: PointerStyle { PointerStyle(kind: .horizontalText) }
++    /// The pointer for selecting text on vertical lines.
++    public static var verticalText: PointerStyle { PointerStyle(kind: .verticalText) }
++    /// The pointer for selecting a rectangle.
++    public static var rectSelection: PointerStyle { PointerStyle(kind: .rectSelection) }
++    /// The pointer over something that can be dragged.
++    public static var grabIdle: PointerStyle { PointerStyle(kind: .grabIdle) }
++    /// The pointer while something is dragged.
++    public static var grabActive: PointerStyle { PointerStyle(kind: .grabActive) }
++    /// The pointer over a link.
++    public static var link: PointerStyle { PointerStyle(kind: .link) }
++    /// The pointer where a click enlarges the content.
++    public static var zoomIn: PointerStyle { PointerStyle(kind: .zoomIn) }
++    /// The pointer where a click makes the content smaller.
++    public static var zoomOut: PointerStyle { PointerStyle(kind: .zoomOut) }
++    /// The pointer over the divider of two columns.
++    public static var columnResize: PointerStyle { columnResize(directions: .all) }
++    /// The pointer over the divider of two rows.
++    public static var rowResize: PointerStyle { rowResize(directions: .all) }
++
++    /// The pointer over the divider of two columns that can be moved in the given directions.
++    public static func columnResize(directions: HorizontalDirection.Set) -> PointerStyle {
++        PointerStyle(kind: .columnResize(directions))
++    }
++
++    /// The pointer over the divider of two rows that can be moved in the given directions.
++    public static func rowResize(directions: VerticalDirection.Set) -> PointerStyle {
++        PointerStyle(kind: .rowResize(directions.rawValue))
++    }
++
++    @MainActor
++    func cursor(rightToLeft: Bool) -> NSCursor {
++        switch kind {
++        case .default: return .arrow
++        case .horizontalText: return .iBeam
++        case .verticalText: return .iBeamCursorForVerticalLayout
++        case .rectSelection: return .crosshair
++        case .grabIdle: return .openHand
++        case .grabActive: return .closedHand
++        case .link: return .pointingHand
++        case .zoomIn: return .zoomIn
++        case .zoomOut: return .zoomOut
++        case let .columnResize(directions):
++            if directions == .leading { return rightToLeft ? .resizeRight : .resizeLeft }
++            if directions == .trailing { return rightToLeft ? .resizeLeft : .resizeRight }
++            return .resizeLeftRight
++        case let .rowResize(rawValue):
++            let directions = VerticalDirection.Set(rawValue: rawValue)
++            if directions == .up { return .resizeUp }
++            if directions == .down { return .resizeDown }
++            return .resizeUpDown
++        }
++    }
++}
++
++@available(OpenSwiftUI_v6_0, *)
++extension View {
++    /// Sets the style of the pointer while it is over this view; `nil` leaves it to the views around this one.
++    nonisolated public func pointerStyle(_ style: PointerStyle?) -> some View {
++        modifier(PointerStyleModifier(style: style))
++    }
++}
++
++@available(OpenSwiftUI_v6_0, *)
++private struct PointerStyleModifier: ViewModifier {
++    @Environment(\.layoutDirection) private var layoutDirection
++    let style: PointerStyle?
++
++    nonisolated init(style: PointerStyle?) {
++        self.style = style
++    }
++
++    func body(content: Content) -> some View {
++        content.background {
++            PointerStyleRegion(style: style, rightToLeft: layoutDirection == .rightToLeft)
++        }
++    }
++}
++
++@available(OpenSwiftUI_v6_0, *)
++private struct PointerStyleRegion: NSViewRepresentable {
++    let style: PointerStyle?
++    let rightToLeft: Bool
++
++    func makeNSView(context: Context) -> RegionView { RegionView(frame: .zero) }
++
++    func updateNSView(_ view: RegionView, context: Context) {
++        view.cursor = style?.cursor(rightToLeft: rightToLeft)
++    }
++
++    static func dismantleNSView(_ view: RegionView, coordinator: ()) { view.stopTracking() }
++
++    final class RegionView: NSView {
++        /// The regions the pointer is in, from the outside to the inside; the last one with a cursor counts.
++        private static var entered: [RegionView] = []
++        private var area: NSTrackingArea?
++
++        var cursor: NSCursor? {
++            didSet {
++                if cursor !== oldValue, Self.entered.contains(where: { $0 === self }) { Self.show() }
++            }
++        }
++
++        override init(frame: NSRect) {
++            super.init(frame: frame)
++            let area = NSTrackingArea(
++                rect: .zero,
++                options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
++                owner: self,
++                userInfo: nil
++            )
++            addTrackingArea(area)
++            self.area = area
++        }
++
++        @available(*, unavailable)
++        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
++
++        /// A tracking area may retain its owner, so this view would never be freed while it has one.
++        func stopTracking() {
++            leave()
++            if let area { removeTrackingArea(area) }
++            area = nil
++        }
++
++        private static func show() {
++            (entered.last { $0.cursor != nil }?.cursor ?? .arrow).set()
++        }
++
++        private func enter() {
++            guard !Self.entered.contains(where: { $0 === self }) else { return }
++            // Both may be entered by one movement, in any order: the smaller region is the inner one.
++            let size = bounds.width * bounds.height
++            let index = Self.entered.firstIndex { $0.bounds.width * $0.bounds.height < size } ?? Self.entered.endIndex
++            Self.entered.insert(self, at: index)
++        }
++
++        private func leave() {
++            guard let index = Self.entered.firstIndex(where: { $0 === self }) else { return }
++            Self.entered.remove(at: index)
++            if cursor != nil { Self.show() }
++        }
++
++        override func hitTest(_ point: NSPoint) -> NSView? { nil }
++
++        override func mouseEntered(with event: NSEvent) {
++            enter()
++            Self.show()
++        }
++
++        override func mouseExited(with event: NSEvent) { leave() }
++
++        override func cursorUpdate(with event: NSEvent) {
++            enter()
++            Self.show()
++        }
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift b/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
 index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a386e0d49f7 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
@@ -3269,6 +3779,31 @@ index 0000000000000000000000000000000000000000..13a405405e78c6508edd358cb37df69f
 +    @usableFromInline
 +    var body: some WidgetConfiguration { EmptyWidgetConfiguration() }
 +}
+diff --git a/Sources/OpenSwiftUICore/Data/Preference/PreferenceKey.swift b/Sources/OpenSwiftUICore/Data/Preference/PreferenceKey.swift
+index fc01f215138ec3a891083f4b9d721004a6544bda..5fb02a9ca1b8ac99db8819283cb4969ae9817354 100644
+--- a/Sources/OpenSwiftUICore/Data/Preference/PreferenceKey.swift
++++ b/Sources/OpenSwiftUICore/Data/Preference/PreferenceKey.swift
+@@ -48,6 +48,20 @@ public protocol PreferenceKey {
+     /// Defaults to false. If true `_includesRemovedValues` should be
+     /// false.
+     static var _isReadableByHost: Bool { get }
++
++    /// Whether two values are the same, so that views need no update.
++    @available(OpenSwiftUI_v7_0, *)
++    static func _preferenceValuesEqual(_ a: Value, _ b: Value) -> Bool
++}
++
++extension PreferenceKey {
++    @available(OpenSwiftUI_v7_0, *)
++    public static func _preferenceValuesEqual(_ a: Value, _ b: Value) -> Bool { compareValues(a, b) }
++}
++
++extension PreferenceKey where Value: Equatable {
++    @available(OpenSwiftUI_v7_0, *)
++    public static func _preferenceValuesEqual(_ a: Value, _ b: Value) -> Bool { a == b }
+ }
+ 
+ extension PreferenceKey where Value: ExpressibleByNilLiteral {
 diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf54c0fc2b
@@ -3511,6 +4046,88 @@ index 0000000000000000000000000000000000000000..92621bba837b96c8d98d29a9c1e2d9a1
 +    @inlinable
 +    nonisolated public func saturation(_ amount: Double) -> some View {
 +        modifier(_SaturationEffect(amount: amount))
++    }
++}
+diff --git a/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift b/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2d0f820a6ccb69e38a3c6f1396e36e4052e3137
+--- /dev/null
++++ b/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift
+@@ -0,0 +1,76 @@
++// ConcentricRectangle and Edge.Corner.Style of macOS 26.
++
++public import Foundation
++
++@available(OpenSwiftUI_v7_0, *)
++extension Edge {
++    /// A corner between two edges.
++    public enum Corner: Int8, CaseIterable, Hashable, Sendable {
++        case topLeading, topTrailing, bottomLeading, bottomTrailing
++
++        /// How a corner is rounded.
++        public struct Style: Hashable, Sendable, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral {
++            /// The radius, or the smallest one if the corner is concentric.
++            package var radius: CGFloat
++            package var isConcentric: Bool
++
++            package init(radius: CGFloat, isConcentric: Bool) {
++                self.radius = radius
++                self.isConcentric = isConcentric
++            }
++
++            public init(integerLiteral value: Int) {
++                self.init(radius: CGFloat(value), isConcentric: false)
++            }
++
++            public init(floatLiteral value: Double) {
++                self.init(radius: CGFloat(value), isConcentric: false)
++            }
++
++            /// A corner with the given radius.
++            public static func fixed(_ radius: CGFloat) -> Style {
++                Style(radius: radius, isConcentric: false)
++            }
++
++            /// A corner with the same center as that of the container.
++            public static var concentric: Style {
++                Style(radius: 0, isConcentric: true)
++            }
++
++            /// A corner with the same center as that of the container, but at least as round as `minimum`.
++            public static func concentric(minimum: Style?) -> Style {
++                Style(radius: minimum?.radius ?? 0, isConcentric: true)
++            }
++        }
++    }
++}
++
++/// A rectangle whose corners follow those of its container.
++///
++/// The container is not looked at yet: a concentric corner has its smallest radius.
++@available(OpenSwiftUI_v7_0, *)
++public struct ConcentricRectangle: Shape {
++    package var topLeading, topTrailing, bottomLeading, bottomTrailing: Edge.Corner.Style
++
++    nonisolated public init() {
++        self.init(corners: .concentric)
++    }
++
++    /// - Parameter isUniform: Whether all corners get the radius of the roundest one.
++    nonisolated public init(corners: Edge.Corner.Style, isUniform: Bool = false) {
++        topLeading = corners
++        topTrailing = corners
++        bottomLeading = corners
++        bottomTrailing = corners
++    }
++
++    nonisolated public func path(in rect: CGRect) -> Path {
++        let largest = max(0, min(rect.width, rect.height) / 2)
++        return UnevenRoundedRectangle(
++            topLeadingRadius: min(topLeading.radius, largest),
++            bottomLeadingRadius: min(bottomLeading.radius, largest),
++            bottomTrailingRadius: min(bottomTrailing.radius, largest),
++            topTrailingRadius: min(topTrailing.radius, largest)
++        ).path(in: rect)
 +    }
 +}
 diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift

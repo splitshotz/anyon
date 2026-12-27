@@ -48,7 +48,9 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "Wayland (Hyprland)"}]},
   {"name": "Ghostty", "kind": "app", "made_with": "SwiftUI, AppIntents", "site": "https://ghostty.org", "reports": [
-    {"date": "2026-12-26", "rating": "no", "seen": "51 system functions are missing", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "no", "seen": "51 system functions are missing", "session": "X11"},
+    {"date": "2026-12-27", "rating": "mostly", "seen": "the shell starts, typing and commands work; tabs, splits and settings not tried", "session": "X11"},
+    {"date": "2026-12-27", "rating": "mostly", "seen": "the same", "session": "Wayland (Hyprland)"}]},
   {"name": "Godot", "kind": "app", "made_with": "own engine, Metal", "site": "https://godotengine.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "project manager draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"}]},

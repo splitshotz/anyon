@@ -6,10 +6,10 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 2 | Usable; what is missing or was not tried is named |
+| Mostly works | 3 | Usable; what is missing or was not tried is named |
 | Opens | 49 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
-| Does not start | 5 | No window, or it ends at once |
+| Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
 
@@ -41,7 +41,8 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
 | Firefox | Gecko | X11 | Opens | welcome page |
-| Ghostty | SwiftUI, AppIntents | X11 | Does not start | 51 system functions are missing |
+| Ghostty | SwiftUI, AppIntents | Wayland | Mostly works | the same |
+| Ghostty | SwiftUI, AppIntents | X11 | Mostly works | the shell starts, typing and commands work; tabs, splits and settings not tried |
 | Godot | own engine, Metal | Wayland | Opens | first window draws |
 | Godot | own engine, Metal | X11 | Opens | project manager draws |
 | GravityMark | own engine, Metal | X11 | Faulty | draws its start screen; needs draw commands written by the GPU |

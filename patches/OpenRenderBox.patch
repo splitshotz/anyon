@@ -1,0 +1,49 @@
+diff --git a/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp b/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp
+index 4c49d745496341433810f579731245207b75effb..94b25d0f25532f7db6a5f1cc03bc274732958d8e 100644
+--- a/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp
++++ b/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp
+@@ -266,8 +266,42 @@ bool ORBPathContainsPoint(ORBPath path, CGPoint point, bool eoFill) {
+ }
+ 
+ bool ORBPathContainsPoints(ORBPath path, uint64_t count, const CGPoint *points, bool eoFill, const CGAffineTransform *transform) {
+-    // TODO: Implement point containment testing with winding rule
+-    return false;
++    CGPathRef cgPath = ORBPathCopyCGPath(path);
++    if (cgPath == nullptr) {
++        // Not backed by a CGPath: collect the elements in one.
++        CGMutablePathRef collected = CGPathCreateMutable();
++        ORBPathApplyElements(path, collected, +[](void *info, ORBPathElement element, const CGFloat *points, const void *userInfo) -> bool {
++            auto cgPath = reinterpret_cast<CGMutablePathRef>(info);
++            // The first elements have the values of CGPathElementType.
++            switch (static_cast<int>(element)) {
++                case kCGPathElementMoveToPoint:
++                    CGPathMoveToPoint(cgPath, nullptr, points[0], points[1]);
++                    break;
++                case kCGPathElementAddLineToPoint:
++                    CGPathAddLineToPoint(cgPath, nullptr, points[0], points[1]);
++                    break;
++                case kCGPathElementAddQuadCurveToPoint:
++                    CGPathAddQuadCurveToPoint(cgPath, nullptr, points[0], points[1], points[2], points[3]);
++                    break;
++                case kCGPathElementAddCurveToPoint:
++                    CGPathAddCurveToPoint(cgPath, nullptr, points[0], points[1], points[2], points[3], points[4], points[5]);
++                    break;
++                case kCGPathElementCloseSubpath:
++                    CGPathCloseSubpath(cgPath);
++                    break;
++                default:
++                    break;
++            }
++            return true;
++        });
++        cgPath = collected;
++    }
++    bool result = false;
++    for (uint64_t i = 0; i < count && !result; i++) {
++        result = CGPathContainsPoint(cgPath, transform, points[i], eoFill);
++    }
++    CGPathRelease(cgPath);
++    return result;
+ }
+ #endif /* ORB_TARGET_OS_DARWIN */
+ 

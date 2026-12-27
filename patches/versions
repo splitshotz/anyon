@@ -7,6 +7,7 @@ src/external/dyld 839d13cd906fb1b8bdb7debbb9a1077e582c9a53 https://github.com/da
 src/external/libiconv a1cf89163e2dba340bc9f075251f984446f89dd5 https://github.com/darlinghq/darling-libiconv.git
 src/external/libnetwork ab480de53b4ec73de18281c8cee1116a92be18fb https://github.com/darlinghq/darling-libnetwork.git
 src/external/OpenCombine 1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b https://github.com/darlinghq/OpenCombine.git
+src/external/OpenRenderBox d545b41ea3184359fab4b6fe1e0ba031445aa1d4 https://github.com/darlinghq/OpenRenderBox.git
 src/external/OpenSwiftUI 30c7d3dfca16a593a0abc784f09a2c6f225fa0d4 https://github.com/darlinghq/OpenSwiftUI.git
 src/external/swift 74ca44c524a7b53e0028eef19c74740638d9191d https://github.com/darlinghq/darling-swift.git
 src/external/xnu 607cfe513c8a083fa256691d9c4a1be3d3b20886 https://github.com/darlinghq/darling-xnu.git

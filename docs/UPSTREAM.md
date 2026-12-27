@@ -61,6 +61,10 @@ person who opens it must be able to explain every line and answers questions per
 | NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
 | QuartzCore: value functions, additive transforms, order of animations; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
 | SwiftUI: `focusedValue`, `saturation`, `ImageRenderer.nsImage`; color effects in rendered images; the names of the task modifiers' initializers | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
+| SwiftUI: `Path.contains()` for paths of more than one simple shape; it always answered no, so custom content shapes got no clicks | OpenRenderBox | `swiftui_gui_path_contains.swift` | candidate |
+| SwiftUI of macOS 15 and 26: pointer styles, `glassEffect`, `ConcentricRectangle`, a text field's selection; the cursors for columns and rows | OpenSwiftUI, swift | `swiftui_gui_glass_pointer.swift` | split |
+| `-[NSEvent charactersByApplyingModifiers:]`; without it terminals get no keys | cocotron | `appkit-event-characters-by-applying-modifiers.m` | candidate |
+| Scrollers created after the scroller style was set have that style | cocotron | `appkit-scroller-created-after-style.m` | candidate |
 | `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | candidate |
 | CAOpenGLLayer: color space | cocotron | `appkit-view-extended-range-surface.m` and 1 more | candidate |
 | Onyx2D: alpha-only bitmaps, empty pattern cells; CIE L\*a\*b\* colors | cocotron | `onyx2d-alpha-only-with-color-space.m`, `appkit-pattern-color-empty-image.m` and 1 more | candidate |

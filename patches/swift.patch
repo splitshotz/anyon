@@ -1,3 +1,80 @@
+diff --git a/overlays/AppKit/CursorDirections.swift b/overlays/AppKit/CursorDirections.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a31ba01a0a
+--- /dev/null
++++ b/overlays/AppKit/CursorDirections.swift
+@@ -0,0 +1,71 @@
++// The cursors for resizing frames, columns and rows with the directions as Swift option sets (macOS 15).
++// Provenance: Apple's public documentation and the names that applications import.
++
++public enum NSHorizontalDirection: Int8, CaseIterable, Hashable, Sendable {
++    case left, right
++
++    public struct Set: OptionSet, Hashable, Sendable {
++        public let rawValue: Int8
++
++        public init(rawValue: Int8) { self.rawValue = rawValue }
++        public init(_ direction: NSHorizontalDirection) { rawValue = 1 << direction.rawValue }
++
++        public static var left: Set { Set(.left) }
++        public static var right: Set { Set(.right) }
++        public static var all: Set { [.left, .right] }
++    }
++}
++
++public enum NSVerticalDirection: Int8, CaseIterable, Hashable, Sendable {
++    case up, down
++
++    public struct Set: OptionSet, Hashable, Sendable {
++        public let rawValue: Int8
++
++        public init(rawValue: Int8) { self.rawValue = rawValue }
++        public init(_ direction: NSVerticalDirection) { rawValue = 1 << direction.rawValue }
++
++        public static var up: Set { Set(.up) }
++        public static var down: Set { Set(.down) }
++        public static var all: Set { [.up, .down] }
++    }
++}
++
++extension NSCursor {
++    public enum FrameResizeDirection: Int8, CaseIterable, Hashable, Sendable {
++        case inward, outward
++
++        public struct Set: OptionSet, Hashable, Sendable {
++            public let rawValue: Int8
++
++            public init(rawValue: Int8) { self.rawValue = rawValue }
++            public init(_ direction: FrameResizeDirection) { rawValue = 1 << direction.rawValue }
++
++            public static var inward: Set { Set(.inward) }
++            public static var outward: Set { Set(.outward) }
++            public static var all: Set { [.inward, .outward] }
++        }
++    }
++
++    /// The cursor for resizing a frame at one of its edges or corners.
++    public static func frameResize(position: NSCursor.FrameResizePosition, directions: FrameResizeDirection.Set) -> NSCursor {
++        // the same bits as NSCursorFrameResizeDirections
++        frameResize(from: position, in: NSCursorFrameResizeDirections(rawValue: UInt(directions.rawValue)))
++    }
++
++    /// The cursor for resizing a column.
++    public static var columnResize: NSCursor { columnResize(directions: .all) }
++
++    /// The cursor for resizing a column that can only change in the given directions.
++    public static func columnResize(directions: NSHorizontalDirection.Set) -> NSCursor {
++        directions == .left ? .resizeLeft : directions == .right ? .resizeRight : .resizeLeftRight
++    }
++
++    /// The cursor for resizing a row.
++    public static var rowResize: NSCursor { rowResize(directions: .all) }
++
++    /// The cursor for resizing a row that can only change in the given directions.
++    public static func rowResize(directions: NSVerticalDirection.Set) -> NSCursor {
++        directions == .up ? .resizeUp : directions == .down ? .resizeDown : .resizeUpDown
++    }
++}
 diff --git a/overlays/AppKit/NSScreen.swift b/overlays/AppKit/NSScreen.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..37f0fa2345404cf6332ee21808d4b2c8b3feb187
@@ -349,6 +426,67 @@ index 7460b559cf27373b1248db80b23866c643fe6173..c4675fb7ce5fcf4e8d19ff98c8f5a7dd
  App/Window/PresentedWindowContent.swift
  App/Window/Window.swift
  App/Window/WindowBehaviors.swift
+diff --git a/overlays/OpenSwiftUI/extension-aliases.txt b/overlays/OpenSwiftUI/extension-aliases.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985dd0cf96f0
+--- /dev/null
++++ b/overlays/OpenSwiftUI/extension-aliases.txt
+@@ -0,0 +1,34 @@
++# <our name> <second name> (ld64's -alias_list), for SwiftUICore.
++# Edge.Corner is declared in an extension of Edge. macOS has the two in different modules (SwiftUI and SwiftUICore), so its
++# names say "extension in SwiftUI" (AAE); ours are one module, and then the compiler leaves that out. Applications bind the
++# names of macOS.
++_$s7SwiftUI19ConcentricRectangleV7corners9isUniformAcA4EdgeO6CornerO5StyleV_SbtcfC _$s7SwiftUI19ConcentricRectangleV7corners9isUniformAcA4EdgeOAAE6CornerO5StyleV_SbtcfC
++_$s7SwiftUI4EdgeO6CornerO10topLeadingyA2EmFWC _$s7SwiftUI4EdgeOAAE6CornerO10topLeadingyA2EmFWC
++_$s7SwiftUI4EdgeO6CornerO11topTrailingyA2EmFWC _$s7SwiftUI4EdgeOAAE6CornerO11topTrailingyA2EmFWC
++_$s7SwiftUI4EdgeO6CornerO13bottomLeadingyA2EmFWC _$s7SwiftUI4EdgeOAAE6CornerO13bottomLeadingyA2EmFWC
++_$s7SwiftUI4EdgeO6CornerO14bottomTrailingyA2EmFWC _$s7SwiftUI4EdgeOAAE6CornerO14bottomTrailingyA2EmFWC
++_$s7SwiftUI4EdgeO6CornerO5StyleV10concentric7minimumA2GSg_tFZ _$s7SwiftUI4EdgeOAAE6CornerO5StyleV10concentric7minimumA2GSg_tFZ
++_$s7SwiftUI4EdgeO6CornerO5StyleV10concentricAGvgZ _$s7SwiftUI4EdgeOAAE6CornerO5StyleV10concentricAGvgZ
++_$s7SwiftUI4EdgeO6CornerO5StyleV12floatLiteralAGSd_tcfC _$s7SwiftUI4EdgeOAAE6CornerO5StyleV12floatLiteralAGSd_tcfC
++_$s7SwiftUI4EdgeO6CornerO5StyleV14integerLiteralAGSi_tcfC _$s7SwiftUI4EdgeOAAE6CornerO5StyleV14integerLiteralAGSi_tcfC
++_$s7SwiftUI4EdgeO6CornerO5StyleV2eeoiySbAG_AGtFZ _$s7SwiftUI4EdgeOAAE6CornerO5StyleV2eeoiySbAG_AGtFZ
++_$s7SwiftUI4EdgeO6CornerO5StyleV4hash4intoys6HasherVz_tF _$s7SwiftUI4EdgeOAAE6CornerO5StyleV4hash4intoys6HasherVz_tF
++_$s7SwiftUI4EdgeO6CornerO5StyleV5fixedyAG12CoreGraphics7CGFloatVFZ _$s7SwiftUI4EdgeOAAE6CornerO5StyleV5fixedyAG12CoreGraphics7CGFloatVFZ
++_$s7SwiftUI4EdgeO6CornerO5StyleV9hashValueSivg _$s7SwiftUI4EdgeOAAE6CornerO5StyleV9hashValueSivg
++_$s7SwiftUI4EdgeO6CornerO5StyleVMa _$s7SwiftUI4EdgeOAAE6CornerO5StyleVMa
++_$s7SwiftUI4EdgeO6CornerO5StyleVMn _$s7SwiftUI4EdgeOAAE6CornerO5StyleVMn
++_$s7SwiftUI4EdgeO6CornerO5StyleVN _$s7SwiftUI4EdgeOAAE6CornerO5StyleVN
++_$s7SwiftUI4EdgeO6CornerO5StyleVSHAAMc _$s7SwiftUI4EdgeOAAE6CornerO5StyleVSHAAMc
++_$s7SwiftUI4EdgeO6CornerO5StyleVSQAAMc _$s7SwiftUI4EdgeOAAE6CornerO5StyleVSQAAMc
++_$s7SwiftUI4EdgeO6CornerO5StyleVs25ExpressibleByFloatLiteralAAMc _$s7SwiftUI4EdgeOAAE6CornerO5StyleVs25ExpressibleByFloatLiteralAAMc
++_$s7SwiftUI4EdgeO6CornerO5StyleVs27ExpressibleByIntegerLiteralAAMc _$s7SwiftUI4EdgeOAAE6CornerO5StyleVs27ExpressibleByIntegerLiteralAAMc
++_$s7SwiftUI4EdgeO6CornerO8allCasesSayAEGvgZ _$s7SwiftUI4EdgeOAAE6CornerO8allCasesSayAEGvgZ
++_$s7SwiftUI4EdgeO6CornerO8rawValueAESgs4Int8V_tcfC _$s7SwiftUI4EdgeOAAE6CornerO8rawValueAESgs4Int8V_tcfC
++_$s7SwiftUI4EdgeO6CornerO8rawValues4Int8Vvg _$s7SwiftUI4EdgeOAAE6CornerO8rawValues4Int8Vvg
++_$s7SwiftUI4EdgeO6CornerOMa _$s7SwiftUI4EdgeOAAE6CornerOMa
++_$s7SwiftUI4EdgeO6CornerOMn _$s7SwiftUI4EdgeOAAE6CornerOMn
++_$s7SwiftUI4EdgeO6CornerON _$s7SwiftUI4EdgeOAAE6CornerON
++_$s7SwiftUI4EdgeO6CornerOSHAAMc _$s7SwiftUI4EdgeOAAE6CornerOSHAAMc
++_$s7SwiftUI4EdgeO6CornerOSQAAMc _$s7SwiftUI4EdgeOAAE6CornerOSQAAMc
++_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
++_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
+diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
+index 7371add08f46e779978e59e9bf4e19f8ac0f48e3..797e5d1306655935d826fcf7a8073eb252663ae8 100644
+--- a/overlays/OpenSwiftUI/openswiftui.cmake
++++ b/overlays/OpenSwiftUI/openswiftui.cmake
+@@ -569,7 +569,7 @@ add_darling_swift_library(SwiftUICore
+ 	FRAMEWORK
+ 	MODULES ${osui_modules}
+ 	OBJECTS ${osui_exported_objects} ${osui_core_shim_objects} ${OpenAttributeGraphShims_OBJECT}
+-	LINK_FLAGS ${osui_link_flags}
++	LINK_FLAGS ${osui_link_flags} "-Wl,-alias_list,${OPENSWIFTUI_DIR}/extension-aliases.txt"
+ 	LIBRARIES ${osui_link_libraries})
+ add_darling_swift_library(SwiftUI
+ 	FRAMEWORK
+@@ -582,6 +582,7 @@ add_darling_swift_library(SwiftUI
+ set(osui_library_dependencies ${osui_link_dependencies} OpenSwiftUIModules OpenSwiftUILogging OpenSwiftUIObservation
+ 	AttributeGraph OpenSwiftUIRenderBox swiftCoreTransferable)
+ add_dependencies(swiftSwiftUICore ${osui_library_dependencies})
++set_property(TARGET swiftSwiftUICore APPEND PROPERTY LINK_DEPENDS "${OPENSWIFTUI_DIR}/extension-aliases.txt")
+ add_dependencies(swiftSwiftUI swiftSwiftUICore ${osui_library_dependencies})
+ foreach(library IN ITEMS swiftSwiftUICore swiftSwiftUI)
+ 	reexport(${library} OpenSwiftUIStubCoreTransferable
 diff --git a/overlays/WebKit/WebKit.swift b/overlays/WebKit/WebKit.swift
 index f914224839d088f3946c466830037b825515a821..31e34238705294989e10a208caa09559d94dce02 100644
 --- a/overlays/WebKit/WebKit.swift
@@ -895,6 +1033,109 @@ index 0000000000000000000000000000000000000000..3398ce34f23151faae46cd0aa455ba67
 +    exit(failures == 0 ? 0 : 1)
 +}
 +FocusApp.main()
+diff --git a/overlays/tests/swiftui_gui_glass_pointer.swift b/overlays/tests/swiftui_gui_glass_pointer.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b037346450de7c7019d75c435044b1865a6e2f4
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_glass_pointer.swift
+@@ -0,0 +1,97 @@
++// What applications built for macOS 15 and 26 use when the system is that new: glassEffect(_:in:), GlassEffectContainer,
++// ConcentricRectangle, pointerStyle(_:), a text field with a selection binding, and the resize cursors of AppKit. Needs a window
++// server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui). Written from Apple's documentation and not run
++// on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++
++final class Model: ObservableObject {
++    @Published var text = "hello world"
++    @Published var selection: TextSelection?
++    @Published var tinted = false
++}
++let model = Model()
++
++struct Root: View {
++    @ObservedObject var model: Model
++
++    var body: some View {
++        GlassEffectContainer(spacing: 8) {
++            VStack(spacing: 10) {
++                Color.clear.frame(width: 120, height: 40).glassEffect()
++                Color.clear.frame(width: 100, height: 60).glassEffect(.clear.interactive(), in: RoundedRectangle(cornerRadius: 12))
++                Color.clear.frame(width: 80, height: 30)
++                    .glassEffect(.regular.tint(model.tinted ? .red : nil), in: ConcentricRectangle(corners: .concentric(minimum: 6), isUniform: true))
++                Color.clear.frame(width: 70, height: 20).glassEffect(.identity, in: Rectangle())
++                Color.blue.frame(width: 100, height: 30).pointerStyle(.link)
++                TextField("Field", text: $model.text, selection: $model.selection, prompt: nil, axis: nil)
++            }
++        }
++        .frame(width: 300, height: 320)
++    }
++}
++
++func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
++    ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
++}
++
++@MainActor func run() {
++    let hosting = NSHostingView(rootView: Root(model: model))
++    hosting.frame = NSRect(x: 0, y: 0, width: 300, height: 320)
++    let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    spin(1)
++
++    let glasses = all(NSGlassEffectView.self, in: hosting).sorted { $0.frame.width > $1.frame.width }
++    check(glasses.count == 3, "three glasses, none for the identity: \(glasses.count)")
++    guard glasses.count == 3 else { return }
++    check(glasses.map { $0.frame.size } == [NSSize(width: 120, height: 40), NSSize(width: 100, height: 60), NSSize(width: 80, height: 30)],
++          "each as large as its view: \(glasses.map { $0.frame.size })")
++    let radii = glasses.map { $0.cornerRadius }
++    check(abs(radii[0] - 20) < 0.5, "a capsule when no shape is given: \(radii[0])")
++    check(abs(radii[1] - 12) < 2, "the corners of the rounded rectangle: \(radii[1])")
++    check(abs(radii[2] - 6) < 1.5, "the smallest radius of a concentric corner: \(radii[2])")
++    check(glasses[0].style == .regular && glasses[1].style == .clear, "regular and clear glass")
++    check(glasses[2].tintColor == nil, "no tint")
++    model.tinted = true
++    spin(0.5)
++    check(glasses[2].tintColor != nil, "a tint that is set later")
++
++    guard let field = all(NSTextField.self, in: hosting).first(where: { $0.isEditable }) else { return check(false, "there is a field") }
++    window.makeFirstResponder(field)
++    spin(0.3)
++    let text = model.text
++    model.selection = TextSelection(range: text.startIndex ..< text.index(text.startIndex, offsetBy: 5))
++    spin(0.4)
++    check(field.currentEditor()?.selectedRange == NSRange(location: 0, length: 5),
++          "the binding selects: \(String(describing: field.currentEditor()?.selectedRange))")
++    field.currentEditor()?.selectedRange = NSRange(location: 6, length: 5)
++    spin(0.4)
++    if case let .selection(range)? = model.selection?.indices {
++        check(text[range] == "world" && model.selection?.isInsertion == false, "the user's selection reaches the binding: \(text[range])")
++    } else {
++        check(false, "the user's selection reaches the binding")
++    }
++
++    check(NSCursor.columnResize(directions: .left) === NSCursor.resizeLeft && NSCursor.rowResize(directions: .all) === NSCursor.resizeUpDown,
++          "the resize cursors")
++    check(PointerStyle.link == .link && PointerStyle.columnResize(directions: .leading) != .columnResize, "pointer styles compare")
++    window.close()
++}
++
++let application = NSApplication.shared
++application.setActivationPolicy(.regular)
++Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
++    MainActor.assumeIsolated { run() }
++    print(failures == 0 ? "PASS: swiftui_gui_glass_pointer" : "FAIL")
++    exit(failures == 0 ? 0 : 1)
++}
++application.run()
 diff --git a/overlays/tests/swiftui_gui_navigation_columns.swift b/overlays/tests/swiftui_gui_navigation_columns.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..e4ea216b0d6276adef266f6c2ab98d28922a4d20
@@ -973,6 +1214,45 @@ index 0000000000000000000000000000000000000000..e4ea216b0d6276adef266f6c2ab98d28
 +check(model.visibility == .all, "nothing but the program changed the binding")
 +
 +if failures == 0 { print("PASS: swiftui_gui_navigation_columns") }
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_path_contains.swift b/overlays/tests/swiftui_gui_path_contains.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997ce9644b8
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_path_contains.swift
+@@ -0,0 +1,33 @@
++// Path.contains(_:eoFill:) for paths that are more than one rectangle, ellipse or rounded rectangle; hit testing of custom
++// content shapes uses it. The points are well inside or outside, so the answers follow from the geometry.
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++let rect = CGRect(x: 0, y: 0, width: 80, height: 30)
++
++let uneven = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 0, bottomTrailingRadius: 10, topTrailingRadius: 0).path(in: rect)
++check(uneven.contains(CGPoint(x: 40, y: 15)), "the middle of an uneven rounded rectangle")
++check(!uneven.contains(CGPoint(x: 1, y: 1)), "not its round corner")
++check(uneven.contains(CGPoint(x: 79, y: 1)), "its square corner")
++check(!uneven.contains(CGPoint(x: 90, y: 15)), "not beside it")
++
++let triangle = Path { path in
++    path.move(to: CGPoint(x: 0, y: 0))
++    path.addLine(to: CGPoint(x: 100, y: 0))
++    path.addLine(to: CGPoint(x: 0, y: 100))
++    path.closeSubpath()
++}
++check(triangle.contains(CGPoint(x: 20, y: 20)) && !triangle.contains(CGPoint(x: 80, y: 80)), "a triangle")
++
++var nested = Path(CGRect(x: 0, y: 0, width: 100, height: 100))
++nested.addRect(CGRect(x: 25, y: 25, width: 50, height: 50))
++check(nested.contains(CGPoint(x: 50, y: 50)), "the inner rectangle with the winding rule")
++check(!nested.contains(CGPoint(x: 50, y: 50), eoFill: true), "not with the even-odd rule")
++check(nested.contains(CGPoint(x: 10, y: 10), eoFill: true), "the ring with the even-odd rule")
++
++print(failures == 0 ? "PASS: swiftui_gui_path_contains" : "FAIL")
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_scroll_view_reader.swift b/overlays/tests/swiftui_gui_scroll_view_reader.swift
 new file mode 100644

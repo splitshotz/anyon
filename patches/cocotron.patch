@@ -911,6 +911,52 @@ index 41de75b110bb33c0488b24511dc4c9ef652cc0b3..b1fbebfac727d7849ddc7f52e6acf85e
  - (void) beep {
      NSInvalidAbstractInvocation();
  }
+diff --git a/AppKit/NSEvent.subproj/NSEvent.m b/AppKit/NSEvent.subproj/NSEvent.m
+index e3b55d38926742bf8da90221f8aad813be6ef6fb..d1a77e027b3bd4f210897ae814ceb80a3477ae05 100644
+--- a/AppKit/NSEvent.subproj/NSEvent.m
++++ b/AppKit/NSEvent.subproj/NSEvent.m
+@@ -581,6 +581,10 @@ static NSEvent *eventWithContext(NSEvent *event, NSGraphicsContext *context) {
+     return nil;
+ }
+ 
++- (NSString *) charactersByApplyingModifiers: (NSEventModifierFlags) modifiers {
++    return nil;
++}
++
+ - (unsigned short) keyCode {
+     return 0xFFFF;
+ }
+diff --git a/AppKit/NSEvent.subproj/NSEvent_keyboard.m b/AppKit/NSEvent.subproj/NSEvent_keyboard.m
+index b1da6b6f5ba0010e87348472a42d3d5eed7aba23..2d4836b610d5540519d837da02d9bd834d7642a2 100644
+--- a/AppKit/NSEvent.subproj/NSEvent_keyboard.m
++++ b/AppKit/NSEvent.subproj/NSEvent_keyboard.m
+@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+ // Original - Christopher Lloyd <cjwl@objc.net>
+ #import <AppKit/NSEvent_keyboard.h>
++#import <CoreGraphics/CoreGraphicsPrivate.h>
+ 
+ @implementation NSEvent_keyboard
+ 
+@@ -64,6 +65,18 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     return _charactersIgnoringModifiers;
+ }
+ 
++// What the key would have typed with other modifiers, from the current keyboard layout.
++- (NSString *) charactersByApplyingModifiers: (NSEventModifierFlags) modifiers {
++    if ([self type] != NSEventTypeKeyDown && [self type] != NSEventTypeKeyUp)
++        return nil;
++
++    UniChar characters[16];
++    // The bits of NSEventModifierFlags are those of CGEventFlags.
++    size_t length = _CGKeyCharacters(_keyCode, (CGEventFlags) modifiers, kCGKeyCharactersWithModifiers, characters,
++                                     sizeof(characters) / sizeof(characters[0]));
++    return [NSString stringWithCharacters: characters length: length];
++}
++
+ - (unsigned short) keyCode {
+     return _keyCode;
+ }
 diff --git a/AppKit/NSEventQueue.m b/AppKit/NSEventQueue.m
 index 618d8f211e25ffeac5cde86a35eac4ab0bfb21c2..9f92dd3479099cb002f390621f223345c2d951b2 100644
 --- a/AppKit/NSEventQueue.m
@@ -3552,6 +3598,45 @@ index 8d1d386c4d9a25bfcfb27846e411429c308aaa12..4335e12dc0bd84a85ad044e8e2773562
  // Screens here refresh at a fixed rate, so an update can only take effect on a
  // frame boundary and the granularity is one refresh interval.
  - (NSTimeInterval) displayUpdateGranularity {
+diff --git a/AppKit/NSScrollView.m b/AppKit/NSScrollView.m
+index 1e2174b6e37c5d96ffc8fcc08f7b47c5b4901dd2..2554e1383290b44564f808101bd9c90906daf2e5 100644
+--- a/AppKit/NSScrollView.m
++++ b/AppKit/NSScrollView.m
+@@ -363,6 +363,8 @@ static Class _rulerViewClass = nil;
+ - initWithCoder: (NSCoder *) coder {
+     [super initWithCoder: coder];
+ 
++    NS_EXTRA(NSScrollView, self)->_scrollerStyle = [NSScroller preferredScrollerStyle];
++
+     if ([coder allowsKeyedCoding]) {
+         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
+         unsigned flags = [keyed decodeIntForKey: @"NSsFlags"];
+@@ -826,6 +828,8 @@ static Class _rulerViewClass = nil;
+                 setAutoresizingMask: NSViewMinXMargin | NSViewHeightSizable];
+         [_verticalScroller setTarget: self];
+         [_verticalScroller setAction: @selector(_verticalScroll:)];
++        // The style may have been set before there was a scroller.
++        [_verticalScroller setScrollerStyle: [self scrollerStyle]];
+     }
+ }
+ 
+@@ -837,12 +841,16 @@ static Class _rulerViewClass = nil;
+                 setAutoresizingMask: NSViewMaxYMargin | NSViewWidthSizable];
+         [_horizontalScroller setTarget: self];
+         [_horizontalScroller setAction: @selector(_horizontalScroll:)];
++        // The style may have been set before there was a scroller.
++        [_horizontalScroller setScrollerStyle: [self scrollerStyle]];
+     }
+ }
+ 
+ - initWithFrame: (NSRect) frame {
+     [super initWithFrame: frame];
+ 
++    NS_EXTRA(NSScrollView, self)->_scrollerStyle = [NSScroller preferredScrollerStyle];
++
+     _clipView = [[NSClipView alloc] initWithFrame: [self clipViewFrame]];
+     [_clipView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+ 
 diff --git a/AppKit/NSSegmentedControl/NSSegmentedControl.m b/AppKit/NSSegmentedControl/NSSegmentedControl.m
 index a5026f0a5955b2266e62f966027f3b80f2185d35..3eb5d16c73af69e2cc94194c86a40b89d21b8937 100644
 --- a/AppKit/NSSegmentedControl/NSSegmentedControl.m
@@ -13656,6 +13741,19 @@ index b8a19784410e93563b8347a9e013c2c0e625fe2f..d61021b96d4b94a1b5d157f43d692c0b
  
  - (void) beep;
  
+diff --git a/AppKit/include/AppKit/NSEvent.h b/AppKit/include/AppKit/NSEvent.h
+index dc94836c19d1c577801c5d638dfd8e217865e967..53ba9b1026418cae4b9937f7a40d97f9de4a2a8e 100644
+--- a/AppKit/include/AppKit/NSEvent.h
++++ b/AppKit/include/AppKit/NSEvent.h
+@@ -515,6 +515,8 @@ typedef NS_OPTIONS(NSUInteger, NSEventSwipeTrackingOptions) {
+ 
+ @property(nullable, nonatomic, readonly) NSString *characters;
+ @property(nullable, readonly, copy) NSString *charactersIgnoringModifiers;
++// nil for an event that is not a key down or key up.
++- (nullable NSString *) charactersByApplyingModifiers: (NSEventModifierFlags) modifiers;
+ @property(nonatomic, readonly) unsigned short keyCode;
+ 
+ + (void) startPeriodicEventsAfterDelay: (NSTimeInterval) delay
 diff --git a/AppKit/include/AppKit/NSFont.h b/AppKit/include/AppKit/NSFont.h
 index dd21e4815ad8d8fc64e7cf2c4ac85c04415ba1b5..14326ebe3dccb56dc1418374d7b72151fcafe9ec 100644
 --- a/AppKit/include/AppKit/NSFont.h
@@ -17862,6 +17960,49 @@ index 0000000000000000000000000000000000000000..50267cb91d54153f8bf6880abea62857
 +  a.wantsLayer = YES; a.layer.backgroundColor = [NSColor greenColor].CGColor; [root addSubview: a];
 +  [root addSubview: b]; b.wantsLayer = YES;
 +  [w makeKeyAndOrderFront: nil]; [NSApp run]; } }
+diff --git a/tests/appkit-event-characters-by-applying-modifiers.m b/tests/appkit-event-characters-by-applying-modifiers.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..7655d68e409fdd022e8237bf2bfdefb9e6006311
+--- /dev/null
++++ b/tests/appkit-event-characters-by-applying-modifiers.m
+@@ -0,0 +1,37 @@
++// CFLAGS: -framework Foundation -framework AppKit
++// -[NSEvent charactersByApplyingModifiers:] gives what the key of an event types with other modifiers than the event has.
++// Terminals ask for it on every key press. The letters are those of the US layout, which the tests' displays have.
++// Expected values from Apple's documentation of the method; not run on a Mac.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++
++static NSEvent *key(NSEventType type, NSString *characters, NSString *plain, NSEventModifierFlags flags, unsigned short code) {
++    return [NSEvent keyEventWithType: type location: NSZeroPoint modifierFlags: flags timestamp: 0 windowNumber: 0
++                             context: nil characters: characters charactersIgnoringModifiers: plain isARepeat: NO keyCode: code];
++}
++
++static void expect(NSEvent *event, NSEventModifierFlags flags, NSString *wanted, const char *what) {
++    NSString *got = [event charactersByApplyingModifiers: flags];
++    BOOL same = got == wanted || [got isEqualToString: wanted];
++    printf("%s: %s: %s\n", same ? "ok" : "FAIL", what, [[got description] UTF8String] ?: "nil");
++    failures += !same;
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSEvent *shifted = key(NSEventTypeKeyDown, @"A", @"A", NSEventModifierFlagShift, 0);
++        expect(shifted, 0, @"a", "A without Shift");
++        expect(shifted, NSEventModifierFlagShift, @"A", "A with Shift");
++        NSEvent *control = key(NSEventTypeKeyUp, @"\x03", @"c", NSEventModifierFlagControl, 8);
++        expect(control, 0, @"c", "Control-C without Control, key up");
++        NSEvent *digit = key(NSEventTypeKeyDown, @"1", @"1", 0, 18);
++        expect(digit, NSEventModifierFlagShift, @"!", "1 with Shift");
++        expect(key(NSEventTypeKeyDown, @"\r", @"\r", 0, 36), NSEventModifierFlagShift, @"\r", "Return with Shift");
++        expect(key(NSEventTypeFlagsChanged, @"", @"", NSEventModifierFlagShift, 56), 0, nil, "a modifier key");
++        printf("%s\n", failures ? "FAILED" : "PASS");
++    }
++    return failures ? 1 : 0;
++}
 diff --git a/tests/appkit-file-uri-list.m b/tests/appkit-file-uri-list.m
 index bfb662e7ff91a7d1632110915a76f17a489b487f..a91387f2b2554cab2cd1bbd14da69a0fe57e74d1 100644
 --- a/tests/appkit-file-uri-list.m
@@ -19005,6 +19146,47 @@ index abc8891a57daff01177fdcdac831d162e30414b0..f53a1bcc5df971607c5bcc2b71d5f697
              expect(isAvailableDepth(depth), "the depth is one of NSAvailableWindowDepths()");
              expect(NSBitsPerPixelFromDepth(depth) >= 24, "the depth has at least 24 bits per pixel");
              expect(NSNumberOfColorComponents(NSColorSpaceFromDepth(depth)) == 3, "the depth is RGB");
+diff --git a/tests/appkit-scroller-created-after-style.m b/tests/appkit-scroller-created-after-style.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f75a59a16
+--- /dev/null
++++ b/tests/appkit-scroller-created-after-style.m
+@@ -0,0 +1,35 @@
++// A scroll view that is given its scroller style first and its scrollers afterwards creates them in that style: overlay
++// scrollers lie on the content and take no room from it. Terminals set their scroll views up in this order.
++// Expected values from Apple's documentation of -[NSScrollView scrollerStyle]; not run on a Mac.
++// CFLAGS: -framework Foundation -framework AppKit
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++static void checkStyle(NSScrollerStyle style) {
++    NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)] autorelease];
++    [scroll setScrollerStyle: style];
++    [scroll setHasVerticalScroller: YES];
++    [scroll setHasHorizontalScroller: YES];
++    [scroll setDocumentView: [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 600, 600)] autorelease]];
++    [scroll tile];
++
++    CGFloat room = style == NSScrollerStyleOverlay
++            ? 0 : [NSScroller scrollerWidthForControlSize: NSControlSizeRegular scrollerStyle: style];
++    CHECK([[scroll verticalScroller] scrollerStyle] == style);
++    CHECK([[scroll horizontalScroller] scrollerStyle] == style);
++    CHECK([[scroll contentView] frame].size.width == 200 - room);
++    CHECK([[scroll contentView] frame].size.height == 100 - room);
++}
++
++int main(void) {
++    NSAutoreleasePool *pool = [NSAutoreleasePool new];
++    [NSApplication sharedApplication];
++    checkStyle(NSScrollerStyleOverlay);
++    checkStyle(NSScrollerStyleLegacy);
++    printf("scroller created after style: %s\n", failures ? "FAIL" : "PASS");
++    [pool release];
++    return failures ? 1 : 0;
++}
 diff --git a/tests/appkit-segmented-control-constructors.m b/tests/appkit-segmented-control-constructors.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..4fda024ed95f5e86630cc0a14801e5e45bfd31a5
