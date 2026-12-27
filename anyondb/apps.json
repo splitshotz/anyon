@@ -5,9 +5,17 @@
   {"name": "Audacity", "kind": "app", "made_with": "Qt", "site": "https://www.audacityteam.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "up to its question about plugins", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "the same question over the main window", "session": "Wayland (Hyprland)"}]},
+  {"name": "BetterDisplay", "kind": "app", "made_with": "", "site": "https://betterdisplay.pro", "reports": [
+    {"date": "2026-12-26", "rating": "no", "seen": "ends at the start: CoreBrightness is missing", "session": "X11"}]},
+  {"name": "Bitwarden", "kind": "app", "made_with": "Electron", "site": "https://bitwarden.com", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "login page draws, nobody signed in", "session": "X11"}]},
   {"name": "Blender", "kind": "app", "made_with": "own toolkit, Metal", "site": "https://www.blender.org", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"}]},
+  {"name": "Bruno", "kind": "app", "made_with": "Electron", "site": "https://www.usebruno.com", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "welcome question over the main window", "session": "X11"}]},
+  {"name": "calibre", "kind": "app", "made_with": "Qt", "site": "https://calibre-ebook.com", "reports": [
+    {"date": "2026-12-26", "rating": "no", "seen": "ends at the start", "session": "X11"}]},
   {"name": "CC Switch", "kind": "app", "made_with": "", "site": "https://github.com/farion1231/cc-switch", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [
@@ -19,6 +27,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "home page draws, a click opens the profiles page", "session": "X11"}]},
   {"name": "Claude", "kind": "app", "made_with": "Electron", "site": "https://claude.ai/download", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws, nobody signed in", "session": "X11"}]},
+  {"name": "cmux", "kind": "app", "made_with": "", "site": "https://www.cmux.dev", "reports": [
+    {"date": "2026-12-26", "rating": "no", "seen": "ends at the start: ExtensionKit is missing", "session": "X11"}]},
   {"name": "Daggerfall Unity", "kind": "game", "made_with": "Unity", "site": "https://www.dfworkshop.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "3D scene and setup screen, no game files tried", "session": "X11"}]},
   {"name": "DBeaver", "kind": "app", "made_with": "Java, SWT", "site": "https://dbeaver.io", "reports": [
@@ -27,6 +37,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+  {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
   {"name": "Factorio (demo)", "kind": "game", "made_with": "own engine, Metal", "site": "https://www.factorio.com", "reports": [
@@ -72,9 +84,15 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "Wayland (Hyprland)"}]},
   {"name": "Maccy", "kind": "app", "made_with": "SwiftUI, SwiftData", "site": "https://maccy.app", "reports": [
     {"date": "2026-12-26", "rating": "no", "seen": "SwiftData is missing", "session": "X11"}]},
+  {"name": "Notion", "kind": "app", "made_with": "Electron", "site": "https://www.notion.com", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "login page draws, nobody signed in", "session": "X11"}]},
+  {"name": "OBS Studio", "kind": "app", "made_with": "Qt", "site": "https://obsproject.com", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "question about permissions draws, not used further", "session": "X11"}]},
   {"name": "Obsidian", "kind": "app", "made_with": "Electron", "site": "https://obsidian.md", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "Wayland (Hyprland)"}]},
+  {"name": "Ollama", "kind": "app", "made_with": "", "site": "https://ollama.com", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "X11"}]},
   {"name": "OpenCode", "kind": "app", "made_with": "", "site": "https://opencode.ai", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "OpenRA", "kind": "game", "made_with": ".NET, SDL", "site": "https://www.openra.net", "reports": [
@@ -95,6 +113,8 @@
   {"name": "Signal", "kind": "app", "made_with": "Electron", "site": "https://signal.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "page with the code for linking draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "page with the code for linking draws", "session": "Wayland (Hyprland)"}]},
+  {"name": "Slack", "kind": "app", "made_with": "Electron", "site": "https://slack.com", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "sign-in page draws, nobody signed in", "session": "X11"}]},
   {"name": "Spotify", "kind": "app", "made_with": "Chromium (CEF)", "site": "https://www.spotify.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "login page draws", "session": "X11"}]},
   {"name": "Stats", "kind": "app", "made_with": "AppKit", "site": "https://mac-stats.com", "reports": [
@@ -117,9 +137,10 @@
   {"name": "Visual Studio Code", "kind": "app", "made_with": "Electron", "site": "https://code.visualstudio.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "Wayland (Hyprland)"}]},
+  {"name": "Wireshark", "kind": "app", "made_with": "Qt", "site": "https://www.wireshark.org", "reports": [
+    {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"}]},
   {"name": "Zed", "kind": "app", "made_with": "GPUI, Metal", "site": "https://zed.dev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"}]}
- ]}
+    {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"}]}]}

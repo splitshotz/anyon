@@ -26,7 +26,7 @@ def main():
                     k=struct.unpack_from('>h',rec)[0]
                     if k==1: dirs[struct.unpack_from('>I',rec,8)[0]]=(parent,name)
                     elif k==2 and rec[48:56]==b'hlnkhfs+': links.append((parent,name,struct.unpack_from('>I',rec,44)[0]))
-            inodes={int(os.path.basename(p)[5:]):p for p in glob.glob(glob.escape(out)+'/**/iNode*',recursive=True,include_hidden=True) if os.path.basename(p)[5:].isdigit()}
+            inodes={int(n[5:]):os.path.join(d,n) for d,_,names in os.walk(out) for n in names if n[:5]=='iNode' and n[5:].isdigit()}  # not glob: it follows links, and an image's Applications link can point to itself
             for parent,name,num in links:
                 parts=[name]
                 while parent in dirs: parent,x=dirs[parent]; parts.append(x)

@@ -7,9 +7,9 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 2 | Usable; what is missing or was not tried is named |
-| Opens | 40 | The first screen is right. Nobody has used it further |
+| Opens | 48 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
-| Does not start | 3 | No window, or it ends at once |
+| Does not start | 6 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
 
@@ -18,18 +18,24 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | AltTab | AppKit | X11 | Faulty | permission window draws, with a grey band; not used further |
 | Audacity | Qt | Wayland | Opens | the same question over the main window |
 | Audacity | Qt | X11 | Opens | up to its question about plugins |
+| BetterDisplay |  | X11 | Does not start | ends at the start: CoreBrightness is missing |
+| Bitwarden | Electron | X11 | Opens | login page draws, nobody signed in |
 | Blender | own toolkit, Metal | Wayland | Opens | first window draws |
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
+| Bruno | Electron | X11 | Opens | welcome question over the main window |
+| calibre | Qt | X11 | Does not start | ends at the start |
 | CC Switch |  | X11 | Opens | first window draws |
 | Cemu | wxWidgets | X11 | Opens | its window, no game tried |
 | Chrome | Chromium | Wayland | Opens | the same |
 | Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | home page draws, a click opens the profiles page |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
+| cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
 | DBeaver | Java, SWT | X11 | Faulty | splash and settings wizard draw; a label is missing and a button is white |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | its window, no game tried |
+| draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
 | DuckStation | Qt | X11 | Opens | its window, no game tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
@@ -57,8 +63,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | LÖVE | SDL | Wayland | Opens | "no game" screen draws |
 | LÖVE | SDL | X11 | Opens | "no game" screen draws |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
+| Notion | Electron | X11 | Opens | login page draws, nobody signed in |
+| OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
 | Obsidian | Electron | Wayland | Opens | start screen draws |
 | Obsidian | Electron | X11 | Opens | start screen draws |
+| Ollama |  | X11 | Opens | welcome page draws |
 | OpenCode |  | X11 | Opens | first window draws |
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
 | osu!(lazer) | .NET, SDL | Wayland | Opens | first-run setup draws |
@@ -70,6 +79,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Ruffle | winit, wgpu | X11 | Opens | its window, no Flash file tried |
 | Signal | Electron | Wayland | Opens | page with the code for linking draws |
 | Signal | Electron | X11 | Opens | page with the code for linking draws |
+| Slack | Electron | X11 | Opens | sign-in page draws, nobody signed in |
 | Spotify | Chromium (CEF) | X11 | Opens | login page draws |
 | Stats | AppKit | X11 | Mostly works | gauges in the tray, network speeds missing |
 | Sublime Text | own toolkit, OpenGL | Wayland | Opens | first window draws |
@@ -83,6 +93,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
 | Visual Studio Code | Electron | Wayland | Opens | welcome page draws |
 | Visual Studio Code | Electron | X11 | Opens | welcome page draws |
+| Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
 | YARG | Unity 6 | X11 | Opens | main menu |
 | Zed | GPUI, Metal | Wayland | Opens | empty editor draws |
 | Zed | GPUI, Metal | X11 | Opens | empty editor draws |
