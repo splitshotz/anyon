@@ -14,10 +14,18 @@ whose sections 3 to 7 also bind every change to the engine. This page is a worki
 3. Open source whose licence fits the part it goes into, with its notice, address and version recorded. Apple's open source only under its own licence and
    only where that fits; "the source can be read" is not a licence.
 4. What public functions do from outside: a small test program of your own, run on a Mac you may use, with inputs, results and the version of macOS written down.
+   Where a test can answer the question, prefer it to any Apple document, and keep it as a test of ours. A test asks what a function does; it does not print
+   out Apple's internal tables or walk through its private data.
 5. What a program that is not Apple's asks for: the names it imports, the calls it makes, the errors it gets. That shows what is missing, not how Apple built it.
+
+In doubt, leave it out and ask first. Avoid a risk that is not needed, even if it might be allowed.
 
 ## What you may never use
 - Disassembly, decompilation, memory dumps or debugging inside Apple's programs, frameworks, drivers or firmware, or somebody else's notes made from them.
+- Debug symbols of Apple's code, and traces of the calls that Apple's own components make among themselves. Do not put Apple's libraries in the place of ours to
+  see what they do.
+- Code, headers or notes of projects that were made by taking Apple's programs apart, whatever licence they carry. Check how a project got its knowledge before
+  you read its source.
 - Leaked or confidential material, pre-release documents under an agreement, or source published for reading only, such as corecrypto.
 - Files of macOS, Xcode or its SDKs: libraries, headers, fonts, icons, symbols, sounds, pictures, shaders, localised texts. None goes into the repository, a
   download, an issue or a prompt. Users are not told to copy them from a Mac either.
