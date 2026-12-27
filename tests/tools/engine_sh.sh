@@ -4,7 +4,11 @@ set -u; H=$(cd "$(dirname "$0")/../.."; pwd); T=$(mktemp -d); trap 'rm -rf "$T"'
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null
 ok() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; bad=1; fi; }
 up() { git init -q -b main "$1"; seq 40 >"$1/$2"; git -C "$1" add .; git -C "$1" commit -qm base; }
-up darling top.txt; up kit kit.txt; mkdir -p A/patches B
+up darling top.txt; up kit kit.txt; up lib lib.txt
+pinned() { git -C darling update-index --add --cacheinfo "160000,$(git -C kit rev-parse HEAD),src/kit" --cacheinfo "160000,$(git -C lib rev-parse HEAD),src/lib"; git -C darling commit -qm "$1"; } # what Darling records for its parts
+printf '[submodule "src/kit"]\n\tpath = src/kit\n\turl = file://%s/kit\n[submodule "src/lib"]\n\tpath = src/lib\n\turl = file://%s/lib\n' "$T" "$T" >darling/.gitmodules; git -C darling add .gitmodules; pinned pins
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+mkdir -p A/patches B
 printf '. %s file://%s\nsrc/kit %s file://%s\n' "$(git -C darling rev-parse HEAD)" "$T/darling" "$(git -C kit rev-parse HEAD)" "$T/kit" >A/patches/versions; : >A/patches/darling.patch; : >A/patches/kit.patch; cp -r A/patches B/
 e() { local w=$1; shift; ANYON_PATCHES=$T/$w/patches ANYON_SOURCE=$T/$w/engine bash "$H/tools/engine.sh" "$@" 2>&1; }
 edit() { sed -i "s/^$2\$/$3/" "$T/$1/engine/src/kit/kit.txt"; git -C "$T/$1/engine/src/kit" commit -qam "$3"; }
@@ -27,4 +31,15 @@ ok "and nothing is lost in the end" 'e B save >/dev/null && [ -z "$(ls B/patches
 mkdir -p B/patches/queue/0013-clash; sed 's/^+ann$/+else/' A/patches/queue/0011-ann/kit.patch >B/patches/queue/0013-clash/kit.patch
 ok "a change that does not fit is refused, the engine stays" 'e B sync | grep -q "0013-clash/kit.patch does not apply" && grep -q ann2 B/engine/src/kit/kit.txt'
 ok "a name without a task number is refused" '! e A export my-change >/dev/null'
+rm -r B/patches/queue/0013-clash
+theirs() { sed -i "s/^$2\$/$3/" "$1"; git -C "$(dirname "$1")" commit -qam "$3"; }
+theirs kit/kit.txt 15 darling-kit; theirs darling/top.txt 9 darling-top; theirs lib/lib.txt 3 darling-lib; pinned "new pins"; theirs kit/kit.txt 20 not-pinned-yet
+ok "Darling's changes come in, in the versions that belong together" 'e B adopt >/dev/null && grep -q darling-top B/engine/top.txt && grep -q darling-kit B/engine/src/kit/kit.txt && grep -q darling-lib B/engine/src/lib/lib.txt && ! grep -q not-pinned-yet B/engine/src/kit/kit.txt'
+ok "ours stay, and patches/ holds only them" 'grep -q ann2 B/engine/src/kit/kit.txt && grep -q "^+bob" B/patches/kit.patch && ! grep -q "^+darling" B/patches/*.patch && e B check >/dev/null'
+rm -r A/patches; cp -r B/patches A/
+ok "others get both with sync" 'e A sync >/dev/null && grep -q darling-kit A/engine/src/kit/kit.txt && grep -q darling-lib A/engine/src/lib/lib.txt && grep -q bob A/engine/src/kit/kit.txt && e A check >/dev/null'
+theirs kit/kit.txt 30 darling-same-line; pinned "a clash"; cp -r B/patches before
+ok "a clash stops it and leaves patches/ alone" 'e B adopt | grep -q "^kit.txt" && diff -r before B/patches && e B adopt | grep -q "NOT FINISHED"'
+sed -i '/^<<<<<<<\|^=======\|^>>>>>>>/d' B/engine/src/kit/kit.txt; git -C B/engine/src/kit commit -qam resolved
+ok "and it goes on once that is resolved" 'e B adopt >/dev/null && grep -q darling-same-line B/engine/src/kit/kit.txt && grep -q "^+bob" B/patches/kit.patch && ! grep -q "^+darling" B/patches/kit.patch && e B check >/dev/null'
 exit $bad

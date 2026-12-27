@@ -10,6 +10,8 @@ hl.monitor({ output = "", mode = "1280x800@60", position = "0x0", scale = 1 })
 hl.config({ xwayland = { enabled = false }, animations = { enabled = false }, misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
   ecosystem = { no_update_news = true, no_donation_nag = true } })
 C
+# windows keep the size they ask for with HYPR_FLOAT=1; otherwise Hyprland tiles them, which resizes most as they open
+[ -n "${HYPR_FLOAT:-}" ] && echo 'hl.window_rule({ name = "float", match = { class = ".*" }, float = true })' >>"$T/h.lua"
 unset WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE; export XDG_RUNTIME_DIR=$T/run
 # Hyprland needs a screen or a desktop to be a window of: a hidden KWin
 wait_for() { for _ in $(seq 75); do [ -S "$T/run/$1" ] && return; sleep .2; done; echo "$1 did not start"; tail -5 "$T"/*.txt; exit 1; }

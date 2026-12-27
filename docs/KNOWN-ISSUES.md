@@ -15,3 +15,7 @@ the RTX 4060 with X11 under gamescope: 5 runs in one of 3 pictures while drawing
   of old contents (`iosurface_gpu_write` and two more tests showed it every time and pass now). In 4 pictures of VS Code with and
   4 without the fix, drawn in software, no dashes were seen, so it is not shown that this was the same fault.
 - If they come back: find which path the window's process shows the surface by, and try with the `org.darlinghq.iosurface` `DMABuf` default off.
+
+## Text positions of the layout manager (open)
+`-[NSLayoutManager locationForGlyphAtIndex:]` gives positions in the text container; macOS gives them in the line fragment. Apps that add the two, for line numbers for
+example, would draw in the wrong place.

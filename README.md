@@ -6,16 +6,17 @@ Runs Mac apps and games on Linux, the way Proton runs Windows games. Drop in a `
 
 Anyon is a window and an app manager on top of a modified [Darling](https://github.com/darlinghq/darling), which
 translates macOS system calls and frameworks. Metal is translated to Vulkan. No Apple software is included or downloaded.
+Anyon is to Darling what Proton is to Wine: we take over its progress, and [what is useful to everybody](docs/UPSTREAM.md) is meant to go back.
 
 <!-- progress: written by tools/progress.py from progress/status.json -->
 ## Progress
-[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that draw](progress/badge-apps.svg)](#tested-apps) ![macOS functions provided](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)
+[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that open](progress/badge-apps.svg)](anyondb/README.md) ![macOS functions provided](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)
 
 [![progress map](progress/progress.svg)](progress/progress.svg)
 
 Measured 2026-12-26. What the numbers mean:
 - **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.
-- **Apps that draw**: the app opened and showed the right picture. It was not used at length.
+- **Apps that open**: the app showed the right picture, on X11 and on Wayland where both were tried. Most were not used at length. [AnyonDB](anyondb/README.md) says for each app what was seen.
 - **macOS functions**: of the public system functions and classes that 44 real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.
 - **Game shaders**: of 638 Metal shaders recorded from real programs, those our compiler accepts whole. A few are fragments that no compiler would accept.
 
@@ -89,47 +90,9 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Audio input
 - [ ] Low latency
 - [ ] Plug-ins
-
-### Tested apps
-| App | State | Notes |
-|---|---|---|
-| LÖVE | Draws |  |
-| Obsidian | Draws |  |
-| VS Code | Draws |  |
-| Zed | Draws |  |
-| Godot | Draws |  |
-| Transmission | Draws |  |
-| Rectangle | Partly | starts into the tray, moving windows not tried |
-| Audacity | Draws | up to its plugin dialog |
-| osu! lazer | Draws | first-run screen |
-| Taisei | Draws | story scene |
-| Ruffle | Draws | no Flash file tried |
-| Factorio demo | Draws | first three objectives of the tutorial played |
-| Dolphin | Draws | its window, no game tried |
-| PCSX2 | Draws | its window, no game tried |
-| DuckStation | Draws | its window, no game tried |
-| Cemu | Draws | its window, no game tried |
-| Thrive | Draws | main menu and new game setup, then stays at loading shaders |
-| GZDoom | Partly | start screen draws |
-| YARG (Unity 6) | Draws | main menu |
-| GravityMark | Partly | draws its start screen; needs draw commands written by the GPU |
-| Stats | Partly | gauges in the tray, network speeds missing |
-| IINA | Draws | plays video with sound, opens files |
-| Veloren | Not yet | crashes at start |
-| Jumpy | Draws | main menu, no game played |
-| Daggerfall Unity | Draws | 3D scene and setup screen, no game files tried |
-| RetroArch | Draws | its menu, no game tried |
-| Blender | Partly | modelling, Material Preview and EEVEE renders work; Cycles and sculpting not tried |
-| Firefox | Draws | welcome page |
-| Telegram | Draws | welcome page |
-| KeePassXC | Draws | first-start question |
-| LocalSend | Draws | no transfer tried |
-| Inkscape | Draws | opens files, drawing works |
-| Sublime Text | Draws | opens, edits and saves files |
-| iTerm2 | Draws | runs commands |
 <!-- /progress -->
 
-More: [app compatibility](docs/COMPAT.md), [Metal](docs/METAL.md), [known issues](docs/KNOWN-ISSUES.md), [plan](docs/PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
+More: [AnyonDB: which apps run](anyondb/README.md), [Metal](docs/METAL.md), [known issues](docs/KNOWN-ISSUES.md), [plan](docs/PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
 Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 
 ## Layout
@@ -140,8 +103,9 @@ Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 | `patches/` | Our changes to Darling and its parts, with the exact versions they apply to; new ones wait in `queue/` |
 | `tools/` | Build, test and screenshot scripts |
 | `tests/` | Mac test programs and shaders |
+| `anyondb/` | AnyonDB: how well each app runs |
 | `progress/` | The numbers and pictures above |
-| `docs/` | Goal, plan, architecture, compatibility, known issues |
+| `docs/` | Goal, plan, architecture, known issues, what goes back to Darling |
 
 ## Building
 There is no release to download yet. To build it, with 45 GB of free disk, on Arch or a relative of it (elsewhere in the container, see `Containerfile`):

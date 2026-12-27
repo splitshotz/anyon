@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - run: python3 tests/tools/contrib_test.py
+      - run: python3 tests/tools/anyondb_test.py
       - run: bash tests/tools/engine_sh.sh
       - run: shellcheck -S error tools/*.sh ui/install.sh tests/*/*.sh
   patches: # do they still apply, one after the other, to the versions they name?

@@ -6,7 +6,7 @@ Open-source project. Started 25 December 2026. Like Proton, but for macOS softwa
 1. Third-party apps and games only.
 2. Fast, real-time Metal translation and **modern** apps and games are the top priority. Aim to make nearly everything run.
 3. Target: normal desktop Linux PCs (x86-64).
-4. We keep our own open-source fork of Darling. Darling is welcome to take our fixes.
+4. We keep our own open-source fork of Darling. Anyon is to it what Proton is to Wine: not a competitor. What is of use to everybody goes back ([list](UPSTREAM.md)).
 5. Name: Anyon.
 
 Long-term yardstick: Proton, where about 90% of Windows games launch and roughly 83% are rated Gold or better (October 2025 figures).

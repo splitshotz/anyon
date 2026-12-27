@@ -20,4 +20,5 @@ Models: <!-- every model that designed, wrote or changed code, with its version:
 ## Promises
 - [ ] Clean room: nothing here comes from Apple's binaries, leaked source or macOS files, and I may give it under the licence of the project it changes
 - [ ] I understand every line and can explain and maintain it, whoever or whatever typed it
+- [ ] A change to the engine has its line in docs/UPSTREAM.md
 - [ ] The test fails without the change; I ran it both ways

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AnyonDB: Mac apps and games on Linux</title>
+<meta name="description" content="How well Mac apps and games run on Linux with Anyon, reported by the people who tried them.">
+<style>
+:root{color-scheme:light dark;--bg:#fbfbfa;--card:#fff;--text:#1d1f21;--dim:#5d6268;--line:#dfe1e4;--link:#0b5cad}
+@media(prefers-color-scheme:dark){:root{--bg:#15171a;--card:#1d2024;--text:#e8eaed;--dim:#a2a8b0;--line:#32363c;--link:#7fb8ff}}
+{{CSS}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:40px 20px 64px}
+h1{margin:0 0 4px;font-size:32px;line-height:1.2}
+p{margin:0 0 12px}
+a{color:var(--link)}
+.bar{display:flex;gap:2px;height:14px;margin:24px 0 12px;border-radius:7px;overflow:hidden}
+.bar i{background:var(--c)}
+.legend{list-style:none;margin:0 0 28px;padding:0;color:var(--dim);font-size:14px;display:grid;gap:6px}
+.pill{display:inline-block;border:1px solid var(--c);border-radius:99px;padding:1px 10px;background:var(--c);color:#fff;font:600 13px/20px system-ui,sans-serif;white-space:nowrap}
+button.pill{cursor:pointer;min-width:138px;text-align:left}
+button.pill b{float:right;margin-left:8px}
+.filtered button.pill[aria-pressed=false]{opacity:.45}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input{flex:1;min-width:200px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+summary{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:11px 16px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+.with{flex:1;color:var(--dim);font-size:14px}
+.on{color:var(--dim);font-size:13px;white-space:nowrap}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+details ul{list-style:none;margin:0;padding:0 16px}
+details li{border-top:1px solid var(--line);padding:12px 0}
+details li p{margin:6px 0 2px}
+small{color:var(--dim)}
+.links{padding:0 16px 4px}.links a{margin-right:16px}
+footer{margin-top:36px;color:var(--dim);font-size:14px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>AnyonDB</h1>
+<p>How well Mac apps and games run on Linux with <a href="{{REPO}}">Anyon</a>. {{TOTAL}} tried so far, last on {{DATE}}.</p>
+<div class="bar" aria-hidden="true">{{BAR}}</div>
+<ul class="legend">{{LEGEND}}</ul>
+<div class="tools">
+<input id="find" type="search" placeholder="Find an app or a toolkit" aria-label="Find an app or a toolkit">
+<select id="kind" aria-label="Apps or games"><option value="">Apps and games</option><option value="app">Apps</option><option value="game">Games</option></select>
+</div>
+<div id="apps">
+{{APPS}}
+</div>
+<p id="none" hidden>Nobody has tried that one yet. <a href="{{REPO}}/issues/new?template=app.yml">Be the first to report it.</a></p>
+<footer>
+<p>Almost all reports are from one PC so far, so yours helps: <a href="{{REPO}}/issues/new?template=app.yml">report an app</a>, also when it works.</p>
+<p>The data is <a href="apps.json">one file</a>. Names belong to their owners, who have nothing to do with this page. Not connected with Apple.</p>
+</footer>
+</main>
+<script>
+const find = document.getElementById('find'), kind = document.getElementById('kind'), apps = [...document.querySelectorAll('details')];
+const buttons = [...document.querySelectorAll('button.pill')], on = new Set();
+function show() {
+  const text = find.value.trim().toLowerCase();
+  let any = false;
+  for (const a of apps) {
+    a.hidden = !(a.dataset.text.includes(text) && (!kind.value || a.dataset.kind === kind.value) && (!on.size || on.has(a.dataset.state)));
+    any ||= !a.hidden;
+  }
+  document.getElementById('none').hidden = any;
+  document.body.classList.toggle('filtered', on.size > 0);
+}
+for (const b of buttons) b.onclick = () => {
+  const k = b.dataset.filter;
+  on.has(k) ? on.delete(k) : on.add(k);
+  b.setAttribute('aria-pressed', on.has(k));
+  show();
+};
+find.oninput = kind.onchange = show;
+const linked = location.hash && document.getElementById(location.hash.slice(1));
+if (linked) { linked.open = true; linked.scrollIntoView(); }
+</script>
+</body>
+</html>

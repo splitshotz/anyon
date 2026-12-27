@@ -1,18 +1,4 @@
 {
- "apps": [
-  ["LÖVE", "draws", ""], ["Obsidian", "draws", ""], ["VS Code", "draws", ""], ["Zed", "draws", ""],
-  ["Godot", "draws", ""], ["Transmission", "draws", ""], ["Rectangle", "partly", "starts into the tray, moving windows not tried"], ["Audacity", "draws", "up to its plugin dialog"],
-  ["osu! lazer", "draws", "first-run screen"], ["Taisei", "draws", "story scene"], ["Ruffle", "draws", "no Flash file tried"],
-  ["Factorio demo", "draws", "first three objectives of the tutorial played"],
-  ["Dolphin", "draws", "its window, no game tried"], ["PCSX2", "draws", "its window, no game tried"],
-  ["DuckStation", "draws", "its window, no game tried"], ["Cemu", "draws", "its window, no game tried"],
-  ["Thrive", "draws", "main menu and new game setup, then stays at loading shaders"], ["GZDoom", "partly", "start screen draws"], ["YARG (Unity 6)", "draws", "main menu"],
-  ["GravityMark", "partly", "draws its start screen; needs draw commands written by the GPU"],
-  ["Stats", "partly", "gauges in the tray, network speeds missing"], ["IINA", "draws", "plays video with sound, opens files"], ["Veloren", "no", "crashes at start"], ["Jumpy", "draws", "main menu, no game played"],
-  ["Daggerfall Unity", "draws", "3D scene and setup screen, no game files tried"], ["RetroArch", "draws", "its menu, no game tried"], ["Blender", "partly", "modelling, Material Preview and EEVEE renders work; Cycles and sculpting not tried"],
-  ["Firefox", "draws", "welcome page"], ["Telegram", "draws", "welcome page"], ["KeePassXC", "draws", "first-start question"], ["LocalSend", "draws", "no transfer tried"],
-  ["Inkscape", "draws", "opens files, drawing works"], ["Sublime Text", "draws", "opens, edits and saves files"], ["iTerm2", "draws", "runs commands"]
- ],
  "areas": {
   "Foundation": {"issue": 1, "about": "Anyon has to install and run on any normal Linux desktop, not only on the one PC it was made on.", "code": "`src/`, `ui/`, `tools/setup.sh`, `Containerfile`"},
   "Modern apps": {"issue": 2, "about": "Apps made with Electron, SwiftUI and web views should open and work.", "code": "AppKit in `engine/src/external/cocotron`, other frameworks in `engine/src/frameworks`"},

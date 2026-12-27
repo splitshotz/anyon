@@ -1,5 +1,5 @@
 """progress.py [--measure] [--issues]: draw progress/*.svg and the progress part of README.md.
-progress/status.json is kept by hand: apps that were seen running, and the roadmap. --measure also surveys the apps in
+progress/status.json is kept by hand: the roadmap. The apps come from anyondb/apps.json. --measure also surveys the apps in
 ~/.local/share/anyon/testhome/apps and the recorded shaders, and keeps the counts in progress/measured.json."""
 import collections,concurrent.futures as cf,datetime,html,json,math,os,re,subprocess,sys
 H=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P=H+'/progress/'; sys.path.insert(0,H+'/tools')
@@ -60,16 +60,16 @@ def block(x,y,w,h,n,t):
 def draw():
     S=json.load(open(P+'status.json')); M=json.load(open(P+'measured.json')); L={re.sub(r'\.dylib$','',k):v for k,v in M['libraries'].items()}
     pc=lambda a,b:f'{100*a/b:.1f}%'; g,t=(sum(v[i] for v in L.values()) for i in (0,1)); sh,st=M['shaders']
-    steps=[d for _,i in S['roadmap'] for _,d in i]; run=sum(a[1]=='draws' for a in S['apps']); na=len(S['apps'])
-    badge('badge-roadmap.svg','roadmap',f'{sum(steps)}/{len(steps)} steps, {round(100*sum(steps)/len(steps))}%',sum(steps)/len(steps)); badge('badge-apps.svg','tested apps that draw',f'{run}/{na}, {round(100*run/na)}%',run/na)
+    steps=[d for _,i in S['roadmap'] for _,d in i]; import anyondb; apps=[(a['name'],anyondb.state(a)) for a in anyondb.load()['apps']]; run=sum(s in ('works','mostly','opens') for _,s in apps); na=len(apps)
+    badge('badge-roadmap.svg','roadmap',f'{sum(steps)}/{len(steps)} steps, {round(100*sum(steps)/len(steps))}%',sum(steps)/len(steps)); badge('badge-apps.svg','tested apps that open',f'{run}/{na}, {round(100*run/na)}%',run/na)
     badge('badge-functions.svg','macOS functions provided',pc(g,t),g/t); badge('badge-shaders.svg','game shaders that compile',pc(sh,st),sh/st)
     text=lambda x,y,s,z=16,w='',a='start':f'<text x="{x:.1f}" y="{y:.1f}" font-size="{z}" fill="#fff" stroke="{BG}" stroke-width="3" paint-order="stroke" text-anchor="{a}"{w}>{html.escape(s)}</text>'
     o=[text(4,22,'Roadmap')]; y=34
     for n,i in S['roadmap']:
         k=sum(d for _,d in i); w=560/len(i); o.append(text(4,y+15,n,14))
         o+=[f'<rect x="{190+j*w:.1f}" y="{y}" width="{w-3:.1f}" height="20" rx="3" fill="{G if j<k else X}"/>' for j in range(len(i))]; o.append(text(996,y+15,f'{k} of {len(i)}',14,a='end')); y+=28
-    y+=26; o.append(text(4,y,f'Tested apps: {run} of {na} draw')); y+=12; c=5; w=1000/c
-    for j,(n,s,_) in enumerate(S['apps']): o.append(f'<rect x="{j%c*w+1:.1f}" y="{y+j//c*30}" width="{w-3:.1f}" height="26" rx="3" fill="{dict(draws=G,partly=Y,no=X)[s]}"/>'+text(j%c*w+9,y+j//c*30+18,n,13))
+    y+=26; o.append(text(4,y,f'Tested apps: {run} of {na} open')); y+=12; c=5; w=1000/c
+    for j,(n,s) in enumerate(apps): o.append(f'<rect x="{j%c*w+1:.1f}" y="{y+j//c*30}" width="{w-3:.1f}" height="26" rx="3" fill="{dict(faulty=Y,no=X).get(s,G)}"/>'+text(j%c*w+9,y+j//c*30+18,n,13))
     y+=math.ceil(na/c)*30+28; o.append(text(4,y,f'macOS functions the surveyed programs use: {pc(g,t)} provided ({g:,} of {t:,})')); y+=10
     big=[(k,v) for k,v in sorted(L.items(),key=lambda e:-e[1][1]) if v[1]>=20]; small=[(k,v) for k,v in sorted(L.items()) if v[1]<20]
     for n,bx,by,bw,bh in squarify([(k,v[1]) for k,v in big],0,y,1000,520):
@@ -80,12 +80,12 @@ def draw():
     for j,(n,v) in enumerate(small): bx,by=j%c*w,y+j//c*26; o.append(f'<g><title>{html.escape(n)}: {v[0]} of {v[1]}</title>'+block(bx,by,w,26,*v)+text(bx+4,by+17,n[:13],11)+'</g>')
     y+=math.ceil(len(small)/c)*26+10
     open(P+'progress.svg','w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 {y}" width="1000" height="{y}" font-family="Verdana,DejaVu Sans,sans-serif"><rect width="1000" height="{y}" fill="{BG}"/>\n'+'\n'.join(o)+'\n</svg>\n')
-    r=['<!-- progress: written by tools/progress.py from progress/status.json -->','## Progress','[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that draw](progress/badge-apps.svg)](#tested-apps) ![macOS functions provided](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)','','[![progress map](progress/progress.svg)](progress/progress.svg)','',
-     f'Measured {M["date"]}. What the numbers mean:','- **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.','- **Apps that draw**: the app opened and showed the right picture. It was not used at length.',
+    r=['<!-- progress: written by tools/progress.py from progress/status.json -->','## Progress','[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that open](progress/badge-apps.svg)](anyondb/README.md) ![macOS functions provided](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)','','[![progress map](progress/progress.svg)](progress/progress.svg)','',
+     f'Measured {M["date"]}. What the numbers mean:','- **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.','- **Apps that open**: the app showed the right picture, on X11 and on Wayland where both were tried. Most were not used at length. [AnyonDB](anyondb/README.md) says for each app what was seen.',
      f'- **macOS functions**: of the public system functions and classes that {M["programs"]} real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.',
      f'- **Game shaders**: of {st} Metal shaders recorded from real programs, those our compiler accepts whole. A few are fragments that no compiler would accept.','','### Roadmap']
     for n,i in S['roadmap']: r+=['',f'**{n}**: {sum(d for _,d in i)} of {len(i)}'+(f' ([tasks](../../issues/{S["areas"][n]["issue"]}))' if S['areas'][n]['issue'] else ''),'']+[f'- [{"x" if d else " "}] {s}' for s,d in i]
-    r+=['','### Tested apps','| App | State | Notes |','|---|---|---|']+[f'| {n} | {dict(draws="Draws",partly="Partly",no="Not yet")[s]} | {c} |' for n,s,c in S['apps']]+['<!-- /progress -->']
+    r+=['<!-- /progress -->']; anyondb.table()
     f=H+'/README.md'; s=open(f).read(); s=re.sub(r'<!-- progress:.*<!-- /progress -->',lambda _:'\n'.join(r),s,flags=re.S); open(f,'w').write(s); print(f'roadmap {sum(steps)}/{len(steps)}, apps {run}/{na}, functions {g}/{t}, shaders {sh}/{st}')
 
 def issues():

@@ -1,0 +1,87 @@
+# For Darling
+
+Anyon is to Darling what Proton is to Wine: it builds on Darling, adds the window, the isolation, the testing and changes that are ahead of it, and
+gives back what is of use to everybody. The two live side by side. This is the running list of what should go back.
+
+**States**: `candidate` is general and can be proposed once it is on its own; `split` has to be cut into several changes; `ask first` is a question
+of taste or size that Darling's maintainers should be asked about before any work; `prepared` is one clean commit with a text, waiting to be opened;
+then the link to the pull request, and `merged`. A merged change leaves `patches/` with the next update of Darling, and this list with it.
+
+**Adding to it**: whoever changes the engine adds or extends a line in the same pull request, or a line under "Only for Anyon" with the reason.
+
+**Before proposing**: one concern in one commit on Darling's current master. A test that fails there without the change. Comments describe the call and what
+it has to do, and name no app. Say what was not checked (nothing here was compared with a Mac). Read Darling's `CONTRIBUTING.md` and `AGENTS.md`: the
+person who opens it must be able to explain every line and answers questions personally.
+
+## First: they end programs, or hit many of them
+
+| Fix | Part | Test | State |
+|---|---|---|---|
+| Weak symbols: tables that are not in name order, and pointers to an image's own definitions | dyld | `dyld_weak_coalescing.sh` | **prepared** |
+| `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
+| Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
+| The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
+| The main thread's stack: ends on a page boundary, mapped whole (Java) | darling | `main_thread_stack_alignment.c` | candidate |
+| A thread with the smallest stack can set its name | xnu | `thread-name-minimum-stack.c` | candidate |
+| libdbus gets the real user ID outside of the user namespace, so that the session bus lets programs in | darling | **none yet** | candidate |
+| X11: the keyboard layout is read without `XkbGetKeyboard()`, which fails on a display without a keyboard | cocotron | **none yet** | candidate |
+| A disposed AudioToolbox component fails instead of crashing | darling | `audiotoolbox_disposed_unit.c` | candidate |
+
+## Surfaces and Metal
+
+| Fix | Part | Test | State |
+|---|---|---|---|
+| IOSurface: a lock waits for the GPU work of every process, and flushes the CPU's cache | darling, metal | `iosurface_gpu_write.m` | candidate |
+| CAMetalLayer: drawables for render threads while the main thread is blocked, every waiting thread is woken, locks around the queue | cocotron | `quartzcore-metal-drawable-blocked-main-thread.m`, `quartzcore-metal-present-busy-main-thread.m` | candidate |
+| OpenGL: 4.1 core contexts on NVIDIA; memory-object support is asked of the host's driver | darling, cocotron | **none yet** | candidate |
+| Argument buffers of tier 2 for shaders compiled from source, barycentric coordinates | metal, indium, mslc | `device_capability_queries.m`, `device_queries.m` and 11 more | candidate |
+| Stencil output on devices without stencil export, integer attachments, texture atomics, attachments of different sizes, packed vertex attributes | indium, metal | `stencil-export-unsupported.cpp`, `framebuffer_fetch.m` and 2 more | candidate |
+| Arrays of textures and samplers; resource indices from function constants | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
+| Pipelines are compiled when they are made | metal, indium | `render-pipeline-topology.cpp` | candidate |
+| Shader language: pointers to `array<T, N>`, reference members, conversion operators, member templates, pointer casts, `##` with numbers and more, one change for each | mslc | `array_pointers_expected_test.py`, `diffcheck_corpus_test.py` and 43 more | split |
+
+## Windows, controls and drawing
+
+| Fix | Part | Test | State |
+|---|---|---|---|
+| Chromium: `_NSServicesMenuUpdater`, `CGSGetEventPort()`, VoiceOver's state observed by the application object | cocotron | `appkit-application-observes-voiceover.m`, `appkit-services-menu-updater.m` and 1 more | candidate |
+| `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
+| Backing coordinates of flipped views (the mouse in Flutter) | cocotron | `appkit-view-backing-flipped.m` | candidate |
+| Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
+| Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | candidate |
+| X11 clipboard: every copy is noticed, with XFixes | cocotron, darling | `appkit-pasteboard-own-then-host-x11.sh`, `appkit-pasteboard-own-then-host.m` | candidate |
+| NSStackView: hidden views, the center area | cocotron | `appkit-stack-view-gravity-areas.m`, `appkit-stack-view-hidden-detaches-by-default.m` and 2 more | candidate |
+| NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
+| QuartzCore: value functions, additive transforms, order of animations; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
+| CAOpenGLLayer: upright in flipped layers, color space | cocotron | `quartzcore-opengl-layer-flipped.m`, `appkit-view-extended-range-surface.m` and 1 more | candidate |
+| Onyx2D: alpha-only bitmaps, empty pattern cells; CIE L\*a\*b\* colors | cocotron | `onyx2d-alpha-only-with-color-space.m`, `appkit-pattern-color-empty-image.m` and 1 more | candidate |
+| `NSApplicationMain()` when the principal class is not an application | cocotron | **none yet** | candidate |
+| Status items: width, border, views of the program's own | cocotron | `appkit-status-item-views.m` | candidate |
+| A theme change reaches window frames and the menu bar, also in running programs | cocotron, darling | `appkit-appearance-frame-view.m` | candidate |
+| Liquid Glass (`NSGlassEffectView`, containers) | cocotron | `appkit-glass-effect-look.m`, `quartzcore-renderer-glass.m` and 3 more | ask first |
+| SF Symbols: a drawing of our own for every name | cocotron | `appkit-system-symbol-variants.m` | ask first |
+
+## Frameworks
+
+| Fix | Part | Test | State |
+|---|---|---|---|
+| HIServices: accessibility elements, observers and values with the documented answers | darling | `hiservices_ax_elements.c` | candidate |
+| Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
+| CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`, ducking | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c` | candidate |
+| LocalAuthenticationEmbeddedUI; `+isDeviceConfiguredForPasskeys` | darling | `authservices_passkey_extensions.m` | candidate |
+| SystemConfiguration: key lists and patterns, network sets that fail as documented | configd | **none yet** | candidate |
+| Network: protocol stacks, WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
+| SwiftUI: scenes, Settings, MenuBarExtra, NavigationSplitView, Grid and more | OpenSwiftUI | **none yet** | candidate |
+| AppIntents: entities, parameters, queries, summaries | darling, swift | `appintents_values.swift` | candidate |
+| `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
+| Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
+
+## Only for Anyon
+
+| Change | Part | Why it stays |
+|---|---|---|
+| Launch interface of the manager: `DARLING_APPLICATION`, `DARLING_OPEN`, desktop entry and icon of notifications | darling, darlingserver, xnu, cocotron | made for our manager; the parts of it that hold for any launcher could be asked about |
+| Host files keep their names (`/home/...`) in programs | darlingserver, xnu, cocotron | a different choice from Darling's `/Volumes/SystemRoot`; worth asking about |
+| Title bars and window buttons are the desktop's; a program ends with its last window; the desktop's file dialogs | cocotron | hides that a program is from macOS, where Darling may want to stay close to it |
+| Control stands in for Command; Home, End and page keys as on Linux | cocotron | the same |
+| The reported graphics vendor can be set | metal | needed by our manager's option for NVIDIA cards |

@@ -1,0 +1,88 @@
+<!-- written by tools/anyondb.py table from apps.json -->
+# AnyonDB
+How well Mac apps and games run with Anyon.
+[Report an app](https://github.com/splitshotz/anyon/issues/new?template=app.yml), also when it works: almost all reports are from one PC so far (CachyOS, GeForce RTX 4060).
+
+| Rating | Apps | Meaning |
+|---|---|---|
+| Works | 0 | Used for what it is made for, for a while, with no fault |
+| Mostly works | 2 | Usable; what is missing or was not tried is named |
+| Opens | 36 | The first screen is right. Nobody has used it further |
+| Faulty | 8 | Something shows, but it cannot be used as it should |
+| Does not start | 5 | No window, or it ends at once |
+
+An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
+
+| App | Made with | On | Rating | Seen |
+|---|---|---|---|---|
+| AltTab | AppKit | X11 | Faulty | permission window draws, with a grey band; not used further |
+| Audacity | Qt | Wayland | Opens | the same question over the main window |
+| Audacity | Qt | X11 | Opens | up to its question about plugins |
+| Blender | own toolkit, Metal | Wayland | Opens | first window draws |
+| Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
+| CC Switch |  | X11 | Opens | first window draws |
+| Cemu | wxWidgets | X11 | Opens | its window, no game tried |
+| Chrome | Chromium | X11 | Faulty | stays open, its first window is black |
+| Clash Verge | Tauri (WebKit) | X11 | Opens | home page draws, a click opens the profiles page |
+| Claude | Electron | X11 | Opens | first window draws, nobody signed in |
+| Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
+| DBeaver | Java, SWT | X11 | Faulty | splash and settings wizard draw; a label is missing and a button is white |
+| Discord | Electron | X11 | Opens | first window draws |
+| Dolphin | Qt | X11 | Opens | its window, no game tried |
+| DuckStation | Qt | X11 | Opens | its window, no game tried |
+| Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
+| Firefox | Gecko | Wayland | Opens | welcome page |
+| Firefox | Gecko | X11 | Opens | welcome page |
+| Ghostty | SwiftUI, AppIntents | X11 | Does not start | 51 system functions are missing |
+| Godot | own engine, Metal | Wayland | Opens | first window draws |
+| Godot | own engine, Metal | X11 | Opens | project manager draws |
+| GravityMark | own engine, Metal | X11 | Faulty | draws its start screen; needs draw commands written by the GPU |
+| Grok Build |  | X11 | Opens | first window draws |
+| GZDoom | SDL | X11 | Faulty | start screen draws |
+| Ice | SwiftUI | X11 | Opens | question about updates draws |
+| IINA | AppKit, mpv | Wayland | Opens | first window draws |
+| IINA | AppKit, mpv | X11 | Mostly works | plays video at its proper speed with sound, opens files; pause, seeking and the controls work |
+| Inkscape | GTK | Wayland | Opens | welcome window draws, very low |
+| Inkscape | GTK | X11 | Mostly works | opens files, drawing with the mouse works; its first window is very low |
+| iTerm2 | AppKit, Metal | Wayland | Does not start | ends at its first drawing |
+| iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
+| Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
+| KeePassXC | Qt | Wayland | Opens | first-start question |
+| KeePassXC | Qt | X11 | Opens | first-start question |
+| LibreOffice | own toolkit | X11 | Does not start | ends with "Unspecified Application Error" |
+| LocalSend | Flutter, Metal | Wayland | Faulty | menu bar, and a black window under it |
+| LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
+| LÖVE | SDL | Wayland | Opens | "no game" screen draws |
+| LÖVE | SDL | X11 | Opens | "no game" screen draws |
+| Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
+| Obsidian | Electron | Wayland | Opens | start screen draws |
+| Obsidian | Electron | X11 | Opens | start screen draws |
+| OpenCode |  | X11 | Opens | first window draws |
+| OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
+| osu!(lazer) | .NET, SDL | Wayland | Opens | first-run setup draws |
+| osu!(lazer) | .NET, SDL | X11 | Opens | first-run setup draws |
+| PCSX2 | Qt | X11 | Opens | its window, no game tried |
+| Postman | Electron | X11 | Opens | first window draws; asks to be moved to the Applications folder |
+| Rectangle | AppKit | X11 | Faulty | starts into the tray; moving windows is not expected to work |
+| RetroArch | Metal | X11 | Opens | the arrow keys move in its menu, no game tried |
+| Ruffle | winit, wgpu | X11 | Opens | its window, no Flash file tried |
+| Signal | Electron | Wayland | Opens | page with the code for linking draws |
+| Signal | Electron | X11 | Opens | page with the code for linking draws |
+| Spotify | Chromium (CEF) | X11 | Opens | login page draws |
+| Stats | AppKit | X11 | Mostly works | gauges in the tray, network speeds missing |
+| Sublime Text | own toolkit, OpenGL | Wayland | Opens | first window draws |
+| Sublime Text | own toolkit, OpenGL | X11 | Mostly works | opens, edits and saves files |
+| Taisei | SDL | X11 | Opens | story scene draws |
+| Telegram | Qt | Wayland | Opens | welcome page |
+| Telegram | Qt | X11 | Opens | welcome page |
+| Thrive | Godot, .NET | X11 | Faulty | main menu and setup of a new game, then it stays at loading shaders |
+| Transmission | AppKit | Wayland | Opens | welcome question draws |
+| Transmission | AppKit | X11 | Opens | welcome question draws |
+| Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
+| Visual Studio Code | Electron | Wayland | Opens | welcome page draws |
+| Visual Studio Code | Electron | X11 | Opens | welcome page draws |
+| YARG | Unity 6 | X11 | Opens | main menu |
+| Zed | GPUI, Metal | Wayland | Opens | empty editor draws |
+| Zed | GPUI, Metal | X11 | Opens | empty editor draws |
+
+The data is `apps.json`. `tools/anyondb.py site <folder>` makes a website of it that can be searched; maintainers take over a report with `tools/anyondb.py add <issue>`.

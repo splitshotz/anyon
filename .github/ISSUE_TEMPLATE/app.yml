@@ -1,19 +1,36 @@
-name: An app or game does not work
-description: What you saw when you ran a Mac program with Anyon
+name: Report an app or game
+description: How well a Mac program runs with Anyon, good or bad. Reports go into AnyonDB
 labels: [app-report]
 body:
   - type: input
     id: app
-    attributes: {label: App and version, description: "With where to get it. No links to pirated copies.", placeholder: "Zed 0.200, zed.dev"}
+    attributes: {label: App, description: "Its name only. No links to pirated copies.", placeholder: "Zed"}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: Version of the app, placeholder: "0.200"}
+  - type: dropdown
+    id: kind
+    attributes: {label: App or game, options: [App, Game]}
+    validations: {required: true}
+  - type: dropdown
+    id: rating
+    attributes:
+      label: How well does it run?
+      options: ["Works: used for what it is made for, for a while, with no fault", "Mostly works: usable; what is missing or was not tried is named", "Opens: the first screen is right. Nobody has used it further", "Faulty: something shows, but it cannot be used as it should", "Does not start: no window, or it ends at once"]
     validations: {required: true}
   - type: textarea
     id: seen
-    attributes: {label: What happens, description: "And what should happen. Pictures help."}
+    attributes: {label: What happens, description: "What you did with it, what works and what does not. Pictures help."}
+    validations: {required: true}
+  - type: dropdown
+    id: session
+    attributes: {label: Session, options: ["Wayland (KDE Plasma)", "Wayland (GNOME)", "Wayland (Hyprland)", "Wayland (other)", X11]}
+    validations: {required: true}
+  - type: input
+    id: system
+    attributes: {label: Your system, placeholder: "Fedora 43, Radeon RX 7800 XT, Mesa 26.1"}
     validations: {required: true}
   - type: textarea
     id: log
-    attributes: {label: Log, description: "The output of: anyon run <app>. Look through it first: it can hold your user name and file names.", render: text}
-  - type: input
-    id: system
-    attributes: {label: Your system, placeholder: "Fedora 43, KDE on Wayland, Radeon RX 7800 XT, Mesa 26.1"}
-    validations: {required: true}
+    attributes: {label: Log, description: "If it does not work: the output of anyon run <app>. Look through it first: it can hold your user name and file names.", render: text}

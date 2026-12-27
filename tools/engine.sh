@@ -5,7 +5,9 @@
 # engine.sh sync:   after a git pull: bring engine/ to what patches/ holds now. Refuses if that would drop work that is not exported.
 # engine.sh check:  patches/ gives exactly the committed source in engine/
 # engine.sh save:   for maintainers, before a release: fold everything, the queue too, into the one patch of each part
-# See "Engine changes" in CONTRIBUTING.md.
+# engine.sh adopt [commit]: for maintainers: take over Darling's newest state (or that commit) with the versions of its parts that belong to it.
+#                          Where both sides changed the same lines it stops: resolve and commit there, then run it again without the commit.
+# See "Engine changes" in CONTRIBUTING.md and "Taking over Darling's changes" in docs/MAINTAINING.md.
 set -euo pipefail; cd "$(dirname "$0")/.."; P=${ANYON_PATCHES:-$PWD/patches}; E=${ANYON_SOURCE:-$PWD/engine}; Q=$P/queue
 die() { echo "engine.sh: $*" >&2; exit 1; }
 name() { [ "$1" = . ] && echo darling || basename "$1"; }
@@ -17,15 +19,27 @@ hash() { cat "$Q/$1"/*.patch | sha256sum | cut -d' ' -f1; }
 applied() { for q in $(queue); do echo "$q $(hash "$q")"; done >"$E/.anyon-queue"; }
 g() { git -C "$E/$path" -c user.name=anyon -c user.email=anyon@localhost -c core.hooksPath=/dev/null "$@"; }
 
-# The source of $path as patches/ describes it, without the queued change $1, as a git tree. Commits of submodules are left as they are.
+has() { g cat-file -e "$1^{commit}" 2>/dev/null; }
+present_part() { here "$path" || die "this needs all parts; engine/$path is missing"; }
+fetch() { has "$1" || g fetch -q --no-recurse-submodules "${@:2}" "$url" "$1" || die "cannot get $1 of $(name "$path")"; }
+listed() { local p=$1; [ "$path" = . ] || p=$path/$1; grep -q "^$p " "$P/versions"; }
+links() { g ls-tree -r "$1" | awk '$2=="commit"{print $3, $4}'; } # submodules: commit and path
+# Submodules that we do not change follow Darling's. Fetches only what is missing.
+submodules_part() {
+  here "$path" || return 0; local c p; local -a old=()
+  while read -r c p; do listed "$p" || [ "$(git -C "$E/$path/$p" rev-parse -q --verify HEAD 2>/dev/null)" = "$c" ] && [ -e "$E/$path/$p/.git" ] || listed "$p" || old+=("$p"); done < <(links HEAD)
+  [ ${#old[@]} = 0 ] || { echo "$(name "$path"): ${#old[@]} submodules to update"; g submodule -q sync -- "${old[@]}"; g submodule -q update --init --recursive --depth 1 --jobs 8 -- "${old[@]}"; }
+}
+
+# The source of $path as patches/ describes it, without the queued change $1, as a git tree. Submodules that are parts of ours stay as they are.
 tree() {
-  local skip=${1:-} f n; n=$(name "$path"); export GIT_INDEX_FILE; GIT_INDEX_FILE=$(mktemp -u)
-  g read-tree "$base"
+  local skip=${1:-} f n c p; n=$(name "$path"); export GIT_INDEX_FILE; GIT_INDEX_FILE=$(mktemp -u)
+  fetch "$base" --depth 1; g read-tree "$base"
   for f in "$P/$n.patch" $([ "$path" = . ] && ls "$P"/vendor/*.patch 2>/dev/null) $(for q in $(queue); do [ "$q" = "$skip" ] || echo "$Q/$q/$n.patch"; done); do
     [ -s "$f" ] || continue
     g apply --cached --whitespace=nowarn "$f" || { rm -f "$GIT_INDEX_FILE"; die "${f#"$P"/} does not apply to $n"; }
   done
-  g ls-tree -r HEAD | grep '^160000' | g update-index --index-info || true
+  links HEAD | while read -r c p; do ! listed "$p" || echo "160000 $c 0	$p"; done | g update-index --index-info
   g write-tree; rm -f "$GIT_INDEX_FILE"; unset GIT_INDEX_FILE
 }
 head_tree() { g rev-parse "HEAD^{tree}"; }
@@ -72,6 +86,29 @@ save_part() {
   else g diff --binary --full-index --ignore-submodules "$base" HEAD >"$P/$n.patch"; fi
   mark
 }
+# The commit of $1 that belongs to commit $2 of Darling: what its parent has recorded for it, and so on upwards.
+pin() {
+  local want=$1 top=$2 path base url parent=. at c
+  [ "$want" != . ] || { echo "$top"; return; }
+  while read -r path base url; do case $want in "$path"/*) [ ${#path} -le ${#parent} ] || parent=$path;; esac; done <"$P/versions"
+  at=$(pin "$parent" "$top"); path=$parent; url=$(awk -v p="$parent" '$1==p{print $3}' "$P/versions"); fetch "$at"
+  c=$(g rev-parse -q --verify "$at:${want#"$parent"/}") || die "Darling has no $want any more"; echo "$c"
+}
+adopt_part() {
+  local to c p f; to=$(pin "$path" "$target"); echo "$path $to $url" >>"$E/.anyon-versions"; fetch "$to"
+  if g rev-parse -q --verify MERGE_HEAD >/dev/null; then echo "NOT FINISHED: engine/$path: commit the merge"; bad=1; return 0; fi
+  if ! g merge-base --is-ancestor "$to" HEAD; then
+    g update-ref refs/anyon/before-adopt HEAD
+    # A download without history does not know how the two are related.
+    g merge-base --is-ancestor "$base" "$to" || ! g rev-parse --is-shallow-repository | grep -q true || g fetch -q --unshallow --no-recurse-submodules "$url" "$to"
+    if ! g merge -q --no-ff --no-commit "$to" >/dev/null 2>&1; then g rev-parse -q --verify MERGE_HEAD >/dev/null || die "cannot merge $(name "$path")"; fi
+    # Our own parts are merged by themselves: here only what is recorded for them, which is ours.
+    while read -r c p; do ! listed "$p" || { g rm -q --cached --ignore-unmatch -- "$p" >/dev/null 2>&1 || true; g update-index --add --cacheinfo "160000,$c,$p"; }; done < <(links HEAD)
+    f=$(g diff --name-only --diff-filter=U)
+    if [ -n "$f" ]; then echo "CONFLICTS in engine/$path:"; echo "$f"; bad=1; return 0; fi
+    g commit -q --no-verify -m "Take over Darling's changes"; echo "merged: $(name "$path")"
+  fi
+}
 check_part() { here "$path" || return 0; local t; t=$(tree) || return 1; if [ "$t" = "$(head_tree)" ]; then echo "same: $(name "$path")"; else echo "DIFFERENT: $(name "$path")"; bad=1; fi; }
 
 cmd=${1:-}; shift || true; bad=0
@@ -90,12 +127,22 @@ export)
   strays; all clean_part; mkdir -p "$Q"; all export_part; rmdir "$Q/$new" 2>/dev/null || true
   [ -d "$Q/$new" ] || { echo "nothing to export"; exit; }
   if [ ${#parts[@]} = 0 ]; then while read -r path base url; do if here "$path"; then mark; fi; done <"$P/versions"; applied; fi;;
-sync) all clean_part; all exported_part; all sync_part; applied;;
+sync) all clean_part; all exported_part; all sync_part; all submodules_part; applied;;
 check) strays; all check_part; exit $bad;;
 save)
   strays; all clean_part; touch "$E/.anyon-queue"
   for q in $(queue); do if grep -q "^$q " "$E/.anyon-queue"; then grep -qx "$q $(hash "$q")" "$E/.anyon-queue" || die "$q changed since the last sync"; fi; done
   all save_part; for q in $(queue); do if grep -q "^$q " "$E/.anyon-queue"; then rm -r "${Q:?}/$q"; echo "folded in: $q"; else echo "left in the queue, not in engine/ yet: $q"; fi; done
   applied; find "$P" -name "*.patch" -size +0 -exec wc -c {} +;;
-*) sed -n '2,8s/^# //p' "$0"; exit 2;;
+adopt)
+  all present_part
+  if [ -s "$E/.anyon-adopt" ]; then [ $# = 0 ] || die "$(cat "$E/.anyon-adopt") is not finished yet"; target=$(cat "$E/.anyon-adopt")
+  else
+    [ -z "$(queue)" ] || die "fold the queue in first: save"; strays; all clean_part; all exported_part
+    read -r path base url <"$P/versions"; target=${1:-$(git ls-remote "$url" HEAD | cut -f1)}; [[ $target =~ ^[0-9a-f]{40}$ ]] || die "give the whole commit"; echo "$target" >"$E/.anyon-adopt"
+  fi
+  : >"$E/.anyon-versions"; all adopt_part; [ $bad = 0 ] || { echo "resolve and commit these, then: tools/engine.sh adopt"; exit 1; }
+  all clean_part; all submodules_part; mv "$E/.anyon-versions" "$P/versions"; all save_part; rm "$E/.anyon-adopt"; applied
+  echo "patches/ is now for Darling $target. Build and run every check before this goes anywhere.";;
+*) sed -n '2,11s/^# //p' "$0"; exit 2;;
 esac
