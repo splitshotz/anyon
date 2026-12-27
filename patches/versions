@@ -1,8 +1,8 @@
-. b2a6bb7814d3b700b68b6c3dc5997d1cfff24a7b https://github.com/darlinghq/darling.git
+. f4dd09ea7eab78a0f4a23a2bd1392e9424f9746a https://github.com/darlinghq/darling.git
 src/external/cocotron 2ef9cf1ff4c62355f38291bdee361a2163a70518 https://github.com/darlinghq/darling-cocotron.git
 src/external/configd c647ae58a9d0e1ebd8a3de19b5dff1473f5785de https://github.com/darlinghq/darling-configd.git
 src/external/corefoundation 11ce30631a4452ada6df622d1a8c8816608ccfa8 https://github.com/darlinghq/darling-corefoundation.git
-src/external/darlingserver c1da064c9624e8f7fe1db651922aea68e9bf12aa https://github.com/darlinghq/darlingserver.git
+src/external/darlingserver 19748aa4a030c6c5e0a062ea75b1ec3439f652a2 https://github.com/darlinghq/darlingserver.git
 src/external/dyld 839d13cd906fb1b8bdb7debbb9a1077e582c9a53 https://github.com/darlinghq/darling-dyld.git
 src/external/libiconv a1cf89163e2dba340bc9f075251f984446f89dd5 https://github.com/darlinghq/darling-libiconv.git
 src/external/libnetwork ab480de53b4ec73de18281c8cee1116a92be18fb https://github.com/darlinghq/darling-libnetwork.git
@@ -10,7 +10,7 @@ src/external/OpenCombine 1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b https://github
 src/external/OpenRenderBox d545b41ea3184359fab4b6fe1e0ba031445aa1d4 https://github.com/darlinghq/OpenRenderBox.git
 src/external/OpenSwiftUI 462001d37f5246c222af6f518e82d38f8d7abdc5 https://github.com/darlinghq/OpenSwiftUI.git
 src/external/swift 74fe33055867957fad455cb5f28e860345aac94d https://github.com/darlinghq/darling-swift.git
-src/external/xnu 9fbccea197276809e1a4901c23911e1b7461e4ab https://github.com/darlinghq/darling-xnu.git
+src/external/xnu 9aa8089c62d5d24523a9b67c2b53f312dae338e4 https://github.com/darlinghq/darling-xnu.git
 src/external/metal 92d544e1e2a256d1e4ff4b82ded5b9bfd1940756 https://github.com/darlinghq/darling-metal.git
 src/external/metal/deps/indium 08650c8e14799ed97f585fed9b0b02cbf12e5671 https://github.com/darlinghq/indium.git
 src/external/metal/deps/mslc 9c364ef7406e0d99b667ef974a0d839372bda4ba https://github.com/darlinghq/mslc.git

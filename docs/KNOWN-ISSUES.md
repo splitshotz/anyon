@@ -19,3 +19,11 @@ example, would draw in the wrong place.
 On the RTX 4060, the same before and after the fix of 27 December for stale surfaces: `agl_surface_texture.c` (line 332, a texture does not
 turn blue), `iosurface_dmabuf.c` (line 321), `iosurface_dmabuf_export.c` and `iosurface_dmabuf_alignment.c` (the size of the exported
 buffer is not the size of the surface). Not looked into yet; whether the sizes come from our own change to the allocation is the first thing to check.
+
+## Symbols are not animated (open)
+`symbolEffect` shows the symbol as it is without the effect. An application fills in the types that hold the effect itself, so the order of
+their fields matters; it follows the order of the parameters and has not been seen confirmed in an application yet.
+
+## Proxies of single connections (open)
+`ProxyConfiguration` of Network and `WKWebsiteDataStore.proxyConfigurations` are missing on purpose: connections do not use such a proxy
+yet, and a program that sets one must not believe that its traffic goes through it. The two belong together with support in CFNetwork.

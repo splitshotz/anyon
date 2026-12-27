@@ -1,5 +1,5 @@
 diff --git a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
-index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c62f5e6110 100644
+index 24f15dd73f13be1108f789e1d17ec8fa8686f1ec..34ce768dfb04c54ef08d392ffec375e3f1e1f1d9 100644
 --- a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
 +++ b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
 @@ -683,6 +683,7 @@ struct context
@@ -10,7 +10,7 @@ index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c6
  
  static int vch_lstat(const char* path, stat_t* st)
  {
-@@ -913,6 +914,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
+@@ -925,6 +926,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
  	return rv;
  }
  
@@ -28,7 +28,7 @@ index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c6
  // true if it produced the result (ctxt->current_path, *out_rv); false: run the walk as before
  static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_rv)
  {
-@@ -965,6 +977,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
+@@ -977,6 +989,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
  	if (!vch_plain(path, in_prefix))
  		return false;
  
@@ -39,7 +39,7 @@ index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c6
  	// Resolve back into `path`: for a relative input, current_path is where the walk starts, so it must stay as it is
  	// unless the fast path succeeds.
  	int rv = vch_resolve(path, in_prefix, ctxt->follow, path, sizeof(path));
-@@ -1266,8 +1282,12 @@ after_icase:
+@@ -1278,8 +1294,12 @@ after_icase:
  					}
  					if (status == 0 && (st.st_mode & LINUX_S_IFMT) == LINUX_S_IFLNK)
  					{
@@ -54,7 +54,7 @@ index 754d26338181d7ca3e9becc78c0585945456d4ba..50679886a06c6bbc92a4043bb78183c6
  						{
  							char link[512];
  							int rv;
-@@ -1423,8 +1443,6 @@ static bool next_component(const char* from, const char** end)
+@@ -1435,8 +1455,6 @@ static bool next_component(const char* from, const char** end)
  	return *from;
  }
  
@@ -107,7 +107,7 @@ index 3fd619a98447123fde21611a6daa609ad9b8d08b..2e7d678c549c293d58ad6527706e051c
  extern __SIZE_TYPE__ strlen(const char *s);
  extern void *memset(void *s, int c, __SIZE_TYPE__ n);
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
-index 0cf57d9723df59cb8c8e16ee868b8f4da515eb81..5bca6d5b6357bdeb2096c2039cccef9fb876f448 100644
+index e02a0885e6a9742d5e49c9571e68fc5353d6456c..12abdd251f8f4fe77f640ecb9e231801ad5639a5 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
 @@ -35,6 +35,9 @@

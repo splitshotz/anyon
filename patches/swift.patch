@@ -971,6 +971,183 @@ index 0000000000000000000000000000000000000000..77d54ee00eb6bd98f5a204e66cf5cb58
 +    exit(failures == 0 ? 0 : 1)
 +}
 +ScenesApp.main()
+diff --git a/overlays/tests/swiftui_gui_app_storage_optional.swift b/overlays/tests/swiftui_gui_app_storage_optional.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..e72a5938342bc4769cc39f2dd8a13067050abd2c
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_app_storage_optional.swift
+@@ -0,0 +1,61 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// AppStorage with optional values, integer raw values and data. Needs a window server; run by run_swiftui_gui.sh.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++enum Name: String { case one, two }
++enum Number: Int { case zero, one, two }
++
++let suite = "org.darlinghq.test.appstorage-optional"
++let store = UserDefaults(suiteName: suite)!
++store.removePersistentDomain(forName: suite)
++
++let bool = AppStorage<Bool?>("bool", store: store)
++check(bool.wrappedValue == nil, "no Bool")
++bool.wrappedValue = false
++check(bool.wrappedValue == false && store.object(forKey: "bool") != nil, "false is not nil")
++bool.wrappedValue = nil
++check(bool.wrappedValue == nil && store.object(forKey: "bool") == nil, "nil removes the key")
++
++let double = AppStorage<Double?>("double", store: store)
++check(double.wrappedValue == nil, "no Double")
++double.wrappedValue = 0
++check(double.wrappedValue == 0, "0 is not nil")
++double.wrappedValue = 2.5
++check(store.double(forKey: "double") == 2.5, "a Double is stored")
++
++let data = AppStorage<Data?>("data", store: store)
++check(data.wrappedValue == nil, "no Data")
++data.wrappedValue = Data([1, 2])
++check(store.data(forKey: "data") == Data([1, 2]), "Data is stored")
++check(AppStorage(wrappedValue: Data([3]), "data", store: store).wrappedValue == Data([1, 2]), "stored Data goes before the default")
++check(AppStorage(wrappedValue: Data([3]), "no-data", store: store).wrappedValue == Data([3]), "the default Data")
++
++let name = AppStorage<Name?>("name", store: store)
++check(name.wrappedValue == nil, "no string raw value")
++name.wrappedValue = .two
++check(name.wrappedValue == .two && store.string(forKey: "name") == "two", "a string raw value is stored")
++store.set("three", forKey: "name")
++check(name.wrappedValue == nil, "an unknown raw value is nil")
++
++let number = AppStorage<Number?>("number", store: store)
++check(number.wrappedValue == nil, "no integer raw value")
++number.projectedValue.wrappedValue = .zero
++check(number.wrappedValue == .zero && store.object(forKey: "number") != nil, "raw value 0 is not nil")
++number.wrappedValue = nil
++check(store.object(forKey: "number") == nil, "nil removes the integer raw value")
++
++let chosen = AppStorage(wrappedValue: Number.two, "chosen", store: store)
++check(chosen.wrappedValue == .two, "the default without a stored value")
++chosen.wrappedValue = .one
++check(store.integer(forKey: "chosen") == 1 && chosen.wrappedValue == .one, "an integer raw value is stored")
++
++store.removePersistentDomain(forName: suite)
++print(failures == 0 ? "PASS: swiftui_gui_app_storage_optional" : "FAILED: \(failures)")
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_canvas_gradient.swift b/overlays/tests/swiftui_gui_canvas_gradient.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..96eed6e61c49f7d293359a0be36d5d9a75b143cb
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_canvas_gradient.swift
+@@ -0,0 +1,104 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Gradients in a Canvas: linear, radial and conic, repeated and mirrored, as fill and as stroke. Needs a window server; run by run_swiftui_gui.sh.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++
++let side = 100
++/// The pixels of a square Canvas after the drawing, black where nothing was drawn; the first row is the top one.
++func pixels(_ draw: @escaping (inout GraphicsContext) -> Void) -> [UInt8] {
++    var result = [UInt8](repeating: 0, count: side * side * 4)
++    let hosting = NSHostingView(rootView: Canvas(opaque: false, colorMode: .nonLinear, rendersAsynchronously: false) { context, size in
++        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
++        draw(&context)
++    }.frame(width: CGFloat(side), height: CGFloat(side)))
++    let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: side, height: side), styleMask: [.borderless], backing: .buffered, defer: false)
++    window.isReleasedWhenClosed = false
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
++    guard let picture = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return result }
++    hosting.cacheDisplay(in: hosting.bounds, to: picture)
++    for y in 0 ..< side {
++        for x in 0 ..< side {
++            guard let color = picture.colorAt(x: x * Int(picture.pixelsWide) / side, y: y * Int(picture.pixelsHigh) / side)?.usingColorSpace(.sRGB) else { continue }
++            let at = (y * side + x) * 4
++            result[at] = UInt8(color.redComponent * 255)
++            result[at + 1] = UInt8(color.greenComponent * 255)
++            result[at + 2] = UInt8(color.blueComponent * 255)
++            result[at + 3] = 255
++        }
++    }
++    window.orderOut(nil)
++    return result
++}
++func expect(_ picture: [UInt8], _ x: Int, _ y: Int, _ r: Int, _ g: Int, _ b: Int, _ label: String, within: Int = 16) {
++    let at = (y * side + x) * 4
++    let got = (0 ..< 3).map { Int(picture[at + $0]) }
++    check(zip(got, [r, g, b]).allSatisfy { abs($0 - $1) <= within }, "\(label) at \(x),\(y): \(got), expected \([r, g, b])")
++}
++
++let red = Color(red: 1, green: 0, blue: 0), blue = Color(red: 0, green: 0, blue: 1)
++let gradient = Gradient(colors: [red, blue])
++let all = Path(CGRect(x: 0, y: 0, width: 100, height: 100))
++
++var p = pixels { $0.fill(all, with: .linearGradient(gradient, startPoint: CGPoint(x: 20, y: 0), endPoint: CGPoint(x: 60, y: 0))) }
++expect(p, 5, 50, 255, 0, 0, "linear, before the start")
++expect(p, 40, 50, 128, 0, 128, "linear, the middle")
++expect(p, 90, 50, 0, 0, 255, "linear, after the end")
++
++p = pixels { $0.fill(all, with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: 20), endPoint: CGPoint(x: 0, y: 40), options: .repeat)) }
++expect(p, 50, 1, 242, 0, 13, "repeat, before the start", within: 24)
++expect(p, 50, 45, 191, 0, 64, "repeat, second time", within: 24)
++expect(p, 50, 75, 64, 0, 191, "repeat, third time", within: 24)
++
++p = pixels { $0.fill(all, with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: 20), endPoint: CGPoint(x: 0, y: 40), options: [.mirror, .repeat])) }
++expect(p, 50, 45, 64, 0, 191, "mirror goes before repeat", within: 24)
++expect(p, 50, 65, 191, 0, 64, "mirror, third time", within: 24)
++
++p = pixels { $0.fill(all, with: .linearGradient(gradient, startPoint: .zero, endPoint: CGPoint(x: 100, y: 0), options: .linearColor)) }
++expect(p, 50, 50, 188, 0, 188, "linear colors, the middle")
++
++p = pixels { $0.fill(all, with: .radialGradient(gradient, center: CGPoint(x: 50, y: 30), startRadius: 10, endRadius: 30)) }
++expect(p, 50, 30, 255, 0, 0, "radial, the center")
++expect(p, 50, 50, 128, 0, 128, "radial, half way")
++expect(p, 50, 90, 0, 0, 255, "radial, outside")
++
++p = pixels { $0.fill(all, with: .radialGradient(gradient, center: CGPoint(x: 50, y: 50), startRadius: 30, endRadius: 10)) }
++expect(p, 50, 50, 0, 0, 255, "radial inwards, the center")
++expect(p, 50, 95, 255, 0, 0, "radial inwards, outside")
++
++p = pixels { $0.fill(all, with: .radialGradient(gradient, center: CGPoint(x: 50, y: 50), startRadius: 10, endRadius: 30, options: .repeat)) }
++expect(p, 50, 55, 64, 0, 191, "radial repeated inwards", within: 28)
++expect(p, 50, 85, 191, 0, 64, "radial repeated outwards", within: 28)
++
++p = pixels { $0.fill(all, with: .conicGradient(gradient, center: CGPoint(x: 50, y: 50), angle: .degrees(0))) }
++expect(p, 50, 90, 191, 0, 64, "conic, a quarter turn clockwise")
++expect(p, 50, 10, 64, 0, 191, "conic, three quarters")
++
++p = pixels { context in
++    var line = Path()
++    line.move(to: CGPoint(x: 0, y: 50))
++    line.addLine(to: CGPoint(x: 100, y: 50))
++    context.stroke(line, with: .linearGradient(gradient, startPoint: .zero, endPoint: CGPoint(x: 100, y: 0)), lineWidth: 20)
++}
++expect(p, 5, 50, 242, 0, 13, "a stroke, left")
++expect(p, 95, 55, 13, 0, 242, "a stroke, right")
++expect(p, 50, 80, 0, 0, 0, "beside the stroke")
++
++p = pixels { $0.fill(all, with: .color(red: 0, green: 1, blue: 0)) }
++expect(p, 50, 50, 0, 255, 0, "a color from its components")
++p = pixels { $0.fill(all, with: .color(white: 0.5)) }
++expect(p, 50, 50, 128, 128, 128, "a grey")
++
++print(failures == 0 ? "PASS: swiftui_gui_canvas_gradient" : "FAILED: \(failures)")
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_drop_destination.swift b/overlays/tests/swiftui_gui_drop_destination.swift
 index 28413ecc98d93aa3ad1a6d4c2e05a540f4eb6530..4572d894c1ab95252587db5c18e67631c8449857 100644
 --- a/overlays/tests/swiftui_gui_drop_destination.swift
@@ -1507,6 +1684,84 @@ index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997
 +
 +print(failures == 0 ? "PASS: swiftui_gui_path_contains" : "FAIL")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_scroll_indicators.swift b/overlays/tests/swiftui_gui_scroll_indicators.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a985a56c6ce89a11151c5a1c36ded7e6fecafc1
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_scroll_indicators.swift
+@@ -0,0 +1,72 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// scrollIndicators(_:axes:): which scroll bars scroll views and text editors have. Needs a window server; run by run_swiftui_gui.sh.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++
++func scrollViews(in view: NSView) -> [NSScrollView] {
++    ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
++}
++/// The scroll views of a view shown in a window, outer ones first.
++func shown<Content: View>(_ content: Content) -> [NSScrollView] {
++    let hosting = NSHostingView(rootView: content)
++    let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
++    window.isReleasedWhenClosed = false
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
++    hosting.layoutSubtreeIfNeeded()
++    let found = scrollViews(in: hosting)
++    window.orderOut(nil)
++    return found
++}
++func bars(_ view: NSScrollView?) -> String {
++    guard let view else { return "none found" }
++    return (view.hasHorizontalScroller ? "h" : "") + (view.hasVerticalScroller ? "v" : "")
++}
++func long(_ axes: Axis.Set = [.horizontal, .vertical], shows: Bool = true) -> some View {
++    ScrollView(axes, showsIndicators: shows) { Color.red.frame(width: 600, height: 600) }
++}
++func expect<Content: View>(_ wanted: String, _ content: Content, _ label: String) {
++    let got = bars(shown(content).first)
++    check(got == wanted, "\(label): \(got)")
++}
++
++expect("hv", long(), "a scroll view by itself")
++expect("hv", long().scrollIndicators(.automatic), "automatic")
++expect("", long().scrollIndicators(.never), "never")
++expect("h", long().scrollIndicators(.never, axes: .vertical), "never, vertical only")
++expect("v", long().scrollIndicators(.never, axes: .horizontal), "never, horizontal only")
++expect("", long(shows: false), "showsIndicators: false")
++expect("hv", long(shows: false).scrollIndicators(.visible), "visible, over showsIndicators: false")
++expect("v", long(.vertical).scrollIndicators(.visible), "visible does not add a bar to an axis that does not scroll")
++
++// The documentation: "By default, scroll views in macOS show indicators when a mouse is connected."
++UserDefaults.standard.set("Always", forKey: "AppleShowScrollBars")
++expect("hv", long().scrollIndicators(.hidden), "hidden, with bars that are always shown")
++UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
++expect("", long().scrollIndicators(.hidden), "hidden, with bars shown when scrolling")
++UserDefaults.standard.removeObject(forKey: "AppleShowScrollBars")
++
++let nested = shown(ScrollView(.vertical) {
++    ScrollView([.horizontal, .vertical]) { Color.red.frame(width: 600, height: 600) }.frame(width: 150, height: 150)
++}.scrollIndicators(.never))
++check(nested.count == 2, "two nested scroll views")
++check(bars(nested.first) == "", "the outer one has none: \(bars(nested.first))")
++check(bars(nested.last) == "v", "the inner one inherits only the axis the outer one does not scroll: \(bars(nested.last))")
++
++expect("v", TextEditor(text: .constant("text")), "a text editor by itself")
++expect("", TextEditor(text: .constant("text")).scrollIndicators(.never), "a text editor, never")
++
++check(ScrollIndicatorVisibility.hidden != .never && ScrollIndicatorVisibility.visible == .visible, "visibilities compare")
++print(failures == 0 ? "PASS: swiftui_gui_scroll_indicators" : "FAILED: \(failures)")
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_scroll_view_reader.swift b/overlays/tests/swiftui_gui_scroll_view_reader.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..a5e25dea5c4bd1fd9e403ffd95b878f308e38f45
@@ -1664,4 +1919,74 @@ index 0000000000000000000000000000000000000000..6ddda014d4ee760ffae8249d16de0f8e
 +check(near(frames[1]?.maxX, 300) && (frames[1]?.minX ?? 0) > 50, "the other pane takes the rest (\(frames[1] ?? .zero))")
 +
 +if failures == 0 { print("PASS: swiftui_gui_split_view") }
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_symbol_effect.swift b/overlays/tests/swiftui_gui_symbol_effect.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fd7712f819e17e81f1dc7f6c6b910d724a1c72e
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_symbol_effect.swift
+@@ -0,0 +1,64 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// symbolEffect(_:options:isActive:) and symbolEffect(_:options:value:): the view is shown with its size and can change. Needs a window server; run by run_swiftui_gui.sh.
++import AppKit
++import SwiftUI
++import Symbols
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++setvbuf(stdout, nil, _IONBF, 0)
++let app = NSApplication.shared
++app.setActivationPolicy(.regular)
++
++final class ProbeView: NSView { var id = 0 }
++struct Probe: NSViewRepresentable {
++    let id: Int
++    func makeNSView(context: Context) -> ProbeView { ProbeView(frame: .zero) }
++    func updateNSView(_ view: ProbeView, context: Context) { view.id = id }
++}
++func probes(in view: NSView) -> [Int: ProbeView] {
++    var found: [Int: ProbeView] = [:]
++    func visit(_ view: NSView) {
++        if let probe = view as? ProbeView { found[probe.id] = probe }
++        view.subviews.forEach(visit)
++    }
++    visit(view)
++    return found
++}
++final class Model: ObservableObject { @Published var count = 0 }
++struct Content: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        VStack {
++            Probe(id: 1).frame(width: 40, height: 30).symbolEffect(.pulse)
++            Probe(id: 2).frame(width: 50, height: 20).symbolEffect(.variableColor, options: .repeating, isActive: model.count > 0)
++            Probe(id: 10 + model.count).frame(width: 60, height: 10).symbolEffect(.bounce, options: .speed(2), value: model.count)
++        }
++    }
++}
++let model = Model()
++let hosting = NSHostingView(rootView: Content(model: model))
++let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
++window.isReleasedWhenClosed = false
++window.contentView = hosting
++window.makeKeyAndOrderFront(nil)
++func settle() {
++    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
++    hosting.layoutSubtreeIfNeeded()
++}
++settle()
++var found = probes(in: hosting)
++check(found[1]?.frame.size == CGSize(width: 40, height: 30), "a view with an effect that lasts")
++check(found[2]?.frame.size == CGSize(width: 50, height: 20), "a view with an effect that is not active")
++check(found[10]?.frame.size == CGSize(width: 60, height: 10), "a view with an effect that plays once")
++model.count = 1
++settle()
++found = probes(in: hosting)
++check(found[11] != nil && found[10] == nil, "the views still change")
++check(found.count == 3, "no view is lost")
++print(failures == 0 ? "PASS: swiftui_gui_symbol_effect" : "FAILED: \(failures)")
 +exit(failures == 0 ? 0 : 1)

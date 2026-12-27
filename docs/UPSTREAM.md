@@ -17,6 +17,7 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
+| `CGContextReplacePathWithStrokedPath()` did nothing, so a gradient along a line was not drawn; the path, its box and its current point were given in device space | cocotron | `coregraphics-context-stroked-path.c`: all 10 checks fail before and pass after | candidate |
 | OpenGL filled its copy of a surface from memory without flushing the processor's cache, then wrote the old picture back over the new one (NVIDIA; needs the cache flush of `dmabuf.c`) | darling | `quartzcore-layer-surface-gpu-redraw.m`: 3 of 10 before, 20 of 20 after | candidate |
 | Files in the guest's own directories (its temporary directory) could not be dragged or copied to programs of the host | cocotron | `appkit-file-uri-list.m` | candidate |
 | `CARenderer`: `addUpdateRect:` and `updateBounds` were missing, so `quartzcore-layer-surface-gpu-redraw.m` could not run | cocotron | that test | candidate |
@@ -85,6 +86,9 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
+| SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)`, which show the view without the effect | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift` | candidate |
+| SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |
+| SwiftUI: `scrollIndicators(_:axes:)`; gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data. `CVPixelBufferGetExtendedPixels()` | OpenSwiftUI, swift, darling | `swiftui_gui_{scroll_indicators,canvas_gradient,app_storage_optional}.swift`, `corevideo-extended-pixels.c` | candidate |
 | HIServices: accessibility elements, observers and values with the documented answers | darling | `hiservices_ax_elements.c` | candidate |
 | Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
 | CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |

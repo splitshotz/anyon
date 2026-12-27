@@ -1,3 +1,27 @@
+diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
+new file mode 120000
+index 0000000000000000000000000000000000000000..d5ab97c5c7ec95ac64dee5a8cafbe3f1e2737f8d
+--- /dev/null
++++ b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
+@@ -0,0 +1 @@
++Versions/A/Headers
+\ No newline at end of file
+diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Versions/A/Headers b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Versions/A/Headers
+new file mode 120000
+index 0000000000000000000000000000000000000000..92e0456584c420052dd90ed890a8b8db683dc20c
+--- /dev/null
++++ b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Versions/A/Headers
+@@ -0,0 +1 @@
++../../../../../../../../../../../../src/frameworks/SystemExtensions/include/SystemExtensions
+\ No newline at end of file
+diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Versions/Current b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Versions/Current
+new file mode 120000
+index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de34413a1b220
+--- /dev/null
++++ b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Versions/Current
+@@ -0,0 +1 @@
++A
+\ No newline at end of file
 diff --git a/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Headers b/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/PrivateFrameworks/PIP.framework/Headers
 new file mode 120000
 index 0000000000000000000000000000000000000000..d5ab97c5c7ec95ac64dee5a8cafbe3f1e2737f8d
@@ -126,6 +150,14 @@ index fee61f942d66d5a5b2e339b5d4a36c64aa81b7a4..8df6f544de0b1b2948049832c6213493
  		add_test(NAME ppc_hostlib_layout_${_lib}
  			COMMAND "${DARLING_PPC_PYTHON3}" "${_darling_ppc_hostlib}/hostlib-ppc-check.py"
  				"${_darling_ppc_hostlib}/${_lib}.hostlib" "${_darling_ppc_hostlib}/gen/${_lib}.c" --
+diff --git a/framework-include/SystemExtensions b/framework-include/SystemExtensions
+new file mode 120000
+index 0000000000000000000000000000000000000000..c8520df6c7af77b1f9529b751e62dfd0b832d11c
+--- /dev/null
++++ b/framework-include/SystemExtensions
+@@ -0,0 +1 @@
++../Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
+\ No newline at end of file
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index 681509d524497935218527dfe0ce215ea5cedf48..520b35e69b268cbe35e173a6eed146d672b40530 100644
 --- a/src/CMakeLists.txt
@@ -2227,6 +2259,18 @@ index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb9
  @implementation ASAuthorizationOpenIDRequest
  
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
+index b9b6ac7911abb103a36285973ad4aeaa8ecd082c..17b5e7540d360cea522e90bf41829c4288b410ab 100644
+--- a/src/frameworks/CMakeLists.txt
++++ b/src/frameworks/CMakeLists.txt
+@@ -97,6 +97,7 @@ if (COMPONENT_dev_gui_stubs_common)
+ 	darling_add_unit(fw-SafariServices SafariServices)
+ 	darling_add_unit(fw-SceneKit SceneKit)
+ 	darling_add_unit(fw-SpriteKit SpriteKit)
++	darling_add_unit(fw-SystemExtensions SystemExtensions)
+ 	darling_add_unit(fw-UniformTypeIdentifiers UniformTypeIdentifiers)
+ 	darling_add_unit(fw-UserNotifications UserNotifications)
+ 	darling_add_unit(fw-VideoToolbox VideoToolbox)
 diff --git a/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c b/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
 index 4a58a8e5914d485270ff97b4290eb320d006bd65..e8790ea75140f0297dca8db1962361adb3d00e82 100644
 --- a/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
@@ -2375,8 +2419,21 @@ index 53b3fc36570f3746c8f3c4018048b3696d8a8302..e9484215eb41bb2e5da09a4f9a7106cb
 +int64_t CSDiskSpaceGetRecoveryEstimate(CFURLRef volume) {
 +	return 0;
 +};
+diff --git a/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h b/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
+index 49e8fcede12b653e6816d8bb9352674c7a58a68b..3cf38e2a9871fe8e420674d42b5c6290161eb169 100644
+--- a/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
++++ b/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
+@@ -157,6 +157,8 @@ CV_EXPORT size_t CVPixelBufferGetHeight(CVPixelBufferRef pixelBuffer);
+ CV_EXPORT size_t CVPixelBufferGetBytesPerRow(CVPixelBufferRef pixelBuffer);
+ CV_EXPORT OSType CVPixelBufferGetPixelFormatType(CVPixelBufferRef pixelBuffer);
+ CV_EXPORT size_t CVPixelBufferGetDataSize(CVPixelBufferRef pixelBuffer);
++CV_EXPORT void CVPixelBufferGetExtendedPixels(CVPixelBufferRef pixelBuffer, size_t* extraColumnsOnLeft,
++	size_t* extraColumnsOnRight, size_t* extraRowsOnTop, size_t* extraRowsOnBottom);
+ CV_EXPORT void* CV_NULLABLE CVPixelBufferGetBaseAddress(CVPixelBufferRef pixelBuffer);
+ CV_EXPORT size_t CVPixelBufferGetPlaneCount(CVPixelBufferRef pixelBuffer);
+ CV_EXPORT Boolean CVPixelBufferIsPlanar(CVPixelBufferRef pixelBuffer);
 diff --git a/src/frameworks/CoreVideo/src/CVPixelBuffer.c b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
-index 4006406e32860f333c7b8b4dd1ff7d8d8b5fa85d..f869fe2ceb3d1d31ab420bc77259f875003aa229 100644
+index 4006406e32860f333c7b8b4dd1ff7d8d8b5fa85d..02409e002c37edc810c83f7647a1a4748ba3d81f 100644
 --- a/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 +++ b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 @@ -9,7 +9,8 @@
@@ -2429,6 +2486,27 @@ index 4006406e32860f333c7b8b4dd1ff7d8d8b5fa85d..f869fe2ceb3d1d31ab420bc77259f875
  		CFDictionaryRef properties = createSurfaceProperties(
  			(surfaceProperties && CFGetTypeID(surfaceProperties) == CFDictionaryGetTypeID()) ? (CFDictionaryRef) surfaceProperties : NULL,
  			buffer, format);
+@@ -432,6 +455,20 @@ size_t CVPixelBufferGetDataSize(CVPixelBufferRef buffer)
+ 	return buffer ? buffer->dataSize : 0;
+ }
+ 
++// No buffer here has pixels around its picture: the attributes that ask for some are not followed.
++void CVPixelBufferGetExtendedPixels(CVPixelBufferRef buffer, size_t* extraColumnsOnLeft, size_t* extraColumnsOnRight,
++	size_t* extraRowsOnTop, size_t* extraRowsOnBottom)
++{
++	if (extraColumnsOnLeft)
++		*extraColumnsOnLeft = 0;
++	if (extraColumnsOnRight)
++		*extraColumnsOnRight = 0;
++	if (extraRowsOnTop)
++		*extraRowsOnTop = 0;
++	if (extraRowsOnBottom)
++		*extraRowsOnBottom = 0;
++}
++
+ // The first byte of the buffer's pixels, or NULL when it is not locked.
+ static uint8_t* lockedBase(CVPixelBufferRef buffer)
+ {
 diff --git a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 index 791d0b319ac8f26a5c7ae2355e6919e7ce27a3a0..5defa17a1a55b0656cd0895ad987a3610a3f72c6 100644
 --- a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
@@ -3366,6 +3444,275 @@ index 0000000000000000000000000000000000000000..feea08f461371deae723939289679800
 +
 +- (void)popoverDidCloseInWindow:(SFSafariWindow *)window
 +{
++}
++
++@end
+diff --git a/src/frameworks/SystemExtensions/CMakeLists.txt b/src/frameworks/SystemExtensions/CMakeLists.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f3009e421db00bec75f0f69ec4c0267b2753d43
+--- /dev/null
++++ b/src/frameworks/SystemExtensions/CMakeLists.txt
+@@ -0,0 +1,29 @@
++project(SystemExtensions)
++
++remove_sdk_framework(SystemExtensions)
++
++set(DYLIB_COMPAT_VERSION "1.0.0")
++set(DYLIB_CURRENT_VERSION "1.0.0")
++
++set(FRAMEWORK_VERSION "A")
++
++generate_sdk_framework(SystemExtensions
++    VERSION ${FRAMEWORK_VERSION}
++    HEADER "include/SystemExtensions"
++)
++
++# New in macOS 10.15, which has no 32-bit processes, so no 32-bit slice is built.
++set(DARLING_LIB_64BIT_ONLY TRUE)
++
++add_framework(SystemExtensions
++	CURRENT_VERSION
++	VERSION ${FRAMEWORK_VERSION}
++
++	SOURCES
++		src/SystemExtensions.m
++
++	DEPENDENCIES
++		system
++		objc
++		Foundation
++)
+diff --git a/src/frameworks/SystemExtensions/include/SystemExtensions/SystemExtensions.h b/src/frameworks/SystemExtensions/include/SystemExtensions/SystemExtensions.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8c002d2108a65cfcc151a405f2285b82e2ac2f2
+--- /dev/null
++++ b/src/frameworks/SystemExtensions/include/SystemExtensions/SystemExtensions.h
+@@ -0,0 +1,91 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Darling Team
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <Foundation/Foundation.h>
++#import <dispatch/dispatch.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++extern NSErrorDomain const OSSystemExtensionErrorDomain;
++
++typedef NS_ERROR_ENUM(OSSystemExtensionErrorDomain, OSSystemExtensionErrorCode) {
++	OSSystemExtensionErrorUnknown = 1,
++	OSSystemExtensionErrorMissingEntitlement = 2,
++	OSSystemExtensionErrorUnsupportedParentBundleLocation = 3,
++	OSSystemExtensionErrorExtensionNotFound = 4,
++	OSSystemExtensionErrorExtensionMissingIdentifier = 5,
++	OSSystemExtensionErrorDuplicateExtensionIdentifer = 6,
++	OSSystemExtensionErrorUnknownExtensionCategory = 7,
++	OSSystemExtensionErrorCodeSignatureInvalid = 8,
++	OSSystemExtensionErrorValidationFailed = 9,
++	OSSystemExtensionErrorForbiddenBySystemPolicy = 10,
++	OSSystemExtensionErrorRequestCanceled = 11,
++	OSSystemExtensionErrorRequestSuperseded = 12,
++	OSSystemExtensionErrorAuthorizationRequired = 13,
++};
++
++typedef NS_ENUM(NSInteger, OSSystemExtensionReplacementAction) {
++	OSSystemExtensionReplacementActionCancel,
++	OSSystemExtensionReplacementActionReplace,
++};
++
++typedef NS_ENUM(NSInteger, OSSystemExtensionRequestResult) {
++	OSSystemExtensionRequestCompleted,
++	OSSystemExtensionRequestWillCompleteAfterReboot,
++};
++
++@class OSSystemExtensionRequest;
++
++@interface OSSystemExtensionProperties : NSObject
++@property(readonly) NSURL *URL;
++@property(readonly) NSString *bundleIdentifier;
++@property(readonly) NSString *bundleVersion;
++@property(readonly) NSString *bundleShortVersion;
++@property(readonly) BOOL isEnabled;
++@property(readonly) BOOL isAwaitingUserApproval;
++@property(readonly) BOOL isUninstalling;
++@end
++
++@protocol OSSystemExtensionRequestDelegate <NSObject>
++@required
++- (OSSystemExtensionReplacementAction) request: (OSSystemExtensionRequest *) request
++                   actionForReplacingExtension: (OSSystemExtensionProperties *) existing
++                                 withExtension: (OSSystemExtensionProperties *) ext;
++- (void) requestNeedsUserApproval: (OSSystemExtensionRequest *) request;
++- (void) request: (OSSystemExtensionRequest *) request didFinishWithResult: (OSSystemExtensionRequestResult) result;
++- (void) request: (OSSystemExtensionRequest *) request didFailWithError: (NSError *) error;
++@optional
++- (void) request: (OSSystemExtensionRequest *) request foundProperties: (NSArray<OSSystemExtensionProperties *> *) properties;
++@end
++
++@interface OSSystemExtensionRequest : NSObject
+++ (instancetype) activationRequestForExtension: (NSString *) identifier queue: (dispatch_queue_t) queue;
+++ (instancetype) deactivationRequestForExtension: (NSString *) identifier queue: (dispatch_queue_t) queue;
+++ (instancetype) propertiesRequestForExtension: (NSString *) identifier queue: (dispatch_queue_t) queue;
++@property(weak) id<OSSystemExtensionRequestDelegate> delegate;
++@property(readonly) NSString *identifier;
++@end
++
++@interface OSSystemExtensionManager : NSObject
++@property(class, readonly) OSSystemExtensionManager *sharedManager;
++- (instancetype) init NS_UNAVAILABLE;
++- (void) submitRequest: (OSSystemExtensionRequest *) request;
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/src/frameworks/SystemExtensions/src/SystemExtensions.m b/src/frameworks/SystemExtensions/src/SystemExtensions.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7a870766dac0827e6dc43aaa576db41607e254e
+--- /dev/null
++++ b/src/frameworks/SystemExtensions/src/SystemExtensions.m
+@@ -0,0 +1,131 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2026 Darling Team
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// System extensions are drivers, network filters and security clients that macOS loads for an application. They
++// cannot run here, so a request to activate one is refused the way macOS refuses it when a policy forbids the
++// extension, and no extension is ever installed.
++
++#import <SystemExtensions/SystemExtensions.h>
++#import <objc/runtime.h>
++
++NSErrorDomain const OSSystemExtensionErrorDomain = @"OSSystemExtensionErrorDomain";
++
++typedef enum { RequestActivation, RequestDeactivation, RequestProperties } RequestKind;
++
++@implementation OSSystemExtensionProperties
++@end
++
++@interface OSSystemExtensionRequest ()
++- (void) answer;
++@end
++
++@implementation OSSystemExtensionRequest {
++	RequestKind _kind;
++	dispatch_queue_t _queue;
++	id _delegate; // weak
++}
++
++@synthesize identifier = _identifier;
++
+++ (instancetype) requestOfKind: (RequestKind) kind identifier: (NSString *) identifier queue: (dispatch_queue_t) queue {
++	OSSystemExtensionRequest *request = [[self new] autorelease];
++	request->_kind = kind;
++	request->_identifier = [identifier copy];
++	dispatch_retain(queue);
++	request->_queue = queue;
++	return request;
++}
++
+++ (instancetype) activationRequestForExtension: (NSString *) identifier queue: (dispatch_queue_t) queue {
++	return [self requestOfKind: RequestActivation identifier: identifier queue: queue];
++}
++
+++ (instancetype) deactivationRequestForExtension: (NSString *) identifier queue: (dispatch_queue_t) queue {
++	return [self requestOfKind: RequestDeactivation identifier: identifier queue: queue];
++}
++
+++ (instancetype) propertiesRequestForExtension: (NSString *) identifier queue: (dispatch_queue_t) queue {
++	return [self requestOfKind: RequestProperties identifier: identifier queue: queue];
++}
++
++- (id<OSSystemExtensionRequestDelegate>) delegate {
++	return objc_loadWeak(&_delegate);
++}
++
++- (void) setDelegate: (id<OSSystemExtensionRequestDelegate>) delegate {
++	objc_storeWeak(&_delegate, delegate);
++}
++
++- (void) dealloc {
++	objc_storeWeak(&_delegate, nil);
++	[_identifier release];
++	if (_queue)
++		dispatch_release(_queue);
++	[super dealloc];
++}
++
++// The application has its extensions in Contents/Library/SystemExtensions.
++- (BOOL) applicationHasExtension {
++	NSURL *directory = [[[NSBundle mainBundle] bundleURL] URLByAppendingPathComponent: @"Contents/Library/SystemExtensions"];
++	for (NSURL *url in [[NSFileManager defaultManager] contentsOfDirectoryAtURL: directory
++	                                                includingPropertiesForKeys: nil options: 0 error: NULL]) {
++		if ([[[NSBundle bundleWithURL: url] bundleIdentifier] isEqualToString: _identifier])
++			return YES;
++	}
++	return NO;
++}
++
++- (void) answer {
++	// The block keeps the request until the delegate has its answer.
++	dispatch_async(_queue, ^{
++		id<OSSystemExtensionRequestDelegate> delegate = [self delegate];
++		if (_kind == RequestProperties) {
++			if ([delegate respondsToSelector: @selector(request:foundProperties:)])
++				[delegate request: self foundProperties: @[]];
++			return;
++		}
++		BOOL forbidden = _kind == RequestActivation && [self applicationHasExtension];
++		OSSystemExtensionErrorCode code = forbidden ? OSSystemExtensionErrorForbiddenBySystemPolicy
++		                                            : OSSystemExtensionErrorExtensionNotFound;
++		NSString *reason = forbidden ? @"System extensions of macOS cannot run on this system."
++		                             : @"The system extension was not found.";
++		[delegate request: self
++		    didFailWithError: [NSError errorWithDomain: OSSystemExtensionErrorDomain code: code
++		                                      userInfo: @{NSLocalizedDescriptionKey: reason}]];
++	});
++}
++
++@end
++
++@implementation OSSystemExtensionManager
++
+++ (OSSystemExtensionManager *) sharedManager {
++	static OSSystemExtensionManager *manager;
++	static dispatch_once_t once;
++	dispatch_once(&once, ^{
++		manager = class_createInstance(self, 0);
++	});
++	return manager;
++}
++
++- (void) submitRequest: (OSSystemExtensionRequest *) request {
++	[request answer];
 +}
 +
 +@end
@@ -4447,7 +4794,7 @@ index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95
  	unsigned long stack_map_size;
  	char* socket_path;
 diff --git a/src/startup/mldr/mldr.c b/src/startup/mldr/mldr.c
-index ff17f32879301eb6e6dc3c54a57c8edf1fec3053..9bcfd06846f1ba2f17214c09d924d4146bead4a0 100644
+index 291186db05aa16e177570fd6ae8bccfc2db3b377..6a069635ac3cad09ffd62b7d60a2c920c5ec1a83 100644
 --- a/src/startup/mldr/mldr.c
 +++ b/src/startup/mldr/mldr.c
 @@ -421,7 +421,8 @@ int main(int argc, char** argv, char** envp)
@@ -4460,7 +4807,7 @@ index ff17f32879301eb6e6dc3c54a57c8edf1fec3053..9bcfd06846f1ba2f17214c09d924d414
  
  	start_thread(&mldr_load_results);
  
-@@ -1163,11 +1164,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
+@@ -1214,11 +1215,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
  static void setup_space(struct load_results* lr, bool is_64_bit) {
  	struct rlimit limit;
  	getrlimit(RLIMIT_STACK, &limit);
@@ -4480,7 +4827,7 @@ index ff17f32879301eb6e6dc3c54a57c8edf1fec3053..9bcfd06846f1ba2f17214c09d924d414
  
  #if DARLING_EMU_GUEST_ARM64
  	if (lr->emulated_arm64) {
-@@ -1215,7 +1221,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1266,7 +1272,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	mldr_apply_exec_policy(lr, false, 0);
  
  	lr->stack_map_size = size;
@@ -4489,7 +4836,7 @@ index ff17f32879301eb6e6dc3c54a57c8edf1fec3053..9bcfd06846f1ba2f17214c09d924d414
  		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
  		exit(1);
  	}
-@@ -1227,6 +1233,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1278,6 +1284,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	}
  #endif
  
@@ -5871,6 +6218,87 @@ index 0000000000000000000000000000000000000000..987c8cfdaa3fc5fca5f6a063de84c5bc
 +		printf("PASS: systemconfiguration_store_queries\n");
 +	return g_failures ? 1 : 0;
 +}
+diff --git a/tests/src/systemextensions_requests.m b/tests/src/systemextensions_requests.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b037dc5f101db45cbc1f3559f13b79bae4aed32
+--- /dev/null
++++ b/tests/src/systemextensions_requests.m
+@@ -0,0 +1,75 @@
++// CFLAGS: -framework Foundation -framework SystemExtensions
++// System extensions cannot run in Darling: requests end with an error for the delegate, on the queue of the request.
++#import <Foundation/Foundation.h>
++#import <SystemExtensions/SystemExtensions.h>
++#include <stdio.h>
++
++static int failures;
++static void expect(BOOL ok, const char *label) {
++	printf("%s: %s\n", ok ? "ok" : "FAIL", label);
++	failures += !ok;
++}
++
++static char queueKey;
++
++@interface Delegate : NSObject <OSSystemExtensionRequestDelegate> {
++@public
++	NSError *error;
++	NSArray *properties;
++	BOOL finished, onQueue;
++	dispatch_semaphore_t done;
++}
++@end
++@implementation Delegate
++- (OSSystemExtensionReplacementAction) request: (OSSystemExtensionRequest *) request
++                   actionForReplacingExtension: (OSSystemExtensionProperties *) existing
++                                 withExtension: (OSSystemExtensionProperties *) ext {
++	return OSSystemExtensionReplacementActionReplace;
++}
++- (void) requestNeedsUserApproval: (OSSystemExtensionRequest *) request {}
++- (void) request: (OSSystemExtensionRequest *) request didFinishWithResult: (OSSystemExtensionRequestResult) result {
++	finished = YES;
++	dispatch_semaphore_signal(done);
++}
++- (void) request: (OSSystemExtensionRequest *) request didFailWithError: (NSError *) e {
++	error = [e retain];
++	onQueue = dispatch_get_specific(&queueKey) != NULL;
++	dispatch_semaphore_signal(done);
++}
++- (void) request: (OSSystemExtensionRequest *) request foundProperties: (NSArray *) found {
++	properties = [found retain];
++	dispatch_semaphore_signal(done);
++}
++@end
++
++static Delegate *submit(SEL kind, dispatch_queue_t queue) {
++	Delegate *delegate = [Delegate new];
++	delegate->done = dispatch_semaphore_create(0);
++	@autoreleasepool {
++		OSSystemExtensionRequest *request = [OSSystemExtensionRequest performSelector: kind
++			withObject: @"org.darlinghq.test.none" withObject: (id) queue];
++		expect([[request identifier] isEqualToString: @"org.darlinghq.test.none"], "identifier");
++		[request setDelegate: delegate];
++		expect([request delegate] == delegate, "delegate");
++		[[OSSystemExtensionManager sharedManager] submitRequest: request];
++	}
++	expect(dispatch_semaphore_wait(delegate->done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0, "an answer");
++	return delegate;
++}
++
++int main(void) {
++	@autoreleasepool {
++		dispatch_queue_t queue = dispatch_queue_create("test", NULL);
++		dispatch_queue_set_specific(queue, &queueKey, &queueKey, NULL);
++		Delegate *delegate = submit(@selector(activationRequestForExtension:queue:), queue);
++		expect(!delegate->finished && [[delegate->error domain] isEqualToString: OSSystemExtensionErrorDomain]
++			&& [delegate->error code] == OSSystemExtensionErrorExtensionNotFound, "activating an unknown extension fails");
++		expect(delegate->onQueue, "the delegate is called on the queue");
++		delegate = submit(@selector(deactivationRequestForExtension:queue:), queue);
++		expect([delegate->error code] == OSSystemExtensionErrorExtensionNotFound, "deactivating it fails");
++		delegate = submit(@selector(propertiesRequestForExtension:queue:), queue);
++		expect(delegate->properties != nil && [delegate->properties count] == 0, "no installed extensions");
++	}
++	printf(failures ? "FAILED: %d\n" : "PASS: systemextensions_requests\n", failures);
++	return failures != 0;
++}
 diff --git a/tests/src/widgetkit_definition.swift b/tests/src/widgetkit_definition.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..2ff897193562f0c6a3c3c11d155796471a77528e
@@ -5935,3 +6363,15 @@ index 0000000000000000000000000000000000000000..2ff897193562f0c6a3c3c11d15579647
 +_ = Examples().body
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
+diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
+index 80c8dfccc48dd8fcf300beecc5d7fe0e40f65a6e..06a3b427f8c8793da1248a75476db864c2dd838e 100644
+--- a/tools/ci/frameworks.json
++++ b/tools/ci/frameworks.json
+@@ -125,6 +125,7 @@
+   "fw-SecurityFoundation": {"dirs": ["src/frameworks/SecurityFoundation"], "deps": []},
+   "fw-SecurityInterface": {"dirs": ["src/frameworks/SecurityInterface"], "deps": []},
+   "fw-ServiceManagement": {"dirs": ["src/frameworks/ServiceManagement"], "deps": ["fw-CoreServices"]},
++  "fw-SystemExtensions": {"dirs": ["src/frameworks/SystemExtensions"], "deps": []},
+   "fw-ShazamKit": {"dirs": ["src/frameworks/ShazamKit"], "deps": ["fw-UniformTypeIdentifiers"]},
+   "fw-Speech": {"dirs": ["src/frameworks/Speech"], "deps": []},
+   "fw-SpriteKit": {"dirs": ["src/frameworks/SpriteKit"], "deps": []},

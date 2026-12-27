@@ -2327,6 +2327,19 @@ index 337137ca1d428cc34110d95663a29797f692fee7..664c535e46bcc0a45e593274994f1396
  // GUESS: Apple's footer placement is not documented; it follows the options here.
  @available(OpenSwiftUI_v1_0, *)
  private struct PickerFooter: View {
+diff --git a/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift b/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
+index bfed536fc5a42ade159dbaf91aac0c02982633a3..8f8c288888efab95d9b3d6cb04418f4a03cfe1a0 100644
+--- a/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
++++ b/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
+@@ -48,6 +48,8 @@ private struct AppKitTextEditor: NSViewRepresentable {
+     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+         context.coordinator.text = $text
+         guard let textView = Self.textView(in: scrollView) as? FocusTextView else { return }
++        let showsScroller = context.environment.verticalScrollIndicatorVisibility.showsScroller(default: true)
++        if scrollView.hasVerticalScroller != showsScroller { scrollView.hasVerticalScroller = showsScroller }
+         let enabled = context.environment.isEnabled
+         textView.isEditable = enabled
+         if textView.string != text { textView.string = text }
 diff --git a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
 index 795bd8aec583b3c9e04c282318c329b5a8f48313..b4e8e67beff36754c75b3988ab7049b8cbe3fda3 100644
 --- a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
@@ -3213,6 +3226,129 @@ index 0000000000000000000000000000000000000000..4b591b9021632cefd66260e1b6641a7d
 +    #endif
 +}
 +#endif
+diff --git a/Sources/OpenSwiftUI/View/Image/SymbolEffectModifiers.swift b/Sources/OpenSwiftUI/View/Image/SymbolEffectModifiers.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372efd0f754f
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Image/SymbolEffectModifiers.swift
+@@ -0,0 +1,117 @@
++//
++//  SymbolEffectModifiers.swift
++//  OpenSwiftUI
++//
++
++#if canImport(Symbols)
++public import OpenSwiftUICore
++public import Symbols
++
++// An application fills in these two types itself: the modifiers below are compiled into it. So the fields and
++// their order are part of the interface. GUESS: the order of the parameters of the modifiers.
++//
++// Nothing here animates a symbol yet: the views are shown as they are without the effect.
++
++/// Holds a symbol effect that lasts as long as it is active.
++@available(OpenSwiftUI_v5_0, *)
++@frozen
++public struct _IndefiniteSymbolEffectModifier: ViewModifier {
++    @usableFromInline
++    var effect: SymbolEffectConfiguration
++
++    @usableFromInline
++    var options: SymbolEffectOptions
++
++    @usableFromInline
++    var isActive: Bool
++
++    @_alwaysEmitIntoClient
++    init(effect: SymbolEffectConfiguration, options: SymbolEffectOptions, isActive: Bool) {
++        self.effect = effect
++        self.options = options
++        self.isActive = isActive
++    }
++
++    public typealias Body = Never
++
++    nonisolated public static func _makeView(
++        modifier: _GraphValue<Self>,
++        inputs: _ViewInputs,
++        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
++    ) -> _ViewOutputs {
++        body(_Graph(), inputs)
++    }
++
++    nonisolated public static func _makeViewList(
++        modifier: _GraphValue<Self>,
++        inputs: _ViewListInputs,
++        body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs
++    ) -> _ViewListOutputs {
++        body(_Graph(), inputs)
++    }
++}
++
++@available(*, unavailable)
++extension _IndefiniteSymbolEffectModifier: Sendable {}
++
++/// Holds a symbol effect that plays once whenever a value changes.
++@available(OpenSwiftUI_v5_0, *)
++@frozen
++public struct _DiscreteSymbolEffectModifier<T: Equatable>: ViewModifier {
++    @usableFromInline
++    var effect: SymbolEffectConfiguration
++
++    @usableFromInline
++    var options: SymbolEffectOptions
++
++    @usableFromInline
++    var value: T
++
++    @_alwaysEmitIntoClient
++    init(effect: SymbolEffectConfiguration, options: SymbolEffectOptions, value: T) {
++        self.effect = effect
++        self.options = options
++        self.value = value
++    }
++
++    public typealias Body = Never
++
++    nonisolated public static func _makeView(
++        modifier: _GraphValue<Self>,
++        inputs: _ViewInputs,
++        body: @escaping (_Graph, _ViewInputs) -> _ViewOutputs
++    ) -> _ViewOutputs {
++        body(_Graph(), inputs)
++    }
++
++    nonisolated public static func _makeViewList(
++        modifier: _GraphValue<Self>,
++        inputs: _ViewListInputs,
++        body: @escaping (_Graph, _ViewListInputs) -> _ViewListOutputs
++    ) -> _ViewListOutputs {
++        body(_Graph(), inputs)
++    }
++}
++
++@available(*, unavailable)
++extension _DiscreteSymbolEffectModifier: Sendable {}
++
++@available(OpenSwiftUI_v5_0, *)
++extension View {
++    /// Returns a new view with a symbol effect that lasts while it is active.
++    @_alwaysEmitIntoClient
++    nonisolated public func symbolEffect<T: IndefiniteSymbolEffect & SymbolEffect>(
++        _ effect: T, options: SymbolEffectOptions = .default, isActive: Bool = true
++    ) -> some View {
++        modifier(_IndefiniteSymbolEffectModifier(effect: effect.configuration, options: options, isActive: isActive))
++    }
++
++    /// Returns a new view with a symbol effect that plays when the value changes.
++    @_alwaysEmitIntoClient
++    nonisolated public func symbolEffect<T: DiscreteSymbolEffect & SymbolEffect, U: Equatable>(
++        _ effect: T, options: SymbolEffectOptions = .default, value: U
++    ) -> some View {
++        modifier(_DiscreteSymbolEffectModifier(effect: effect.configuration, options: options, value: value))
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..7e0d0832c1a26ad0fc63909f6b997c6a26322b48
@@ -3900,8 +4036,94 @@ index 0000000000000000000000000000000000000000..cba5d306077581ae09720e7da0954950
 +    }
 +}
 +#endif
+diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicators.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicators.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d093e1228b10677e4d3b7931f3fb4f4ba2a91d77
+--- /dev/null
++++ b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicators.swift
+@@ -0,0 +1,80 @@
++//
++//  ScrollIndicators.swift
++//  OpenSwiftUI
++//
++
++#if os(macOS)
++public import OpenSwiftUICore
++import AppKit
++
++/// The visibility of scroll indicators of a UI element.
++@available(OpenSwiftUI_v4_0, *)
++public struct ScrollIndicatorVisibility: Equatable, Sendable {
++    private enum Role {
++        case automatic, visible, hidden, never
++    }
++
++    private let role: Role
++
++    /// The component that shows the indicators decides.
++    public static var automatic: ScrollIndicatorVisibility { .init(role: .automatic) }
++
++    /// Show the indicators, as far as the conventions of the platform do.
++    public static var visible: ScrollIndicatorVisibility { .init(role: .visible) }
++
++    /// Hide the indicators, except where scroll bars are always shown because a mouse is connected.
++    public static var hidden: ScrollIndicatorVisibility { .init(role: .hidden) }
++
++    /// Never show the indicators.
++    public static var never: ScrollIndicatorVisibility { .init(role: .never) }
++
++    /// Whether a scroll view has the scroller, given what it does by itself.
++    func showsScroller(default shows: Bool) -> Bool {
++        switch role {
++        case .automatic: return shows
++        case .visible: return true
++        case .hidden: return shows && NSScroller.preferredScrollerStyle() == .legacy
++        case .never: return false
++        }
++    }
++}
++
++private struct HorizontalScrollIndicatorVisibilityKey: EnvironmentKey {
++    static var defaultValue: ScrollIndicatorVisibility { .automatic }
++}
++
++private struct VerticalScrollIndicatorVisibilityKey: EnvironmentKey {
++    static var defaultValue: ScrollIndicatorVisibility { .automatic }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++extension EnvironmentValues {
++    /// The visibility to apply to scroll indicators of any horizontally scrollable content.
++    public var horizontalScrollIndicatorVisibility: ScrollIndicatorVisibility {
++        get { self[HorizontalScrollIndicatorVisibilityKey.self] }
++        set { self[HorizontalScrollIndicatorVisibilityKey.self] = newValue }
++    }
++
++    /// The visibility to apply to scroll indicators of any vertically scrollable content.
++    public var verticalScrollIndicatorVisibility: ScrollIndicatorVisibility {
++        get { self[VerticalScrollIndicatorVisibilityKey.self] }
++        set { self[VerticalScrollIndicatorVisibilityKey.self] = newValue }
++    }
++}
++
++@available(OpenSwiftUI_v4_0, *)
++extension View {
++    /// Sets the visibility of scroll indicators within this view.
++    ///
++    /// A scroll view does not pass the visibility for the axes it scrolls along to the scroll views inside it.
++    nonisolated public func scrollIndicators(
++        _ visibility: ScrollIndicatorVisibility,
++        axes: Axis.Set = [.vertical, .horizontal]
++    ) -> some View {
++        transformEnvironment(\.self) { environment in
++            if axes.contains(.horizontal) { environment.horizontalScrollIndicatorVisibility = visibility }
++            if axes.contains(.vertical) { environment.verticalScrollIndicatorVisibility = visibility }
++        }
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
-index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..6a221773c348d98450c07f629e9e8f543a6e3f49 100644
+index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab6341d07c 100644
 --- a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 +++ b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 @@ -15,6 +15,54 @@ extension EnvironmentValues {
@@ -3959,7 +4181,7 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..6a221773c348d98450c07f629e9e8f54
  /// Makes the context menu for a click that nothing inside a scroll view took.
  typealias ViewportMenuProvider = @MainActor (NSEvent, NSView, EnvironmentValues) -> NSMenu?
  
-@@ -113,6 +161,7 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
+@@ -113,21 +161,28 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
          contentEnvironment.enclosingScrollViewport = ScrollAnchorViewportReference(viewport)
          // GUESS: scroll views inside this one do not add the same margins again.
          contentEnvironment.contentMargins = ContentMargins()
@@ -3967,7 +4189,13 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..6a221773c348d98450c07f629e9e8f54
          // A scroll view inside must not show this one's menu.
          contentEnvironment.viewportMenu = nil
          // Scroll views inside this one inherit the behavior only for the axes this one does not scroll.
-@@ -124,6 +173,8 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
+         if axes.contains(.horizontal) { contentEnvironment.scrollBounceBehavior.horizontal = .init() }
+         if axes.contains(.vertical) { contentEnvironment.scrollBounceBehavior.vertical = .init() }
++        if axes.contains(.horizontal) { contentEnvironment.horizontalScrollIndicatorVisibility = .automatic }
++        if axes.contains(.vertical) { contentEnvironment.verticalScrollIndicatorVisibility = .automatic }
+         viewport.host.environmentOverride = contentEnvironment
+         environment.scrollAnchorRegistry?.add(viewport)
+         viewport.menuProvider = environment.viewportMenu.map { menu in
              { event, view in menu(event, view, contentEnvironment) }
          }
          viewport.flashesIndicatorsOnAppear = environment.flashScrollIndicatorsOnAppear
@@ -3975,8 +4203,16 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..6a221773c348d98450c07f629e9e8f54
 +        viewport.initialAnchor = environment.defaultScrollAnchor
          viewport.bounceBehavior = environment.scrollBounceBehavior
          viewport.axes = axes
-         viewport.hasHorizontalScroller = showsIndicators && axes.contains(.horizontal)
-@@ -190,6 +241,13 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
+-        viewport.hasHorizontalScroller = showsIndicators && axes.contains(.horizontal)
+-        viewport.hasVerticalScroller = showsIndicators && axes.contains(.vertical)
++        viewport.hasHorizontalScroller = axes.contains(.horizontal)
++            && environment.horizontalScrollIndicatorVisibility.showsScroller(default: showsIndicators)
++        viewport.hasVerticalScroller = axes.contains(.vertical)
++            && environment.verticalScrollIndicatorVisibility.showsScroller(default: showsIndicators)
+         viewport.allowsScrolling = environment.scrollInputEnabled
+         let margins = environment.contentMargins
+         viewport.documentMargins = margins.contentInsets(layoutDirection: environment.layoutDirection)
+@@ -190,6 +245,13 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
      private let clip = ScrollClipView(frame: .zero)
      private let document = ScrollDocumentView(frame: .zero)
      private var didFlashIndicators = false
@@ -3990,7 +4226,7 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..6a221773c348d98450c07f629e9e8f54
      private var isLayingOutDocument = false
      var menuProvider: (@MainActor (NSEvent, NSView) -> NSMenu?)?
      var flashesIndicatorsOnAppear = false {
-@@ -280,9 +338,20 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
+@@ -280,9 +342,20 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
                  _ = layoutDocument(in: tiled)
              }
          }
@@ -4516,6 +4752,227 @@ index fc01f215138ec3a891083f4b9d721004a6544bda..5fb02a9ca1b8ac99db8819283cb4969a
  }
  
  extension PreferenceKey where Value: ExpressibleByNilLiteral {
+diff --git a/Sources/OpenSwiftUICore/Data/State/AppStorage.swift b/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
+index ced22229a9882a72f00d685421b5b88683974a9f..3891a2b1b5f3185940999952d099a6a2a94f931e 100644
+--- a/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
++++ b/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
+@@ -81,6 +81,39 @@ extension AppStorage {
+             defaults.string(forKey: key).flatMap(Value.init(rawValue:)) ?? wrappedValue
+         } encode: { $0.rawValue }
+     }
++
++    /// Creates a property that reads and writes a user default through an integer raw value.
++    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            integer(defaults, key).flatMap(Value.init(rawValue:)) ?? wrappedValue
++        } encode: { $0.rawValue }
++    }
++
++    /// Creates a property that reads and writes a user default as data.
++    public init(wrappedValue: Data, _ key: String, store: UserDefaults? = nil) where Value == Data {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            defaults.data(forKey: key) ?? wrappedValue
++        } encode: { $0 }
++    }
++
++    /// Creates a property that reads and writes an optional value through its string raw value; the key is absent while it is `nil`.
++    public init<R>(_ key: String, store: UserDefaults? = nil) where Value == R?, R: RawRepresentable, R.RawValue == String {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            defaults.string(forKey: key).flatMap(R.init(rawValue:))
++        } encode: { $0?.rawValue }
++    }
++
++    /// Creates a property that reads and writes an optional value through its integer raw value; the key is absent while it is `nil`.
++    public init<R>(_ key: String, store: UserDefaults? = nil) where Value == R?, R: RawRepresentable, R.RawValue == Int {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            integer(defaults, key).flatMap(R.init(rawValue:))
++        } encode: { $0?.rawValue }
++    }
++}
++
++/// The integer under the key, or `nil` when there is none.
++private func integer(_ defaults: UserDefaults, _ key: String) -> Int? {
++    defaults.object(forKey: key) == nil ? nil : defaults.integer(forKey: key)
+ }
+ 
+ @available(OpenSwiftUI_v2_0, *)
+@@ -102,6 +135,27 @@ extension AppStorage where Value: ExpressibleByNilLiteral {
+             defaults.string(forKey: key)
+         } encode: { $0 }
+     }
++
++    /// Stores a `Bool?` under `key`; the key is absent while the value is `nil`.
++    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            defaults.object(forKey: key) == nil ? nil : defaults.bool(forKey: key)
++        } encode: { $0 }
++    }
++
++    /// Stores a `Double?` under `key`; the key is absent while the value is `nil`.
++    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            defaults.object(forKey: key) == nil ? nil : defaults.double(forKey: key)
++        } encode: { $0 }
++    }
++
++    /// Stores a `Data?` under `key`; the key is absent while the value is `nil`.
++    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? {
++        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
++            defaults.data(forKey: key)
++        } encode: { $0 }
++    }
+ }
+ 
+ @usableFromInline
+diff --git a/Sources/OpenSwiftUICore/Graphic/Gradient/GraphicsGradient.swift b/Sources/OpenSwiftUICore/Graphic/Gradient/GraphicsGradient.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3bfff97cc34427bfdee6bf545d68efb549db66bd
+--- /dev/null
++++ b/Sources/OpenSwiftUICore/Graphic/Gradient/GraphicsGradient.swift
+@@ -0,0 +1,143 @@
++//
++//  GraphicsGradient.swift
++//  OpenSwiftUICore
++//
++//  A gradient of a GraphicsContext: its points are in the coordinates of the context, not relative to a shape.
++
++package import OpenCoreGraphicsShims
++#if canImport(Darwin)
++package import CoreGraphics
++#endif
++
++package struct GraphicsGradient: Sendable {
++    package enum Shape: Sendable {
++        case linear(start: CGPoint, end: CGPoint)
++        case radial(center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
++        case conic(center: CGPoint, angle: Angle)
++    }
++
++    package var gradient: Gradient
++    package var shape: Shape
++    package var options: GraphicsContext.GradientOptions
++
++    #if canImport(Darwin)
++    package func fill(_ path: CGPath, in context: CGContext, style: FillStyle, environment: EnvironmentValues) {
++        let bounds = path.boundingBox
++        var stops = gradient.stops.map {
++            ResolvedGradient.Stop(color: $0.color.provider.resolve(in: environment), location: $0.location)
++        }
++        guard !stops.isEmpty, !bounds.isNull, !bounds.isEmpty else { return }
++        if options.contains(.linearColor) { stops = Self.linearized(stops) }
++
++        // With these bounds a unit point is a point of the context.
++        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
++        switch shape {
++        case let .linear(start, end):
++            let dx = end.x - start.x, dy = end.y - start.y
++            let length = dx * dx + dy * dy
++            guard length > 0 else { return }
++            let positions = Self.corners(of: bounds).map { (($0.x - start.x) * dx + ($0.y - start.y) * dy) / length }
++            let (first, last) = repetitions(from: positions.min()!, to: positions.max()!)
++            func point(_ position: Int) -> UnitPoint {
++                UnitPoint(x: start.x + dx * CGFloat(position), y: start.y + dy * CGFloat(position))
++            }
++            paint(.linear, point(first), point(last), 0, 0, repeated(stops, first, last), unit, path, context, style)
++        case let .radial(center, startRadius, endRadius):
++            guard startRadius != endRadius else { return }
++            var inner = startRadius, outer = endRadius
++            if inner > outer {
++                swap(&inner, &outer)
++                stops = stops.reversed().map { ResolvedGradient.Stop(color: $0.color, location: 1 - $0.location) }
++            }
++            let farthest = Self.corners(of: bounds).map { hypot($0.x - center.x, $0.y - center.y) }.max()!
++            let width = outer - inner
++            let (first, last) = repetitions(from: -inner / width, to: (farthest - inner) / width)
++            // A circle has no negative radius: the turn that would begin there is cut where the radius is 0.
++            var all = repeated(stops, first, last)
++            var from = inner + width * CGFloat(first)
++            let to = inner + width * CGFloat(last)
++            if from < 0 {
++                let cut = -from / (to - from)
++                all = Self.cut(all, below: cut)
++                from = 0
++            }
++            let place = UnitPoint(x: center.x, y: center.y)
++            paint(.radial, place, place, from, to, all, unit, path, context, style)
++        case let .conic(center, angle):
++            // One turn is the whole range, so there is nothing to repeat.
++            let place = UnitPoint(x: (center.x - bounds.minX) / bounds.width, y: (center.y - bounds.minY) / bounds.height)
++            paint(.angular(start: angle.radians, end: angle.radians + 2 * .pi), place, place, 0, 0, stops, bounds, path, context, style)
++        }
++    }
++
++    private func paint(
++        _ kind: ResolvedGradient.Kind, _ start: UnitPoint, _ end: UnitPoint, _ startRadius: CGFloat, _ endRadius: CGFloat,
++        _ stops: [ResolvedGradient.Stop], _ bounds: CGRect, _ path: CGPath, _ context: CGContext, _ style: FillStyle
++    ) {
++        GradientPaint(ResolvedGradient(
++            kind: kind, startPoint: start, endPoint: end, startRadius: startRadius, endRadius: endRadius, stops: stops
++        )).draw(in: context, path: path, bounds: bounds, style: style)
++    }
++
++    /// The first and the last whole position of the gradient's range that cover the given positions.
++    private func repetitions(from low: CGFloat, to high: CGFloat) -> (Int, Int) {
++        guard !options.isDisjoint(with: [.repeat, .mirror]) else { return (0, 1) }
++        // Finer repetitions than this cannot be seen; the ends then keep the last color.
++        let limit: CGFloat = 512
++        let first = Int(max(-limit, min(0, low.rounded(.down))))
++        let last = Int(min(limit, max(1, high.rounded(.up))))
++        return (first, last)
++    }
++
++    private func repeated(_ stops: [ResolvedGradient.Stop], _ first: Int, _ last: Int) -> [ResolvedGradient.Stop] {
++        guard last - first > 1 else { return stops }
++        let reversed = stops.reversed().map { ResolvedGradient.Stop(color: $0.color, location: 1 - $0.location) }
++        return (first ..< last).flatMap { turn -> [ResolvedGradient.Stop] in
++            let source = options.contains(.mirror) && turn % 2 != 0 ? reversed : stops
++            // The colors at the two ends reach to the ends of the turn.
++            var whole = source
++            if let end = source.first, end.location > 0 { whole.insert(.init(color: end.color, location: 0), at: 0) }
++            if let end = source.last, end.location < 1 { whole.append(.init(color: end.color, location: 1)) }
++            return whole.map { .init(color: $0.color, location: (CGFloat(turn - first) + $0.location) / CGFloat(last - first)) }
++        }
++    }
++
++    /// The part of the stops from a location on, spread over the whole range again.
++    private static func cut(_ stops: [ResolvedGradient.Stop], below cut: CGFloat) -> [ResolvedGradient.Stop] {
++        guard let next = stops.firstIndex(where: { $0.location > cut }) else { return Array(stops.suffix(1)) }
++        var kept = Array(stops[next...])
++        if next > 0 {
++            let a = stops[next - 1], b = stops[next]
++            let part = Float((cut - a.location) / (b.location - a.location))
++            func mix(_ x: Float, _ y: Float) -> Float { x + (y - x) * part }
++            kept.insert(.init(color: Color.Resolved(
++                red: mix(a.color.red, b.color.red), green: mix(a.color.green, b.color.green),
++                blue: mix(a.color.blue, b.color.blue), opacity: mix(a.color.opacity, b.color.opacity)
++            ), location: cut), at: 0)
++        }
++        return kept.map { .init(color: $0.color, location: ($0.location - cut) / (1 - cut)) }
++    }
++
++    /// Stops between the given ones, so that the steps between them are linear in light.
++    private static func linearized(_ stops: [ResolvedGradient.Stop]) -> [ResolvedGradient.Stop] {
++        let steps = 16
++        var result = Array(stops.prefix(1))
++        for (a, b) in zip(stops, stops.dropFirst()) {
++            for step in 1 ... steps {
++                let part = Float(step) / Float(steps)
++                func mix(_ x: Float, _ y: Float) -> Float { x + (y - x) * part }
++                result.append(.init(color: Color.Resolved(
++                    linearRed: mix(a.color.linearRed, b.color.linearRed), linearGreen: mix(a.color.linearGreen, b.color.linearGreen),
++                    linearBlue: mix(a.color.linearBlue, b.color.linearBlue), opacity: mix(a.color.opacity, b.color.opacity)
++                ), location: a.location + (b.location - a.location) * CGFloat(part)))
++            }
++        }
++        return result
++    }
++
++    private static func corners(of rect: CGRect) -> [CGPoint] {
++        [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
++         CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
++    }
++    #endif
++}
 diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf54c0fc2b
@@ -4636,6 +5093,189 @@ index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf
 +    public static var foreground: GraphicsContext.Shading { .color(.primary) }
 +}
 +#endif
+diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
+index c8d5d3bc5900a51efab2ef09026a808e9fb121da..8577450135d18e56287cbbc4d9e89a5731e8e0a2 100644
+--- a/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
++++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
+@@ -533,12 +533,78 @@ public struct GraphicsContext {
+ 
+     // FIXME
+     public struct Shading: Sendable {
+-        package let color: Color
++        package enum Storage: Sendable {
++            case color(Color)
++            case gradient(GraphicsGradient)
++        }
++
++        package let storage: Storage
+ 
+         /// Creates a shading that paints a solid color.
+         public static func color(_ color: Color) -> Shading {
+-            Shading(color: color)
++            Shading(storage: .color(color))
++        }
++
++        /// Creates a shading that paints a color given by its components.
++        public static func color(
++            _ colorSpace: Color.RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1
++        ) -> Shading {
++            .color(Color(colorSpace, red: red, green: green, blue: blue, opacity: opacity))
++        }
++
++        /// Creates a shading that paints a shade of grey.
++        public static func color(_ colorSpace: Color.RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) -> Shading {
++            .color(Color(colorSpace, white: white, opacity: opacity))
++        }
++
++        /// Creates a shading that paints a gradient along the line between two points.
++        public static func linearGradient(
++            _ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint, options: GradientOptions = GradientOptions()
++        ) -> Shading {
++            Shading(storage: .gradient(GraphicsGradient(
++                gradient: gradient, shape: .linear(start: startPoint, end: endPoint), options: options)))
++        }
++
++        /// Creates a shading that paints a gradient outwards from a circle around the center.
++        public static func radialGradient(
++            _ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat,
++            options: GradientOptions = GradientOptions()
++        ) -> Shading {
++            Shading(storage: .gradient(GraphicsGradient(
++                gradient: gradient, shape: .radial(center: center, startRadius: startRadius, endRadius: endRadius), options: options)))
++        }
++
++        /// Creates a shading that paints a gradient around the center, clockwise from the angle.
++        public static func conicGradient(
++            _ gradient: Gradient, center: CGPoint, angle: Angle = Angle(), options: GradientOptions = GradientOptions()
++        ) -> Shading {
++            Shading(storage: .gradient(GraphicsGradient(
++                gradient: gradient, shape: .conic(center: center, angle: angle), options: options)))
++        }
++    }
++
++    /// Options that affect the rendering of color gradients.
++    @frozen
++    public struct GradientOptions: OptionSet, Sendable {
++        public let rawValue: UInt32
++
++        @inlinable
++        public init(rawValue: UInt32) {
++            self.rawValue = rawValue
+         }
++
++        /// Repeats the gradient outside its range.
++        // GUESS: the values of the options, in the order of the documentation of the structure.
++        @inlinable
++        public static var `repeat`: GradientOptions { Self(rawValue: 1 << 0) }
++
++        /// Repeats the gradient outside its range, every other time in reverse. Goes before `repeat`.
++        @inlinable
++        public static var mirror: GradientOptions { Self(rawValue: 1 << 1) }
++
++        /// Interpolates between the colors in a linear color space.
++        @inlinable
++        public static var linearColor: GradientOptions { Self(rawValue: 1 << 2) }
+     }
+ 
+     // FIXME
+@@ -556,7 +622,14 @@ extension GraphicsContext {
+     /// Fills a path with the given shading and fill rule.
+     public func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
+         withCGContext { context in
+-            let color = shading.color.provider.resolve(in: storage.environment).cgColor
++            let color: CGColor
++            switch shading.storage {
++            case let .color(value):
++                color = value.provider.resolve(in: storage.environment).cgColor
++            case let .gradient(gradient):
++                gradient.fill(path.cgPath, in: context, style: style, environment: storage.environment)
++                return
++            }
+             #if OPENSWIFTUI_DARLING
+             CGContextSetShouldAntialias(context, style.isAntialiased)
+             CGContextSetFillColorWithColor(context, color)
+@@ -579,7 +652,12 @@ extension GraphicsContext {
+     /// Strokes a path using the supplied line characteristics.
+     public func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
+         withCGContext { context in
+-            let color = shading.color.provider.resolve(in: storage.environment).cgColor
++            var color = CGColor.clear
++            var gradient: GraphicsGradient?
++            switch shading.storage {
++            case let .color(value): color = value.provider.resolve(in: storage.environment).cgColor
++            case let .gradient(value): gradient = value
++            }
+             #if OPENSWIFTUI_DARLING
+             CGContextSetStrokeColorWithColor(context, color)
+             CGContextSetLineWidth(context, style.lineWidth)
+@@ -597,7 +675,23 @@ extension GraphicsContext {
+             #endif
+             context.setLineDash(phase: style.dashPhase, lengths: style.dash)
+             context.addPath(path.cgPath)
+-            context.drawPath(using: .stroke)
++            guard let gradient else {
++                context.drawPath(using: .stroke)
++                return
++            }
++            // The outline of the line is what the gradient fills.
++            #if OPENSWIFTUI_DARLING
++            CGContextReplacePathWithStrokedPath(context)
++            let outline = CGContextCopyPath(context)
++            CGContextBeginPath(context)
++            #else
++            context.replacePathWithStrokedPath()
++            let outline = context.path
++            context.beginPath()
++            #endif
++            if let outline {
++                gradient.fill(outline, in: context, style: FillStyle(), environment: storage.environment)
++            }
+         }
+     }
+     #endif
+diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift
+index 9de740db5741a70ca0c40170425958a0e01f6cf6..e165f8f38b60a3336e0aa31cda0604db59789f02 100644
+--- a/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift
++++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift
+@@ -43,8 +43,13 @@ extension GraphicsContext {
+     /// have no bitmap form are not, and the image's orientation is ignored.
+     public func draw(_ image: ResolvedImage, in rect: CGRect, style: FillStyle = FillStyle()) {
+         let graphicsImage = image.image
+-        let tint = image.shading?.color.provider.resolve(in: storage.environment)
+-            ?? graphicsImage.maskColor
++        var tint = graphicsImage.maskColor
++        var gradient: GraphicsGradient?
++        switch image.shading?.storage {
++        case let .color(color)?: tint = color.provider.resolve(in: storage.environment)
++        case let .gradient(value)?: gradient = value
++        case nil: break
++        }
+         withCGContext { context in
+             context.setShouldAntialias(style.isAntialiased)
+             switch graphicsImage.contents {
+@@ -52,12 +57,19 @@ extension GraphicsContext {
+                 context.translateBy(x: rect.minX, y: rect.maxY)
+                 context.scaleBy(x: 1, y: -1)
+                 let target = CGRect(origin: .zero, size: rect.size)
+-                if graphicsImage.isTemplate, let tint {
++                if graphicsImage.isTemplate, tint != nil || gradient != nil {
+                     context.beginTransparencyLayer(auxiliaryInfo: nil)
+                     context.draw(cgImage, in: target)
+                     context.setBlendMode(.sourceIn)
+-                    context.setFillColor(tint.cgColor)
+-                    context.fill(target)
++                    if let gradient {
++                        // The points of a gradient are in the coordinates of this context, not in the flipped ones of the image.
++                        context.scaleBy(x: 1, y: -1)
++                        context.translateBy(x: -rect.minX, y: -rect.maxY)
++                        gradient.fill(CGPath(rect: rect, transform: nil), in: context, style: style, environment: storage.environment)
++                    } else if let tint {
++                        context.setFillColor(tint.cgColor)
++                        context.fill(target)
++                    }
+                     context.endTransparencyLayer()
+                 } else {
+                     context.draw(cgImage, in: target)
 diff --git a/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift b/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
 index 32e2bb7b3ffe669be2381efe06299641364b29bc..ef933096be18d4f0c1e0416feff073aeacb230fb 100644
 --- a/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
