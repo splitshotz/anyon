@@ -21,7 +21,7 @@
    ["A Metal game played through a level", 0], ["Unity games reach their menu", 1], ["Unreal games reach their menu", 0], ["No stutter on first use of an effect", 0],
    ["Bindless resources and the Metal 3 family", 0], ["MetalFX upscaling", 0], ["Mesh shaders and ray tracing", 0], ["70% of the frame rate of the Linux or Proton version", 0]]],
   ["Apple silicon apps", [["Translator for Apple silicon code shipped", 0], ["Translated code kept between starts", 0], ["One Apple-silicon-only game playable", 0]]],
-  ["Daily use", [["App menu entries and icons", 1], ["\"Open with\" for files and links", 1], ["Sound checked in real apps", 0], ["Clipboard, drag and drop", 0], ["Native Wayland and sharp scaling", 0]]],
+  ["Daily use", [["App menu entries and icons", 1], ["\"Open with\" for files and links", 1], ["Sound checked in real apps", 0], ["Camera (seen with artificial cameras, not yet with a real one)", 1], ["Clipboard, drag and drop", 0], ["Native Wayland and sharp scaling", 0]]],
   ["Professional audio", [["Audio input", 0], ["Low latency", 0], ["Plug-ins", 0]]]
  ]
 }

@@ -77,11 +77,12 @@ Measured 2026-12-26. What the numbers mean:
 - [ ] Translated code kept between starts
 - [ ] One Apple-silicon-only game playable
 
-**Daily use**: 2 of 5 ([tasks](../../issues/6))
+**Daily use**: 3 of 6 ([tasks](../../issues/6))
 
 - [x] App menu entries and icons
 - [x] "Open with" for files and links
 - [ ] Sound checked in real apps
+- [x] Camera (seen with artificial cameras, not yet with a real one)
 - [ ] Clipboard, drag and drop
 - [ ] Native Wayland and sharp scaling
 

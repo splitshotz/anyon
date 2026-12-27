@@ -100,6 +100,9 @@ person who opens it must be able to explain every line and answers questions per
 | AppIntents: donations, migrated custom intents, transient entities | darling, swift | `appintents_values.swift` | candidate |
 | `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
+| `VTPixelTransferSessionCreate()` always failed; formats, sizes, scaling modes and matrices are converted with libswscale | darling | `videotoolbox_pixel_transfer.c`: no session before, all checks pass after | candidate |
+| Cameras: formats, frame rates, lock, connections, photo output, JPEG cameras, IOSurface pictures that say what their colors mean; built by default | darling | `avcapture_configure_and_photo.m` with `fake_camera.py`: finds no camera before, passes after | split |
+| The PipeWire client lists only nodes with the camera role (shared screens are video sources too) and asks for the header that has a picture's time | darling | the same | candidate |
 
 ## Only for Anyon
 

@@ -28,3 +28,13 @@ their fields matters; it follows the order of the parameters and has not been se
 URL sessions and web views use the proxies that a program sets (`connectionProxyDictionary`, `proxyConfigurations`). A connection of Network
 (`NWConnection`) does not: `NWParameters.PrivacyContext.proxyConfigurations` is missing on purpose, as a program that sets one must not believe that
 its traffic goes through it. Automatic proxy scripts (PAC) in `connectionProxyDictionary` are not run: such a session connects directly.
+
+## What is missing around the camera (open)
+Cameras of the PC are found, set up and read through PipeWire and the desktop's permission dialog. Seen working in Chrome and Firefox, with artificial
+cameras (`fake_camera.py`) only: no real camera was connected to the PC this was made on.
+- A size that no camera format has is not scaled to; the nearest format of the camera is used.
+- A camera that is plugged in or out while a program runs is not announced to it.
+- Microphones are not listed as capture devices, and `AVCaptureAudioDataOutput` and `AVCaptureMovieFileOutput` do nothing yet.
+- The answer to the permission question is not kept between starts by us; whether the desktop asks again is up to its portal.
+- `VTPixelTransferSession` converts 8-bit formats only, and between color matrices but not between primaries or transfer curves. `VTPixelRotationSession` is
+  not implemented.

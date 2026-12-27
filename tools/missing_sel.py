@@ -11,6 +11,7 @@ def scan(path):
             d=m+f.read()
     except OSError: return None
     if m==b'\xca\xfe\xba\xbe':
+        if len(d)<8 or d[4:8]>=b'\0\0\0\x20': return None # a Java class: a version from 44 on where the number of slices would be
         for i in range(min(struct.unpack('>I',d[4:8])[0],20)):
             c,_,o,z,_=struct.unpack_from('>5I',d,8+20*i)
             if c==0x1000007: d=d[o:o+z]; break

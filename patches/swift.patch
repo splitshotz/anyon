@@ -575,10 +575,10 @@ index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985d
 +_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
 +_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
 diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
-index ba6492cf763e9b6499841f432a74dadd2679e00c..39cb7b4ef9d69f0e6160fe55da112a05f1c988fd 100644
+index 7408c7591671f9ea6307556fb41b6ccee601a76d..e407cf11aa9dcb92aee8bdae5a9c689f4cbae2bf 100644
 --- a/overlays/OpenSwiftUI/openswiftui.cmake
 +++ b/overlays/OpenSwiftUI/openswiftui.cmake
-@@ -596,7 +596,7 @@ add_darling_swift_library(SwiftUICore
+@@ -599,7 +599,7 @@ add_darling_swift_library(SwiftUICore
  	FRAMEWORK
  	MODULES ${osui_modules}
  	OBJECTS ${osui_exported_objects} ${osui_core_shim_objects} ${OpenAttributeGraphShims_OBJECT}
@@ -587,7 +587,7 @@ index ba6492cf763e9b6499841f432a74dadd2679e00c..39cb7b4ef9d69f0e6160fe55da112a05
  	LIBRARIES ${osui_link_libraries})
  add_darling_swift_library(SwiftUI
  	FRAMEWORK
-@@ -612,6 +612,7 @@ set(osui_library_dependencies ${osui_link_dependencies} OpenSwiftUIModules OpenS
+@@ -615,6 +615,7 @@ set(osui_library_dependencies ${osui_link_dependencies} OpenSwiftUIModules OpenS
  	AttributeGraph OpenSwiftUIRenderBox swiftCoreTransferable)
  add_dependencies(swiftSwiftUICore OpenSwiftUIAliasLists ${osui_library_dependencies})
  add_dependencies(swiftSwiftUI swiftSwiftUICore OpenSwiftUIAliasLists ${osui_library_dependencies})

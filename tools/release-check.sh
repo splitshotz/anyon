@@ -24,7 +24,7 @@ apps() {
   [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
 }
 guest() { # one line for each test program
-  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText -framework CoreMedia -framework CoreVideo -framework VideoToolbox" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
 proxies() { # web requests, web views and Network's Swift interface go through the proxy that the program chose
@@ -35,6 +35,12 @@ proxies() { # web requests, web views and Network's Swift interface go through t
   done
   s=network_proxy_configuration
   DPREFIX=$X/rcp HT=150 timeout 200 python3 $N/nsurlsession-proxy-server.py bash -c 'ANYON_ENV="HTTP_PORT=$1 SOCKS_PORT=$2" tools/swifttest.sh engine/src/external/swift/overlays/tests/network_proxy_configuration.swift' x >"$O/$s.txt" 2>&1
+  grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
+}
+camera() { # finds, configures and reads cameras that a PipeWire and a portal of the test's own offer (needs GStreamer)
+  local b s=avcapture_configure_and_photo T=engine/src/libpipewire/tests/guest
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $T/$s.m -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation 2>&1 | tail -1)
+  DPREFIX=$X/rcv timeout 150 python3 $T/fake_camera.py bash -c 'T=100 ANYON_ENV="PIPEWIRE_RUNTIME_DIR=$PIPEWIRE_RUNTIME_DIR" ANYON_TEST_BUS=$DBUS_SESSION_BUS_ADDRESS tools/run.sh "$0"' "$b" >"$O/$s.txt" 2>&1
   grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
 }
 quits() { # closing the last window ends an app as on the desktop, see the .sh
@@ -90,10 +96,10 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,rects-being-drawn,display-rect-in-context,borderless-frame-content-size,window-menu-strip-main,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
     $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/{appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
-    engine/tests/src/{mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
+    engine/tests/src/{videotoolbox_pixel_transfer.c,mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
-{ quits; proxies; } >"$O/4-quit.txt" &
+{ quits; proxies; camera; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
 tools/swiftui.sh >"$O/8-swiftui.txt"

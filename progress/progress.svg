@@ -51,12 +51,13 @@
 <rect x="563.3" y="146" width="183.7" height="20" rx="3" fill="#6e7681"/>
 <text x="996.0" y="161.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="end">0 of 3</text>
 <text x="4.0" y="189.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Daily use</text>
-<rect x="190.0" y="174" width="109.0" height="20" rx="3" fill="#2ea043"/>
-<rect x="302.0" y="174" width="109.0" height="20" rx="3" fill="#2ea043"/>
-<rect x="414.0" y="174" width="109.0" height="20" rx="3" fill="#6e7681"/>
-<rect x="526.0" y="174" width="109.0" height="20" rx="3" fill="#6e7681"/>
-<rect x="638.0" y="174" width="109.0" height="20" rx="3" fill="#6e7681"/>
-<text x="996.0" y="189.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="end">2 of 5</text>
+<rect x="190.0" y="174" width="90.3" height="20" rx="3" fill="#2ea043"/>
+<rect x="283.3" y="174" width="90.3" height="20" rx="3" fill="#2ea043"/>
+<rect x="376.7" y="174" width="90.3" height="20" rx="3" fill="#2ea043"/>
+<rect x="470.0" y="174" width="90.3" height="20" rx="3" fill="#6e7681"/>
+<rect x="563.3" y="174" width="90.3" height="20" rx="3" fill="#6e7681"/>
+<rect x="656.7" y="174" width="90.3" height="20" rx="3" fill="#6e7681"/>
+<text x="996.0" y="189.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="end">3 of 6</text>
 <text x="4.0" y="217.0" font-size="14" fill="#fff" stroke="#0d1117" stroke-width="3" paint-order="stroke" text-anchor="start">Professional audio</text>
 <rect x="190.0" y="202" width="183.7" height="20" rx="3" fill="#6e7681"/>
 <rect x="376.7" y="202" width="183.7" height="20" rx="3" fill="#6e7681"/>
