@@ -27,6 +27,9 @@ person who opens it must be able to explain every line and answers questions per
 | SwiftUI: the last drop destination of a window never registered its types, so a window with one took no drops | OpenSwiftUI | `swiftui_gui_drop_destination.swift` | candidate |
 | Wayland: a surface's preferred colors that change while the last answer is on its way end the program (use after free; seen with Firefox) | cocotron | `wayland-color-session.sh preference` | candidate |
 | Weak symbols: tables that are not in name order, and pointers to an image's own definitions | dyld | `dyld_weak_coalescing.sh` | [darling-dyld#144](https://github.com/darlinghq/darling-dyld/pull/144) (draft) |
+| Missing system imports at launch produce warnings. Missing classes and data are empty, and calling a missing function ends the process with its name. This lets unused imports through but leaves the APIs unsupported | dyld | `dyld_missing_imports.sh` | ask first |
+| `NSTask` rejected a nil current directory URL instead of letting the child inherit the parent directory | foundation | `nstask-nil-current-directory.m` | candidate |
+| Empty main nib and storyboard names made AppKit try to load a resource with no name | cocotron | `appkit-application-main-empty-nib-names.m` | candidate |
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
@@ -65,6 +68,9 @@ person who opens it must be able to explain every line and answers questions per
 | `-displayRectIgnoringOpacity:inContext:` | cocotron | `appkit-display-rect-in-context.m` | candidate |
 | The content view fills a borderless window whose frame view is the program's own | cocotron | `appkit-borderless-frame-content-size.m` | candidate |
 | Wayland: a popup waits until its window is on the screen, not only configured | cocotron | `appkit-popup-before-parent-contents.m` | candidate |
+| Wayland menus over an attached panel use the enclosing window as the popup parent. The panel is a subsurface with no xdg_surface of its own | cocotron | `appkit-menu-glass.m` on Hyprland | candidate |
+| Onyx2D applied clip coverage twice to the edges of a gradient, leaving a pale seam | cocotron | `onyx2d-shading-clip-coverage.c` | candidate |
+| Menus blur what the application draws underneath them, including layers and panels | cocotron | `appkit-menu-glass.m`, `appkit-menu-look.m`, `appkit-menu-dark.m`, `appkit-menu-colours.m` | ask first |
 | `-getRectsBeingDrawn:count:` covers all that `-display` draws, never more than the view, and counts right | cocotron | `appkit-rects-being-drawn.m` | candidate |
 | In-window menu: a dialog has it only while no other window can | cocotron | `appkit-window-menu-strip-main.m` | candidate |
 | NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
@@ -90,7 +96,7 @@ person who opens it must be able to explain every line and answers questions per
 | SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)`, which show the view without the effect | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift` | candidate |
 | SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |
 | SwiftUI: the scroll indicators' visibility in the environment; conic gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data. `CVPixelBufferGetExtendedPixels()` | OpenSwiftUI, swift, darling | `swiftui_gui_{menu_bar_extra,canvas_gradient,app_storage_optional}.swift`, `corevideo-extended-pixels.c` | candidate |
-| HIServices: accessibility elements, observers and values with the documented answers | darling | `hiservices_ax_elements.c` | candidate |
+| HIServices no longer reports accessibility trust without access to other apps. Element calls return `kAXErrorAPIDisabled` while that support is missing | darling | `hiservices_ax_elements.c` | candidate |
 | Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
 | CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
