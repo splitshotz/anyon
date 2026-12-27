@@ -126,294 +126,71 @@ index fee61f942d66d5a5b2e339b5d4a36c64aa81b7a4..8df6f544de0b1b2948049832c6213493
  		add_test(NAME ppc_hostlib_layout_${_lib}
  			COMMAND "${DARLING_PPC_PYTHON3}" "${_darling_ppc_hostlib}/hostlib-ppc-check.py"
  				"${_darling_ppc_hostlib}/${_lib}.hostlib" "${_darling_ppc_hostlib}/gen/${_lib}.c" --
-diff --git a/src/CoreAudio/AudioToolbox/AUAudioUnit.m b/src/CoreAudio/AudioToolbox/AUAudioUnit.m
-index 5ea08ffa62f17d0186ea37ed281b026613f46fd6..f0978253a028701f7c8c30e41dcc10a8dee9b168 100644
---- a/src/CoreAudio/AudioToolbox/AUAudioUnit.m
-+++ b/src/CoreAudio/AudioToolbox/AUAudioUnit.m
-@@ -88,6 +88,12 @@ static NSError *statusError(OSStatus status)
+diff --git a/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m b/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m
+index 74eb054ab458e9cce90d3c5adcb4feec398cb5c0..a9a15d7d28c76c1c680f9e8710f792ddc7174267 100644
+--- a/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m
++++ b/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m
+@@ -39,6 +39,9 @@
+ @public
+ 	AudioUnit unit;
+ 	AURenderPullInputBlock pullInput; // set only while rendering
++	AURenderPullInputBlock outputProvider; // what the hardware plays
++	AUInputHandler inputHandler;
++	BOOL running;
+ }
+ @end
  
- - (instancetype)initWithComponentDescription:(AudioComponentDescription)componentDescription options:(AudioComponentInstantiationOptions)options error:(NSError **)outError
+@@ -47,6 +50,8 @@
  {
-+	// The class itself stands for a component of the older kind, a subclass for a unit of its own
-+	if ([self class] == [AUAudioUnit class] && !findRegistration(componentDescription)
-+		&& AudioComponentFindNext(NULL, &componentDescription)) {
-+		[self release];
-+		return [[NSClassFromString(@"AUAudioUnitBridge") alloc] initWithComponentDescription: componentDescription options: options error: outError];
-+	}
- 	if (!(self = [super init]))
- 		return nil;
- 	_description = componentDescription;
-@@ -123,6 +129,8 @@ static NSError *statusError(OSStatus status)
- 	NSError *error = nil;
- 	if (entry)
- 		unit = [[entry.cls alloc] initWithComponentDescription: entry.componentDescription options: options error: &error];
-+	else if (AudioComponentFindNext(NULL, &componentDescription))
-+		unit = [[AUAudioUnit alloc] initWithComponentDescription: componentDescription options: options error: &error];
- 	else
- 		error = statusError(kAudioUnitErr_FailedInitialization);
- 	if (!unit && !error)
-diff --git a/src/CoreAudio/AudioToolbox/AUAudioUnitBridge.m b/src/CoreAudio/AudioToolbox/AUAudioUnitBridge.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..3c4c153e0a2b8e870d46bca4f78ea7780ab92c5b
---- /dev/null
-+++ b/src/CoreAudio/AudioToolbox/AUAudioUnitBridge.m
-@@ -0,0 +1,356 @@
-+/*
-+ This file is part of Darling.
+ 	if (unit)
+ 		AudioComponentInstanceDispose(unit);
++	[outputProvider release];
++	[inputHandler release];
+ 	[super dealloc];
+ }
+ @end
+@@ -62,10 +67,20 @@ static BOOL AUV2Check(NSError **outError, OSStatus status)
+ static OSStatus AUV2PullInput(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus, UInt32 frames, AudioBufferList *data)
+ {
+ 	DarlingAUV2Context *context = refCon;
++	AURenderPullInputBlock provider = context->pullInput ?: context->outputProvider;
+ 
+-	if (!context->pullInput)
++	if (!provider)
+ 		return kAudioUnitErr_NoConnection;
+-	return context->pullInput(flags, timestamp, frames, bus, data);
++	return provider(flags, timestamp, frames, bus, data);
++}
 +
-+ Copyright (C) 2026 Lubos Dolezel
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+#import <AudioToolbox/AudioToolbox.h>
-+#import <AudioToolbox/AUAudioUnit.h>
-+#import <AVFAudio/AVAudioFormat.h>
-+#include <dlfcn.h>
-+
-+#ifdef __OBJC2__
-+
-+// An AUAudioUnit made of an audio component of the older kind (an AudioUnit), which is what the system's own units are:
-+// AUAudioUnit's initialiser returns one when the description names such a component. Its busses are the unit's elements,
-+// and an output unit also has the hardware side (AUAudioUnitIODevice).
-+
-+static BOOL succeeded(OSStatus status, NSError **outError)
++static OSStatus AUV2InputArrived(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus, UInt32 frames, AudioBufferList *data)
 +{
-+	if (status != noErr && outError)
-+		*outError = [NSError errorWithDomain: NSOSStatusErrorDomain code: status userInfo: nil];
-+	return status == noErr;
-+}
++	DarlingAUV2Context *context = refCon;
 +
-+// AVFAudio links to this framework, so its class is looked up; a program that uses these formats has it loaded
-+static AVAudioFormat *formatWithDescription(const AudioStreamBasicDescription *description)
-+{
-+	Class cls = NSClassFromString(@"AVAudioFormat");
-+	if (!cls && dlopen("/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio", RTLD_LAZY))
-+		cls = NSClassFromString(@"AVAudioFormat");
-+	return [[[cls alloc] initWithStreamDescription: description] autorelease];
-+}
-+
-+@interface AUAudioUnitBridgeBus : AUAudioUnitBus {
-+	AudioUnit _unit;
-+	AudioUnitScope _scope;
-+	AudioUnitElement _element;
-+}
-+- (instancetype)initWithUnit:(AudioUnit)unit scope:(AudioUnitScope)scope element:(AudioUnitElement)element;
-+@end
-+
-+@implementation AUAudioUnitBridgeBus
-+
-+- (instancetype)initWithUnit:(AudioUnit)unit scope:(AudioUnitScope)scope element:(AudioUnitElement)element
-+{
-+	if (!(self = [super initWithFormat: nil error: NULL]))
-+		return nil;
-+	_unit = unit;
-+	_scope = scope;
-+	_element = element;
-+	return self;
-+}
-+
-+- (AVAudioFormat *)format
-+{
-+	AudioStreamBasicDescription description = { 0 };
-+	UInt32 size = sizeof(description);
-+	if (AudioUnitGetProperty(_unit, kAudioUnitProperty_StreamFormat, _scope, _element, &description, &size) != noErr)
-+		return nil;
-+	return formatWithDescription(&description);
-+}
-+
-+- (BOOL)setFormat:(AVAudioFormat *)format error:(NSError **)outError
-+{
-+	if (!format)
-+		return succeeded(kAudioUnitErr_FormatNotSupported, outError);
-+	if (self.ownerAudioUnit.renderResourcesAllocated)
-+		return succeeded(kAudioUnitErr_Initialized, outError);
-+	[self willChangeValueForKey: @"format"];
-+	const OSStatus status = AudioUnitSetProperty(_unit, kAudioUnitProperty_StreamFormat, _scope, _element,
-+		format.streamDescription, sizeof(AudioStreamBasicDescription));
-+	[self didChangeValueForKey: @"format"];
-+	return succeeded(status, outError);
-+}
-+
-+@end
-+
-+@interface AUAudioUnitBridge : AUAudioUnit
-+@end
-+
-+@implementation AUAudioUnitBridge {
-+	AudioUnit _unit;
-+	BOOL _isOutput, _running;
-+	AUAudioUnitBusArray *_inputs, *_outputs;
-+	AURenderPullInputBlock _outputProvider;
-+	AUInputHandler _inputHandler;
-+	// while a render block runs: where the unit's input comes from
-+	AURenderPullInputBlock _pullInput;
-+}
-+
-+static OSStatus provideInput(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus,
-+	UInt32 frames, AudioBufferList *data)
-+{
-+	AUAudioUnitBridge *self = context;
-+	AURenderPullInputBlock provider = self->_pullInput ?: self->_outputProvider;
-+	if (provider)
-+		return provider(flags, timestamp, frames, bus, data);
-+	for (UInt32 i = 0; data && i < data->mNumberBuffers; i++) {
-+		if (data->mBuffers[i].mData)
-+			memset(data->mBuffers[i].mData, 0, data->mBuffers[i].mDataByteSize);
-+	}
-+	*flags |= kAudioUnitRenderAction_OutputIsSilence;
++	if (context->inputHandler)
++		context->inputHandler(flags, timestamp, frames, bus);
 +	return noErr;
-+}
-+
-+static OSStatus inputArrived(void *context, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, UInt32 bus,
-+	UInt32 frames, AudioBufferList *data)
-+{
-+	AUAudioUnitBridge *self = context;
-+	if (self->_inputHandler)
-+		self->_inputHandler(flags, timestamp, frames, bus);
-+	return noErr;
-+}
-+
-+- (AUAudioUnitBusArray *)newBussesOfType:(AUAudioUnitBusType)type
-+{
-+	const AudioUnitScope scope = type == AUAudioUnitBusTypeInput ? kAudioUnitScope_Input : kAudioUnitScope_Output;
-+	UInt32 count = 0, size = sizeof(count);
-+	if (AudioUnitGetProperty(_unit, kAudioUnitProperty_ElementCount, scope, 0, &count, &size) != noErr)
-+		count = 0;
-+	NSMutableArray *busses = [NSMutableArray array];
-+	for (UInt32 i = 0; i < count; i++)
-+		[busses addObject: [[[AUAudioUnitBridgeBus alloc] initWithUnit: _unit scope: scope element: i] autorelease]];
-+	return [[AUAudioUnitBusArray alloc] initWithAudioUnit: self busType: type busses: busses];
-+}
-+
-+- (instancetype)initWithComponentDescription:(AudioComponentDescription)componentDescription options:(AudioComponentInstantiationOptions)options error:(NSError **)outError
-+{
-+	if (!(self = [super initWithComponentDescription: componentDescription options: options error: outError]))
-+		return nil;
-+	AudioComponent component = AudioComponentFindNext(NULL, &componentDescription);
-+	if (!succeeded(component ? AudioComponentInstanceNew(component, &_unit) : kAudioUnitErr_FailedInitialization, outError)) {
-+		[self release];
-+		return nil;
-+	}
-+	_isOutput = componentDescription.componentType == kAudioUnitType_Output;
-+	_inputs = [self newBussesOfType: AUAudioUnitBusTypeInput];
-+	_outputs = [self newBussesOfType: AUAudioUnitBusTypeOutput];
-+
-+	const AURenderCallbackStruct callback = { provideInput, self };
-+	const NSUInteger fed = _isOutput ? MIN(_inputs.count, 1) : _inputs.count; // element 1 of an output unit is the microphone
-+	for (NSUInteger i = 0; i < fed; i++)
-+		AudioUnitSetProperty(_unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, i, &callback, sizeof(callback));
-+	return self;
-+}
-+
-+- (void)dealloc
-+{
-+	if (_unit) {
-+		if (_running)
-+			AudioOutputUnitStop(_unit);
-+		AudioUnitUninitialize(_unit);
-+		AudioComponentInstanceDispose(_unit);
-+	}
-+	[_inputs release];
-+	[_outputs release];
-+	[_outputProvider release];
-+	[_inputHandler release];
-+	[super dealloc];
-+}
-+
-+- (AUAudioUnitBusArray *)inputBusses
-+{
-+	return _inputs;
-+}
-+
-+- (AUAudioUnitBusArray *)outputBusses
-+{
-+	return _outputs;
-+}
-+
-+- (NSString *)componentName
-+{
-+	CFStringRef name = NULL;
-+	AudioComponentCopyName(AudioComponentInstanceGetComponent(_unit), &name);
-+	return [(NSString *)name autorelease];
-+}
-+
-+- (UInt32)componentVersion
-+{
-+	UInt32 version = 0;
-+	AudioComponentGetVersion(AudioComponentInstanceGetComponent(_unit), &version);
-+	return version;
-+}
-+
-+- (BOOL)allocateRenderResourcesAndReturnError:(NSError **)outError
-+{
-+	if (self.renderResourcesAllocated)
-+		return YES;
-+	const UInt32 frames = self.maximumFramesToRender;
-+	AudioUnitSetProperty(_unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &frames, sizeof(frames));
-+	return succeeded(AudioUnitInitialize(_unit), outError) && [super allocateRenderResourcesAndReturnError: outError];
-+}
-+
-+- (void)deallocateRenderResources
-+{
-+	if (!self.renderResourcesAllocated)
-+		return;
-+	AudioUnitUninitialize(_unit);
-+	[super deallocateRenderResources];
-+}
-+
-+- (void)reset
-+{
-+	AudioUnitReset(_unit, kAudioUnitScope_Global, 0);
-+}
-+
-+- (NSTimeInterval)timeProperty:(AudioUnitPropertyID)property
-+{
-+	Float64 seconds = 0;
-+	UInt32 size = sizeof(seconds);
-+	return AudioUnitGetProperty(_unit, property, kAudioUnitScope_Global, 0, &seconds, &size) == noErr ? seconds : 0;
-+}
-+
-+- (NSTimeInterval)latency
-+{
-+	return [self timeProperty: kAudioUnitProperty_Latency];
-+}
-+
-+- (NSTimeInterval)tailTime
-+{
-+	return [self timeProperty: kAudioUnitProperty_TailTime];
-+}
-+
-+- (AUInternalRenderBlock)internalRenderBlock
-+{
-+	__block AUAudioUnitBridge *unit = self; // not retained, as in the base class
-+	return [[^AUAudioUnitStatus(AudioUnitRenderActionFlags *actionFlags, const AudioTimeStamp *timestamp,
-+		AUAudioFrameCount frameCount, NSInteger outputBusNumber, AudioBufferList *outputData,
-+		const AURenderEvent *realtimeEventListHead, AURenderPullInputBlock pullInputBlock) {
-+		unit->_pullInput = pullInputBlock;
-+		const OSStatus status = AudioUnitRender(unit->_unit, actionFlags, timestamp, outputBusNumber, frameCount, outputData);
-+		unit->_pullInput = nil;
-+		return status;
-+	} copy] autorelease];
-+}
-+
-+// AUAudioUnitIODevice. The hardware's output is element 0 and its input element 1.
+ }
+ 
+ static UInt32 AUV2GetUInt32(AudioUnit unit, AudioUnitPropertyID property, AudioUnitScope scope, UInt32 otherwise)
+@@ -283,6 +298,8 @@ static void AUV2ApplyEvents(AudioUnit unit, const AURenderEvent *event, AUEventS
+ 
+ - (void)dealloc
+ {
++	if (_context && _context->running)
++		[self stopHardware];
+ 	[_inputs release];
+ 	[_outputs release];
+ 	[_context release];
+@@ -506,6 +523,106 @@ static void AUV2ApplyEvents(AudioUnit unit, const AURenderEvent *event, AUEventS
+ 		[self refreshParameterValues];
+ }
+ 
++// MARK: The hardware side of an output unit
 +
 +- (BOOL)flag:(AudioUnitPropertyID)property scope:(AudioUnitScope)scope element:(AudioUnitElement)element
 +{
 +	UInt32 value = 0, size = sizeof(value);
-+	return _isOutput && AudioUnitGetProperty(_unit, property, scope, element, &value, &size) == noErr && value;
++	return self.componentDescription.componentType == kAudioUnitType_Output && AudioUnitGetProperty(_context->unit, property, scope, element, &value, &size) == noErr && value;
 +}
 +
 +- (BOOL)canPerformInput
@@ -434,7 +211,7 @@ index 0000000000000000000000000000000000000000..3c4c153e0a2b8e870d46bca4f78ea778
 +- (void)setInputEnabled:(BOOL)enabled
 +{
 +	const UInt32 value = enabled;
-+	AudioUnitSetProperty(_unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &value, sizeof(value));
++	AudioUnitSetProperty(_context->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &value, sizeof(value));
 +}
 +
 +- (BOOL)isOutputEnabled
@@ -445,80 +222,77 @@ index 0000000000000000000000000000000000000000..3c4c153e0a2b8e870d46bca4f78ea778
 +- (void)setOutputEnabled:(BOOL)enabled
 +{
 +	const UInt32 value = enabled;
-+	AudioUnitSetProperty(_unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &value, sizeof(value));
++	AudioUnitSetProperty(_context->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &value, sizeof(value));
 +}
 +
 +- (AURenderPullInputBlock)outputProvider
 +{
-+	return _outputProvider;
++	return _context->outputProvider;
 +}
 +
 +- (void)setOutputProvider:(AURenderPullInputBlock)provider
 +{
-+	AURenderPullInputBlock old = _outputProvider;
-+	_outputProvider = [provider copy];
-+	// the audio thread may be in the old one
-+	if (_running)
-+		[old autorelease];
-+	else
-+		[old release];
++	// The audio thread may be in the old one.
++	[_context->outputProvider autorelease];
++	_context->outputProvider = [provider copy];
 +}
 +
 +- (AUInputHandler)inputHandler
 +{
-+	return _inputHandler;
++	return _context->inputHandler;
 +}
 +
 +- (void)setInputHandler:(AUInputHandler)handler
 +{
-+	[_inputHandler autorelease];
-+	_inputHandler = [handler copy];
-+	const AURenderCallbackStruct callback = { handler ? inputArrived : NULL, self };
-+	AudioUnitSetProperty(_unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &callback, sizeof(callback));
++	const AURenderCallbackStruct callback = { handler ? AUV2InputArrived : NULL, _context };
++
++	[_context->inputHandler autorelease];
++	_context->inputHandler = [handler copy];
++	AudioUnitSetProperty(_context->unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &callback, sizeof(callback));
 +}
 +
 +- (AudioObjectID)deviceID
 +{
 +	AudioObjectID device = kAudioObjectUnknown;
 +	UInt32 size = sizeof(device);
-+	AudioUnitGetProperty(_unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &size);
++	AudioUnitGetProperty(_context->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, &size);
 +	return device;
 +}
 +
 +- (BOOL)setDeviceID:(AudioObjectID)device error:(NSError **)outError
 +{
-+	return succeeded(AudioUnitSetProperty(_unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device)), outError);
++	return AUV2Check(outError, AudioUnitSetProperty(_context->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, sizeof(device)));
 +}
 +
 +- (BOOL)isRunning
 +{
-+	return _running;
++	return _context->running;
 +}
 +
 +- (BOOL)startHardwareAndReturnError:(NSError **)outError
 +{
 +	if (!self.renderResourcesAllocated)
-+		return succeeded(kAudioUnitErr_Uninitialized, outError);
-+	if (!succeeded(AudioOutputUnitStart(_unit), outError))
++		return AUV2Check(outError, kAudioUnitErr_Uninitialized);
++	if (!AUV2Check(outError, AudioOutputUnitStart(_context->unit)))
 +		return NO;
-+	_running = YES;
++	_context->running = YES;
 +	return YES;
 +}
 +
 +- (void)stopHardware
 +{
-+	AudioOutputUnitStop(_unit);
-+	_running = NO;
++	AudioOutputUnitStop(_context->unit);
++	_context->running = NO;
 +}
 +
-+@end
-+
-+#endif // __OBJC2__
+ @end
+ 
+ #endif // __OBJC2__
 diff --git a/src/CoreAudio/AudioToolbox/AudioComponentManager.mm b/src/CoreAudio/AudioToolbox/AudioComponentManager.mm
-index fb4125216515fc906a3342189ef696956765ebe6..68ad2cd32ef506e49b37dca1768288f50ec9efd3 100644
+index acff4ad45354616cbd4701eedf825f1dead30c22..b2d9857362ff6783e804de4844a873014a786032 100644
 --- a/src/CoreAudio/AudioToolbox/AudioComponentManager.mm
 +++ b/src/CoreAudio/AudioToolbox/AudioComponentManager.mm
-@@ -373,6 +373,8 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
+@@ -382,6 +382,8 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
  
  	m_componentInstances.insert({ *out, cid });
  
@@ -527,7 +301,7 @@ index fb4125216515fc906a3342189ef696956765ebe6..68ad2cd32ef506e49b37dca1768288f5
  	OSStatus status = cid.object->Open(cid.object, *out);
  	if (status != noErr)
  	{
-@@ -380,7 +382,6 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
+@@ -389,7 +391,6 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
  		*out = nullptr;
  		return status;
  	}
@@ -614,7 +388,7 @@ index 25ba6d4915413bf6e23b371849f98da9a615345e..bd9915650f7c7c5f12c78be80da4ef5a
  	OSStatus fillComplex(AudioConverterComplexInputDataProc dataProc, void* opaque, UInt32* ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription* outPacketDescription);
  	
 diff --git a/src/CoreAudio/AudioToolbox/CMakeLists.txt b/src/CoreAudio/AudioToolbox/CMakeLists.txt
-index 85dbfc0dbf6e90107348beb7ce494560b1ebfc7b..4b99dab266c8b21f1ff088ca0c64cf7b1f87b48f 100644
+index 416c52b57a8d82b8309b898e82bff38afddcde9a..f14600d8ccb09b4aaecaeb5a7fecb89cbfc0453d 100644
 --- a/src/CoreAudio/AudioToolbox/CMakeLists.txt
 +++ b/src/CoreAudio/AudioToolbox/CMakeLists.txt
 @@ -24,6 +24,7 @@ set(audiotoolbox_sources
@@ -625,14 +399,6 @@ index 85dbfc0dbf6e90107348beb7ce494560b1ebfc7b..4b99dab266c8b21f1ff088ca0c64cf7b
  	AudioFileComponent.cpp
  	AudioFileFormatManager.cpp
  	AudioFileStream.cpp
-@@ -43,6 +44,7 @@ set(audiotoolbox_sources
- 	AUParameters.m
- 	ATAudioTap.m
- 	AUAudioUnit.m
-+	AUAudioUnitBridge.m
- 	AudioUnitUtilities.cpp
- )
- 
 diff --git a/src/CoreAudio/AudioToolbox/ComponentDispatch.h b/src/CoreAudio/AudioToolbox/ComponentDispatch.h
 index 64343cf6677a64f72b963b1b1d6e3941ca0865db..c17c9cc528ca70d1b580a54150a3e7a6ae0ed961 100644
 --- a/src/CoreAudio/AudioToolbox/ComponentDispatch.h
@@ -931,7 +697,7 @@ index 0000000000000000000000000000000000000000..c29fadd2e6b8193ff4eb853a8e1fd833
 +	return noErr;
 +}
 diff --git a/src/CoreAudio/CoreAudio/AudioHardware.cpp b/src/CoreAudio/CoreAudio/AudioHardware.cpp
-index d6288b1c29cdfdc17c47645f4ccf8ce49d257f47..b26d10db950d5d875479924186f912c6ae20971e 100644
+index b58f1e68cb230205bbb2028a77bf5796431cd900..71675d174d69f307384c9bcb63fe400649c1da79 100644
 --- a/src/CoreAudio/CoreAudio/AudioHardware.cpp
 +++ b/src/CoreAudio/CoreAudio/AudioHardware.cpp
 @@ -498,6 +498,84 @@ OSStatus AudioHardwareRemovePropertyListener(AudioHardwarePropertyID inPropertyI
@@ -1052,21 +818,6 @@ index d6288b1c29cdfdc17c47645f4ccf8ce49d257f47..b26d10db950d5d875479924186f912c6
  OSStatus AudioDeviceGetPropertyInfo(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput, AudioDevicePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable)
  {
  	AudioObjectPropertyAddress aopa = {
-@@ -671,3 +775,14 @@ OSStatus AudioDeviceGetNearestStartTime(AudioObjectID inDevice,
- 	
- 	return obj->getNearestStartTime(ioRequestedStartTime, inFlags);
- }
-+
-+// Private: browsers call it to undo the lowering of other audio during a voice call. The prototype is the
-+// one of WebKit's open source (PAL/pal/spi/cf/CoreAudioSPI.h). Nothing here lowers the volume of a device.
-+extern "C" OSStatus AudioDeviceDuck(AudioObjectID inDevice, Float32 inDuckedLevel, const AudioTimeStamp* inStartTime,
-+		Float32 inRampDuration)
-+{
-+	if (!GetObject(inDevice))
-+		return kAudioHardwareBadObjectError;
-+
-+	return kAudioHardwareUnsupportedOperationError;
-+}
 diff --git a/src/CoreAudio/CoreAudioComponent/AUHAL.cpp b/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
 index 637ddf38eb03a1cc29b3eda0b27876b605437a9f..a55763ccafefef2743c2e2ac4be19a1793673501 100644
 --- a/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
@@ -1227,7 +978,7 @@ index 777408cab6a6d36fe79e422d38bb0bb15155e8d8..d7790c255b2dd38db0a2b4bc10acce26
  	bool m_convertRecord = false;
  	std::vector<unsigned char> m_recordConverted;
 diff --git a/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h b/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h
-index 20013154ab6508fef8c1561dfea852dcb3235694..ea37fda524303df559c587090b0be39ca29c7027 100644
+index 82006f548945af96e3acdcd3802b098caf51d4e7..29feccdd038dc783dc97bc4fed0e620ae14ba40f 100644
 --- a/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h
 +++ b/src/CoreAudio/include/AudioToolbox/AUAudioUnit.h
 @@ -27,6 +27,7 @@
@@ -1238,7 +989,7 @@ index 20013154ab6508fef8c1561dfea852dcb3235694..ea37fda524303df559c587090b0be39c
  #import <AudioToolbox/AudioComponent.h>
  #import <AudioToolbox/AUComponent.h>
  #import <AudioToolbox/AUParameters.h>
-@@ -95,6 +96,24 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
+@@ -139,6 +140,24 @@ typedef BOOL (^AUHostTransportStateBlock)(AUHostTransportStateFlags * _Nullable
  
  @end
  
@@ -1260,9 +1011,9 @@ index 20013154ab6508fef8c1561dfea852dcb3235694..ea37fda524303df559c587090b0be39c
 +- (void)stopHardware;
 +@end
 +
- @interface AUAudioUnitBus : NSObject
- - (nullable instancetype)initWithFormat:(AVAudioFormat *)format error:(NSError **)outError;
- @property (nonatomic, readonly) AVAudioFormat *format;
+ // A version 2 audio unit as an AUAudioUnit. A subclass initializes with the description of a version 2 component.
+ @interface AUAudioUnitV2Bridge : AUAudioUnit
+ @property (nonatomic, readonly) AudioUnit audioUnit;
 diff --git a/src/CoreAudio/include/AudioToolbox/AudioToolbox.h b/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
 index 2d88b6f05b13cbd7f03edf68ae3aea155dbf6036..94eae82760fc9098388ce9017024bc7a33ae844b 100644
 --- a/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
@@ -1717,10 +1468,10 @@ index 0000000000000000000000000000000000000000..815b0718f356d00488076bc66b6723a8
 +// GUESS from the name: the number of threads that work on one call
 +int APPLE_NTHREADS = 1;
 diff --git a/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt b/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt
-index 13d958ebb236374badcdc18926640b5c23af59ba..17eb0de326981fe6c809d490bdf397531077269f 100644
+index f03271314c5feb1411e261a9bf00e48d016b8a6f..3e01371477fba019819eca432c997609f115bc64 100644
 --- a/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt
 +++ b/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt
-@@ -4,13 +4,26 @@ set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/Accelerate.framework/Versions
+@@ -4,14 +4,26 @@ set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/Accelerate.framework/Versions
  set(DYLIB_COMPAT_VERSION "1.0.0")
  set(DYLIB_CURRENT_VERSION "1.0.0")
  
@@ -1739,6 +1490,7 @@ index 13d958ebb236374badcdc18926640b5c23af59ba..17eb0de326981fe6c809d490bdf39753
 -    src/LAPACK.c
 -    src/lapack_posv_syev.c
 -    src/lapack_sysv_gesvd.c
+-    src/lapack_double_solvers.c
 +    src/missing.c
 +    ${sources}
 +    $<TARGET_OBJECTS:LAPACK_ilp64>
@@ -1852,58 +1604,22 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index 39e02ec25bf47ccdcffb2d4ade78119b859c784d..d5debbddfc2f24a19e02f7fcb53319b81a0ec1c5 100644
+index 5aa9b9f976b1eae017ad2b9b02c6d7680a054e9c..8782e65e05ae864707876f8ffae6834be3706a55 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
-@@ -11,6 +11,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
- 		FRAMEWORK
- 		SOURCES
+@@ -13,6 +13,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
  			src/AppIntents.swift
-+			src/Summaries.swift
-+			src/Values.swift
- 		MODULES
- 			Foundation
- 			ObjectiveC
+ 			src/TypeDisplayRepresentation.swift
+ 			src/DisplayRepresentation.swift
++			src/Donations.swift
+ 			src/DisplayProtocols.swift
+ 			src/EntityIdentifierConvertible.swift
+ 			src/IntentValue.swift
 diff --git a/src/frameworks/AppIntents/src/AppIntents.swift b/src/frameworks/AppIntents/src/AppIntents.swift
-index 1236d1be9f37897b2e6ae351f531baebda1af6a8..2a224d19f555588404caf0b4f7c413b4a9cf432e 100644
+index f9df501017eed0843745823a007a9ce318a14be2..2d61a5b67259b71ecefaccac9abe596477fc8e6d 100644
 --- a/src/frameworks/AppIntents/src/AppIntents.swift
 +++ b/src/frameworks/AppIntents/src/AppIntents.swift
-@@ -41,16 +41,22 @@ public protocol IntentResult {
- 
- /// The summary that describes an intent's parameters.
- public protocol ParameterSummary {
-+    associatedtype Intent: AppIntent
- }
- 
- // The summary of an intent that does not describe its parameters.
--struct EmptyParameterSummary: ParameterSummary {
-+struct EmptyParameterSummary<Intent>: ParameterSummary where Intent: AppIntent {
- }
- 
- /// The result an intent returns. The generic parameters are the returned value, the intent opened afterwards,
- /// the snippet view and the dialog; Never stands for one that is absent.
--public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: IntentResult {
--    init() {}
-+public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: ReturnsValue
-+    where Value: _IntentValue, OpensIntent: AppIntent {
-+    public let value: Value?
-+
-+    init(value: Value? = nil) {
-+        self.value = value
-+    }
- }
- 
- extension IntentResult {
-@@ -130,7 +136,7 @@ extension AppIntent {
-     // before modes existed, which the empty set stands for here.
-     public static var supportedModes: IntentModes { [] }
- 
--    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary() }
-+    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary<Self>() }
- 
-     public static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
- 
-@@ -174,6 +180,12 @@ public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Senda
+@@ -209,6 +209,12 @@ public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Senda
                  text += "${applicationName}"
              }
          }
@@ -1916,12 +1632,25 @@ index 1236d1be9f37897b2e6ae351f531baebda1af6a8..2a224d19f555588404caf0b4f7c413b4
      }
  
      let text: String
-diff --git a/src/frameworks/AppIntents/src/Summaries.swift b/src/frameworks/AppIntents/src/Summaries.swift
+diff --git a/src/frameworks/AppIntents/src/DisplayRepresentation.swift b/src/frameworks/AppIntents/src/DisplayRepresentation.swift
+index 6baab3e9943361ee77cb0b2e4e431389687bf904..d31dcd009d92cf94bc16cbcf91f62c783f9a7a7a 100644
+--- a/src/frameworks/AppIntents/src/DisplayRepresentation.swift
++++ b/src/frameworks/AppIntents/src/DisplayRepresentation.swift
+@@ -20,7 +20,7 @@ import Foundation
+ 
+ /// What people see for one value: a title, and optionally a subtitle and an image.
+ @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+-public struct DisplayRepresentation: Equatable, ExpressibleByStringLiteral, Sendable {
++public struct DisplayRepresentation: Equatable, ExpressibleByStringInterpolation, Sendable {
+     /// The main text.
+     public var title: LocalizedStringResource
+ 
+diff --git a/src/frameworks/AppIntents/src/Donations.swift b/src/frameworks/AppIntents/src/Donations.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..ddfa06dd667d84ae7eb74af221facf9021dae2a6
+index 0000000000000000000000000000000000000000..381536c3a050621e6924936ae21f23b87105efa7
 --- /dev/null
-+++ b/src/frameworks/AppIntents/src/Summaries.swift
-@@ -0,0 +1,196 @@
++++ b/src/frameworks/AppIntents/src/Donations.swift
+@@ -0,0 +1,102 @@
 +//
 +// This file is part of Darling.
 +//
@@ -1941,158 +1670,6 @@ index 0000000000000000000000000000000000000000..ddfa06dd667d84ae7eb74af221facf90
 +// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +
 +import Foundation
-+
-+// The summaries that describe the parameters of an intent in the Shortcuts app, which Darling does not have, and the parts of
-+// an intent that need a system to run it.
-+
-+/// The text of a summary, with the parameters in it.
-+public struct ParameterSummaryString<Intent>: ExpressibleByStringInterpolation where Intent: AppIntent {
-+    public struct StringInterpolation: StringInterpolationProtocol {
-+        var text = ""
-+        var parameters: [PartialKeyPath<Intent>] = []
-+
-+        public init(literalCapacity: Int, interpolationCount: Int) {
-+            text.reserveCapacity(literalCapacity)
-+            parameters.reserveCapacity(interpolationCount)
-+        }
-+
-+        public mutating func appendLiteral(_ literal: String) {
-+            text += literal
-+        }
-+
-+        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
-+            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {
-+            text += "${\(parameters.count)}"
-+            parameters.append(keyPath)
-+        }
-+    }
-+
-+    let text: String
-+    let parameters: [PartialKeyPath<Intent>]
-+
-+    public init(stringLiteral value: String) {
-+        text = value
-+        parameters = []
-+    }
-+
-+    public init(stringInterpolation: StringInterpolation) {
-+        text = stringInterpolation.text
-+        parameters = stringInterpolation.parameters
-+    }
-+}
-+
-+/// A sentence with the parameters of an intent, and the parameters that are listed below it.
-+public struct IntentParameterSummary<Intent>: ParameterSummary where Intent: AppIntent {
-+    /// Builds the list of the parameters that are not in the sentence.
-+    @resultBuilder
-+    public enum ParameterKeyPathsBuilder {
-+        public static func buildExpression<Value>(_ expression: KeyPath<Intent, IntentParameter<Value>>) -> PartialKeyPath<Intent>
-+            where Value: _IntentValue, Value: Sendable {
-+            return expression
-+        }
-+
-+        public static func buildBlock(_ components: PartialKeyPath<Intent>...) -> [PartialKeyPath<Intent>] {
-+            return components
-+        }
-+    }
-+
-+    let string: ParameterSummaryString<Intent>?
-+    let table: String?
-+    let others: [PartialKeyPath<Intent>]
-+
-+    public init(_ string: ParameterSummaryString<Intent>, table: String? = nil) {
-+        self.string = string
-+        self.table = table
-+        others = []
-+    }
-+
-+    public init(_ string: ParameterSummaryString<Intent>, table: String? = nil,
-+                @ParameterKeyPathsBuilder _ parameters: () -> [PartialKeyPath<Intent>]) {
-+        self.string = string
-+        self.table = table
-+        others = parameters()
-+    }
-+
-+    public init(@ParameterKeyPathsBuilder _ parameters: () -> [PartialKeyPath<Intent>]) {
-+        string = nil
-+        table = nil
-+        others = parameters()
-+    }
-+}
-+
-+/// Builds the summary of an intent.
-+@resultBuilder
-+public enum ParameterSummaryBuilder<Intent> where Intent: AppIntent {
-+    public static func buildExpression<Content>(_ expression: Content) -> Content
-+        where Content: ParameterSummary, Intent == Content.Intent {
-+        return expression
-+    }
-+
-+    public static func buildBlock<Content>(_ content: Content) -> Content
-+        where Content: ParameterSummary, Intent == Content.Intent {
-+        return content
-+    }
-+}
-+
-+public enum EquatableComparisonOperator: Sendable {
-+    case equalTo
-+    case notEqualTo
-+}
-+
-+/// One of two summaries, by the value of a parameter.
-+public struct ParameterSummaryWhenCondition<Intent, WhenTrue, Otherwise>: ParameterSummary
-+    where Intent: AppIntent, WhenTrue: ParameterSummary, Otherwise: ParameterSummary {
-+    let whenTrue: WhenTrue
-+    let otherwise: Otherwise
-+
-+    public init<Value, Parameter>(_ keyPath: KeyPath<Intent, Parameter>, _ comparison: EquatableComparisonOperator, _ value: Value,
-+                                  @ParameterSummaryBuilder<Intent> _ whenTrue: () -> WhenTrue,
-+                                  @ParameterSummaryBuilder<Intent> otherwise: () -> Otherwise)
-+        where Value: Equatable, Value == Parameter.Value, Parameter: AnyIntentValue {
-+        self.whenTrue = whenTrue()
-+        self.otherwise = otherwise()
-+    }
-+}
-+
-+extension AppIntent {
-+    public typealias Parameter<Value> = IntentParameter<Value> where Value: _IntentValue, Value: Sendable
-+    public typealias Summary = IntentParameterSummary<Self>
-+    public typealias When<WhenTrue, Otherwise> = ParameterSummaryWhenCondition<Self, WhenTrue, Otherwise>
-+        where WhenTrue: ParameterSummary, Otherwise: ParameterSummary
-+
-+    /// Asks the person whether the intent may go on. There is no system interface to ask with, so it does not go on.
-+    public func requestConfirmation() async throws {
-+        throw CocoaError(.featureUnsupported)
-+    }
-+}
-+
-+// The absent intent of a result.
-+extension Never: AppIntent {
-+    public static var title: LocalizedStringResource { fatalError("Never is not an intent") }
-+
-+    public init() {
-+        fatalError("Never is not an intent")
-+    }
-+
-+    public func perform() async throws -> IntentResultContainer<Never, Never, Never, Never> {
-+        switch self {}
-+    }
-+}
-+
-+/// A result that has a value.
-+public protocol ReturnsValue<Value>: IntentResult {
-+    associatedtype Value: _IntentValue
-+
-+    var value: Value? { get }
-+}
-+
-+extension IntentResult {
-+    /// A result with a value, no intent to open, no snippet and no dialog.
-+    public static func result<Value>(value: Value) -> IntentResultContainer<Value, Never, Never, Never>
-+        where Value: _IntentValue, Self == IntentResultContainer<Value, Never, Never, Never> {
-+        return IntentResultContainer(value: value)
-+    }
-+}
 +
 +/// An intent that takes the place of one from an Intents extension.
 +public protocol CustomIntentMigratedAppIntent: AppIntent {
@@ -2118,256 +1695,6 @@ index 0000000000000000000000000000000000000000..ddfa06dd667d84ae7eb74af221facf90
 +        throw CocoaError(.featureUnsupported)
 +    }
 +}
-diff --git a/src/frameworks/AppIntents/src/Values.swift b/src/frameworks/AppIntents/src/Values.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..52c6afe08309ba3a76b7c52b81ed9930660e67e7
---- /dev/null
-+++ b/src/frameworks/AppIntents/src/Values.swift
-@@ -0,0 +1,422 @@
-+//
-+// This file is part of Darling.
-+//
-+// Copyright (C) 2026 Lubos Dolezel
-+//
-+// Darling is free software: you can redistribute it and/or modify
-+// it under the terms of the GNU General Public License as published by
-+// the Free Software Foundation, either version 3 of the License, or
-+// (at your option) any later version.
-+//
-+// Darling is distributed in the hope that it will be useful,
-+// but WITHOUT ANY WARRANTY; without even the implied warranty of
-+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+// GNU General Public License for more details.
-+//
-+// You should have received a copy of the GNU General Public License
-+// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+
-+import Foundation
-+
-+// The values, entities and queries that an application declares for its intents (macOS 13). As for the intents themselves,
-+// nothing in Darling asks for them: there is no Shortcuts app, no Spotlight and no Siri. The declarations follow the public
-+// documentation; protocols that it leaves out but that applications refer to have the requirements that those refer to.
-+
-+/// Describes how the system turns what a person says or types into a value.
-+public protocol ResolverSpecification {
-+}
-+
-+/// The specification of a value that needs no resolver.
-+public struct EmptyResolverSpecification<Value>: ResolverSpecification {
-+    public init() {}
-+}
-+
-+/// A type that a parameter of an intent can have.
-+public protocol _IntentValue {
-+    associatedtype ValueType: _IntentValue = Self
-+    associatedtype UnwrappedType: _IntentValue = Self
-+    associatedtype Specification: ResolverSpecification
-+
-+    static var defaultResolverSpecification: Specification { get }
-+}
-+
-+extension Never: _IntentValue {
-+    public typealias ValueType = Never
-+    public typealias UnwrappedType = Never
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<Never> { .init() }
-+}
-+
-+extension String: _IntentValue {
-+    public typealias ValueType = String
-+    public typealias UnwrappedType = String
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<String> { .init() }
-+}
-+
-+extension Bool: _IntentValue {
-+    public typealias ValueType = Bool
-+    public typealias UnwrappedType = Bool
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<Bool> { .init() }
-+}
-+
-+extension Int: _IntentValue {
-+    public typealias ValueType = Int
-+    public typealias UnwrappedType = Int
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<Int> { .init() }
-+}
-+
-+extension Double: _IntentValue {
-+    public typealias ValueType = Double
-+    public typealias UnwrappedType = Double
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<Double> { .init() }
-+}
-+
-+extension URL: _IntentValue {
-+    public typealias ValueType = URL
-+    public typealias UnwrappedType = URL
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<URL> { .init() }
-+}
-+
-+extension Date: _IntentValue {
-+    public typealias ValueType = Date
-+    public typealias UnwrappedType = Date
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<Date> { .init() }
-+}
-+
-+extension Optional: _IntentValue where Wrapped: _IntentValue {
-+    public typealias ValueType = Wrapped.ValueType
-+    public typealias UnwrappedType = Wrapped
-+    public static var defaultResolverSpecification: Wrapped.Specification { Wrapped.defaultResolverSpecification }
-+}
-+
-+extension Array: _IntentValue where Element: _IntentValue {
-+    public typealias ValueType = Element.ValueType
-+    public typealias UnwrappedType = [Element]
-+    public static var defaultResolverSpecification: Element.Specification { Element.defaultResolverSpecification }
-+}
-+
-+/// What a query or an options provider returns.
-+public protocol ResultsCollection {
-+}
-+
-+extension Array: ResultsCollection where Element: _IntentValue {
-+}
-+
-+/// The name of a type, and of a number of its values.
-+public struct TypeDisplayRepresentation: Sendable, ExpressibleByStringInterpolation {
-+    public var name: LocalizedStringResource
-+    public var numericFormat: LocalizedStringResource?
-+
-+    public init(name: LocalizedStringResource, numericFormat: LocalizedStringResource? = nil) {
-+        self.name = name
-+        self.numericFormat = numericFormat
-+    }
-+
-+    public init(stringLiteral value: String) {
-+        self.init(name: LocalizedStringResource(stringLiteral: value))
-+    }
-+}
-+
-+/// How the system shows a value.
-+public struct DisplayRepresentation: Sendable, ExpressibleByStringInterpolation {
-+    public struct Image: Sendable {
-+        let systemName: String?
-+
-+        public init(systemName: String) {
-+            self.systemName = systemName
-+        }
-+    }
-+
-+    public var title: LocalizedStringResource
-+    public var subtitle: LocalizedStringResource?
-+    public var image: Image?
-+    public var synonyms: [LocalizedStringResource]
-+
-+    public init(title: LocalizedStringResource, subtitle: LocalizedStringResource? = nil, image: Image? = nil) {
-+        self.init(title: title, subtitle: subtitle, image: image, synonyms: [])
-+    }
-+
-+    public init(title: LocalizedStringResource, subtitle: LocalizedStringResource? = nil, image: Image? = nil,
-+                synonyms: [LocalizedStringResource]) {
-+        self.title = title
-+        self.subtitle = subtitle
-+        self.image = image
-+        self.synonyms = synonyms
-+    }
-+
-+    public init(stringLiteral value: String) {
-+        self.init(title: LocalizedStringResource(stringLiteral: value))
-+    }
-+}
-+
-+/// A type that has a name to show.
-+public protocol TypeDisplayRepresentable {
-+    static var typeDisplayRepresentation: TypeDisplayRepresentation { get }
-+}
-+
-+/// A type whose values have something to show.
-+public protocol InstanceDisplayRepresentable: CustomLocalizedStringResourceConvertible {
-+    var displayRepresentation: DisplayRepresentation { get }
-+}
-+
-+extension InstanceDisplayRepresentable {
-+    public var localizedStringResource: LocalizedStringResource { displayRepresentation.title }
-+}
-+
-+public protocol DisplayRepresentable: TypeDisplayRepresentable, InstanceDisplayRepresentable {
-+}
-+
-+extension PersistentlyIdentifiable {
-+    // GUESS: the documentation only says the identifier is stable; the type's name is.
-+    public static var persistentIdentifier: String { String(describing: Self.self) }
-+}
-+
-+/// A value of the application's own: an entity or an enumeration.
-+public protocol AppValue: _IntentValue, PersistentlyIdentifiable, TypeDisplayRepresentable {
-+}
-+
-+/// An identifier that can be written as a string and read back.
-+public protocol EntityIdentifierConvertible {
-+    var entityIdentifierString: String { get }
-+    static func entityIdentifier(for entityIdentifierString: String) -> Self?
-+}
-+
-+extension String: EntityIdentifierConvertible {
-+    public var entityIdentifierString: String { self }
-+    public static func entityIdentifier(for entityIdentifierString: String) -> String? { entityIdentifierString }
-+}
-+
-+extension Int: EntityIdentifierConvertible {
-+    public var entityIdentifierString: String { String(self) }
-+    public static func entityIdentifier(for entityIdentifierString: String) -> Int? { Int(entityIdentifierString) }
-+}
-+
-+extension UUID: EntityIdentifierConvertible {
-+    public var entityIdentifierString: String { uuidString }
-+    public static func entityIdentifier(for entityIdentifierString: String) -> UUID? { UUID(uuidString: entityIdentifierString) }
-+}
-+
-+/// An object of the application that its intents work with.
-+public protocol AppEntity: AppValue, DisplayRepresentable, Identifiable where ID: EntityIdentifierConvertible {
-+    associatedtype DefaultQuery: EntityQuery
-+
-+    static var defaultQuery: DefaultQuery { get }
-+}
-+
-+extension AppEntity {
-+    public typealias Property<Value> = EntityProperty<Value> where Value: _IntentValue, Value: Sendable
-+
-+    public static var defaultResolverSpecification: EmptyResolverSpecification<Self> { .init() }
-+}
-+
-+/// Offers the values of a parameter.
-+public protocol DynamicOptionsProvider: _SupportsAppDependencies {
-+    associatedtype DefaultValue: _IntentValue = Never
-+    associatedtype Result: ResultsCollection
-+
-+    func results() async throws -> Result
-+    func defaultResult() async -> DefaultValue?
-+}
-+
-+extension DynamicOptionsProvider {
-+    public func defaultResult() async -> DefaultValue? { nil }
-+}
-+
-+/// Finds entities.
-+public protocol EntityQuery: DynamicOptionsProvider, PersistentlyIdentifiable {
-+    associatedtype Entity: AppEntity
-+
-+    init()
-+    func entities(for identifiers: [Entity.ID]) async throws -> [Entity]
-+    func suggestedEntities() async throws -> Result
-+}
-+
-+extension EntityQuery {
-+    public func results() async throws -> Result { try await suggestedEntities() }
-+}
-+
-+extension EntityQuery where Result == [Entity] {
-+    public func suggestedEntities() async throws -> [Entity] { [] }
-+}
-+
-+/// Finds entities by a text.
-+public protocol EntityStringQuery: EntityQuery {
-+    func entities(matching string: String) async throws -> Result
-+}
 +
 +/// An entity that only lives as long as an intent uses it, such as the result of one.
 +public protocol TransientAppEntity: AppEntity {
@@ -2392,160 +1719,76 @@ index 0000000000000000000000000000000000000000..52c6afe08309ba3a76b7c52b81ed9930
 +    public func suggestedEntities() async throws -> [Entity] { [] }
 +}
 +
-+/// What the system says or shows for an intent.
-+public struct IntentDialog: Sendable, ExpressibleByStringInterpolation {
-+    let full: LocalizedStringResource
++// MARK: - Names of earlier SDKs
 +
-+    public init(_ full: LocalizedStringResource) {
-+        self.full = full
-+    }
-+
-+    public init(stringLiteral value: String) {
-+        self.init(LocalizedStringResource(stringLiteral: value))
-+    }
++@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
++extension AppIntent {
++    /// Asks the person whether the intent may go on. Nobody can be asked here, so it does not go on.
++    public func requestConfirmation() async throws { throw AppIntentError(kind: .unsupportedOnDevice) }
 +}
 +
-+/// Whether the Shortcuts app gives the result of the previous action to a parameter.
-+public enum InputConnectionBehavior: Sendable {
-+    case `default`
-+    case never
-+    case connectToPreviousIntentResult
++@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
++extension EntityProperty where Value.ValueType == URL {
++    /// A property with a title.
++    public convenience init(title: LocalizedStringResource) { self.init(named: title) }
 +}
 +
-+extension Bool {
-+    /// The words for the two values of a parameter.
-+    public struct IntentDisplayName: Sendable {
-+        let `true`: LocalizedStringResource
-+        let `false`: LocalizedStringResource
-+
-+        public init(true: LocalizedStringResource, false: LocalizedStringResource) {
-+            self.`true` = `true`
-+            self.`false` = `false`
-+        }
-+    }
-+}
-+
-+// The value that a property has before anything is assigned to it, if its type has one.
-+private protocol HasNil {
-+    static var nilValue: Self { get }
-+}
-+
-+extension Optional: HasNil {
-+    static var nilValue: Self { nil }
-+}
-+
-+// The storage behind the property wrappers.
-+private struct ValueBox<Value>: @unchecked Sendable {
-+    let lock = NSLock()
-+    var value: Value?
-+
-+    // `value` has the type inside the optional, for an optional property.
-+    init(_ value: Any?) {
-+        self.value = value.flatMap { $0 as? Value } ?? (Value.self as? HasNil.Type).map { $0.nilValue as! Value }
-+    }
-+
-+    func get(_ what: String) -> Value {
-+        lock.lock()
-+        defer { lock.unlock() }
-+        guard let value else { fatalError("\(what) was read before it had a value") }
-+        return value
-+    }
-+
-+    mutating func set(_ new: Value) {
-+        lock.lock()
-+        value = new
-+        lock.unlock()
-+    }
-+}
-+
-+/// A property wrapper with a value that a condition of a summary can compare.
-+public protocol AnyIntentValue {
-+    associatedtype Value: _IntentValue
-+}
-+
-+/// A parameter of an intent.
-+@propertyWrapper
-+public final class IntentParameter<Value>: AnyIntentValue, @unchecked Sendable where Value: _IntentValue, Value: Sendable {
-+    /// How the Shortcuts app lets a person choose a whole number.
-+    public enum IntControlStyle: Sendable {
-+        case field
-+        case stepper
-+    }
-+
-+    let title: LocalizedStringResource
-+    let parameterDescription: LocalizedStringResource?
-+    let requestValueDialog: IntentDialog?
-+    private var box: ValueBox<Value>
-+
-+    init(title: LocalizedStringResource, description: LocalizedStringResource?, value: Any?, dialog: IntentDialog?) {
-+        self.title = title
-+        parameterDescription = description
-+        requestValueDialog = dialog
-+        box = ValueBox(value)
-+    }
-+
-+    public var wrappedValue: Value {
-+        get { box.get("The parameter \"\(title.key)\"") }
-+        set { box.set(newValue) }
-+    }
-+
-+    public var projectedValue: IntentParameter<Value> { self }
-+}
-+
++@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 +extension IntentParameter where Value.ValueType: AppEntity {
++    /// The same as init(title:description:default:...) for programs whose default value is a constant.
++    @_disfavoredOverload
 +    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
 +                            default defaultValue: _const Value.UnwrappedType? = nil, requestValueDialog: IntentDialog? = nil,
 +                            requestDisambiguationDialog: IntentDialog? = nil,
 +                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
-+        self.init(title: title, description: description, value: defaultValue, dialog: requestValueDialog)
-+    }
-+}
-+
-+extension IntentParameter where Value.ValueType == Bool {
-+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
-+                            default defaultValue: _const Value.UnwrappedType? = nil, displayName: Bool.IntentDisplayName? = nil,
-+                            requestValueDialog: IntentDialog? = nil,
-+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
-+        self.init(title: title, description: description, value: defaultValue, dialog: requestValueDialog)
-+    }
-+}
-+
-+extension IntentParameter where Value.ValueType == Int {
-+    public convenience init(title: LocalizedStringResource, description: LocalizedStringResource? = nil,
-+                            default defaultValue: _const Value.UnwrappedType? = nil, controlStyle: _const IntControlStyle = .field,
-+                            inclusiveRange: _const (lowerBound: Int, upperBound: Int)? = nil,
-+                            requestValueDialog: IntentDialog? = nil,
-+                            inputConnectionBehavior: _const InputConnectionBehavior = .default) {
-+        self.init(title: title, description: description, value: defaultValue, dialog: requestValueDialog)
-+    }
-+}
-+
-+/// A property of an entity that the system can read.
-+@propertyWrapper
-+public final class EntityProperty<Value>: @unchecked Sendable where Value: _IntentValue, Value: Sendable {
-+    let title: LocalizedStringResource
-+    private var box: ValueBox<Value>
-+
-+    init(_ title: LocalizedStringResource) {
-+        self.title = title
-+        box = ValueBox(nil)
++        self.init(title, defaultValue, requestValueDialog, disambiguation: requestDisambiguationDialog)
 +    }
 +
-+    public var wrappedValue: Value {
-+        get { box.get("The property \"\(title.key)\"") }
-+        set { box.set(newValue) }
++    /// A parameter whose values come from a provider.
++    public convenience init<OptionsProvider>(
++        title: LocalizedStringResource, description: LocalizedStringResource? = nil, requestValueDialog: IntentDialog? = nil,
++        requestDisambiguationDialog: IntentDialog? = nil, inputConnectionBehavior: _const InputConnectionBehavior = .default,
++        optionsProvider: OptionsProvider
++    ) where OptionsProvider: DynamicOptionsProvider, Value.ValueType == OptionsProvider.DefaultValue.ValueType {
++        self.init(title, nil, requestValueDialog, disambiguation: requestDisambiguationDialog)
 +    }
-+
-+    public var projectedValue: EntityProperty<Value> { self }
++}
+diff --git a/src/frameworks/AppIntents/src/StandardIntentValues.swift b/src/frameworks/AppIntents/src/StandardIntentValues.swift
+index ef11250da87245729697060f38f63c41d9c391f0..c498d3745969b770ee3492ffbdf8d0b540652f82 100644
+--- a/src/frameworks/AppIntents/src/StandardIntentValues.swift
++++ b/src/frameworks/AppIntents/src/StandardIntentValues.swift
+@@ -46,6 +46,18 @@ extension Bool: _IntentValue {
+     public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<Bool>() }
+ }
+ 
++@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
++extension URL: _IntentValue {
++    /// The resolvers for the type.
++    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<URL>() }
 +}
 +
-+extension EntityProperty where Value.ValueType == String {
-+    public convenience init(title: LocalizedStringResource) { self.init(title) }
++@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
++extension Date: _IntentValue {
++    /// The resolvers for the type.
++    public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<Date>() }
 +}
 +
-+extension EntityProperty where Value.ValueType == URL {
-+    public convenience init(title: LocalizedStringResource) { self.init(title) }
-+}
+ @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+ extension Never: _IntentValue {
+     /// No other type is converted to Never.
+diff --git a/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift b/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift
+index fade32a3453cf05db95507c695ef078eec2a253d..af9c94a370c98cf979f0f7408312dd1ab791abca 100644
+--- a/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift
++++ b/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift
+@@ -20,7 +20,7 @@ import Foundation
+ 
+ /// The name people see for a type, with a form that counts instances.
+ @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+-public struct TypeDisplayRepresentation: ExpressibleByStringLiteral, Sendable {
++public struct TypeDisplayRepresentation: ExpressibleByStringInterpolation, Sendable {
+     /// The type's name for one instance.
+     public var name: LocalizedStringResource
+ 
 diff --git a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
 index 10ff0a720c14b062122f81322749b163c79dc654..c0f27d2524d9e97fe0738362ca4011b323b243c8 100644
 --- a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
@@ -2785,13 +2028,15 @@ index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5
 +	return true;
 +}
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
-index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad80b219d7 100644
+index 52fe5834a1ff1b8ca640406cdc1e2cd5a3f50fbe..6505905f2beb2b08b959ca63c743d1ad80b219d7 100644
 --- a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
 +++ b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
-@@ -67,72 +67,12 @@ Boolean GetApplicationIsDaemon(void)
+@@ -67,74 +67,12 @@ Boolean GetApplicationIsDaemon(void)
      return g_isDaemon;
  }
  
+-// The accessibility client functions are stubs: there is no accessibility server, so no element or
+-// observer can be created. The public ones that return an AXError return a documented error.
 -void* AXAPIEnabled(void)
 -{
 -    if (verbose) puts("STUB: AXAPIEnabled called");
@@ -2810,16 +2055,16 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
 -    return NULL;
 -}
 -
--void* AXMakeProcessTrusted(void)
+-AXError AXMakeProcessTrusted(void)
 -{
 -    if (verbose) puts("STUB: AXMakeProcessTrusted called");
--    return NULL;
+-    return kAXErrorFailure;
 -}
 -
--void* AXObserverAddNotification(void)
+-AXError AXObserverAddNotification(void)
 -{
 -    if (verbose) puts("STUB: AXObserverAddNotification called");
--    return NULL;
+-    return kAXErrorFailure;
 -}
 -
  void* AXObserverAddNotificationAsync(void)
@@ -2828,16 +2073,16 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
      return NULL;
  }
  
--void* AXObserverCreate(void)
+-AXError AXObserverCreate(void)
 -{
 -    if (verbose) puts("STUB: AXObserverCreate called");
--    return NULL;
+-    return kAXErrorFailure;
 -}
 -
--void* AXObserverCreateWithInfoCallback(void)
+-AXError AXObserverCreateWithInfoCallback(void)
 -{
 -    if (verbose) puts("STUB: AXObserverCreateWithInfoCallback called");
--    return NULL;
+-    return kAXErrorFailure;
 -}
 -
 -void* AXObserverGetRunLoopSource(void)
@@ -2852,53 +2097,53 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
 -    return NULL;
 -}
 -
--void* AXObserverRemoveNotification(void)
+-AXError AXObserverRemoveNotification(void)
 -{
 -    if (verbose) puts("STUB: AXObserverRemoveNotification called");
--    return NULL;
+-    return kAXErrorFailure;
 -}
 -
  void* AXObserverRemoveNotificationAsync(void)
  {
      if (verbose) puts("STUB: AXObserverRemoveNotificationAsync called");
-@@ -151,156 +91,18 @@ void* AXTextMarkerRangeCreateWithBytes(void)
+@@ -153,156 +91,18 @@ void* AXTextMarkerRangeCreateWithBytes(void)
      return NULL;
  }
  
--void* AXUIElementCopyActionDescription(void)
+-AXError AXUIElementCopyActionDescription(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyActionNames(void)
+-AXError AXUIElementCopyActionNames(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyActionNames called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyAttributeNames(void)
+-AXError AXUIElementCopyAttributeNames(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyAttributeValue(void)
+-AXError AXUIElementCopyAttributeValue(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyAttributeValues(void)
+-AXError AXUIElementCopyAttributeValues(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyElementAtPosition(void)
+-AXError AXUIElementCopyElementAtPosition(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
  void* AXUIElementCopyHierarchy(void)
@@ -2907,22 +2152,22 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
      return NULL;
  }
  
--void* AXUIElementCopyMultipleAttributeValues(void)
+-AXError AXUIElementCopyMultipleAttributeValues(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyParameterizedAttributeNames(void)
+-AXError AXUIElementCopyParameterizedAttributeNames(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementCopyParameterizedAttributeValue(void)
+-AXError AXUIElementCopyParameterizedAttributeValue(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
 -void* AXUIElementCreateApplication(void)
@@ -2937,16 +2182,16 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
 -    return NULL;
 -}
 -
--void* AXUIElementGetAttributeValueCount(void)
+-AXError AXUIElementGetAttributeValueCount(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementGetPid(void)
+-AXError AXUIElementGetPid(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementGetPid called");
--    return NULL;
+-    return kAXErrorInvalidUIElement;
 -}
 -
 -void* AXUIElementGetTypeID(void)
@@ -2955,34 +2200,34 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
 -    return NULL;
 -}
 -
--void* AXUIElementIsAttributeSettable(void)
+-AXError AXUIElementIsAttributeSettable(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementPerformAction(void)
+-AXError AXUIElementPerformAction(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementPerformAction called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementPostKeyboardEvent(void)
+-AXError AXUIElementPostKeyboardEvent(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementPostKeyboardEvent called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementSetAttributeValue(void)
+-AXError AXUIElementSetAttributeValue(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
--void* AXUIElementSetMessagingTimeout(void)
+-AXError AXUIElementSetMessagingTimeout(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
--    return NULL;
+-    return kAXErrorInvalidUIElement;
 -}
 -
  void* AXUnserializeCFType(void)
@@ -3018,7 +2263,7 @@ index 6de15944fc61ec4d9b24a85f8d226f1bfeea868b..6505905f2beb2b08b959ca63c743d1ad
  void* ApplicationTypeGet(void)
  {
      if (verbose) puts("STUB: ApplicationTypeGet called");
-@@ -2209,12 +2011,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
+@@ -2211,12 +2011,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
      return NULL;
  }
  
@@ -3097,10 +2342,10 @@ index 308a98280484de7b0b6ac75108528209f9cbab0f..18c4f45934a5d1644afb3fa4a5eeb810
  {
  	return ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateDenied;
 diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
-index c68980a0d9aef0f33793f61ccefd0cf5a2932165..c6da3fe56e1624bb57e7e248df058c2e0a91154b 100644
+index d0e9a73a21e85f498f5d77e696deb1f0b4ef540f..640fa9fa3b1b96fcc59405a1c9d075e203f8b7c4 100644
 --- a/src/frameworks/CMakeLists.txt
 +++ b/src/frameworks/CMakeLists.txt
-@@ -139,6 +139,7 @@ if (COMPONENT_gui_stubs)
+@@ -140,6 +140,7 @@ if (COMPONENT_gui_stubs)
  	darling_add_unit(fw-CalendarStore CalendarStore)
  	darling_add_unit(fw-Collaboration Collaboration)
  	darling_add_unit(fw-ContactsUI ContactsUI)
@@ -3146,24 +2391,29 @@ index b36a94d0fc1d708e5ba4974228c9b2f28cce2c00..b819a5cdd7056a13e509476d93b78e01
 +		CoreGraphics
  )
 diff --git a/src/frameworks/CoreDisplay/src/CoreDisplay.c b/src/frameworks/CoreDisplay/src/CoreDisplay.c
-index 84cde16501fcca884c36f857607632333357690e..4b15640420ff467b6ed4ab989bb5a5f76ff1650e 100644
+index 7f6d2e4b6d1dc2766b5a9058e0a16245d05e3860..4b15640420ff467b6ed4ab989bb5a5f76ff1650e 100644
 --- a/src/frameworks/CoreDisplay/src/CoreDisplay.c
 +++ b/src/frameworks/CoreDisplay/src/CoreDisplay.c
-@@ -17,6 +17,37 @@
+@@ -17,14 +17,37 @@
   along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  */
  
--// This framework only needs to exist so that images that link it load. It
--// exports no symbols; a bind to a symbol that is missing still fails at load
--// time.
+-#include <CoreFoundation/CFDictionary.h>
+-#include <stdint.h>
 +// Undocumented framework: only what open source programs publicly show the use of. A bind to a symbol that is missing
 +// still fails at load time.
-+
+ 
+-// Returns a hardware display info dictionary for display, or NULL when none is
+-// available. Darling has no such information, so the result is always NULL.
+-// Display 0 and unknown displays give NULL on macOS too (clean-room probe).
+-CF_EXPORT CFDictionaryRef CoreDisplay_DisplayCreateInfoDictionary(uint32_t display)
 +#include <CoreFoundation/CoreFoundation.h>
 +#include <CoreGraphics/CGDirectDisplay.h>
 +
 +static void setNumber(CFMutableDictionaryRef info, CFStringRef key, uint32_t value)
-+{
+ {
+-    (void)display;
+-    return NULL;
 +	int64_t wide = value;
 +	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &wide);
 +
@@ -3189,7 +2439,7 @@ index 84cde16501fcca884c36f857607632333357690e..4b15640420ff467b6ed4ab989bb5a5f7
 +	setNumber(info, CFSTR("DisplayHorizontalImageSize"), (uint32_t)(size.width + 0.5));
 +	setNumber(info, CFSTR("DisplayVerticalImageSize"), (uint32_t)(size.height + 0.5));
 +	return info;
-+}
+ }
 diff --git a/src/frameworks/CoreImage/include/CoreImage/CIColor.h b/src/frameworks/CoreImage/include/CoreImage/CIColor.h
 index 5bc379fb9c58eccbca0489cee600b90f1ae04af8..1b79ce395cde7ab194e723a6abd5002259e93913 100644
 --- a/src/frameworks/CoreImage/include/CoreImage/CIColor.h
@@ -3203,7 +2453,7 @@ index 5bc379fb9c58eccbca0489cee600b90f1ae04af8..1b79ce395cde7ab194e723a6abd50022
  - (size_t) numberOfComponents;
  - (CGColorSpaceRef) colorSpace;
 diff --git a/src/frameworks/CoreImage/src/CIColor.m b/src/frameworks/CoreImage/src/CIColor.m
-index 58bd900475d47666f295dfaeeebe06be4eacb914..d79c3a3a6123fb0c830ec74241e9d7e85ebafcd0 100644
+index 5f3bfcab2d2f2df8d9c12bffd120499a63117f59..03a6fa355f93da253d39ab6778a58a1916511720 100644
 --- a/src/frameworks/CoreImage/src/CIColor.m
 +++ b/src/frameworks/CoreImage/src/CIColor.m
 @@ -20,6 +20,10 @@
@@ -3217,7 +2467,7 @@ index 58bd900475d47666f295dfaeeebe06be4eacb914..d79c3a3a6123fb0c830ec74241e9d7e8
  @implementation CIColor
  
  + (CIColor *) colorWithCGColor: (CGColorRef) cgColor {
-@@ -99,6 +103,19 @@
+@@ -103,6 +107,19 @@
      return self;
  }
  
@@ -3251,106 +2501,8 @@ index 53b3fc36570f3746c8f3c4018048b3696d8a8302..e9484215eb41bb2e5da09a4f9a7106cb
 +int64_t CSDiskSpaceGetRecoveryEstimate(CFURLRef volume) {
 +	return 0;
 +};
-diff --git a/src/frameworks/CoreServices/src/FSEvents/FSEvents.m b/src/frameworks/CoreServices/src/FSEvents/FSEvents.m
-index 4440f94e77aa06372e880eb2d0ce36e00a7bd850..cbce7a8fe6556e7d200a24b28d67d4de73f4cdf1 100644
---- a/src/frameworks/CoreServices/src/FSEvents/FSEvents.m
-+++ b/src/frameworks/CoreServices/src/FSEvents/FSEvents.m
-@@ -148,6 +148,14 @@ void FSEventStreamSetDispatchQueue(FSEventStreamRef streamRef, dispatch_queue_t
- 	[((FSEventsImpl*) streamRef) setDispatchQueue: q];
- }
- 
-+// Not declared in FSEvents.h, which nearly every file includes: the next change to it should add this.
-+extern Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude);
-+
-+Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude)
-+{
-+	return [((FSEventsImpl*) streamRef) setExclusionPaths: (NSArray*) pathsToExclude];
-+}
-+
- Boolean FSEventStreamStart(FSEventStreamRef streamRef)
- {
- 	[((FSEventsImpl*) streamRef) start];
-diff --git a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h
-index 16f0c66609902b85c78392ef20d56a48f45704a5..1499d5e299437b32e3a258f7c9aa17f7a9125238 100644
---- a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h
-+++ b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.h
-@@ -66,6 +66,7 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
- 	NSMutableArray* _pathArray;
- 	FSEventStreamEventFlags* _flagArray;
- 	FSEventStreamEventId* _idArray;
-+	NSArray* _exclusionPaths;
- }
- 
- // With a device, pathsToWatch are relative to the root of the volume mounted at mountPath, and so are
-@@ -80,6 +81,8 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
- 					callback:(FSEventStreamCallback)callback;
- -(NSArray*)copyPathsToWatch;
- -(dev_t)deviceBeingWatched;
-+// Replaces the directories no event is reported for. false for more than kernel FSEvents takes (8).
-+-(bool)setExclusionPaths:(NSArray*)paths;
- 
- -(void)setDispatchQueue:(dispatch_queue_t)queue;
- -(void)scheduleWithRunLoop:(CFRunLoopRef)rl
-diff --git a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m
-index 94d4cc88877cc16ebad30efdf2fdb61410533e49..35b087aefd1aaab307c57230bbfc292089b821b8 100644
---- a/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m
-+++ b/src/frameworks/CoreServices/src/FSEvents/FSEventsImpl.m
-@@ -220,6 +220,7 @@ static void closeFdHandler(void* context)
- 	[_chainWds release];
- 	[_roots release];
- 	[_mountPath release];
-+	[_exclusionPaths release];
- 	free(_flagArray);
- 	free(_idArray);
- 
-@@ -540,9 +541,45 @@ static void closeFdHandler(void* context)
- 					eventID: doneID];
- }
- 
-+-(bool)setExclusionPaths:(NSArray*)paths
-+{
-+	if ([paths count] > 8)
-+		return false;
-+
-+	// Events have resolved paths, as the kernel's do, so a link in an excluded path is resolved as well.
-+	NSMutableArray* resolved = [[NSMutableArray alloc] initWithCapacity: [paths count]];
-+	for (NSString* path in paths)
-+	{
-+		char* real = realpath([path fileSystemRepresentation], NULL);
-+		[resolved addObject: real != NULL ? [NSString stringWithUTF8String: real] : path];
-+		free(real);
-+	}
-+	@synchronized (self)
-+	{
-+		[_exclusionPaths release];
-+		_exclusionPaths = resolved;
-+	}
-+	return true;
-+}
-+
-+-(bool)_isExcludedPath:(NSString*)path
-+{
-+	@synchronized (self)
-+	{
-+		for (NSString* excluded in _exclusionPaths)
-+		{
-+			if ([path isEqualToString: excluded] || [path hasPrefix: [excluded stringByAppendingString: @"/"]])
-+				return true;
-+		}
-+	}
-+	return false;
-+}
-+
- -(void)_queueEventForPath:(NSString*)path
- 					flags:(FSEventStreamEventFlags)flags
- {
-+	if ([self _isExcludedPath: path])
-+		return;
- 	[self _queueEventForPath: [self _pathRelativeToMount: path]
- 					flags: flags
- 					eventID: _FSEventsAllocateEventID()];
 diff --git a/src/frameworks/CoreVideo/src/CVPixelBuffer.c b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
-index 33ad2f98b52812dc5bc22ba73daf856d3986b81d..59f7f92e87218a180dc41a873ac9c417d64fe15d 100644
+index 4006406e32860f333c7b8b4dd1ff7d8d8b5fa85d..f869fe2ceb3d1d31ab420bc77259f875003aa229 100644
 --- a/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 +++ b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 @@ -9,7 +9,8 @@
@@ -3662,7 +2814,7 @@ index c6137c37dd162d878805de371bc071006e9564cf..917c0100a4440d63462d42fcbd36ec4a
  
  #endif
 diff --git a/src/frameworks/ImageIO/src/CGImageSource.m b/src/frameworks/ImageIO/src/CGImageSource.m
-index 5ab24db3283f58277136d14e7be02877f78478e2..026c6b7718dc51e57eaf42759b585a7de29930c6 100644
+index 09f3a4773133c433579fce8414f6bcf61dc18846..6e5e29255281788431a1beaf2c5665de7e80bf96 100644
 --- a/src/frameworks/ImageIO/src/CGImageSource.m
 +++ b/src/frameworks/ImageIO/src/CGImageSource.m
 @@ -9,6 +9,7 @@
@@ -3879,10 +3031,10 @@ index 0000000000000000000000000000000000000000..d2ee85f5ca807897d93a45bbf78cd657
 +
 +@end
 diff --git a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
-index 5b101412355d7ea69d3af27b482999f42d90696e..7c5d1290cfe161ab8769614b1c5369ef3793ca9f 100644
+index ae39f7e7d6db79bd74f9f7d5f3ddaedeecefe9f3..773a69f364c25a96be0f2359aea8e1e6c0620d18 100644
 --- a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
 +++ b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
-@@ -186,6 +186,12 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
+@@ -190,6 +190,12 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
  @property(readonly) NSTimeInterval positionTime;
  @end
  
@@ -3896,7 +3048,7 @@ index 5b101412355d7ea69d3af27b482999f42d90696e..7c5d1290cfe161ab8769614b1c5369ef
      NSTimeInterval _interval;
  }
 diff --git a/src/frameworks/MediaPlayer/src/MediaPlayer.m b/src/frameworks/MediaPlayer/src/MediaPlayer.m
-index 0238c5a9f67944a112fad82fee6013e77d9ca8a5..9bebef8bcae789428e3b88f19e2f57b3b373599c 100644
+index 3cf5c6431f17eccf87b0e026ab8623db95f50c6e..846a98c303f0e6c77b2f273883cb976ba51d4897 100644
 --- a/src/frameworks/MediaPlayer/src/MediaPlayer.m
 +++ b/src/frameworks/MediaPlayer/src/MediaPlayer.m
 @@ -702,6 +702,13 @@ static void MPMediaRemoteAtExit(void) {
@@ -3914,10 +3066,10 @@ index 0238c5a9f67944a112fad82fee6013e77d9ca8a5..9bebef8bcae789428e3b88f19e2f57b3
  
  @synthesize interval = _interval;
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
-index f1255f0579d1346437254dfb0df65d18c31f65c4..712ca09dcac6bf5b99a882ee8b0af629742a60d9 100644
+index ebd9225d7750110d709dc3157a59bb1369e70042..91edbcb7d3a8d0ad92fd9359cbc36de51b34168c 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
 +++ b/src/frameworks/OpenGL/OpenGL.c
-@@ -2477,14 +2477,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+@@ -2504,14 +2504,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
      int attr_idx = 0;
      GLint profile = 0;
      if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
@@ -3933,7 +3085,7 @@ index f1255f0579d1346437254dfb0df65d18c31f65c4..712ca09dcac6bf5b99a882ee8b0af629
              context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
              context_attribs[attr_idx++] = 4;
              context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
-@@ -2501,6 +2494,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+@@ -2528,6 +2521,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
      // and a share context the new one cannot share with is an error.
      EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                  egl_share, attr_idx > 0 ? context_attribs : NULL);
@@ -3949,7 +3101,7 @@ index f1255f0579d1346437254dfb0df65d18c31f65c4..712ca09dcac6bf5b99a882ee8b0af629
      if (egl_context == EGL_NO_CONTEXT) {
          return egl_share != EGL_NO_CONTEXT ? kCGLBadMatch : kCGLBadContext;
      }
-@@ -3712,6 +3714,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
+@@ -3756,6 +3758,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
      return strings;
  }
  
@@ -3979,10 +3131,10 @@ index f1255f0579d1346437254dfb0df65d18c31f65c4..712ca09dcac6bf5b99a882ee8b0af629
      if (name == GL_VERSION || name == GL_SHADING_LANGUAGE_VERSION || name == GL_EXTENSIONS) {
          struct cgl_profile_strings *strings = currentProfileStrings();
 diff --git a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
-index 1b04d6ace782f9939240129a6ed535f21d835962..1bd46e504636c22cb1b8b7a9911746db41ea479c 100644
+index ccb96e99dc2f41a68d7a03d38beaf85f444647ac..7990405ca48434ea5ebeaece9a2e3e0566447e75 100644
 --- a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
 +++ b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
-@@ -60,6 +60,10 @@ CGL_EXPORT CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface);
+@@ -62,6 +62,10 @@ CGL_EXPORT CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface);
  CGL_EXPORT CGLError _CGLSetViewport(CGLContextObj context, GLsizei width, GLsizei height);
  // CGLSetFullScreenOnDisplay, also in the ppc slice, where that function is not API (it is Mac OS X 10.6's): AGL
  // attaches a context to the display it captured.
@@ -3994,7 +3146,7 @@ index 1b04d6ace782f9939240129a6ed535f21d835962..1bd46e504636c22cb1b8b7a9911746db
  CGL_EXPORT CGLError _CGLTexImageDrawable(CGLContextObj context, GLenum target, GLenum internalFormat, CGLContextObj source);
  CGLContextObj CGWindowContextCreate(CGSConnectionID cid, CGSWindowID wid, CFDictionaryRef options);
 diff --git a/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt b/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt
-index 2df245c00fd18238ceb3d2b5a5123652112f5c95..f77e4d6d33ef5f55e04dd0ad9650edf81e3fe443 100644
+index 9b442eb9b398a59bd798e1e39935df7c392b0d15..cc63f40e4653803765d6e20a92e53b443ced25b2 100644
 --- a/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt
 +++ b/src/frameworks/Quartz/QuickLookUI/CMakeLists.txt
 @@ -29,6 +29,7 @@ add_framework(QuickLookUI
@@ -4004,7 +3156,7 @@ index 2df245c00fd18238ceb3d2b5a5123652112f5c95..f77e4d6d33ef5f55e04dd0ad9650edf8
 +		src/QLPreviewReply.m
  		src/QLPreviewView.m
  		src/QLSeamlessDocumentOpener.m
- 
+ 		src/QLWarpingWindowEffect.m
 diff --git a/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h b/src/frameworks/Quartz/QuickLookUI/include/QuickLookUI/QLPreviewReply.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..6b29c7aa11f6b57bcc34cfbe1ea1000d12b60d59
@@ -4494,10 +3646,10 @@ index 0000000000000000000000000000000000000000..feea08f461371deae723939289679800
 +
 +@end
 diff --git a/src/frameworks/WidgetKit/CMakeLists.txt b/src/frameworks/WidgetKit/CMakeLists.txt
-index 15519d389b8d36db7642e0477151c6f2f1cf7d83..2c36cd588b19802f86a6ac40de0f89593fee3499 100644
+index d6ab0ed3307b27fc5e168a33767d3f7ea10e0446..3e3eefabe2cb8bea67c7816e4c78166424342dcd 100644
 --- a/src/frameworks/WidgetKit/CMakeLists.txt
 +++ b/src/frameworks/WidgetKit/CMakeLists.txt
-@@ -7,16 +7,28 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+@@ -7,20 +7,32 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
  	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
  	set(DARLING_SWIFT_RUNTIME_DIR "${DARLING_TOP_DIRECTORY}/src/external/swift")
  
@@ -4514,25 +3666,29 @@ index 15519d389b8d36db7642e0477151c6f2f1cf7d83..2c36cd588b19802f86a6ac40de0f8959
  	add_darling_swift_library(WidgetKit
  		FRAMEWORK
  		SOURCES
+ 			src/ControlCenter.swift
  			src/WidgetKit.swift
 +			${widgetkit_definition}
+ 			src/WidgetRenderingMode.swift
  		MODULES
  			Foundation
  			ObjectiveC
  			Darwin
 +			${widgetkit_swiftui}
+ 		NATIVE_SOURCES
+ 			src/WGWidgetUserInfoKeys.m
  		FLAGS
 -			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
 +			${widgetkit_flags}
  		LINK_FLAGS
  			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
- 	)
+ 		LIBRARIES Foundation
 diff --git a/src/frameworks/WidgetKit/src/WidgetDefinition.swift b/src/frameworks/WidgetKit/src/WidgetDefinition.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c2feb8221de498a69586a41deccdd837f677d06a
+index 0000000000000000000000000000000000000000..05b9b2907d9beeab21be0dcc5c819a3c2a0dfbf2
 --- /dev/null
 +++ b/src/frameworks/WidgetKit/src/WidgetDefinition.swift
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,225 @@
 +// The widget definition side of WidgetKit: timelines, their providers, and the configurations a widget's body returns,
 +// from the public documentation. Nothing asks a provider for a timeline, because Darling has no widget host: a
 +// configuration keeps what the program gave it, and a widget extension that is started ends as it does without a host.
@@ -4728,14 +3884,6 @@ index 0000000000000000000000000000000000000000..c2feb8221de498a69586a41deccdd837
 +
 +// MARK: - Views
 +
-+public struct WidgetRenderingMode: Equatable, CustomStringConvertible, Sendable {
-+    public let description: String
-+
-+    public static let fullColor = WidgetRenderingMode(description: "fullColor")
-+    public static let accented = WidgetRenderingMode(description: "accented")
-+    public static let vibrant = WidgetRenderingMode(description: "vibrant")
-+}
-+
 +private struct WidgetFamilyKey: EnvironmentKey { static let defaultValue = WidgetFamily.systemMedium }
 +private struct WidgetRenderingModeKey: EnvironmentKey { static let defaultValue = WidgetRenderingMode.fullColor }
 +private struct ShowsWidgetContainerBackgroundKey: EnvironmentKey { static let defaultValue = true }
@@ -4767,7 +3915,7 @@ index 0000000000000000000000000000000000000000..c2feb8221de498a69586a41deccdd837
 +    public func widgetAccentable(_ accentable: Bool = true) -> some View { self }
 +}
 diff --git a/src/frameworks/WidgetKit/src/WidgetKit.swift b/src/frameworks/WidgetKit/src/WidgetKit.swift
-index b23b1a6cf89834df6c1242e47c88fb1e887d02f0..1e88f9be08c2142ad00bd6e4ca80d515f57bf01e 100644
+index f973f6ca2ee0e9a37ef0b36e3d5bf44b101d52ef..1127db3fc22f58d74e35860aa97dce55173e8676 100644
 --- a/src/frameworks/WidgetKit/src/WidgetKit.swift
 +++ b/src/frameworks/WidgetKit/src/WidgetKit.swift
 @@ -3,7 +3,7 @@ import Foundation
@@ -4777,10 +3925,10 @@ index b23b1a6cf89834df6c1242e47c88fb1e887d02f0..1e88f9be08c2142ad00bd6e4ca80d515
 -// definition side (Widget, TimelineProvider, the SwiftUI configuration types) is not provided.
 +// definition side (TimelineProvider and the configuration types) is in WidgetDefinition.swift.
  
- // The cases are the ones that exist on macOS; the raw values are the ones the real framework answers to
- // init(rawValue:) (0 through 4, nil for any other).
+ @_silgen_name("dyld_get_active_platform")
+ private func dyld_get_active_platform() -> UInt32
 diff --git a/src/libm/CMakeLists.txt b/src/libm/CMakeLists.txt
-index 4d0715579d7937ea6d141776e678ece2a289c669..12b1f9acf925b59cad144388db7619627b4b22f9 100644
+index aa97e6d5b3248abcf1624efb4705a930cf3b1037..2740fc18a7e62fc9ceb636f19cd4f987fbec6d2f 100644
 --- a/src/libm/CMakeLists.txt
 +++ b/src/libm/CMakeLists.txt
 @@ -34,6 +34,7 @@ set(libm_sources
@@ -4789,14 +3937,14 @@ index 4d0715579d7937ea6d141776e678ece2a289c669..12b1f9acf925b59cad144388db761962
  	Source/simd_explog.c
 +	Source/simd_math.c
  	Source/simd_sincos.c
+ 	Source/simd_round.c
  	#Source/nan.c
- 	#Source/nanl.c
-@@ -454,7 +455,7 @@ set_source_files_properties(Source/PowerPC/floating.c PROPERTIES COMPILE_FLAGS "
+@@ -457,7 +458,7 @@ set_source_files_properties(Source/PowerPC/floating.c PROPERTIES COMPILE_FLAGS "
  set_source_files_properties(Source/PowerPC/sincos.c PROPERTIES COMPILE_FLAGS "-fno-builtin-sin -fno-builtin-cos")
  # the simd functions use vector extensions of clang
  list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c
--	Source/simd_orient.c Source/simd_explog.c Source/simd_sincos.c)
-+	Source/simd_orient.c Source/simd_explog.c Source/simd_math.c Source/simd_sincos.c)
+-	Source/simd_orient.c Source/simd_explog.c Source/simd_sincos.c Source/simd_round.c)
++	Source/simd_orient.c Source/simd_explog.c Source/simd_math.c Source/simd_sincos.c Source/simd_round.c)
  
  add_circular(system_m FAT PPC PPC_STRICT
  	PPC_SOURCES ${libm_ppc_sources}
@@ -4945,10 +4093,10 @@ index 39f85f2737cc6b0b86e4704ce73f592be16f42a3..e96832fbdeae0fb66956ade0c1229ce3
  
  	# Wayland stack: wayland-client, wayland-cursor and xkbcommon form an indivisible
 diff --git a/src/private-frameworks/CMakeLists.txt b/src/private-frameworks/CMakeLists.txt
-index 530bb79b5c07120605687191245bda6c5a1a0c51..248ee65dc2e82ad85fe3927ca89b53dda2ce406a 100644
+index f53466a331b28a7e6f44d8ced6f9f626eb89799a..cabf1a54ee4e09c1e90fc2bdc1c17880599f92a8 100644
 --- a/src/private-frameworks/CMakeLists.txt
 +++ b/src/private-frameworks/CMakeLists.txt
-@@ -271,4 +271,5 @@ if (COMPONENT_gui)
+@@ -371,4 +371,5 @@ if (COMPONENT_gui)
  		darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
  	endif()
  	darling_add_unit(pfw-ConsoleKit ConsoleKit)
@@ -5372,7 +4520,7 @@ index f62457106f03c53047db85081c7969b230e9c399..4729e11d4d48ba1bfbf4465c44fa84f7
  
  - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location
 diff --git a/src/startup/darling.c b/src/startup/darling.c
-index 8ba85df8f93597c3ba70137df12e9e377bbac43f..22737e98ef22f23b704db53bd709b25382895661 100644
+index 9a6963a1a465f77a23d9d073c45455743efd1812..5c19decc6f781789a1966e43e4d70f43a2b2a75e 100644
 --- a/src/startup/darling.c
 +++ b/src/startup/darling.c
 @@ -439,6 +439,7 @@ int main(int argc, char ** argv)
@@ -5383,7 +4531,7 @@ index 8ba85df8f93597c3ba70137df12e9e377bbac43f..22737e98ef22f23b704db53bd709b253
  	getcwd(g_workingDirectory, sizeof(g_workingDirectory));
  
  	// Before anything looks at the prefix: it is usually gone already
-@@ -1061,6 +1062,16 @@ static bool resolveProgramArgument(int argc, char** argv)
+@@ -1111,6 +1112,16 @@ static bool resolveProgramArgument(int argc, char** argv)
  		return false;
  	}
  
@@ -5456,7 +4604,7 @@ index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d4
 +
  #endif
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index 907f3d653b5d217aa9a9cd8b7200c24614119315..50f5cb9f94997c6300f94a1026ed8c93c9425d72 100644
+index 721fa042b239d2b20ec6f9510c2044a0f9de1cb6..5801d1337fde2ae344bd05fff2364909fbef7607 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
 @@ -32,6 +32,7 @@ set(mldr_sources
@@ -5565,10 +4713,10 @@ index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95
  	unsigned long stack_map_size;
  	char* socket_path;
 diff --git a/src/startup/mldr/mldr.c b/src/startup/mldr/mldr.c
-index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bce58a4056 100644
+index e36ac9fc659f69453046e1a7b479d52c26b8b11b..4707b5a681c7d7ea117f5d17c167e8f4051e1f24 100644
 --- a/src/startup/mldr/mldr.c
 +++ b/src/startup/mldr/mldr.c
-@@ -414,7 +414,8 @@ int main(int argc, char** argv, char** envp)
+@@ -421,7 +421,8 @@ int main(int argc, char** argv, char** envp)
  		exit(1);
  	}
  
@@ -5578,7 +4726,7 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bc
  
  	start_thread(&mldr_load_results);
  
-@@ -1120,11 +1121,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
+@@ -1157,11 +1158,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
  static void setup_space(struct load_results* lr, bool is_64_bit) {
  	struct rlimit limit;
  	getrlimit(RLIMIT_STACK, &limit);
@@ -5598,7 +4746,7 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bc
  
  #if DARLING_EMU_GUEST_ARM64
  	if (lr->emulated_arm64) {
-@@ -1172,7 +1178,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1209,7 +1215,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	mldr_apply_exec_policy(lr, false, 0);
  
  	lr->stack_map_size = size;
@@ -5607,7 +4755,7 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bc
  		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
  		exit(1);
  	}
-@@ -1184,6 +1190,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1221,6 +1227,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	}
  #endif
  
@@ -5617,7 +4765,7 @@ index cb36934864d84f5431724da8f93ef1cb1f652d95..0e4fcfa5d03afe0f5cf3b384e0df47bc
  
  	lr->kernfd = __mldr_create_rpc_socket();
 diff --git a/src/usernoted/usernoted.m b/src/usernoted/usernoted.m
-index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..3cb9522cd46d49d99e46882fbe1dbe8f4f31a1c1 100644
+index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534e88cef61 100644
 --- a/src/usernoted/usernoted.m
 +++ b/src/usernoted/usernoted.m
 @@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
@@ -5694,7 +4842,7 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..3cb9522cd46d49d99e46882fbe1dbe8f
  			(with_sound && r.soundFile) ? [r.soundFile UTF8String] : NULL,
  			r.urgency, -1);
  
-@@ -530,7 +570,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+@@ -538,7 +578,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
  		UNRecord* r = [[UNRecord alloc] init];
  		r.identifier = ident ? [NSString stringWithUTF8String:ident] : [[NSUUID UUID] UUIDString];
  		r.bundleID = bundle_id ? [NSString stringWithUTF8String:bundle_id] : @"";
@@ -5703,7 +4851,7 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..3cb9522cd46d49d99e46882fbe1dbe8f
  		r.execPath = exec_path ? [NSString stringWithUTF8String:exec_path] : nil;
  		r.title = title ? [NSString stringWithUTF8String:title] : nil;
  		r.subtitle = subtitle ? [NSString stringWithUTF8String:subtitle] : nil;
-@@ -794,6 +834,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+@@ -802,6 +842,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
  	}
  }
  
@@ -5740,7 +4888,7 @@ index 3a1f26ecc68b8f5e8112aa189c30d0716a94274f..3cb9522cd46d49d99e46882fbe1dbe8f
  int main(int argc, const char** argv)
  {
  	@autoreleasepool {
-@@ -813,7 +883,7 @@ int main(int argc, const char** argv)
+@@ -821,7 +891,7 @@ int main(int argc, const char** argv)
  		dispatch_source_set_event_handler(dbus_timer, ^{
  			if (s_dbus_ready && s_dbus_conn != NULL)
  			{
@@ -6075,6 +5223,67 @@ index 0000000000000000000000000000000000000000..b4de0b8902922561d64d10d9ba5b4ec4
 +	if (g_failures == 0)
 +		printf("PASS: app_linked_constants\n");
 +	return g_failures ? 1 : 0;
++}
+diff --git a/tests/src/audiotoolbox-auaudiounit-hardware.m b/tests/src/audiotoolbox-auaudiounit-hardware.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..136a33bdfe7267f53bb153b010d270dbe144dec8
+--- /dev/null
++++ b/tests/src/audiotoolbox-auaudiounit-hardware.m
+@@ -0,0 +1,55 @@
++// CFLAGS: -framework AudioToolbox -framework AVFAudio -framework Foundation -framework CoreAudio
++// An AUAudioUnit around the output unit asks its outputProvider for what the hardware plays, from start to stop.
++// Needs a sound server; no sound is made, as the provider gives silence.
++#import <AudioToolbox/AudioToolbox.h>
++#import <AudioToolbox/AUAudioUnit.h>
++#import <CoreAudio/CoreAudio.h>
++#import <Foundation/Foundation.h>
++#include <stdatomic.h>
++#include <string.h>
++#include <unistd.h>
++
++static int failures;
++#define CHECK(c) do { bool ok = (c); printf("%s: %s\n", ok ? "PASS" : "FAIL", #c); failures += !ok; } while (0)
++
++int main(void)
++{
++	@autoreleasepool {
++		const AudioComponentDescription description = { kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0 };
++		__block atomic_int calls = 0;
++		__block atomic_uint badFrames = 0;
++		NSError *error = nil;
++		AUAudioUnit *unit = [[AUAudioUnit alloc] initWithComponentDescription: description options: 0 error: &error];
++
++		CHECK(unit != nil);
++		CHECK(unit.canPerformOutput);
++		CHECK(!unit.isRunning);
++		CHECK(![unit startHardwareAndReturnError: &error] && error != nil);
++		unit.outputProvider = ^AUAudioUnitStatus(AudioUnitRenderActionFlags *flags, const AudioTimeStamp *timestamp, AUAudioFrameCount frames,
++			NSInteger bus, AudioBufferList *data) {
++			for (UInt32 i = 0; i < data->mNumberBuffers; i++)
++				memset(data->mBuffers[i].mData, 0, data->mBuffers[i].mDataByteSize);
++			if (frames == 0 || bus != 0)
++				atomic_fetch_add(&badFrames, 1);
++			atomic_fetch_add(&calls, 1);
++			return noErr;
++		};
++		CHECK(unit.outputProvider != nil);
++		error = nil;
++		CHECK([unit allocateRenderResourcesAndReturnError: &error]);
++		CHECK([unit startHardwareAndReturnError: &error] && unit.isRunning);
++		for (int i = 0; i < 200 && atomic_load(&calls) < 3; i++)
++			usleep(10000);
++		CHECK(atomic_load(&calls) >= 3);
++		CHECK(atomic_load(&badFrames) == 0);
++		[unit stopHardware];
++		CHECK(!unit.isRunning);
++		usleep(50000);
++		const int after = atomic_load(&calls);
++		usleep(200000);
++		CHECK(atomic_load(&calls) == after);
++		[unit deallocateRenderResources];
++		[unit release];
++	}
++	return failures != 0;
 +}
 diff --git a/tests/src/audiotoolbox_clock.c b/tests/src/audiotoolbox_clock.c
 new file mode 100644
@@ -6477,96 +5686,6 @@ index 0000000000000000000000000000000000000000..f320b273bcc9a19dd718852576e5e657
 +done
 +program=$("$MACBUILD" "$here/dyld_weak_coalescing.c" "${libs[@]}" -rpath @loader_path) || exit 2
 +exec "$MACRUN" "$program"
-diff --git a/tests/src/fsevents_exclusion_paths.c b/tests/src/fsevents_exclusion_paths.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..11de6966e878026bebd643c332c9586767fa1a14
---- /dev/null
-+++ b/tests/src/fsevents_exclusion_paths.c
-@@ -0,0 +1,84 @@
-+// CFLAGS: -framework CoreServices
-+// Copyright (C) 2026 Lubos Dolezel
-+//
-+// FSEventStreamSetExclusionPaths: no event is reported for the excluded directory and what is in it, while its
-+// siblings (one of them with the excluded name as a prefix) still are; at most 8 paths are accepted.
-+#include <CoreServices/CoreServices.h>
-+#include <fcntl.h>
-+#include <limits.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <sys/stat.h>
-+#include <unistd.h>
-+
-+extern Boolean FSEventStreamSetExclusionPaths(FSEventStreamRef streamRef, CFArrayRef pathsToExclude);
-+
-+static int g_failures = 0;
-+static bool g_excluded, g_sibling, g_last;
-+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
-+
-+static void callback(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
-+	const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[])
-+{
-+	for (size_t i = 0; i < count; i++) {
-+		const char *path = ((char **)paths)[i];
-+
-+		if (strstr(path, "/skip/") != NULL)
-+			g_excluded = true;
-+		if (strstr(path, "/skipped/file") != NULL)
-+			g_sibling = true;
-+		if (strstr(path, "/last") != NULL)
-+			g_last = true;
-+	}
-+}
-+
-+static void touch(const char *dir, const char *name)
-+{
-+	char path[PATH_MAX];
-+	snprintf(path, sizeof(path), "%s/%s", dir, name);
-+	close(open(path, O_CREAT | O_WRONLY, 0600));
-+}
-+
-+int main(void)
-+{
-+	char pattern[] = "/tmp/fsevents-exclusion.XXXXXX", dir[PATH_MAX], path[PATH_MAX];
-+
-+	realpath(mkdtemp(pattern), dir);
-+	snprintf(path, sizeof(path), "%s/skipped", dir);
-+	mkdir(path, 0700);
-+	snprintf(path, sizeof(path), "%s/skip", dir);
-+	mkdir(path, 0700);
-+
-+	CFStringRef watched = CFStringCreateWithCString(NULL, dir, kCFStringEncodingUTF8);
-+	CFStringRef excluded = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
-+	FSEventStreamRef stream = FSEventStreamCreate(NULL, callback, NULL,
-+		CFArrayCreate(NULL, (const void **)&watched, 1, &kCFTypeArrayCallBacks), kFSEventStreamEventIdSinceNow, 0.05,
-+		kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer);
-+	const void *nine[9];
-+	for (int i = 0; i < 9; i++)
-+		nine[i] = excluded;
-+	CHECK(!FSEventStreamSetExclusionPaths(stream, CFArrayCreate(NULL, nine, 9, &kCFTypeArrayCallBacks)));
-+	CHECK(FSEventStreamSetExclusionPaths(stream, CFArrayCreate(NULL, nine, 1, &kCFTypeArrayCallBacks)));
-+	FSEventStreamScheduleWithRunLoop(stream, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
-+	CHECK(FSEventStreamStart(stream));
-+
-+	touch(dir, "skip/file");
-+	touch(dir, "skipped/file");
-+	touch(dir, "last");
-+	for (int i = 0; i < 100 && !(g_last && g_sibling); i++)
-+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
-+	CHECK(g_last);
-+	CHECK(g_sibling);
-+	CHECK(!g_excluded);
-+
-+	FSEventStreamStop(stream);
-+	FSEventStreamInvalidate(stream);
-+	FSEventStreamRelease(stream);
-+	char command[PATH_MAX + 16];
-+	snprintf(command, sizeof(command), "/bin/rm -rf '%s'", dir);
-+	system(command);
-+	if (g_failures == 0)
-+		printf("PASS: fsevents_exclusion_paths\n");
-+	return g_failures ? 1 : 0;
-+}
 diff --git a/tests/src/hiservices_ax_elements.c b/tests/src/hiservices_ax_elements.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..e4af014ba57f295eff11e161ca377895eb2efa20

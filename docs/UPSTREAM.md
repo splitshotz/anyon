@@ -38,7 +38,7 @@ person who opens it must be able to explain every line and answers questions per
 | Stencil output on devices without stencil export, integer attachments, texture atomics, attachments of different sizes, packed vertex attributes | indium, metal | `stencil-export-unsupported.cpp`, `framebuffer_fetch.m` and 2 more | candidate |
 | Arrays of textures and samplers; resource indices from function constants | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
 | Pipelines are compiled when they are made | metal, indium | `render-pipeline-topology.cpp` | candidate |
-| Shader language: pointers to `array<T, N>`, reference members, conversion operators, member templates, pointer casts, `##` with numbers and more, one change for each | mslc | `array_pointers_expected_test.py`, `diffcheck_corpus_test.py` and 43 more | split |
+| Shader language: pointers to `array<T, N>`, conversion operators, member templates, pointer casts, `##` with numbers and more, one change for each | mslc | `array_pointers_expected_test.py`, `diffcheck_corpus_test.py` and 43 more | split |
 
 ## Windows, controls and drawing
 
@@ -46,7 +46,6 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | Chromium: `_NSServicesMenuUpdater`, `CGSGetEventPort()`, VoiceOver's state observed by the application object | cocotron | `appkit-application-observes-voiceover.m`, `appkit-services-menu-updater.m` and 1 more | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
-| Backing coordinates of flipped views (the mouse in Flutter) | cocotron | `appkit-view-backing-flipped.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
 | Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | candidate |
 | X11 clipboard: every copy is noticed, with XFixes | cocotron, darling | `appkit-pasteboard-own-then-host-x11.sh`, `appkit-pasteboard-own-then-host.m` | candidate |
@@ -67,12 +66,13 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | HIServices: accessibility elements, observers and values with the documented answers | darling | `hiservices_ax_elements.c` | candidate |
 | Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
-| CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`, ducking | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c` | candidate |
+| CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | LocalAuthenticationEmbeddedUI; `+isDeviceConfiguredForPasskeys` | darling | `authservices_passkey_extensions.m` | candidate |
-| SystemConfiguration: key lists and patterns, network sets that fail as documented | configd | **none yet** | candidate |
+| SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
 | Network: protocol stacks, WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
-| SwiftUI: scenes, Settings, MenuBarExtra, NavigationSplitView, Grid and more | OpenSwiftUI | **none yet** | candidate |
-| AppIntents: entities, parameters, queries, summaries | darling, swift | `appintents_values.swift` | candidate |
+| SwiftUI: the standard menus with `CommandGroup`, pickers and toggles in menus | OpenSwiftUI | `MainMenuTests.swift` | candidate |
+| SwiftUI: MenuBarExtra, HSplitView, window and toolbar styles, dismissWindow, openSettings, fileImporter, link style, images in GraphicsContext, one change for each | OpenSwiftUI | **none yet** | split |
+| AppIntents: donations, migrated custom intents, transient entities | darling, swift | `appintents_values.swift` | candidate |
 | `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
 

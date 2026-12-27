@@ -1,12 +1,11 @@
 diff --git a/darling/src/SystemConfiguration.fproj/network-interface.c b/darling/src/SystemConfiguration.fproj/network-interface.c
-index 5c796e7b80d38f6bd18d5ade9f235518f0f56a27..ccec38e575820f97e704577aad697c74dd86f350 100644
+index f3a8de30104eb8cb86381efcdd4d6025ac9fbda1..21ccb6d796a7350f289963d358554c60e88402a8 100644
 --- a/darling/src/SystemConfiguration.fproj/network-interface.c
 +++ b/darling/src/SystemConfiguration.fproj/network-interface.c
-@@ -152,3 +152,17 @@ CFStringRef SCNetworkInterfaceGetHardwareAddressString(SCNetworkInterfaceRef int
- {
+@@ -156,6 +156,20 @@ CFStringRef SCNetworkInterfaceGetHardwareAddressString(SCNetworkInterfaceRef int
  	return isInterface(interface) ? interface->hardwareAddress : NULL;
  }
-+
+ 
 +// The host's link speeds are not known here. Failing is the documented answer for that; the results are cleared too,
 +// because applications look at them without checking.
 +Boolean SCNetworkInterfaceCopyMediaOptions(SCNetworkInterfaceRef interface, CFDictionaryRef *current, CFDictionaryRef *active,
@@ -20,11 +19,15 @@ index 5c796e7b80d38f6bd18d5ade9f235518f0f56a27..ccec38e575820f97e704577aad697c74
 +		*available = NULL;
 +	return FALSE;
 +}
++
+ SCNetworkInterfaceRef SCNetworkInterfaceGetInterface(SCNetworkInterfaceRef interface)
+ {
+ 	if (!isInterface(interface)) {
 diff --git a/darling/src/SystemConfiguration.fproj/stubs.c b/darling/src/SystemConfiguration.fproj/stubs.c
-index 8feb6985d1b1dcba746e103cd25c1462d2be6523..6f1456c2bc54142f55b08d73feca13db1eb9319e 100644
+index 29ebae5fe68e63ca4c3c5f70e133c0dec27e0fd4..687fdd71ac4577fd1188ee537b495266d7a98ded 100644
 --- a/darling/src/SystemConfiguration.fproj/stubs.c
 +++ b/darling/src/SystemConfiguration.fproj/stubs.c
-@@ -27,6 +27,12 @@
+@@ -29,6 +29,12 @@ __attribute__((visibility("hidden"))) void setSCError(int status);
  
  const CFStringRef kSCDynamicStoreUseSessionKeys = CFSTR("UseSessionKeys");
  
@@ -37,69 +40,45 @@ index 8feb6985d1b1dcba746e103cd25c1462d2be6523..6f1456c2bc54142f55b08d73feca13db
  const CFStringRef kSCNetworkInterfaceType6to4      = CFSTR("6to4");
  const CFStringRef kSCNetworkInterfaceTypeBluetooth  = CFSTR("Bluetooth");
  const CFStringRef kSCNetworkInterfaceTypeBond       = CFSTR("Bond");
-@@ -47,6 +53,8 @@ const CFStringRef kSCNetworkInterfaceTypeVPN        = CFSTR("VPN");
- const CFStringRef kSCNetworkInterfaceTypeWWAN       = CFSTR("WWAN");
- const CFStringRef kSCNetworkInterfaceTypeIPv4       = CFSTR("IPv4");
+@@ -301,6 +307,71 @@ CFArrayRef SCNetworkSetCopyServices(SCNetworkSetRef set)
+ 	return services;
+ }
  
-+static void setSCError(int status);
-+
- // Darling has no network services, as it has no network interfaces
- // (SCNetworkInterfaceCopyAll lists none): the list is empty, and no service object is
- // ever made. The type is registered so that SCNetworkServiceGetTypeID gives a real id.
-@@ -95,8 +103,82 @@ SCNetworkInterfaceRef SCNetworkServiceGetInterface(SCNetworkServiceRef service)
- SCPreferencesRef SCPreferencesCreate(CFAllocatorRef allocator, CFStringRef name,
-                                      CFStringRef prefsID)
- {
--    STUB();
--    return NULL;
-+	setSCError(kSCStatusAccessError);
-+	return NULL;
++// Nothing is stored: there is no preferences file behind the session, so it cannot be locked or changed.
++static Boolean cannotChangePreferences(SCPreferencesRef prefs)
++{
++	setSCError(prefs == NULL ? kSCStatusNoPrefsSession : isPreferences(prefs) ? kSCStatusAccessError : kSCStatusInvalidArgument);
++	return FALSE;
 +}
 +
-+// There is no preferences session (SCPreferencesCreate), so there is no network set and there are no services or
-+// protocols either: each of these functions fails as it does on macOS for a missing or invalid object.
 +Boolean SCPreferencesLock(SCPreferencesRef prefs, Boolean wait)
 +{
-+	setSCError(kSCStatusNoPrefsSession);
-+	return FALSE;
++	return cannotChangePreferences(prefs);
 +}
 +
 +Boolean SCPreferencesUnlock(SCPreferencesRef prefs)
 +{
-+	setSCError(kSCStatusNoPrefsSession);
-+	return FALSE;
++	return cannotChangePreferences(prefs);
 +}
 +
 +Boolean SCPreferencesCommitChanges(SCPreferencesRef prefs)
 +{
-+	setSCError(kSCStatusNoPrefsSession);
-+	return FALSE;
++	return cannotChangePreferences(prefs);
 +}
 +
 +Boolean SCPreferencesApplyChanges(SCPreferencesRef prefs)
 +{
-+	setSCError(kSCStatusNoPrefsSession);
-+	return FALSE;
-+}
-+
-+SCNetworkSetRef SCNetworkSetCopyCurrent(SCPreferencesRef prefs)
-+{
-+	setSCError(kSCStatusNoPrefsSession);
-+	return NULL;
-+}
-+
-+CFArrayRef SCNetworkSetCopyServices(SCNetworkSetRef set)
-+{
-+	setSCError(kSCStatusInvalidArgument);
-+	return NULL;
++	return cannotChangePreferences(prefs);
 +}
 +
 +CFArrayRef SCNetworkSetGetServiceOrder(SCNetworkSetRef set)
 +{
-+	setSCError(kSCStatusInvalidArgument);
++	// NULL is the documented answer for a set without an order.
++	setSCError(isNetworkSet(set) ? kSCStatusNoKey : kSCStatusInvalidArgument);
 +	return NULL;
 +}
 +
++// No set has a service, so none of these is ever given a valid one.
 +Boolean SCNetworkServiceGetEnabled(SCNetworkServiceRef service)
 +{
 +	setSCError(kSCStatusInvalidArgument);
@@ -128,34 +107,15 @@ index 8feb6985d1b1dcba746e103cd25c1462d2be6523..6f1456c2bc54142f55b08d73feca13db
 +{
 +	setSCError(kSCStatusInvalidArgument);
 +	return FALSE;
- }
- 
- CFDictionaryRef SCPreferencesPathGetValue(SCPreferencesRef prefs, CFStringRef path)
-@@ -714,6 +796,48 @@ CFPropertyListRef SCDynamicStoreCopyValue(SCDynamicStoreRef store, CFStringRef k
- 	return copyHostNetworkValue(key);
- }
- 
-+CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef store, CFStringRef pattern)
-+{
-+	CFDictionaryRef state;
-+	CFArrayRef keys;
-+
-+	if ((store != NULL && !isStore(store)) || pattern == NULL || CFGetTypeID(pattern) != CFStringGetTypeID()) {
-+		setSCError(kSCStatusInvalidArgument);
-+		return NULL;
-+	}
-+
-+	state = copyHostNetworkState();
-+	if (state == NULL) {
-+		setSCError(kSCStatusFailed);
-+		return NULL;
-+	}
-+	keys = copyStoreKeys(state, pattern, TRUE);
-+	CFRelease(state);
-+	setSCError(keys != NULL ? kSCStatusOK : kSCStatusInvalidArgument);
-+	return keys;
 +}
 +
+ CFDictionaryRef SCPreferencesPathGetValue(SCPreferencesRef prefs, CFStringRef path)
+ {
+     STUB();
+@@ -944,6 +1015,27 @@ CFArrayRef SCDynamicStoreCopyKeyList(SCDynamicStoreRef store, CFStringRef patter
+ 	return keys;
+ }
+ 
 +CFDictionaryRef SCDynamicStoreCopyMultiple(SCDynamicStoreRef store, CFArrayRef keys, CFArrayRef patterns)
 +{
 +	CFDictionaryRef state;

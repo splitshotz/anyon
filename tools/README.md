@@ -21,6 +21,7 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 |---|---|
 | `macbuild.sh` | file.{c,m} [extra ld flags]: cross-build a small Mac program -> ~/.local/share/anyon/tests/<name> |
 | `swifttest.sh` | <file.swift> [extra ld64 args]: build one Mac Swift program against the build's modules, run it with run.sh in a hidden display |
+| `swiftui.sh` | [name...]: every SwiftUI program of `overlays/tests/swiftui_gui_*.swift`, six at a time on hidden displays (half a minute) |
 | `hid.sh` | <command...>: run a command on a hidden gamescope display (no window appears) and return its output and status |
 | `guitest.sh` | <test name>...: run built Mac test programs (tools/macbuild.sh) that need a display, on a hidden one |
 | `overlay.sh` | <name> <framework>...: a copy of the dev engine with these parts from the build tree, to try a change without a full build |
@@ -42,6 +43,7 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 | | |
 |---|---|
 | `missing.py` | [app...]: Apple symbols and libraries each test app imports that the engine does not provide. |
+| `lostsyms.py` | <old engine> <new engine>: what the old one exports and the new one no longer does, for after a take-over |
 | `missing_sel.py` | [apps]: Objective-C methods that apps call but neither they nor any engine library implement. |
 | `macho_syms.py` | Imports and exports of a Mach-O file, read the way dyld reads them |
 | `crash.sh` | <app> [args]: run a test app off-screen with core dumps on, then print the crashing thread. |

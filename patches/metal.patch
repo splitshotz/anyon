@@ -199,10 +199,10 @@ index c8a05db1c68f70ee0c15207a946c8bfe210bd1c7..5eccd0d12e0f6b500ae20e817e52ddbc
  {
  	[NSException raise: NSInvalidArgumentException format: @"MTLArgumentEncoder: no pipeline state at index %lu", (unsigned long)index];
 diff --git a/src/Metal/MTLDevice.mm b/src/Metal/MTLDevice.mm
-index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b666115872993c 100644
+index 5f14831dab84bb8a6b65b4f54946a4742dc6bdac..4e9971782b08872f6c731fd77a18609eba646e7f 100644
 --- a/src/Metal/MTLDevice.mm
 +++ b/src/Metal/MTLDevice.mm
-@@ -139,7 +139,25 @@ static BOOL copyBoolPreference(CFStringRef key, BOOL* result) {
+@@ -140,7 +140,25 @@ static BOOL copyBoolPreference(CFStringRef key, BOOL* result) {
  	return found;
  }
  
@@ -228,7 +228,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  	CFPropertyListRef name = copyPlatformPreference(CFSTR("GPUName"));
  	if (name) {
  		if (CFGetTypeID(name) == CFStringGetTypeID() && CFStringGetLength((CFStringRef)name) > 0) {
-@@ -337,6 +355,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+@@ -338,6 +356,8 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
  	NSString* _name;
  	BOOL _lowPower;
  	uint64_t _reportedWorkingSetSize;
@@ -237,7 +237,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  	BOOL _unifiedMemory;
  	BOOL _shouldMaximizeConcurrentCompilation;
  	std::mutex _registryMutex;
-@@ -419,7 +439,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+@@ -420,7 +440,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
  	// time the application has the ID
  	std::lock_guard<std::mutex> lock(_registryMutex);
  	if (!_registryPublished) {
@@ -248,7 +248,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  	}
  	return registryID;
  }
-@@ -463,6 +485,12 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+@@ -464,6 +486,12 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
  	_name = copy;
  }
  
@@ -261,7 +261,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  - (void)setReportedWorkingSetSize: (uint64_t)size
  {
  	_reportedWorkingSetSize = size;
-@@ -519,9 +547,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+@@ -520,9 +548,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
  
  - (BOOL)supportsShaderBarycentricCoordinates
  {
@@ -272,7 +272,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  }
  
  - (BOOL)supports32BitFloatFiltering
-@@ -546,8 +572,11 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+@@ -547,8 +573,11 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
  
  - (NSUInteger)maxArgumentBufferSamplerCount
  {
@@ -286,7 +286,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  	return std::min<NSUInteger>(16, _device->maxPerStageDescriptorSamplers());
  }
  
-@@ -762,7 +791,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+@@ -763,7 +792,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
  
  - (MTLArgumentBuffersTier)argumentBuffersSupport
  {
@@ -297,7 +297,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  }
  
  - (BOOL)supportsTextureSampleCount: (NSUInteger)sampleCount
-@@ -1499,8 +1530,8 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -1500,8 +1531,8 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  }
  
  #if __LP64__
@@ -308,7 +308,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  - (id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments
  {
  	std::vector<Indium::ArgumentEncoderMember> members;
-@@ -1625,6 +1656,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -1626,6 +1657,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  - (id<MTLLibrary>)newLibraryWithSource: (NSString*)source
                                 options: (MTLCompileOptions*)options
                                   error: (NSError**)error
@@ -323,7 +323,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  {
  	if (source == nil) {
  		if (error) {
-@@ -1664,6 +1703,22 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -1665,6 +1704,22 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  	// kernels skip the threads beyond the grid size when they can
  	mslcOptions.maskGridSize = 1;
  
@@ -346,7 +346,7 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
  	// The preprocessor macros of `options` are defined before the source, as -D would on a compiler's command
  	// line. Its other properties (math mode, language version, library type and so on) are not read yet. The
  	// ones mslc cannot honour have to be refused rather than ignored when they are added, in this method
-@@ -1762,9 +1817,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -1796,9 +1851,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  		NSMutableDictionary<NSString*, NSString*>* reasons = [NSMutableDictionary dictionary];
  		for (const auto& [name, reason]: unusableFunctions) {
  			reasons[[NSString stringWithUTF8String: name.c_str()]] = [NSString stringWithUTF8String: reason.c_str()];
@@ -362,8 +362,8 @@ index 01437981e55b78109cce9b2aecaf078184748881..9eecbffcc651eb5c3dd0f75e32b66611
 +		}
 +	}
  
- 	// indium borrows the module and the reflection for the call and nothing
- 	// longer, so both go back before the library is handed out rather than after
+ 	if (!library) {
+ 		if (error) {
 diff --git a/src/Metal/MTLIOSurfaceCopy.mm b/src/Metal/MTLIOSurfaceCopy.mm
 index ba22311ff1d0962c5234adf8607e00faea2fd958..5c4a866883bcd423eb9d9a68f2f3bc977fa0155e 100644
 --- a/src/Metal/MTLIOSurfaceCopy.mm
@@ -779,15 +779,15 @@ index eebc2f3121652d72f0c8e2099bebb64cac6ed7d2..d20f353b879165e685281937f13d9751
  	if (srgbOption != nil) {
  		srgb = srgbOption.boolValue;
 diff --git a/test/guest/build.sh b/test/guest/build.sh
-index 78d37875cdcc225de87d9da91fe03356ba2d02bd..5ac30e53c04dbd33817c4dbfd7ccbe01261e644e 100755
+index abc8859368b9ec9c754d799ef1cc0cb47f273b91..a42ecfeb261bc902de3f3f4cfbe978da3569e108 100755
 --- a/test/guest/build.sh
 +++ b/test/guest/build.sh
 @@ -6,7 +6,7 @@
  # usage: build.sh <metal worktree> <outdir>
  set -eu
  W=$1; O=$2; mkdir -p "$O"
--for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants vector_function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor stage_input_output_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps buffer_zero events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write iosurface_shared_gpu_write sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits msl_embedded_sampler_compare texture_flags depth_texture_get_bytes mtl_sim_implementation texture_level_write encoder_hint_methods device_optional_queries argument_encoder indirect_command_buffer dynamic_vertex_stride resolve_counters visible_function_tables readwrite_texture texture_buffer_source mtl4_argument_table_descriptor mtl4_render_pass_descriptor function_stitching texture_creation_busy_queue validation_enabled shader_cache_path data_type_info pixel_format_info descriptor_api blit_texture_copies msl_pixel_sampler; do
-+for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants vector_function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor stage_input_output_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps buffer_zero events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write iosurface_shared_gpu_write sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits msl_embedded_sampler_compare texture_flags depth_texture_get_bytes mtl_sim_implementation texture_level_write encoder_hint_methods device_optional_queries argument_encoder indirect_command_buffer dynamic_vertex_stride resolve_counters visible_function_tables readwrite_texture texture_buffer_source mtl4_argument_table_descriptor mtl4_render_pass_descriptor function_stitching texture_creation_busy_queue validation_enabled shader_cache_path data_type_info pixel_format_info descriptor_api blit_texture_copies msl_pixel_sampler mismatched_attachment_sizes; do
+-for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants vector_function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor stage_input_output_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps buffer_zero events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size buffer_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write iosurface_shared_gpu_write iosurface_render_resolve sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits msl_embedded_sampler_compare texture_flags depth_texture_get_bytes mtl_sim_implementation texture_level_write encoder_hint_methods device_optional_queries argument_encoder indirect_command_buffer dynamic_vertex_stride resolve_counters visible_function_tables readwrite_texture texture_buffer_source mtl4_argument_table_descriptor mtl4_render_pass_descriptor function_stitching texture_creation_busy_queue validation_enabled shader_cache_path data_type_info pixel_format_info descriptor_api blit_texture_copies msl_pixel_sampler device_certification msl_struct_opaque_members log_state_descriptor; do
++for t in compile_options library_file resource_api fill_mode_depth_clip indirect_draw_dispatch pixel_format_views a8unorm_write nonuniform_dispatch command_buffer_status command_queue_descriptor command_buffer_encoder_info_key command_encoder_debug_groups device_queries device_feature_queries device_capability_queries vertex_attributes function_constants vector_function_constants stub_signatures sampler_defaults render_pass_defaults msl_math_builtin_edges stencil_descriptor stage_input_output_descriptor render_encoder_store_actions pipeline_sample_count compressed_texture_usage drawable_present_handler present_drawable_lifetime heaps buffer_zero events_fences visibility_results texture_uploads hazard_tracking command_buffer_submission parallel_render_encoder buffer_no_copy air_coverage air_coverage_2 air_coverage_3 air_coverage_4 pipeline_cache translation_cache current_allocated_size buffer_allocated_size diagnostics_settings counters iosurface_seed iosurface_row_stride iosurface_pixel_formats iosurface_gpu_write iosurface_shared_gpu_write iosurface_render_resolve sample_offset stage_interface_names pipeline_bindings binary_archive required_threads threadgroup_arguments residency_sets function_descriptor texture_view_parent source_function_constants framebuffer_fetch mslc_unity_constructs render_pipeline_vertex_descriptor function_arguments device_registry_entry registry_device_lookup texture_failure_log texture_size_limits msl_embedded_sampler_compare texture_flags depth_texture_get_bytes mtl_sim_implementation texture_level_write encoder_hint_methods device_optional_queries argument_encoder indirect_command_buffer dynamic_vertex_stride resolve_counters visible_function_tables readwrite_texture texture_buffer_source mtl4_argument_table_descriptor mtl4_render_pass_descriptor function_stitching texture_creation_busy_queue validation_enabled shader_cache_path data_type_info pixel_format_info descriptor_api blit_texture_copies msl_pixel_sampler device_certification msl_struct_opaque_members log_state_descriptor mismatched_attachment_sizes; do
  	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
  		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
  done

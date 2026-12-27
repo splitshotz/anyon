@@ -79,7 +79,7 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee1a40ad300641d9357483fd7df1ac62
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/sources.cmake b/sources.cmake
-index cf2359b9dd13250798fe396aacefdca7b6d38827..7f39dbaa05e197043049513719ea446278657aa7 100644
+index 22c2741a554bc1707c2381831df0383375e82b69..477dbcdda6d3f10b6827a0814f2d3c9e34679b6f 100644
 --- a/sources.cmake
 +++ b/sources.cmake
 @@ -25,8 +25,14 @@ set(MSLC_LIBRARY_SOURCES
@@ -89,7 +89,7 @@ index cf2359b9dd13250798fe396aacefdca7b6d38827..7f39dbaa05e197043049513719ea4462
 +	${CMAKE_CURRENT_LIST_DIR}/src/color_inputs.cpp
 +	${CMAKE_CURRENT_LIST_DIR}/src/reference_members.cpp
 +	${CMAKE_CURRENT_LIST_DIR}/src/union_members.cpp
-+	${CMAKE_CURRENT_LIST_DIR}/src/unpack_structs.cpp
++	${CMAKE_CURRENT_LIST_DIR}/src/separate_handles.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/pixel_types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/simdgroup_matrix.cpp
 +	${CMAKE_CURRENT_LIST_DIR}/src/argument_types.cpp
@@ -986,7 +986,7 @@ index 010dfb12df16379a1198cadaf585c30db3a4c73d..7e41105181ec2881b1cd729521d3fa44
  			options.storageMipCounts = 1;
  		} else if (argument == "--compile-library") {
 diff --git a/src/mslc.cpp b/src/mslc.cpp
-index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec95b2f3ff3 100644
+index f7b5bc2d57891828baab1e5e0a446840cc1afabf..97b04663540870bbdb533a6b80afad7f528e293a 100644
 --- a/src/mslc.cpp
 +++ b/src/mslc.cpp
 @@ -2,8 +2,13 @@
@@ -995,7 +995,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec9
  #include "parser.h"
 +#include "color_inputs.h"
 +#include "reference_members.h"
-+#include "unpack_structs.h"
++#include "separate_handles.h"
  #include "preprocessor.h"
  #include "sema.h"
 +#include "argument_types.h"
@@ -1057,10 +1057,11 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec9
  		// Not const: the emitter adds the closure types of lambdas to it.
  		mslc::TranslationUnit unit = [&]() {
  			try {
-@@ -86,7 +117,22 @@ namespace {
+@@ -86,8 +117,26 @@ namespace {
  					+ error.what());
  			}
  		}();
+-		mslc::splitOpaqueMembers(unit);
 +		const auto locate = [&](mslc::FunctionDecl& function) {
 +			if (!function.unsupported.empty()) {
 +				function.unsupported = mslc::describeOrigin(preprocessed, function.unsupportedAt) + ": "
@@ -1071,16 +1072,20 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec9
 +		std::for_each(unit.helpers.begin(), unit.helpers.end(), locate);
 +		mslc::unpackColorInputs(unit);
 +		mslc::resolveReferenceMembers(unit);
-+		mslc::unpackResourceStructs(unit);
- 		mslc::expandResourceParameters(unit);
 +		mslc::separateHandles(unit);
-+		if (effective.resourceHeap != 0 && mslc::hasArgumentBuffers(unit)) {
++		// With the resource heap a texture of a struct in memory is a value like any other. A struct that is only ever a
++		// variable can hold the entry point's own textures, which have no resource ID.
++		const std::set<std::string> inMemory = effective.resourceHeap != 0 ? mslc::argumentBuffersInMemory(unit)
++			: std::set<std::string>();
++		mslc::splitOpaqueMembers(unit, inMemory);
+ 		mslc::expandResourceParameters(unit);
++		if (!inMemory.empty()) {
 +			mslc::holdResourcesInMemory(unit);
 +		}
  
  		mslc::spirv::Builder builder;
  		const bool declaresFunctions = !unit.functions.empty() || !unit.helpers.empty();
-@@ -144,8 +190,19 @@ namespace {
+@@ -145,8 +194,19 @@ namespace {
  			module.clear();
  			return;
  		}
@@ -1101,7 +1106,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec9
  		mslc::ModuleOptions moduleOptions;
  		moduleOptions.localSizeX = effective.localSizeX ? effective.localSizeX : 1;
  		moduleOptions.localSizeY = effective.localSizeY ? effective.localSizeY : 1;
-@@ -167,14 +224,20 @@ namespace {
+@@ -168,14 +228,20 @@ namespace {
  	// A function template's instance can name an instance of a class template that nothing made before (see
  	// NeedClassInstance): the file is compiled again with that instance made up front. Each round adds one,
  	// and a repeat is an error, so the rounds end; one asked for again by an earlier function template is made earlier.
@@ -1125,7 +1130,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec9
  			} catch (const mslc::NeedClassInstance& need) {
  				if (seeds.size() >= kMaxSeedRounds) {
  					throw mslc::CompileError("function templates name more than " + std::to_string(kMaxSeedRounds)
-@@ -196,6 +259,77 @@ namespace {
+@@ -197,6 +263,77 @@ namespace {
  		}
  	}
  
@@ -1203,7 +1208,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec9
  #ifdef MSLC_LIBRARY_ALLOCATION_TEST
  	thread_local int libraryFailAllocation = 0;
  #endif
-@@ -291,6 +425,11 @@ void mslc_default_options(MslcOptions* options) {
+@@ -292,6 +429,11 @@ void mslc_default_options(MslcOptions* options) {
  	options->macroCount = 0;
  	options->maskGridSize = 0;
  	options->storageMipCounts = 0;
@@ -4209,7 +4214,7 @@ index 9b19e6ed6f92924bc04ec58fb92d8941f6398d88..a75182a8249fc724b6a673ddb7e69632
  	std::vector<pp::PPTok> substitute(const pp::Macro& macro, const pp::PPTok& name,
 diff --git a/src/reference_members.cpp b/src/reference_members.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..dd736cb03a0794db7f12dd4356a611dad2de8e0b
+index 0000000000000000000000000000000000000000..962fccf7aa62341183f567b99c7733698c772d02
 --- /dev/null
 +++ b/src/reference_members.cpp
 @@ -0,0 +1,759 @@
@@ -4306,7 +4311,7 @@ index 0000000000000000000000000000000000000000..dd736cb03a0794db7f12dd4356a611da
 +
 +	void run() {
 +		for (StructDecl& decl: _unit.structs) {
-+			// A struct without a constructor that has pointers or textures is unpackResourceStructs'.
++			// A struct without a constructor that has pointers or textures is splitOpaqueMembers'.
 +			const bool built = !decl.unionCount && !decl.lambda && std::any_of(_unit.helpers.begin(), _unit.helpers.end(),
 +				[&](const FunctionDecl& helper) {
 +					return helper.isConstructor && !helper.isImplicitConstructor && helper.returnType.namedType == decl.name;
@@ -5003,7 +5008,7 @@ index 0000000000000000000000000000000000000000..d49928d0e06f9be305f1db85495985a9
 +
 +}
 diff --git a/src/sema.h b/src/sema.h
-index 9a4e2d5cd74df226e08c2e648c81a4643f096273..5b39ae3540754ca5c802adbadae0dfd61f97ba28 100644
+index 4526cfac6241f053205671e71d05e29adc55e1a9..5a29307e8daf897f3bd6c76860f0ee0239ad3576 100644
 --- a/src/sema.h
 +++ b/src/sema.h
 @@ -15,6 +15,10 @@
@@ -5017,35 +5022,98 @@ index 9a4e2d5cd74df226e08c2e648c81a4643f096273..5b39ae3540754ca5c802adbadae0dfd6
  // A SPIR-V type the emitter has already declared, tracked so that a repeated
  // type is declared once. Metal and SPIR-V spell types differently often enough
  // that the emitter needs this cache rather than re-deriving per use.
-@@ -321,6 +325,11 @@ struct ResolvedEntryPoint {
+@@ -325,6 +329,12 @@ struct ResolvedEntryPoint {
  	spirv::Id returnType = spirv::InvalidId;
  };
  
-+// Whether any struct of the unit is an argument buffer: has a texture, a sampler or [[id]].
-+bool hasArgumentBuffers(const TranslationUnit& unit);
++// The structs with a texture, a sampler or [[id]] that can be in a buffer: those that a device or constant pointer or
++// reference names, and the structs in them.
++std::set<std::string> argumentBuffersInMemory(const TranslationUnit& unit);
 +// Makes the textures and samplers in the unit's structs members in memory (TranslationUnit::resourceHeap).
 +void holdResourcesInMemory(TranslationUnit& unit);
 +
  // The entry points to compile, in declaration order. A requested stage selects
  // every function of that stage, and an unspecified stage selects every entry
  // point in the unit. Throws CompileError when the source declares none of the
+@@ -462,8 +472,8 @@ std::string emitModule(spirv::Builder& builder, const TranslationUnit& unit,
+ 	const std::vector<const FunctionDecl*>& entryPoints, const ModuleOptions& options);
+ 
+ // Takes apart each thread variable of a struct that holds textures, samplers or thread pointers, which has no
+-// SPIR-V value. Run once on the parsed unit, before expandResourceParameters.
+-void splitOpaqueMembers(TranslationUnit& unit);
++// SPIR-V value. Run once on the parsed unit, before expandResourceParameters. The structs in "values" stay whole.
++void splitOpaqueMembers(TranslationUnit& unit, const std::set<std::string>& values = {});
+ 
+ // Rewrites each by-value struct-of-resources parameter of an entry point or helper into one parameter per
+ // member, and the arguments of calls passing one. Run once on the parsed unit, before emitModule.
 diff --git a/src/sema/argument_buffers.cpp b/src/sema/argument_buffers.cpp
-index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f7495b6aea4 100644
+index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..2f3df8480fc79f4e135be0ac2c4b00606c158925 100644
 --- a/src/sema/argument_buffers.cpp
 +++ b/src/sema/argument_buffers.cpp
-@@ -48,6 +48,11 @@ bool isArgumentBufferStruct(const TranslationUnit& unit, const StructDecl& decl)
+@@ -1,4 +1,5 @@
+ #include <algorithm>
++#include <functional>
+ #include <set>
+ 
+ #include "sema/emitter.h"
+@@ -48,6 +49,56 @@ bool isArgumentBufferStruct(const TranslationUnit& unit, const StructDecl& decl)
  			[](const StructField& field) { return field.attributes.id.has_value(); });
  }
  
-+bool hasArgumentBuffers(const TranslationUnit& unit) {
-+	return std::any_of(unit.structs.begin(), unit.structs.end(),
-+		[&](const StructDecl& decl) { return isArgumentBufferStruct(unit, decl); });
++std::set<std::string> argumentBuffersInMemory(const TranslationUnit& unit) {
++	std::set<std::string> found;
++	const std::function<void(const StructDecl&)> add = [&](const StructDecl& decl) {
++		if (!isArgumentBufferStruct(unit, decl) || !found.insert(decl.name).second) {
++			return;
++		}
++		for (const StructField& field: decl.fields) {
++			const StructDecl* nested = field.type.isPointer ? nullptr : unit.findStruct(field.type.namedType);
++			if (nested) {
++				add(*nested);
++			}
++		}
++	};
++	const auto look = [&](const Type& type) {
++		if (type.addressSpace != AddressSpace::Device && type.addressSpace != AddressSpace::Constant) {
++			return;
++		}
++		if (const StructDecl* decl = type.namedType.empty() ? nullptr : unit.findStruct(type.namedType)) {
++			add(*decl);
++		}
++	};
++	const auto lookInside = [&](const FunctionDecl& function) {
++		look(function.returnType);
++		for (const Parameter& parameter: function.parameters) {
++			look(parameter.type);
++		}
++		if (function.body) {
++			visitExpressions(*function.body, [&](const VariableDeclaration& local) { look(local.type); },
++				[&](const Expression& expression) {
++					if (expression.constructType) {
++						look(*expression.constructType);
++					}
++				});
++		}
++	};
++	for (const StructDecl& decl: unit.structs) {
++		const bool numbered = std::any_of(decl.fields.begin(), decl.fields.end(),
++			[](const StructField& field) { return field.attributes.id.has_value(); });
++		if (numbered) {
++			add(decl);
++		}
++		for (const StructField& field: decl.fields) {
++			look(field.type);
++		}
++	}
++	std::for_each(unit.functions.begin(), unit.functions.end(), lookInside);
++	std::for_each(unit.helpers.begin(), unit.helpers.end(), lookInside);
++	return found;
 +}
 +
  bool nestedInArgumentBuffer(const TranslationUnit& unit, const StructDecl& decl) {
  	return std::any_of(unit.structs.begin(), unit.structs.end(), [&](const StructDecl& outer) {
  		std::set<const StructDecl*> seen;
-@@ -69,7 +74,7 @@ const StructDecl* constantReferenceStruct(const TranslationUnit& unit, const Par
+@@ -69,7 +120,7 @@ const StructDecl* constantReferenceStruct(const TranslationUnit& unit, const Par
  // parameter is not a value: each call names a part of an argument buffer, and the helper is emitted once per set of
  // descriptors it is given. A struct of plain data has a value, with [[id]] members too.
  const StructDecl* argumentReferenceStruct(const TranslationUnit& unit, const Parameter& parameter) {
@@ -5054,7 +5122,7 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  	return decl && (structHolds(unit, *decl, kHoldsDescriptors)
  		|| (structHolds(unit, *decl, kHoldsPointers) && nestedInArgumentBuffer(unit, *decl)))
  		? decl : nullptr;
-@@ -153,9 +158,9 @@ void Emitter::bindArgumentReference(const Parameter& parameter, const ArgumentRe
+@@ -153,9 +204,9 @@ void Emitter::bindArgumentReference(const Parameter& parameter, const ArgumentRe
  	_bindings[parameter.name] = binding;
  }
  
@@ -5066,7 +5134,7 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  			throw CompileError("the member \"" + field.name + "\" of \"" + decl.name + "\" is a "
  				+ typeName(field.type) + ", which has no memory layout; a struct of textures and samplers is "
  				"lowered only as an argument buffer parameter (constant or device S& s)");
-@@ -233,6 +238,8 @@ void Emitter::declareArgumentBuffer(const Parameter& parameter, size_t index, co
+@@ -233,6 +284,8 @@ void Emitter::declareArgumentBuffer(const Parameter& parameter, size_t index, co
  
  	int64_t lastId = -1;
  	addArgumentMembers(buffer, decl, "", 0, 0, lastId, what, 0);
@@ -5075,7 +5143,7 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  	const uint64_t end = layout.offsets.back() + memberLayout(decl.fields.back().type, &_unit).size;
  	buffer.encodedLength = alignTo(end, buffer.alignment);
  	if (buffer.readsMemory) {
-@@ -281,12 +288,12 @@ void Emitter::addArgumentMembers(ArgumentBuffer& buffer, const StructDecl& decl,
+@@ -281,12 +334,12 @@ void Emitter::addArgumentMembers(ArgumentBuffer& buffer, const StructDecl& decl,
  			if (type.addressSpace != AddressSpace::Device && type.addressSpace != AddressSpace::Constant) {
  				throw CompileError(member + " is a pointer that is not in the device or constant address space");
  			}
@@ -5090,7 +5158,7 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  				|| (type.resource != ResourceKind::None && (!type.isStdArray || !type.innerArrayLengths.empty())))) {
  			throw CompileError(member + " is " + (type.isPointer
  				? "an array of pointers, which is not lowered; a pointer member is one buffer"
-@@ -382,6 +389,11 @@ void Emitter::declareArgumentBufferResources() {
+@@ -382,6 +435,11 @@ void Emitter::declareArgumentBufferResources() {
  					+ std::to_string(member.id) + ", \"array_length\": " + std::to_string(member.length) + layout
  					+ ", \"descriptor\": " + descriptorJson(0) + ", \"descriptor_type\": \"Address\""
  					+ ", \"access\": \"" + (readOnly ? "Read" : "ReadWrite") + "\" }";
@@ -5102,7 +5170,7 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  			} else if (type.resource == ResourceKind::Sampler) {
  				member.binding = _nextBinding++;
  				declareSamplerVariable(type, name, member.binding, member.isArray ? member.length : 0);
-@@ -420,6 +432,9 @@ void Emitter::declareArgumentBufferResources() {
+@@ -420,6 +478,9 @@ void Emitter::declareArgumentBufferResources() {
  // parameters may be non-uniform is a property of the module: any argument buffer struct or entry point parameter
  // with a descriptor array.
  bool Emitter::hasResourceArrays() const {
@@ -5112,7 +5180,7 @@ index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..d483217931228c5f1f1f4bb7603e7f74
  	for (const FunctionDecl& function: _unit.functions) {
  		for (const Parameter& parameter: function.parameters) {
  			if (parameter.type.resource != ResourceKind::None && parameter.type.arrayLength) {
-@@ -988,7 +1003,7 @@ void rewriteBufferNames(const TranslationUnit& unit, Statement& body, const std:
+@@ -988,7 +1049,7 @@ void rewriteBufferNames(const TranslationUnit& unit, Statement& body, const std:
  // this entry point alone (an argument buffer is not passed to a helper), and the rewrite is the same each time
  // the entry point is emitted. A use of the buffer that is not a member access is refused.
  void Emitter::rewriteArgumentBufferUses() {
@@ -5362,7 +5430,7 @@ index b528afe84b9f9b26b6acd7537d2e24e0f3c6ae06..a1e3001d6227e3536846336ffb8a3041
  // target, of an increment's or decrement's operand, and of a reference's initialiser.
  const Expression& writtenRoot(const Expression& target) {
 diff --git a/src/sema/construct_init.cpp b/src/sema/construct_init.cpp
-index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894483ed476 100644
+index dc945a80ca4f487c73cbbc9cc2e2ec5c457a315f..31d927a9cbaee4223a29d8ad9e48a52e18ba167b 100644
 --- a/src/sema/construct_init.cpp
 +++ b/src/sema/construct_init.cpp
 @@ -1,5 +1,7 @@
@@ -5397,7 +5465,7 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  }
  
  // Apple type-checks an ignored initializer element but never evaluates it, so
-@@ -555,6 +565,10 @@ void Emitter::planStructElements(const StructDecl& decl, const std::vector<Initi
+@@ -561,6 +571,10 @@ void Emitter::planStructElements(const StructDecl& decl, const std::vector<Initi
  		size_t& cursor, std::vector<std::optional<Id>>& values, bool elided, InitPlan& plan,
  		std::vector<DroppedInit>& dropped) {
  	const std::string spelled = decl.name;
@@ -5408,7 +5476,7 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  	plan.decl = &decl;
  	plan.slots.resize(decl.fields.size());
  	size_t next = 0;
-@@ -573,12 +587,13 @@ void Emitter::planStructElements(const StructDecl& decl, const std::vector<Initi
+@@ -579,12 +593,13 @@ void Emitter::planStructElements(const StructDecl& decl, const std::vector<Initi
  			throw CompileError("excess elements in " + spelled + " initializer");
  		}
  		const Type& field = decl.fields[next].type;
@@ -5423,10 +5491,10 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
 +			slot.group = std::make_shared<InitPlan>();
 +			planArrayElements(field, decl.fields[next].name + " of " + spelled, elements, cursor, *slot.group);
 +		}
- 		const StructDecl* fieldDecl = field.namedType.empty() || field.arrayLength.has_value()
+ 		const StructDecl* fieldDecl = field.namedType.empty() || field.isPointer || field.arrayLength.has_value()
  			|| element.value->kind == ExpressionKind::InitList || !element.fieldName.empty()
  			? nullptr : _unit.findStruct(field.namedType);
-@@ -616,9 +631,54 @@ void Emitter::planStructElements(const StructDecl& decl, const std::vector<Initi
+@@ -622,6 +637,42 @@ void Emitter::planStructElements(const StructDecl& decl, const std::vector<Initi
  	}
  }
  
@@ -5469,19 +5537,16 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  Id Emitter::emitInitSlot(const Type& field, const InitSlot& slot, std::vector<std::optional<Id>>& values) {
  	if (slot.group) { return emitInitPlan(field, *slot.group, values); }
  	const Expression& expression = *slot.element->value;
-+	if (field.isPointer) {
-+		if (!values[slot.index]) {
-+			Parameter member;
-+			member.type = field;
-+			values[slot.index] = _builder.emitTyped(spirv::OpConvertPtrToU, _types.scalar(ScalarKind::ULong),
-+				{ bufferPointerArgument(expression, member, "the initialiser of a pointer member") });
-+		}
-+		return *values[slot.index];
-+	}
- 	if (expression.kind == ExpressionKind::InitList) { return emitInitListValue(field, expression); }
- 	if (!field.isPointer && !field.arrayLength) {
- 		requireEnumValue(field.enumName, expression, "an element of the initializer list");
-@@ -635,10 +695,21 @@ Id Emitter::emitInitPlan(const Type& target, const InitPlan& plan, std::vector<s
+@@ -644,7 +695,7 @@ Id Emitter::emitPointerMemberValue(const Type& field, const Expression& expressi
+ 	Parameter parameter;
+ 	parameter.type = field;
+ 	const Id pointer = bufferPointerArgument(expression, parameter, "the initialiser of a pointer member");
+-	if (!field.namedType.empty()) {
++	if (!field.namedType.empty() || field.scalar == ScalarKind::Void) {
+ 		return _builder.emitTyped(spirv::OpConvertPtrToU, _types.scalar(ScalarKind::ULong), { pointer });
+ 	}
+ 	const auto [pointee, block] = bufferParamTypes(field);
+@@ -655,6 +706,16 @@ Id Emitter::emitInitPlan(const Type& target, const InitPlan& plan, std::vector<s
  	Expression empty;
  	empty.kind = ExpressionKind::InitList;
  	std::vector<uint32_t> fields;
@@ -5498,13 +5563,7 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  	for (size_t i = 0; i < plan.decl->fields.size(); ++i) {
  		const Type& field = plan.decl->fields[i].type;
  		const InitSlot& slot = plan.slots[i];
--		fields.push_back(slot.element || slot.group ? emitInitSlot(field, slot, values) : emitInitListValue(field, empty));
-+		fields.push_back(slot.element || slot.group ? emitInitSlot(field, slot, values)
-+			: field.isPointer ? emitDefaultValue(field) : emitInitListValue(field, empty));
- 	}
- 	return composeStruct(declaredTypeOf(target), fields);
- }
-@@ -657,6 +728,10 @@ Id Emitter::emitStructElements(const Type& target, const StructDecl& decl,
+@@ -679,6 +740,10 @@ Id Emitter::emitStructElements(const Type& target, const StructDecl& decl,
  }
  
  Id Emitter::emitDefaultValue(const Type& type) {
@@ -5515,7 +5574,7 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  	if (!_unit.runsConstructor(type)) {
  		return _types.zero(type.arrayLength ? arrayTypeOf(type) : declaredTypeOf(type));
  	}
-@@ -692,7 +767,7 @@ Id Emitter::emitDefaultMembers(const StructDecl& decl, const Type& type, const s
+@@ -714,7 +779,7 @@ Id Emitter::emitDefaultMembers(const StructDecl& decl, const Type& type, const s
  	}
  	std::vector<uint32_t> fields;
  	for (const StructField& field: decl.fields) {
@@ -5524,7 +5583,7 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  			: _types.zero(field.type.arrayLength ? arrayTypeOf(field.type) : declaredTypeOf(field.type)));
  	}
  	return composeStruct(declaredTypeOf(type), fields);
-@@ -713,6 +788,10 @@ Id Emitter::emitInitListValue(const Type& target, const Expression& list) {
+@@ -735,6 +800,10 @@ Id Emitter::emitInitListValue(const Type& target, const Expression& list) {
  	const std::string spelled = typeName(target);
  	if (!target.namedType.empty()) {
  		const StructDecl& decl = *_unit.findStruct(target.namedType);
@@ -5535,18 +5594,8 @@ index 47c48d180d3c112eac9ddb0b4fb545ee13d3a615..dfdde7476d134775a7307a6f695c9894
  		if (decl.lambda && list.constructType && list.constructType->namedType == target.namedType) {
  			return emitLambda(list);
  		}
-@@ -750,7 +829,8 @@ Id Emitter::emitInitListValue(const Type& target, const Expression& list) {
- 			return convertImplicit(emitExpression(*only), toType);
- 		}
- 		if (list.elements.size() == 1 && list.elements.front().fieldName.empty()
--			&& list.elements.front().value->kind != ExpressionKind::InitList) {
-+			&& list.elements.front().value->kind != ExpressionKind::InitList
-+			&& !(!decl.fields.empty() && decl.fields.front().type.isPointer && !structOf(*list.elements.front().value))) {
- 			values[0] = emitExpression(*list.elements.front().value);
- 			const std::string* sourceName = _types.structNameOf(_builder.typeOf(*values[0]), nullptr);
- 			if (sourceName && *sourceName == target.namedType) {
 diff --git a/src/sema/convert.cpp b/src/sema/convert.cpp
-index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..48224e419f7e293e677031b36822b1afa51ae51e 100644
+index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..5b86aaa18a985b0dab0f0d6ca236296f2d766ffd 100644
 --- a/src/sema/convert.cpp
 +++ b/src/sema/convert.cpp
 @@ -12,6 +12,9 @@ Id Emitter::constantU64(uint64_t value) {
@@ -5587,23 +5636,7 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..48224e419f7e293e677031b36822b1af
  	}
  	const Id pointee = type.namedType.empty()
  		? declaredTypeOf(type)
-@@ -382,7 +394,14 @@ Id Emitter::convertStruct(Id value, const TypeTable::StructForm& from,
- 			{ value, static_cast<uint32_t>(i) });
- 		TypeTable::StructForm memberForm;
- 
--		if (from.declared[i] != to.declared[i]
-+		// A pointer is its address in a value (valueStruct) and may be a pointer in memory.
-+		const auto isAddress = [&](Id type) {
-+			return _types.storageClassOf(type) == std::optional(spirv::StorageClass::PhysicalStorageBuffer);
-+		};
-+		if (from.declared[i] != to.declared[i] && isAddress(from.declared[i]) != isAddress(to.declared[i])) {
-+			member = _builder.emitTyped(isAddress(from.declared[i]) ? spirv::OpConvertPtrToU : spirv::OpConvertUToPtr,
-+				to.declared[i], { member });
-+		} else if (from.declared[i] != to.declared[i]
- 			&& (_types.arrayElement(from.declared[i]) != InvalidId || isByteStorage(from.declared[i]) || isByteStorage(to.declared[i]))) {
- 			member = convert(member, from.declared[i], to.declared[i]);
- 		} else if (from.declared[i] != to.declared[i] && _types.structForm(from.declared[i], memberForm)) {
-@@ -430,10 +449,116 @@ void Emitter::refusePixel(Id type) {
+@@ -430,10 +442,116 @@ void Emitter::refusePixel(Id type) {
  	}
  }
  
@@ -5720,7 +5753,7 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..48224e419f7e293e677031b36822b1af
  
  	// The bytes of an unaligned member and its value: a scalar is one slot, a vector an array of one per component.
  	if (_types.byteSlotBytes(fromType) != 0) {
-@@ -728,6 +853,11 @@ Id Emitter::emitIdentifier(const Expression& expression) {
+@@ -728,6 +846,11 @@ Id Emitter::emitIdentifier(const Expression& expression) {
  			"use atomic_load_explicit");
  	}
  
@@ -5733,7 +5766,7 @@ index 0c7e822dd6aa2865b51d7ca147a26abc4f871d6d..48224e419f7e293e677031b36822b1af
  		throw CompileError("the pointer \"" + expression.name + "\" is used as a value (a copy, a "
  			"comparison or an arithmetic result kept in a local); mslc does not lower pointer "
 diff --git a/src/sema/emitter.h b/src/sema/emitter.h
-index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..9acbe3611775e055724bc36c94a450eae59f9fe9 100644
+index 1e3ce539362015cbcb6f09f2b7fab5928f053f77..a5307ca22abf02de423ca8fc88fb65b8990781cf 100644
 --- a/src/sema/emitter.h
 +++ b/src/sema/emitter.h
 @@ -39,6 +39,10 @@ class Emitter {
@@ -5979,10 +6012,10 @@ index a330dc37bfd1c30290bd2f5d7a227bc12f2086bf..9acbe3611775e055724bc36c94a450ea
 +	void planArrayElements(const Type& array, const std::string& spelled, const std::vector<InitializerElement>& elements,
 +		size_t& cursor, InitPlan& plan);
 +	static Type arrayElementOf(const Type& array);
+ 	bool startsAtPointer(const StructDecl& decl, const Expression& element);
+ 	Id emitPointerMemberValue(const Type& field, const Expression& expression);
  	Id emitInitSlot(const Type& field, const InitSlot& slot, std::vector<std::optional<Id>>& values);
- 	Id emitInitPlan(const Type& target, const InitPlan& plan, std::vector<std::optional<Id>>& values);
- 	Id emitStructElements(const Type& target, const StructDecl& decl, const std::vector<InitializerElement>& elements,
-@@ -1318,6 +1407,23 @@ uint32_t descriptorSet() const {
+@@ -1320,6 +1409,23 @@ uint32_t descriptorSet() const {
  	Id loadFrom(Id pointer, Id pointeeType);
  	Id promotedTo(uint32_t components) const;
  	Id convert(Id value, Id fromType, Id toType);
@@ -7823,7 +7856,7 @@ index 0000000000000000000000000000000000000000..3a6a7d1cd5e39f143457a1ec517e2568
 +
 +} // namespace mslc
 diff --git a/src/sema/member_swizzle.cpp b/src/sema/member_swizzle.cpp
-index 813bff90eaa3d077d2db9a6a9131cdb2adf5d03c..022d6dd0b0a0d00816dfd6454ea8d6bf8a918349 100644
+index 887b087e303a0de2fa019b6f6edde8d3b9f44a07..758f10a1b29024c1b1e0d2668d3958814c2b0fb6 100644
 --- a/src/sema/member_swizzle.cpp
 +++ b/src/sema/member_swizzle.cpp
 @@ -61,7 +61,7 @@ std::optional<Binding> Emitter::pointerMemberBinding(const Expression& expressio
@@ -7859,17 +7892,15 @@ index 813bff90eaa3d077d2db9a6a9131cdb2adf5d03c..022d6dd0b0a0d00816dfd6454ea8d6bf
  		vector = emitExpression(*expression.left);
  	}
  	const Id type = _builder.typeOf(vector);
-@@ -710,8 +718,9 @@ Id Emitter::emitMemberAddress(const Expression& expression, Id& outFieldType, bo
+@@ -710,7 +718,7 @@ Id Emitter::emitMemberAddress(const Expression& expression, Id& outFieldType, bo
  	// declaredTypeOf answers a C array with its element's type, which is not what the address points at.
  	const StructDecl* held = current.namedType.empty() || current.arrayLength || current.isPointer
  		? nullptr : _unit.findStruct(current.namedType);
 -	const bool structPlace = arrayInBuffer && held && structHolds(_unit, *held, kHoldsDescriptors | kHoldsPointers);
 +	const bool structPlace = arrayInBuffer && held && !_unit.resourceHeap && structHolds(_unit, *held, kHoldsDescriptors | kHoldsPointers);
  	outFieldType = structPlace || (current.isPointer && arrayInBuffer) ? InvalidId
-+		: current.isPointer && memberOwner ? _types.scalar(ScalarKind::ULong)
- 		: current.arrayLength && !current.isPointer ? arrayTypeOf(current) : declaredTypeOf(current);
- 	if ((current.arrayLength || current.isPointer) && arrayInBuffer) {
- 		// A struct in a buffer holds its array with a stride, which is another type than the
+ 		// A value struct holds a pointer in its own form, not as the pointee.
+ 		: current.isPointer && !current.arrayLength ? _types.pointerMember(current)
 diff --git a/src/sema/module.cpp b/src/sema/module.cpp
 index 40a645179a3a9a246f105d9fa8e1d07ea32ff75d..6afacb3826c89f7eff135ebac54f253740bad39c 100644
 --- a/src/sema/module.cpp
@@ -7892,6 +7923,73 @@ index 40a645179a3a9a246f105d9fa8e1d07ea32ff75d..6afacb3826c89f7eff135ebac54f2537
  		document += "\t\t\t\"bindings\": [\n";
  		document += _reflection;
  		document += "\t\t\t],\n";
+diff --git a/src/sema/opaque_members.cpp b/src/sema/opaque_members.cpp
+index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa7264bdb625 100644
+--- a/src/sema/opaque_members.cpp
++++ b/src/sema/opaque_members.cpp
+@@ -84,7 +84,7 @@ std::string describe(const Shape& shape) {
+ 
+ class Splitter {
+ public:
+-	explicit Splitter(TranslationUnit& unit): _unit(unit) {}
++	Splitter(TranslationUnit& unit, const std::set<std::string>& values): _unit(unit), _values(values) {}
+ 
+ 	void run() {
+ 		for (FunctionDecl& helper: _unit.helpers) {
+@@ -105,6 +105,8 @@ public:
+ 
+ private:
+ 	TranslationUnit& _unit;
++	// Structs in memory, whose textures and samplers are resource IDs: plain data here.
++	const std::set<std::string>& _values;
+ 	std::map<std::string, ShapePtr> _structs;
+ 	// Helpers that take or return a split struct, by name.
+ 	std::map<std::string, std::vector<Signature>> _signatures;
+@@ -139,7 +141,7 @@ private:
+ 			}
+ 			const StructDecl* nested = type.isPointer || type.namedType.empty() ? nullptr
+ 				: _unit.findStruct(type.namedType);
+-			if (nested && depth < 16) {
++			if (nested && depth < 16 && !_values.count(nested->name)) {
+ 				survey(*nested, value, pointer, other, depth + 1);
+ 			} else {
+ 				other = true;
+@@ -148,7 +150,7 @@ private:
+ 	}
+ 
+ 	bool needsSplit(const StructDecl& decl) const {
+-		if (decl.isUnion || decl.unionCount || decl.hasConstructors || decl.lambda || decl.pixel || decl.interpolant) {
++		if (_values.count(decl.name) || decl.isUnion || decl.unionCount || decl.hasConstructors || decl.lambda || decl.pixel || decl.interpolant) {
+ 			return false;
+ 		}
+ 		bool value = false;
+@@ -167,7 +169,7 @@ private:
+ 	// only. Passed to a function it is its members, each a parameter (expandResourceParameters), so its
+ 	// pointers are leaves too.
+ 	bool isResourceStruct(const StructDecl& decl, unsigned depth = 0) const {
+-		return depth < 16 && !decl.fields.empty()
++		return depth < 16 && !decl.fields.empty() && !_values.count(decl.name)
+ 			&& std::all_of(decl.fields.begin(), decl.fields.end(), [&](const StructField& field) {
+ 				const Type& type = field.type;
+ 				if (field.unionId || field.attributes.id || type.arrayLength) {
+@@ -1163,7 +1165,7 @@ private:
+ 
+ }
+ 
+-void splitOpaqueMembers(TranslationUnit& unit) {
++void splitOpaqueMembers(TranslationUnit& unit, const std::set<std::string>& values) {
+ 	const bool any = std::any_of(unit.structs.begin(), unit.structs.end(), [&](const StructDecl& decl) {
+ 		return std::any_of(decl.fields.begin(), decl.fields.end(), [](const StructField& field) {
+ 			const Type& type = field.type;
+@@ -1172,7 +1174,7 @@ void splitOpaqueMembers(TranslationUnit& unit) {
+ 		});
+ 	});
+ 	if (any) {
+-		Splitter(unit).run();
++		Splitter(unit, values).run();
+ 	}
+ }
+ 
 diff --git a/src/sema/operator_calls.cpp b/src/sema/operator_calls.cpp
 index 8a3e12893e0d0d6b74695147abc126eb271bef2e..b12bb650916158f286a8bd5789c643cf1df61f3c 100644
 --- a/src/sema/operator_calls.cpp
@@ -8912,7 +9010,7 @@ index 3c8d6bfc2f55b61706476d2c23dde035e533a037..fefeb0ee69b9212cfd0685783396a0ab
  		}
  		_builder.setSection(spirv::Section::TypesGlobals);
 diff --git a/src/sema/stage_entry.cpp b/src/sema/stage_entry.cpp
-index 5874bc0368155045df629933fae048b6f3a06bf3..98c1d66bd9b7f3567b582bdd0d3fe0c98b992d86 100644
+index 6f694af16ec04205de8d59a06d57b5e9300f88bc..b709b604c2621705736ab805ab0a3c646032b4a2 100644
 --- a/src/sema/stage_entry.cpp
 +++ b/src/sema/stage_entry.cpp
 @@ -68,9 +68,9 @@ StageVariable Emitter::declareFramebufferFetch(const Type& type, uint32_t index,
@@ -9663,22 +9761,16 @@ index 497cacde468d059a656aee2f9a26eb00491789b4..990e618151be2fad211af51eb9ab82de
  
  // A mip level argument: any number, converted to the uint the instruction takes.
 diff --git a/src/sema/types_core.cpp b/src/sema/types_core.cpp
-index f7e4418f3629819188668e6c4de117df6a04441e..90cd7b0299ca63bc0814d2f21509894dd2f60970 100644
+index 227a95daf7a605888b84a2621b4a23995359e333..36153cbda54db3a357fd9801ece9b1162d178f7c 100644
 --- a/src/sema/types_core.cpp
 +++ b/src/sema/types_core.cpp
-@@ -541,7 +541,18 @@ bool TypeTable::structForm(spirv::Id type, StructForm& out) {
+@@ -541,7 +541,12 @@ bool TypeTable::structForm(spirv::Id type, StructForm& out) {
  	out.name = *name;
  	out.value.clear();
  	structMembersFor(out.name, out.value, offsets, size);
 -	out.declared = laidOut ? storageTypesFor(out.name, isAllBytesStruct(type), out.value) : out.value;
 +	if (laidOut) {
 +		out.declared = storageTypesFor(out.name, isAllBytesStruct(type), out.value);
-+	}
-+	// A value holds a pointer as its address (valueStruct).
-+	for (Id& member: out.value) {
-+		if (storageClassOf(member)) {
-+			member = scalar(ScalarKind::ULong);
-+		}
 +	}
 +	if (!laidOut) {
 +		out.declared = out.value;
@@ -9687,10 +9779,10 @@ index f7e4418f3629819188668e6c4de117df6a04441e..90cd7b0299ca63bc0814d2f21509894d
  }
  
 diff --git a/src/sema/types_structs.cpp b/src/sema/types_structs.cpp
-index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d10e22502 100644
+index 85ae5758a254f75786769130fc32df94f11b0cba..d514d006915462ef6e4b007a1ec8544a25d567e5 100644
 --- a/src/sema/types_structs.cpp
 +++ b/src/sema/types_structs.cpp
-@@ -298,7 +298,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
+@@ -305,7 +305,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
  	// Only an argument buffer parameter's own memory holds its handles (bufferParamTypes refuses other pointers).
  	const bool argumentBuffer = isArgumentBufferStruct(_unit, *decl);
  	if (!argumentBuffer) {
@@ -9699,7 +9791,7 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  	}
  	const StorageLayout placed = storageLayoutFor(*decl);
  
-@@ -322,7 +322,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
+@@ -329,7 +329,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
  		// points at itself or at another that points back needs no recursive SPIR-V type.
  		const bool structPointer = field.type.isPointer && !field.type.namedType.empty();
  		const StructDecl* pointee = structPointer ? _unit.findStruct(field.type.namedType) : nullptr;
@@ -9708,7 +9800,7 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  			throw CompileError("a pointer member (\"" + field.name + "\" of \"" + decl->name + "\") to the argument "
  				"buffer \"" + pointee->name + "\" (textures, samplers or [[id]] members) is not lowered");
  		}
-@@ -331,11 +331,13 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
+@@ -338,11 +338,13 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
  		// A struct member is the struct's value form here; storageTypesFor gives its laid-out form.
  		// A texture or sampler in an argument buffer's memory is 8 bytes that are never read: its descriptor is
  		// bound apart. A nested struct of them or of pointers has no value form, so it takes its laid-out one.
@@ -9724,7 +9816,7 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  			? scalar(ScalarKind::ULong)
  			: held && structHolds(_unit, *held, kHoldsDescriptors | kHoldsPointers)
  			? arrayElementStruct(field.type.namedType)
-@@ -348,7 +350,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
+@@ -355,7 +357,7 @@ bool TypeTable::structMembersFor(const std::string& name, std::vector<Id>& outTy
  			: scalar(field.type.storageScalar());
  		// A device or constant pointer member holds a buffer's GPU address. To a scalar or a vector it is
  		// the pointer a pointer parameter is: to the { T runtime_array[] } of its pointee.
@@ -9733,7 +9825,7 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  			valueType = bufferPointer(blockStructFor(valueType, field.type.isPacked));
  		}
  		if (field.type.arrayLength) {
-@@ -386,6 +388,15 @@ static void requireNoGatedAttributes(const StructDecl* decl) {
+@@ -393,6 +395,15 @@ static void requireNoGatedAttributes(const StructDecl* decl) {
  	}
  }
  
@@ -9749,7 +9841,7 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  // A buffer holds no interpolant: it names an input of one fragment function.
  static void rejectInterpolantInMemory(const TranslationUnit& unit, const std::string& name) {
  	if (unit.holdsInterpolant(name)) {
-@@ -400,6 +411,7 @@ static void rejectInterpolantInMemory(const TranslationUnit& unit, const std::st
+@@ -407,6 +418,7 @@ static void rejectInterpolantInMemory(const TranslationUnit& unit, const std::st
  Id TypeTable::arrayElementStruct(const std::string& name, bool allBytes) {
  	requireNoGatedAttributes(_unit.findStruct(name));
  	rejectInterpolantInMemory(_unit, name);
@@ -9757,7 +9849,21 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  	std::map<std::string, Id>& forms = allBytes ? _allBytesStructs : _elementStructs;
  	const auto cached = forms.find(name);
  	if (cached != forms.end()) {
-@@ -452,11 +464,11 @@ Id TypeTable::valueStruct(const std::string& name) {
+@@ -448,10 +460,10 @@ static void rejectConstructorOverInterpolant(const TranslationUnit& unit, const
+ }
+ 
+ // The type a value struct holds a pointer member as: the address of a struct as a 64-bit integer, as a struct
+-// in a buffer holds it, so that a struct may point at its own type; any other pointer as the pointer to its
+-// buffer.
++// in a buffer holds it, so that a struct may point at its own type, and the address of void, which has no type;
++// any other pointer as the pointer to its buffer.
+ Id TypeTable::pointerMember(const Type& type) {
+-	if (!type.namedType.empty()) {
++	if (!type.namedType.empty() || type.scalar == ScalarKind::Void) {
+ 		return scalar(ScalarKind::ULong);
+ 	}
+ 	const Id pointee = type.isMatrix() ? matrix(type.scalar, type.matrixColumns, type.vectorWidth)
+@@ -472,11 +484,11 @@ Id TypeTable::valueStruct(const std::string& name) {
  	if (!decl) {
  		return InvalidId;
  	}
@@ -9771,20 +9877,9 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  			"written in a buffer, member by member (also as a field of a struct there), and a copy, a local, an argument "
  			"or a return is not");
  	}
-@@ -464,9 +476,19 @@ Id TypeTable::valueStruct(const std::string& name) {
- 	std::vector<Id> fieldTypes;
- 	for (const StructField& field: decl->fields) {
- 		if (field.type.isPointer) {
--			throw CompileError("a pointer field in value struct \"" + name + "\" is not lowered yet");
-+			// The address as a number: a struct that holds a pointer into a buffer has no null value.
-+			const StructDecl* pointee = field.type.namedType.empty() ? nullptr : _unit.findStruct(field.type.namedType);
-+			if (field.type.resource != ResourceKind::None || field.type.arrayLength || field.type.isAtomic
-+				|| (field.type.addressSpace != AddressSpace::Device && field.type.addressSpace != AddressSpace::Constant)
-+				|| (pointee && !_unit.resourceHeap && isArgumentBufferStruct(_unit, *pointee))) {
-+				throw CompileError("the pointer field \"" + field.name + "\" in value struct \"" + name + "\" is not lowered yet");
-+			}
-+			fieldTypes.push_back(scalar(ScalarKind::ULong));
-+			continue;
+@@ -498,7 +510,9 @@ Id TypeTable::valueStruct(const std::string& name) {
+ 			fieldTypes.push_back(pointerMember(field.type));
+ 			continue;
  		}
 -		Id fieldType = !field.type.namedType.empty() ? valueStruct(field.type.namedType)
 +		// A texture or sampler is its resource ID.
@@ -9793,7 +9888,7 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  			: field.type.isMatrix() ? matrix(field.type.scalar, field.type.matrixColumns, field.type.vectorWidth)
  			: field.type.vectorWidth > 1 ? vector(field.type.scalar, field.type.vectorWidth)
  			: scalar(field.type.storageScalar());
-@@ -499,6 +521,7 @@ Id TypeTable::valueStruct(const std::string& name) {
+@@ -536,6 +550,7 @@ Id TypeTable::valueStruct(const std::string& name) {
  Id TypeTable::namedStruct(const std::string& name) {
  	requireNoGatedAttributes(_unit.findStruct(name));
  	rejectInterpolantInMemory(_unit, name);
@@ -9801,6 +9896,74 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  	const auto cached = _structs.find(name);
  	if (cached != _structs.end()) {
  		return cached->second;
+diff --git a/src/separate_handles.cpp b/src/separate_handles.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..1bb9fd2d8b7cd21dfea419d82da45d51d2591267
+--- /dev/null
++++ b/src/separate_handles.cpp
+@@ -0,0 +1,45 @@
++#include "separate_handles.h"
++
++#include <algorithm>
++#include <set>
++
++namespace mslc {
++
++void separateHandles(TranslationUnit& unit) {
++	std::set<std::string> named; // structs of nothing but handles, which the emitter lowers as a set of names
++	for (StructDecl& decl: unit.structs) {
++		if (decl.pixel || decl.lambda || decl.interpolant || decl.unionCount) {
++			continue;
++		}
++		const auto isPlace = [](const StructField& field) { return !field.type.isPointer && !field.type.arrayLength; };
++		const auto isHandleField = [&](const StructField& field) {
++			return (field.type.isPointer && field.type.resource != ResourceKind::None && !field.type.arrayLength)
++				|| (isPlace(field) && named.count(field.type.namedType));
++		};
++		const auto holdsMore = [&](const StructField& field) {
++			const StructDecl* inner = isPlace(field) && !field.type.namedType.empty() ? unit.findStruct(field.type.namedType) : nullptr;
++			return inner && inner->holdsHandles;
++		};
++		const bool handles = std::any_of(decl.fields.begin(), decl.fields.end(), isHandleField);
++		if (!handles && std::none_of(decl.fields.begin(), decl.fields.end(), holdsMore)) {
++			continue;
++		}
++		const bool methods = std::any_of(unit.helpers.begin(), unit.helpers.end(), [&](const FunctionDecl& helper) {
++			return !helper.parameters.empty() && helper.parameters[0].name == "this" && helper.parameters[0].type.namedType == decl.name;
++		}) || std::any_of(unit.templates.begin(), unit.templates.end(), [&](const FunctionTemplate& pattern) {
++			return pattern.memberOf == decl.name;
++		});
++		if (!methods && std::all_of(decl.fields.begin(), decl.fields.end(), isHandleField)) {
++			named.insert(decl.name);
++			continue;
++		}
++		decl.holdsHandles = true;
++		std::vector<StructField> kept;
++		for (StructField& field: decl.fields) {
++			(isHandleField(field) ? decl.handles : kept).push_back(std::move(field));
++		}
++		decl.fields = std::move(kept);
++	}
++}
++
++}
+diff --git a/src/separate_handles.h b/src/separate_handles.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..7587cd792fdeb007dc41931a94bb6fce2f43b0b8
+--- /dev/null
++++ b/src/separate_handles.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include "ast.h"
++
++namespace mslc {
++
++// Moves the texture and sampler pointers of every struct that is more than a list of them, one with other members or with
++// member functions, from StructDecl::fields to StructDecl::handles (Blender's sampler class, and the class it writes a stage as).
++void separateHandles(TranslationUnit& unit);
++
++}
 diff --git a/src/simdgroup_matrix.cpp b/src/simdgroup_matrix.cpp
 index 33be3c20291d74d7c689d8418ea280d1d65686d0..1b66093610cdddd24f3922646212e827ebdf7c2f 100644
 --- a/src/simdgroup_matrix.cpp
@@ -10070,1192 +10233,6 @@ index 0000000000000000000000000000000000000000..bb4c9796b98fb32b1d6821e1256d5d09
 +}
 +
 +} // namespace mslc
-diff --git a/src/unpack_structs.cpp b/src/unpack_structs.cpp
-new file mode 100644
-index 0000000000000000000000000000000000000000..6ea39b1edaaa92f744e8b88e6a93d735e40ae27f
---- /dev/null
-+++ b/src/unpack_structs.cpp
-@@ -0,0 +1,1146 @@
-+#include "unpack_structs.h"
-+
-+#include <algorithm>
-+#include <functional>
-+#include <map>
-+#include <set>
-+
-+namespace mslc {
-+namespace {
-+
-+// Thrown to leave a struct as it is.
-+struct NotUnpacked {};
-+
-+void require(bool condition) {
-+	if (!condition) {
-+		throw NotUnpacked();
-+	}
-+}
-+
-+using ExpressionVisitor = std::function<bool(ExpressionPtr&)>;
-+
-+// Every expression, parents first; the children of one the visitor answers true for are left out.
-+void visit(ExpressionPtr& expression, const ExpressionVisitor& visitor) {
-+	if (!expression || visitor(expression)) {
-+		return;
-+	}
-+	visit(expression->left, visitor);
-+	visit(expression->right, visitor);
-+	for (ExpressionPtr& argument: expression->arguments) {
-+		visit(argument, visitor);
-+	}
-+	for (InitializerElement& element: expression->elements) {
-+		visit(element.value, visitor);
-+	}
-+}
-+
-+void visit(std::optional<VariableDeclaration>& declaration, const ExpressionVisitor& visitor,
-+	const std::function<void(VariableDeclaration&)>& declared) {
-+	if (declaration) {
-+		declared(*declaration);
-+		visit(declaration->initializer, visitor);
-+		for (ExpressionPtr& length: declaration->deferredLengths) {
-+			visit(length, visitor);
-+		}
-+	}
-+}
-+
-+// Every statement, the expressions in it and the variables it declares. onStatement comes first, and answers true to leave
-+// the statement's contents out.
-+struct StatementVisitor {
-+	ExpressionVisitor expression;
-+	std::function<void(VariableDeclaration&)> declared = [](VariableDeclaration&) {};
-+	std::function<bool(Statement&)> statement = [](Statement&) { return false; };
-+
-+	void operator()(Statement* node) const {
-+		if (!node || statement(*node)) {
-+			return;
-+		}
-+		for (ExpressionPtr* part: { &node->assertCondition, &node->expression, &node->forCondition, &node->forIncrement,
-+				&node->whileCondition }) {
-+			visit(*part, expression);
-+		}
-+		visit(node->declaration, expression, declared);
-+		visit(node->forInitializer, expression, declared);
-+		for (StatementPtr& child: node->children) {
-+			(*this)(child.get());
-+		}
-+		for (Statement* part: { node->thenBranch.get(), node->elseBranch.get(), node->forBody.get(), node->whileBody.get() }) {
-+			(*this)(part);
-+		}
-+		for (StatementPtr& child: node->switchPreamble) {
-+			(*this)(child.get());
-+		}
-+		for (SwitchCase& branch: node->switchCases) {
-+			visit(branch.value, expression);
-+			for (StatementPtr& child: branch.body) {
-+				(*this)(child.get());
-+			}
-+		}
-+	}
-+};
-+
-+bool isHandle(const Type& type) {
-+	return type.isPointer || type.resource != ResourceKind::None;
-+}
-+
-+bool isCandidate(const TranslationUnit& unit, const StructDecl& decl) {
-+	if (decl.pixel || decl.lambda || decl.interpolant || decl.isUnion || decl.unionCount || decl.hasConstructors
-+		|| !decl.classTemplate.empty() || decl.fields.empty()) {
-+		return false;
-+	}
-+	bool unlowered = false;
-+	for (const StructField& field: decl.fields) {
-+		if (field.type.arrayLength || field.attributes.id) {
-+			return false;
-+		}
-+		// A struct of nothing but texture and sampler pointers is a resource struct, which the emitter has.
-+		unlowered |= isHandle(field.type) && !(field.type.isPointer && field.type.resource != ResourceKind::None);
-+	}
-+	return unlowered && std::none_of(unit.structs.begin(), unit.structs.end(), [&](const StructDecl& other) {
-+		return std::any_of(other.fields.begin(), other.fields.end(),
-+			[&](const StructField& field) { return field.type.namedType == decl.name; });
-+	});
-+}
-+
-+class Unpacker {
-+public:
-+	Unpacker(TranslationUnit& unit, const StructDecl& decl): _unit(unit), _decl(decl) {}
-+
-+	// Looks at every use before anything is changed.
-+	void run() {
-+		for (const VariableDeclaration& global: _unit.globals) {
-+			require(global.type.namedType != _decl.name);
-+		}
-+		for (const auto* templates: { &_unit.templates, &_unit.entryTemplates }) {
-+			for (const FunctionTemplate& pattern: *templates) {
-+				requireNotSpelled(pattern.tokens);
-+			}
-+		}
-+		for (const ExplicitSpecialization& specialization: _unit.specializations) {
-+			requireNotSpelled(specialization.declaration.tokens);
-+		}
-+		forEachFunction([this](FunctionDecl& function) { survey(function); });
-+		if (_users.empty()) {
-+			return;
-+		}
-+		spreadUses();
-+		for (User& user: _users) {
-+			for (Pass& pass: user.passes) {
-+				for (size_t field: _used[pass.callee][pass.parameter]) {
-+					require(valueOf(user, pass.variable, field) != nullptr);
-+				}
-+			}
-+		}
-+		for (User& user: _users) {
-+			rewrite(user);
-+		}
-+	}
-+
-+private:
-+	// A variable of the struct: a helper's parameter, or a local and what each field was given.
-+	struct Variable {
-+		bool isParameter = false;
-+		size_t parameter = 0;
-+		std::vector<ExpressionPtr> values;
-+	};
-+	// A variable given to a helper as an argument.
-+	struct Pass {
-+		std::string variable;
-+		std::string callee;
-+		size_t parameter;
-+	};
-+	struct User {
-+		FunctionDecl* function;
-+		std::map<std::string, Variable> variables;
-+		std::vector<Pass> passes;
-+	};
-+
-+	void requireNotSpelled(const std::vector<Token>& tokens) const {
-+		require(std::none_of(tokens.begin(), tokens.end(), [this](const Token& token) { return token.text == _decl.name; }));
-+	}
-+
-+	void forEachFunction(const std::function<void(FunctionDecl&)>& action) {
-+		for (FunctionDecl& function: _unit.helpers) {
-+			action(function);
-+		}
-+		for (FunctionDecl& function: _unit.functions) {
-+			action(function);
-+		}
-+	}
-+
-+	bool isStruct(const Type& type) const { return type.namedType == _decl.name; }
-+
-+	size_t fieldNamed(const std::string& name) const {
-+		for (size_t i = 0; i < _decl.fields.size(); ++i) {
-+			if (_decl.fields[i].name == name) {
-+				return i;
-+			}
-+		}
-+		throw NotUnpacked();
-+	}
-+
-+	// A plain value of the struct, which has no storage of its own to point at.
-+	void requireValue(const Type& type) const {
-+		require(!type.isPointer && !type.arrayLength && !type.isVolatile && !type.isStatic
-+			&& (type.addressSpace == AddressSpace::None || type.addressSpace == AddressSpace::Thread));
-+	}
-+
-+	void survey(FunctionDecl& function) {
-+		require(!isStruct(function.returnType) && function.name.rfind(_decl.name + "::", 0) != 0);
-+		User user { &function, {}, {} };
-+		std::map<std::string, size_t> declarations;
-+		std::set<std::string> constants;
-+		bool mentioned = false;
-+		for (size_t i = 0; i < function.parameters.size(); ++i) {
-+			const Parameter& parameter = function.parameters[i];
-+			++declarations[parameter.name];
-+			if (!isStruct(parameter.type)) {
-+				continue;
-+			}
-+			mentioned = true;
-+			requireValue(parameter.type);
-+			require(function.isHelper() && !parameter.isReference && !parameter.hasDefault && !function.decltypeReturn);
-+			Variable variable;
-+			variable.isParameter = true;
-+			variable.parameter = i;
-+			user.variables[parameter.name] = std::move(variable);
-+		}
-+
-+		StatementVisitor find;
-+		std::map<const Expression*, std::string> initializers;
-+		find.declared = [&](VariableDeclaration& declaration) {
-+			++declarations[declaration.name];
-+			for (const std::string& name: declaration.bindings) {
-+				++declarations[name];
-+			}
-+			if (declaration.type.isConst && !declaration.type.isPointer) {
-+				constants.insert(declaration.name);
-+			}
-+			if (!isStruct(declaration.type)) {
-+				return;
-+			}
-+			mentioned = true;
-+			requireValue(declaration.type);
-+			// const, so that no field is given another value than the one it is replaced by.
-+			require(declaration.type.isConst && !declaration.isReference && declaration.initializer && !user.variables.count(declaration.name));
-+			user.variables[declaration.name].values = fieldValues(*declaration.initializer);
-+			initializers[declaration.initializer.get()] = declaration.name;
-+		};
-+		find.expression = [&](ExpressionPtr& expression) {
-+			if (expression->constructType && isStruct(*expression->constructType)) {
-+				mentioned = true;
-+				require(initializers.count(expression.get()));
-+			}
-+			return false;
-+		};
-+		find(function.body.get());
-+		if (!mentioned) {
-+			return;
-+		}
-+		// Copies of a template's function share a body, and a lambda is a body apart.
-+		require((!function.body || function.body.use_count() == 1) && !function.lambdas);
-+		// Overloads are told apart by the parameters this changes; a prototype and its definition agree.
-+		if (function.isHelper()) {
-+			for (const FunctionDecl& other: _unit.helpers) {
-+				require(other.name != function.name || sameParameterTypes(other, function));
-+			}
-+			require(!_unit.functionTemplates.count(function.name));
-+		}
-+		for (const auto& [name, variable]: user.variables) {
-+			require(name.empty() || declarations[name] == 1);
-+		}
-+
-+		StatementVisitor uses;
-+		uses.expression = [&](ExpressionPtr& expression) { return use(user, *expression); };
-+		// The declaration gives the fields their values and is not a use.
-+		uses.statement = [&](Statement& statement) {
-+			require(!statement.forInitializer || !isStruct(statement.forInitializer->type));
-+			return statement.declaration && isStruct(statement.declaration->type);
-+		};
-+		uses(function.body.get());
-+		requireStable(user, declarations, constants);
-+		_users.push_back(std::move(user));
-+	}
-+
-+	// What S{.a=x, .b=(&y)} gives each field: a name or the address of one, which can stand for the field wherever it is read.
-+	std::vector<ExpressionPtr> fieldValues(const Expression& list) const {
-+		require(list.kind == ExpressionKind::InitList && (!list.constructType || isStruct(*list.constructType)));
-+		std::vector<ExpressionPtr> values(_decl.fields.size());
-+		size_t next = 0;
-+		for (const InitializerElement& element: list.elements) {
-+			const size_t field = element.fieldName.empty() ? next : fieldNamed(element.fieldName);
-+			require(field < values.size() && !values[field] && rootName(*element.value));
-+			values[field] = cloneExpression(*element.value);
-+			next = field + 1;
-+		}
-+		return values;
-+	}
-+
-+	static const std::string* rootName(const Expression& expression) {
-+		const bool address = expression.kind == ExpressionKind::Unary && expression.unaryOperator == UnaryOperator::AddressOf;
-+		const Expression& root = address ? *expression.left : expression;
-+		return root.kind == ExpressionKind::Identifier && !root.fileScope && !root.hasTemplateArguments ? &root.name : nullptr;
-+	}
-+
-+	// Notes a use of the struct's variables and answers whether the expression is done with.
-+	bool use(User& user, const Expression& expression) {
-+		const auto variableOf = [&](const Expression& node) {
-+			return node.kind == ExpressionKind::Identifier && !node.fileScope && user.variables.count(node.name);
-+		};
-+		if (expression.kind == ExpressionKind::Member && variableOf(*expression.left)) {
-+			require(!expression.isArrow);
-+			const size_t field = fieldNamed(expression.memberName);
-+			const Variable& variable = user.variables[expression.left->name];
-+			if (variable.isParameter) {
-+				_used[user.function->name][variable.parameter].insert(field);
-+			} else {
-+				require(variable.values[field] != nullptr);
-+			}
-+			return true;
-+		}
-+		if (expression.kind == ExpressionKind::Call) {
-+			for (size_t i = 0; i < expression.arguments.size(); ++i) {
-+				if (variableOf(*expression.arguments[i])) {
-+					requireHelperTakes(expression, i);
-+					user.passes.push_back({ expression.arguments[i]->name, expression.left->name, i });
-+				}
-+			}
-+			return false;
-+		}
-+		// Reached for an argument as well, which the call above has accepted.
-+		if (variableOf(expression)) {
-+			++_reached[&user.function->name][expression.name];
-+		}
-+		return false;
-+	}
-+
-+	void requireHelperTakes(const Expression& call, size_t argument) const {
-+		require(call.left->kind == ExpressionKind::Identifier && !call.left->hasTemplateArguments);
-+		bool found = false;
-+		for (const FunctionDecl& helper: _unit.helpers) {
-+			if (helper.name == call.left->name) {
-+				found = true;
-+				require(helper.parameters.size() == call.arguments.size() && isStruct(helper.parameters[argument].type));
-+			} else {
-+				const auto& names = call.left->overloadNames;
-+				require(std::find(names.begin(), names.end(), helper.name) == names.end());
-+			}
-+		}
-+		require(found);
-+	}
-+
-+	// A field's value is written out at each use, so nothing may change the variable it names in between.
-+	void requireStable(User& user, std::map<std::string, size_t>& declarations, const std::set<std::string>& constants) {
-+		size_t passed = user.passes.size(), reached = 0;
-+		for (const auto& [name, count]: _reached[&user.function->name]) {
-+			reached += count;
-+		}
-+		require(passed == reached);
-+
-+		std::set<std::string> named, addressed;
-+		for (const auto& [name, variable]: user.variables) {
-+			for (size_t i = 0; i < variable.values.size(); ++i) {
-+				if (const ExpressionPtr& value = variable.values[i]) {
-+					const std::string& root = *rootName(*value);
-+					require(declarations[root] == 1 && !user.variables.count(root));
-+					if (value->kind == ExpressionKind::Identifier && !constants.count(root)) {
-+						named.insert(root);
-+						// A number could be changed through its address.
-+						if (!isHandle(_decl.fields[i].type)) {
-+							addressed.insert(root);
-+						}
-+					}
-+				}
-+			}
-+		}
-+		StatementVisitor changes;
-+		const auto is = [](const ExpressionPtr& node, const std::set<std::string>& names) {
-+			return node && node->kind == ExpressionKind::Identifier && names.count(node->name);
-+		};
-+		changes.expression = [&](ExpressionPtr& expression) {
-+			if (expression->kind == ExpressionKind::Assign) {
-+				require(!is(expression->left, named));
-+			} else if (expression->kind == ExpressionKind::Unary) {
-+				switch (expression->unaryOperator) {
-+					case UnaryOperator::PreIncrement: case UnaryOperator::PreDecrement:
-+					case UnaryOperator::PostIncrement: case UnaryOperator::PostDecrement:
-+						require(!is(expression->left, named));
-+						break;
-+					case UnaryOperator::AddressOf:
-+						require(!is(expression->left, addressed));
-+						break;
-+					default: break;
-+				}
-+			} else if (expression->kind == ExpressionKind::Call && expression->left) {
-+				for (const FunctionDecl& helper: _unit.helpers) {
-+					if (helper.name != expression->left->name) {
-+						continue;
-+					}
-+					for (size_t i = 0; i < std::min(helper.parameters.size(), expression->arguments.size()); ++i) {
-+						const Parameter& parameter = helper.parameters[i];
-+						require(!is(expression->arguments[i], named) || !parameter.isReference
-+							|| parameter.type.resource != ResourceKind::None);
-+					}
-+				}
-+			}
-+			return false;
-+		};
-+		changes(user.function->body.get());
-+	}
-+
-+	// A helper needs the fields that the helpers it passes the struct to need.
-+	void spreadUses() {
-+		for (bool changed = true; changed;) {
-+			changed = false;
-+			for (User& user: _users) {
-+				for (const Pass& pass: user.passes) {
-+					const Variable& variable = user.variables[pass.variable];
-+					if (!variable.isParameter) {
-+						continue;
-+					}
-+					const std::set<size_t> needed = _used[pass.callee][pass.parameter];
-+					std::set<size_t>& own = _used[user.function->name][variable.parameter];
-+					const size_t before = own.size();
-+					own.insert(needed.begin(), needed.end());
-+					changed |= own.size() != before;
-+				}
-+			}
-+		}
-+	}
-+
-+	ExpressionPtr valueOf(const User& user, const std::string& name, size_t field) const {
-+		const Variable& variable = user.variables.at(name);
-+		if (!variable.isParameter) {
-+			return variable.values[field] ? cloneExpression(*variable.values[field]) : nullptr;
-+		}
-+		auto parameter = std::make_unique<Expression>();
-+		parameter->kind = ExpressionKind::Identifier;
-+		parameter->name = parameterName(name, field);
-+		return parameter;
-+	}
-+
-+	// The x of a local's field that was given &x.
-+	ExpressionPtr addressedBy(const User& user, const Expression& member) const {
-+		if (member.kind != ExpressionKind::Member || member.left->kind != ExpressionKind::Identifier
-+			|| member.left->fileScope || !user.variables.count(member.left->name)) {
-+			return nullptr;
-+		}
-+		ExpressionPtr value = valueOf(user, member.left->name, fieldNamed(member.memberName));
-+		return value->kind == ExpressionKind::Unary ? std::move(value->left) : nullptr;
-+	}
-+
-+	// No name in a source has a '.', so this one is free.
-+	std::string parameterName(const std::string& variable, size_t field) const {
-+		return variable + "." + _decl.fields[field].name;
-+	}
-+
-+	void rewrite(User& user) {
-+		StatementVisitor replace;
-+		replace.expression = [&](ExpressionPtr& expression) {
-+			// *vars.p and vars.p->m of a field that was given &x are x and x.m, the form the emitter takes.
-+			const bool dereference = expression->kind == ExpressionKind::Index && expression->isDereference;
-+			if (dereference || (expression->kind == ExpressionKind::Member && expression->isArrow)) {
-+				if (ExpressionPtr pointee = addressedBy(user, *expression->left)) {
-+					pointee->line = expression->line;
-+					if (dereference) {
-+						expression = std::move(pointee);
-+					} else {
-+						expression->left = std::move(pointee);
-+						expression->isArrow = false;
-+					}
-+					return true;
-+				}
-+			}
-+			if (expression->kind == ExpressionKind::Member && expression->left->kind == ExpressionKind::Identifier
-+				&& !expression->left->fileScope && user.variables.count(expression->left->name)) {
-+				ExpressionPtr value = valueOf(user, expression->left->name, fieldNamed(expression->memberName));
-+				value->line = expression->line;
-+				expression = std::move(value);
-+				return true;
-+			}
-+			if (expression->kind == ExpressionKind::Call) {
-+				std::vector<ExpressionPtr> arguments;
-+				for (size_t i = 0; i < expression->arguments.size(); ++i) {
-+					ExpressionPtr& argument = expression->arguments[i];
-+					if (argument->kind != ExpressionKind::Identifier || argument->fileScope
-+						|| !user.variables.count(argument->name)) {
-+						arguments.push_back(std::move(argument));
-+						continue;
-+					}
-+					for (size_t field: _used[expression->left->name][i]) {
-+						arguments.push_back(valueOf(user, argument->name, field));
-+						arguments.back()->line = argument->line;
-+					}
-+				}
-+				expression->arguments = std::move(arguments);
-+			}
-+			return false;
-+		};
-+		replace.statement = [&](Statement& statement) {
-+			if (!statement.declaration || !isStruct(statement.declaration->type)) {
-+				return false;
-+			}
-+			statement.kind = StatementKind::Compound;
-+			statement.declaration.reset();
-+			return true;
-+		};
-+		replace(user.function->body.get());
-+
-+		std::vector<Parameter> parameters;
-+		for (size_t i = 0; i < user.function->parameters.size(); ++i) {
-+			Parameter& parameter = user.function->parameters[i];
-+			if (!isStruct(parameter.type)) {
-+				parameters.push_back(std::move(parameter));
-+				continue;
-+			}
-+			for (size_t field: _used[user.function->name][i]) {
-+				Parameter unpacked;
-+				unpacked.type = _decl.fields[field].type;
-+				unpacked.name = parameterName(parameter.name, field);
-+				parameters.push_back(std::move(unpacked));
-+			}
-+		}
-+		user.function->parameters = std::move(parameters);
-+	}
-+
-+	TranslationUnit& _unit;
-+	const StructDecl& _decl;
-+	std::vector<User> _users;
-+	// By helper and parameter: the fields read.
-+	std::map<std::string, std::map<size_t, std::set<size_t>>> _used;
-+	std::map<const std::string*, std::map<std::string, size_t>> _reached;
-+};
-+
-+// Splits the variables of structs that hold buffer pointers, textures or samplers into one variable per member. Unlike the
-+// Unpacker it takes locals that change, references, structs in structs and copies: a member stays a variable, only of its own.
-+// Skia's shaders keep everything in such a struct:
-+//     struct sampler2D { texture2d<half> tex; sampler smp; };
-+//     struct Globals { sampler2D image; constant Uniforms* uniforms; float4 color; };
-+//     half4 f(thread Globals& g) { g.color = g.uniforms->tint; return sample(g.image, g.color.xy); }
-+//     ... Globals g{{t, s}, &uniforms, {}}; return f(g);
-+// becomes the locals g.image.tex, g.image.smp, g.uniforms and g.color, and a parameter each, where g.color is a reference.
-+class Splitter {
-+public:
-+	Splitter(TranslationUnit& unit, std::map<std::string, const StructDecl*> parts): _unit(unit), _parts(std::move(parts)) {}
-+
-+	// Goes through everything without changing it first, so that a struct used in another way is left as it is.
-+	void run() {
-+		survey();
-+		for (_apply = false;; _apply = true) {
-+			for (FunctionDecl* function: _users) {
-+				split(*function);
-+			}
-+			if (_apply) {
-+				return;
-+			}
-+			requireDistinct();
-+		}
-+	}
-+
-+private:
-+	// A member that is not such a struct itself: where it is ("image.tex") and its type.
-+	struct Leaf {
-+		std::string path;
-+		Type type;
-+	};
-+	struct Variable {
-+		const StructDecl* decl = nullptr;
-+		// A parameter's pointers, textures and samplers are the caller's values.
-+		bool isReference = false;
-+	};
-+	// What an expression made of names and members stands for: a leaf, or a whole struct (decl).
-+	struct Place {
-+		const StructDecl* decl = nullptr;
-+		std::string path;
-+		Type type;
-+		bool isReference = false;
-+	};
-+
-+	const StructDecl* partOf(const Type& type) const {
-+		const auto found = _parts.find(type.namedType);
-+		return found == _parts.end() || type.namedType.empty() ? nullptr : found->second;
-+	}
-+
-+	void addLeaves(const StructDecl& decl, const std::string& prefix, std::vector<Leaf>& leaves) const {
-+		for (const StructField& field: decl.fields) {
-+			if (const StructDecl* nested = partOf(field.type)) {
-+				addLeaves(*nested, prefix + field.name + ".", leaves);
-+			} else {
-+				leaves.push_back({ prefix + field.name, field.type });
-+			}
-+		}
-+	}
-+
-+	std::vector<Leaf> leavesOf(const StructDecl& decl) const {
-+		std::vector<Leaf> leaves;
-+		addLeaves(decl, "", leaves);
-+		return leaves;
-+	}
-+
-+	void requireNotSpelled(const std::vector<Token>& tokens) const {
-+		require(std::none_of(tokens.begin(), tokens.end(), [this](const Token& token) { return _parts.count(std::string(token.text)); }));
-+	}
-+
-+	// A variable of a function's own; not one in memory.
-+	static void requireValue(const Type& type) {
-+		require(!type.isPointer && !type.arrayLength && !type.isVolatile && !type.isStatic
-+			&& (type.addressSpace == AddressSpace::None || type.addressSpace == AddressSpace::Thread));
-+	}
-+
-+	void survey() {
-+		for (const VariableDeclaration& global: _unit.globals) {
-+			require(!partOf(global.type));
-+		}
-+		for (const auto* templates: { &_unit.templates, &_unit.entryTemplates }) {
-+			for (const FunctionTemplate& pattern: *templates) {
-+				requireNotSpelled(pattern.tokens);
-+			}
-+		}
-+		for (const ExplicitSpecialization& specialization: _unit.specializations) {
-+			requireNotSpelled(specialization.declaration.tokens);
-+		}
-+		for (FunctionDecl& function: _unit.helpers) {
-+			surveyFunction(function);
-+		}
-+		for (FunctionDecl& function: _unit.functions) {
-+			surveyFunction(function);
-+		}
-+	}
-+
-+	void surveyFunction(FunctionDecl& function) {
-+		require(!partOf(function.returnType));
-+		const size_t scope = function.name.rfind("::");
-+		require(scope == std::string::npos || !_parts.count(function.name.substr(0, scope)));
-+		bool mentioned = false, takes = false;
-+		std::set<std::string> names;
-+		bool repeated = false;
-+		for (const Parameter& parameter: function.parameters) {
-+			repeated |= !parameter.name.empty() && !names.insert(parameter.name).second;
-+			if (partOf(parameter.type)) {
-+				requireValue(parameter.type);
-+				require(function.isHelper() && !parameter.hasDefault);
-+				mentioned = takes = true;
-+			}
-+		}
-+		std::set<std::string> variables;
-+		StatementVisitor find;
-+		find.declared = [&](VariableDeclaration& declaration) {
-+			if (partOf(declaration.type)) {
-+				mentioned = true;
-+				require(variables.insert(declaration.name).second);
-+			} else {
-+				repeated |= !names.insert(declaration.name).second;
-+			}
-+			names.insert(declaration.bindings.begin(), declaration.bindings.end());
-+		};
-+		find.expression = [&](ExpressionPtr& expression) {
-+			mentioned |= expression->constructType && partOf(*expression->constructType);
-+			return false;
-+		};
-+		find(function.body.get());
-+		if (!mentioned) {
-+			return;
-+		}
-+		// A name of one of these variables is that variable everywhere in the function.
-+		for (const std::string& name: variables) {
-+			require(!names.count(name));
-+		}
-+		require(!repeated || !takes);
-+		// Copies of a template's function share a body, and a lambda is a body apart.
-+		require((!function.body || function.body.use_count() == 1) && !function.lambdas && !function.decltypeReturn);
-+		require(!function.isHelper() || !_unit.functionTemplates.count(function.name));
-+		_users.push_back(&function);
-+	}
-+
-+	// The overloads of one name take the same of these structs in the same places: a call could mean another one of them
-+	// after the split otherwise, f(p, q) an f(S) whose members are two pointers.
-+	void requireDistinct() const {
-+		std::map<std::string, std::map<size_t, const StructDecl*>> taken;
-+		for (const FunctionDecl& helper: _unit.helpers) {
-+			std::map<size_t, const StructDecl*> own;
-+			for (size_t i = 0; i < helper.parameters.size(); ++i) {
-+				if (const StructDecl* decl = partOf(helper.parameters[i].type)) {
-+					own.emplace(i, decl);
-+				}
-+			}
-+			const auto [slot, inserted] = taken.emplace(helper.name, own);
-+			require(inserted || slot->second == own);
-+			splitParameters(helper);
-+		}
-+	}
-+
-+	std::vector<Parameter> splitParameters(const FunctionDecl& function) const {
-+		std::vector<Parameter> parameters;
-+		for (const Parameter& parameter: function.parameters) {
-+			const StructDecl* decl = partOf(parameter.type);
-+			if (!decl) {
-+				parameters.push_back(parameter);
-+				continue;
-+			}
-+			for (const Leaf& leaf: leavesOf(*decl)) {
-+				require(!leaf.type.arrayLength);
-+				Parameter part;
-+				part.type = leaf.type;
-+				part.name = parameter.name + "." + leaf.path;
-+				if (!isHandle(leaf.type)) {
-+					part.type.isConst |= parameter.type.isConst;
-+					// A const reference is read only, so it is the value.
-+					part.isReference = parameter.isReference && !parameter.type.isConst;
-+					if (part.isReference) {
-+						part.type.addressSpace = AddressSpace::Thread;
-+					}
-+				}
-+				parameters.push_back(std::move(part));
-+			}
-+		}
-+		return parameters;
-+	}
-+
-+	void split(FunctionDecl& function) {
-+		_variables.clear();
-+		for (const Parameter& parameter: function.parameters) {
-+			if (const StructDecl* decl = partOf(parameter.type)) {
-+				_variables[parameter.name] = { decl, parameter.isReference };
-+			}
-+		}
-+		StatementVisitor find;
-+		find.expression = [](ExpressionPtr&) { return true; };
-+		find.declared = [&](VariableDeclaration& declaration) {
-+			if (const StructDecl* decl = partOf(declaration.type)) {
-+				_variables[declaration.name] = { decl, false };
-+			}
-+		};
-+		find(function.body.get());
-+
-+		if (function.body) {
-+			require(function.body->kind == StatementKind::Compound);
-+			splitStatements(function.body->children);
-+		}
-+		if (_apply) {
-+			function.parameters = splitParameters(function);
-+		}
-+	}
-+
-+	std::optional<Place> placeOf(const Expression& expression) const {
-+		if (expression.kind == ExpressionKind::Identifier) {
-+			const auto found = expression.fileScope ? _variables.end() : _variables.find(expression.name);
-+			if (found == _variables.end()) {
-+				return std::nullopt;
-+			}
-+			return Place { found->second.decl, expression.name, {}, found->second.isReference };
-+		}
-+		if (expression.kind != ExpressionKind::Member || !expression.left) {
-+			return std::nullopt;
-+		}
-+		std::optional<Place> place = placeOf(*expression.left);
-+		// A member of a leaf is not a place of its own.
-+		if (!place || !place->decl) {
-+			return std::nullopt;
-+		}
-+		require(!expression.isArrow);
-+		for (const StructField& field: place->decl->fields) {
-+			if (field.name == expression.memberName) {
-+				place->path += "." + field.name;
-+				place->type = field.type;
-+				place->decl = partOf(field.type);
-+				return place;
-+			}
-+		}
-+		throw NotUnpacked();
-+	}
-+
-+	static ExpressionPtr named(const std::string& name, size_t line) {
-+		auto expression = std::make_unique<Expression>();
-+		expression->kind = ExpressionKind::Identifier;
-+		expression->name = name;
-+		expression->line = line;
-+		return expression;
-+	}
-+
-+	// The struct a braced list builds, if it says; expected otherwise. Null for anything that is no struct of ours.
-+	const StructDecl* builtBy(const Expression& expression, const StructDecl* expected) const {
-+		if (expression.kind != ExpressionKind::InitList) {
-+			return nullptr;
-+		}
-+		return expression.constructType ? partOf(*expression.constructType) : expected;
-+	}
-+
-+	bool isWhole(const Expression& expression, const StructDecl* expected) const {
-+		const std::optional<Place> place = placeOf(expression);
-+		return place ? place->decl != nullptr : builtBy(expression, expected) != nullptr;
-+	}
-+
-+	// The values of a struct's leaves, in order: null for a member a braced list leaves out.
-+	void addValues(ExpressionPtr& expression, const StructDecl& decl, std::vector<ExpressionPtr>& values) {
-+		if (const std::optional<Place> place = placeOf(*expression)) {
-+			require(place->decl == &decl);
-+			for (const Leaf& leaf: leavesOf(decl)) {
-+				values.push_back(named(place->path + "." + leaf.path, expression->line));
-+			}
-+			return;
-+		}
-+		require(builtBy(*expression, &decl) == &decl);
-+		std::vector<ExpressionPtr*> given(decl.fields.size());
-+		size_t next = 0;
-+		for (InitializerElement& element: expression->elements) {
-+			size_t field = next;
-+			if (!element.fieldName.empty()) {
-+				for (field = 0; field < decl.fields.size() && decl.fields[field].name != element.fieldName;) {
-+					++field;
-+				}
-+			}
-+			require(field < given.size() && !given[field]);
-+			given[field] = &element.value;
-+			next = field + 1;
-+		}
-+		for (size_t i = 0; i < given.size(); ++i) {
-+			const StructDecl* nested = partOf(decl.fields[i].type);
-+			if (nested) {
-+				if (given[i]) {
-+					addValues(*given[i], *nested, values);
-+				} else {
-+					for (size_t missing = leavesOf(*nested).size(); missing > 0; --missing) {
-+						values.push_back(nullptr);
-+					}
-+				}
-+				continue;
-+			}
-+			if (!given[i]) {
-+				values.push_back(nullptr);
-+				continue;
-+			}
-+			splitExpression(*given[i]);
-+			values.push_back(_apply ? std::move(*given[i]) : named("", 0));
-+		}
-+	}
-+
-+	void splitExpression(ExpressionPtr& expression) {
-+		if (!expression) {
-+			return;
-+		}
-+		if (const std::optional<Place> place = placeOf(*expression)) {
-+			require(!place->decl);
-+			if (_apply) {
-+				expression = named(place->path, expression->line);
-+			}
-+			return;
-+		}
-+		require(!expression->constructType || !partOf(*expression->constructType));
-+		if (expression->kind == ExpressionKind::Assign || expression->kind == ExpressionKind::Unary) {
-+			// The caller's pointer cannot be given another value through the parameter that stands for it.
-+			const std::optional<Place> changed = placeOf(*expression->left);
-+			require(!changed || changed->decl || !changed->isReference || !isHandle(changed->type));
-+		}
-+		if (expression->kind == ExpressionKind::Call) {
-+			splitArguments(*expression);
-+			return;
-+		}
-+		splitExpression(expression->left);
-+		splitExpression(expression->right);
-+		for (ExpressionPtr& argument: expression->arguments) {
-+			splitExpression(argument);
-+		}
-+		for (InitializerElement& element: expression->elements) {
-+			splitExpression(element.value);
-+		}
-+	}
-+
-+	void splitArguments(Expression& call) {
-+		splitExpression(call.left);
-+		std::vector<ExpressionPtr> arguments;
-+		for (size_t i = 0; i < call.arguments.size(); ++i) {
-+			ExpressionPtr& argument = call.arguments[i];
-+			if (!isWhole(*argument, nullptr)) {
-+				splitExpression(argument);
-+				arguments.push_back(_apply ? std::move(argument) : nullptr);
-+				continue;
-+			}
-+			const std::optional<Place> place = placeOf(*argument);
-+			const StructDecl* decl = place ? place->decl : builtBy(*argument, nullptr);
-+			// Later the functions split before this one no longer take it.
-+			if (!_apply) {
-+				requireTaken(*call.left, i, *decl);
-+			}
-+			const size_t first = arguments.size();
-+			addValues(argument, *decl, arguments);
-+			require(std::none_of(arguments.begin() + first, arguments.end(), [](const ExpressionPtr& value) { return !value; }));
-+		}
-+		if (_apply) {
-+			call.arguments = std::move(arguments);
-+		}
-+	}
-+
-+	// Some function of the called name takes the struct as this argument.
-+	void requireTaken(const Expression& callee, size_t argument, const StructDecl& decl) const {
-+		require(callee.kind == ExpressionKind::Identifier && !callee.hasTemplateArguments);
-+		const auto& names = callee.overloadNames;
-+		require(std::any_of(_unit.helpers.begin(), _unit.helpers.end(), [&](const FunctionDecl& helper) {
-+			return (helper.name == callee.name || std::find(names.begin(), names.end(), helper.name) != names.end())
-+				&& argument < helper.parameters.size() && partOf(helper.parameters[argument].type) == &decl;
-+		}));
-+	}
-+
-+	void splitStatements(std::vector<StatementPtr>& statements) {
-+		std::vector<StatementPtr> result;
-+		for (StatementPtr& statement: statements) {
-+			if (!splitStatement(*statement, result) && _apply) {
-+				result.push_back(std::move(statement));
-+			}
-+		}
-+		if (_apply) {
-+			statements = std::move(result);
-+		}
-+	}
-+
-+	// Answers whether result has what takes the statement's place.
-+	bool splitStatement(Statement& statement, std::vector<StatementPtr>& result) {
-+		if (statement.declaration && partOf(statement.declaration->type)) {
-+			splitDeclaration(statement, result);
-+			return true;
-+		}
-+		if (statement.kind == StatementKind::ExpressionStatement && statement.expression) {
-+			Expression& expression = *statement.expression;
-+			// "(void)g;"
-+			const ExpressionPtr* dropped = expression.kind == ExpressionKind::Construct && expression.constructType
-+				&& expression.constructType->scalar == ScalarKind::Void && expression.constructType->namedType.empty()
-+				? expression.left ? &expression.left : expression.arguments.size() == 1 ? &expression.arguments[0] : nullptr
-+				: nullptr;
-+			if (dropped) {
-+				const std::optional<Place> place = placeOf(**dropped);
-+				if (place && place->decl) {
-+					return true;
-+				}
-+			}
-+			if (expression.kind == ExpressionKind::Assign) {
-+				const std::optional<Place> to = placeOf(*expression.left);
-+				if (to && to->decl) {
-+					splitCopy(expression, *to, result);
-+					return true;
-+				}
-+			}
-+		}
-+		require(!statement.forInitializer || !partOf(statement.forInitializer->type));
-+		for (ExpressionPtr* part: { &statement.assertCondition, &statement.expression, &statement.forCondition,
-+				&statement.forIncrement, &statement.whileCondition }) {
-+			splitExpression(*part);
-+		}
-+		for (std::optional<VariableDeclaration>* declaration: { &statement.declaration, &statement.forInitializer }) {
-+			if (*declaration) {
-+				splitExpression((*declaration)->initializer);
-+				for (ExpressionPtr& length: (*declaration)->deferredLengths) {
-+					splitExpression(length);
-+				}
-+			}
-+		}
-+		splitStatements(statement.children);
-+		for (StatementPtr* part: { &statement.thenBranch, &statement.elseBranch, &statement.forBody, &statement.whileBody }) {
-+			splitBranch(*part);
-+		}
-+		splitStatements(statement.switchPreamble);
-+		for (SwitchCase& branch: statement.switchCases) {
-+			splitExpression(branch.value);
-+			splitStatements(branch.body);
-+		}
-+		return false;
-+	}
-+
-+	// A branch is one statement.
-+	void splitBranch(StatementPtr& branch) {
-+		std::vector<StatementPtr> result;
-+		if (!branch || !splitStatement(*branch, result) || !_apply) {
-+			return;
-+		}
-+		const size_t line = branch->line;
-+		branch = std::make_unique<Statement>();
-+		branch->kind = StatementKind::Compound;
-+		branch->line = line;
-+		branch->children = std::move(result);
-+	}
-+
-+	void splitDeclaration(Statement& statement, std::vector<StatementPtr>& result) {
-+		VariableDeclaration& declaration = *statement.declaration;
-+		requireValue(declaration.type);
-+		require(!declaration.isReference && !declaration.alignment && !declaration.gnuAligned && declaration.bindings.empty());
-+		const std::vector<Leaf> leaves = leavesOf(*partOf(declaration.type));
-+		std::vector<ExpressionPtr> values;
-+		if (declaration.initializer) {
-+			addValues(declaration.initializer, *partOf(declaration.type), values);
-+			require(values.size() == leaves.size());
-+		}
-+		if (!_apply) {
-+			return;
-+		}
-+		for (size_t i = 0; i < leaves.size(); ++i) {
-+			const Leaf& leaf = leaves[i];
-+			// A texture or pointer that was given nothing cannot be used.
-+			if (leaf.type.resource != ResourceKind::None && (values.empty() || !values[i])) {
-+				continue;
-+			}
-+			auto part = std::make_unique<Statement>();
-+			part->kind = StatementKind::DeclarationStatement;
-+			part->line = statement.line;
-+			part->declaration.emplace();
-+			part->declaration->type = leaf.type;
-+			(leaf.type.isPointer ? part->declaration->type.isPointerConst : part->declaration->type.isConst) |= declaration.type.isConst;
-+			part->declaration->name = declaration.name + "." + leaf.path;
-+			if (!values.empty()) {
-+				part->declaration->initializer = std::move(values[i]);
-+				if (!part->declaration->initializer) {
-+					// What a braced list leaves out is zero, a pointer null.
-+					part->declaration->initializer = std::make_unique<Expression>();
-+					part->declaration->initializer->kind = leaf.type.isPointer ? ExpressionKind::IntLiteral : ExpressionKind::InitList;
-+					part->declaration->initializer->isWritten = true;
-+					part->declaration->initializer->line = statement.line;
-+				}
-+			}
-+			result.push_back(std::move(part));
-+		}
-+	}
-+
-+	// "a = b;" is an assignment for each member.
-+	void splitCopy(Expression& copy, const Place& to, std::vector<StatementPtr>& result) {
-+		require(!copy.compoundOperator);
-+		std::vector<ExpressionPtr> values;
-+		const std::vector<Leaf> leaves = leavesOf(*to.decl);
-+		// Not from a list, whose values may read what the assignments before them have changed.
-+		require(placeOf(*copy.right).has_value());
-+		addValues(copy.right, *to.decl, values);
-+		for (size_t i = 0; i < leaves.size(); ++i) {
-+			require(!isHandle(leaves[i].type));
-+			if (!_apply) {
-+				continue;
-+			}
-+			auto part = std::make_unique<Statement>();
-+			part->kind = StatementKind::ExpressionStatement;
-+			part->line = copy.line;
-+			part->expression = std::make_unique<Expression>();
-+			part->expression->kind = ExpressionKind::Assign;
-+			part->expression->line = copy.line;
-+			part->expression->height = 2;
-+			part->expression->left = named(to.path + "." + leaves[i].path, copy.line);
-+			part->expression->right = std::move(values[i]);
-+			result.push_back(std::move(part));
-+		}
-+	}
-+
-+	TranslationUnit& _unit;
-+	const std::map<std::string, const StructDecl*> _parts;
-+	std::vector<FunctionDecl*> _users;
-+	std::map<std::string, Variable> _variables;
-+	bool _apply = false;
-+};
-+
-+bool isPlainStruct(const StructDecl& decl) {
-+	return !decl.pixel && !decl.lambda && !decl.interpolant && !decl.isUnion && !decl.unionCount && !decl.hasConstructors
-+		&& !decl.fields.empty() && std::none_of(decl.fields.begin(), decl.fields.end(), [](const StructField& field) {
-+			return field.attributes.id || field.attributes.bufferIndex || field.attributes.textureIndex || field.attributes.samplerIndex;
-+		});
-+}
-+
-+// The structs that hold what a value cannot, themselves or in a struct in them, and those that belong together with decl.
-+std::map<std::string, const StructDecl*> structsToSplit(const TranslationUnit& unit, const StructDecl& decl) {
-+	std::map<std::string, const StructDecl*> held;
-+	for (bool changed = true; changed;) {
-+		changed = false;
-+		for (const StructDecl& candidate: unit.structs) {
-+			changed |= std::any_of(candidate.fields.begin(), candidate.fields.end(), [&](const StructField& field) {
-+				// Nothing but texture and sampler pointers makes a resource struct, which the emitter has.
-+				return (isHandle(field.type) && !(field.type.isPointer && field.type.resource != ResourceKind::None))
-+					|| held.count(field.type.namedType);
-+			}) && held.emplace(candidate.name, &candidate).second;
-+		}
-+	}
-+	std::map<std::string, const StructDecl*> parts;
-+	if (!held.count(decl.name)) {
-+		return parts;
-+	}
-+	parts.emplace(decl.name, &decl);
-+	for (bool changed = true; changed;) {
-+		changed = false;
-+		for (const auto& [name, candidate]: held) {
-+			for (const StructField& field: candidate->fields) {
-+				const auto inner = held.find(field.type.namedType);
-+				if (inner == held.end() || (!parts.count(name) && !parts.count(inner->first))) {
-+					continue;
-+				}
-+				require(!field.type.arrayLength && !field.type.isPointer);
-+				changed |= parts.insert(*inner).second;
-+				changed |= parts.emplace(name, candidate).second;
-+			}
-+		}
-+	}
-+	for (const auto& [name, part]: parts) {
-+		require(isPlainStruct(*part));
-+	}
-+	return parts;
-+}
-+
-+}
-+
-+void unpackResourceStructs(TranslationUnit& unit) {
-+	for (const StructDecl& decl: unit.structs) {
-+		if (!isCandidate(unit, decl)) {
-+			continue;
-+		}
-+		try {
-+			Unpacker(unit, decl).run();
-+		} catch (const NotUnpacked&) {
-+		}
-+	}
-+	std::set<std::string> tried;
-+	for (const StructDecl& decl: unit.structs) {
-+		if (tried.count(decl.name)) {
-+			continue;
-+		}
-+		try {
-+			auto parts = structsToSplit(unit, decl);
-+			for (const auto& part: parts) {
-+				tried.insert(part.first);
-+			}
-+			if (!parts.empty()) {
-+				Splitter(unit, std::move(parts)).run();
-+			}
-+		} catch (const NotUnpacked&) {
-+		}
-+	}
-+}
-+
-+void separateHandles(TranslationUnit& unit) {
-+	std::set<std::string> named; // structs of nothing but handles, which the emitter lowers as a set of names
-+	for (StructDecl& decl: unit.structs) {
-+		if (decl.pixel || decl.lambda || decl.interpolant || decl.unionCount) {
-+			continue;
-+		}
-+		const auto isPlace = [](const StructField& field) { return !field.type.isPointer && !field.type.arrayLength; };
-+		const auto isHandleField = [&](const StructField& field) {
-+			return (field.type.isPointer && field.type.resource != ResourceKind::None && !field.type.arrayLength)
-+				|| (isPlace(field) && named.count(field.type.namedType));
-+		};
-+		const auto holdsMore = [&](const StructField& field) {
-+			const StructDecl* inner = isPlace(field) && !field.type.namedType.empty() ? unit.findStruct(field.type.namedType) : nullptr;
-+			return inner && inner->holdsHandles;
-+		};
-+		const bool handles = std::any_of(decl.fields.begin(), decl.fields.end(), isHandleField);
-+		if (!handles && std::none_of(decl.fields.begin(), decl.fields.end(), holdsMore)) {
-+			continue;
-+		}
-+		const bool methods = std::any_of(unit.helpers.begin(), unit.helpers.end(), [&](const FunctionDecl& helper) {
-+			return !helper.parameters.empty() && helper.parameters[0].name == "this" && helper.parameters[0].type.namedType == decl.name;
-+		}) || std::any_of(unit.templates.begin(), unit.templates.end(), [&](const FunctionTemplate& pattern) {
-+			return pattern.memberOf == decl.name;
-+		});
-+		if (!methods && std::all_of(decl.fields.begin(), decl.fields.end(), isHandleField)) {
-+			named.insert(decl.name);
-+			continue;
-+		}
-+		decl.holdsHandles = true;
-+		std::vector<StructField> kept;
-+		for (StructField& field: decl.fields) {
-+			(isHandleField(field) ? decl.handles : kept).push_back(std::move(field));
-+		}
-+		decl.fields = std::move(kept);
-+	}
-+}
-+
-+}
-diff --git a/src/unpack_structs.h b/src/unpack_structs.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..23647e93765133a1bbaf71ccbe85d620c2e6c17f
---- /dev/null
-+++ b/src/unpack_structs.h
-@@ -0,0 +1,28 @@
-+#pragma once
-+
-+#include "ast.h"
-+
-+namespace mslc {
-+
-+// Takes apart the structs that only carry pointers, textures and samplers from an entry point to its helpers, as Tint (Chromium,
-+// Dawn) writes them:
-+//
-+//     struct Vars { const device Data* data; texture2d<float> image; };
-+//     float4 f(uint i, Vars vars) { return (*vars.data).color[i]; }
-+//     fragment float4 main0(const device Data* d [[buffer(0)]], texture2d<float> t [[texture(0)]]) {
-+//         Vars const vars = Vars{.data=d, .image=t}; return f(0u, vars);
-+//     }
-+//
-+// A helper's parameter of such a struct becomes one parameter per field that it or a helper it calls reads, vars.data is that
-+// parameter, and the local is gone.
-+//
-+// Such a struct that changes, is copied or is taken by reference, or that is in another one, as Skia writes them, is split:
-+// each member becomes a variable of its own, and a parameter for each function that takes the struct. A struct used in any
-+// other way keeps its form, and what the emitter says about it.
-+void unpackResourceStructs(TranslationUnit& unit);
-+
-+// Moves the texture and sampler pointers of every struct that is more than a list of them, one with other members or with
-+// member functions, from StructDecl::fields to StructDecl::handles (Blender's sampler class, and the class it writes a stage as).
-+void separateHandles(TranslationUnit& unit);
-+
-+}
 diff --git a/tests/array_pointers_expected_test.py b/tests/array_pointers_expected_test.py
 new file mode 100755
 index 0000000000000000000000000000000000000000..cacb9e97dccc80f7595100e591f1d6adbdeaaaf1
@@ -11505,24 +10482,6 @@ index 0000000000000000000000000000000000000000..2a56c7c30caf4ea02fbdf76a8529556f
 +using namespace metal;
 +struct D { constant void *pad [[id(0)]]; constant float4 *a [[id(1)]]; };
 +kernel void k(constant D &d [[buffer(0)]], device float4 *o [[buffer(1)]]) { o[0] = *d.a; }
-diff --git a/tests/probes/construct/brace_elision_pointer_member_rejected.metal b/tests/probes/construct/brace_elision_pointer_member_rejected.metal
-index ab5ea906e038549646c7d6a2baf17f04eddd5670..bacf628ce1015fcf33874a0c7f7d2fea5d18694c 100644
---- a/tests/probes/construct/brace_elision_pointer_member_rejected.metal
-+++ b/tests/probes/construct/brace_elision_pointer_member_rejected.metal
-@@ -1,3 +1,3 @@
--// EXPECT: error a pointer field in value struct
-+// EXPECT: error is used as a value
- struct PP { device float* p; float c; }; struct OP { PP q; float c; };
- kernel void k(device float* out [[buffer(0)]]) { OP o{out,out,1.0f}; out[0]=o.c; }
-diff --git a/tests/probes/construct/brace_local_pointer_field.metal b/tests/probes/construct/brace_local_pointer_field.metal
-index a4df548692e34fe93fa4d9a6ee00af60fd984e1e..4f4d2538ed50efb60d5089c5bdd42d0ae45c9b72 100644
---- a/tests/probes/construct/brace_local_pointer_field.metal
-+++ b/tests/probes/construct/brace_local_pointer_field.metal
-@@ -1,3 +1,3 @@
--// EXPECT: error a pointer field in value struct
-+// EXPECT: valid
- struct S { device float* p; };
- kernel void k(device float* out [[buffer(0)]], constant float* in [[buffer(1)]]) { S s {}; out[0] = 0; }
 diff --git a/tests/probes/construct/default_member_initialiser_resources.metal b/tests/probes/construct/default_member_initialiser_resources.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..919532b9b42babecf8ab4d939e06fcf219720040
@@ -12797,6 +11756,37 @@ index 0000000000000000000000000000000000000000..8d846792c8dbce0e6ba2e666d59f62c3
 +	copy.image = bound;
 +	out[0] = copy.image.read(uint2(0));
 +}
+diff --git a/tests/probes/resource_heap/struct_of_parameters.metal b/tests/probes/resource_heap/struct_of_parameters.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..f77e7cb601490064c384f77977e461bcc44d7a6b
+--- /dev/null
++++ b/tests/probes/resource_heap/struct_of_parameters.metal
+@@ -0,0 +1,25 @@
++// EXPECT: valid
++// FLAG: --resource-heap
++// A struct that is only ever a variable holds the entry point's own textures, which have no resource ID: it is taken apart
++// as without the resource heap, also beside an argument buffer.
++// REFLECT: "uses_resource_heap": true
++#include <metal_stdlib>
++using namespace metal;
++struct sampler2D { texture2d<half> tex; sampler smp; };
++half4 sample(sampler2D i, float2 p, float b = -0.475) { return i.tex.sample(i.smp, p, bias(b)); }
++struct Uniforms { float2 scale; };
++struct Globals { sampler2D image; constant Uniforms* uniforms; };
++struct Material { texture2d<half> colour; sampler smooth; float4 tint; };
++struct In { float4 position [[position]]; float2 uv; };
++fragment half4 plain(In in [[stage_in]], texture2d<half> t [[texture(0)]], sampler s [[sampler(0)]],
++	constant Uniforms& u [[buffer(0)]]) {
++	Globals globals{{t, s}, &u};
++	(void)globals;
++	return sample(globals.image, in.uv * globals.uniforms->scale);
++}
++fragment half4 both(In in [[stage_in]], texture2d<half> t [[texture(0)]], sampler s [[sampler(0)]],
++	constant Uniforms& u [[buffer(0)]], constant Material* materials [[buffer(1)]]) {
++	Globals globals{{t, s}, &u};
++	Material material = materials[2];
++	return sample(globals.image, in.uv) * material.colour.sample(material.smooth, in.uv) * half4(material.tint);
++}
 diff --git a/tests/probes/samplers/pixel_sampler_marks_texture_pixel_sampled.metal b/tests/probes/samplers/pixel_sampler_marks_texture_pixel_sampled.metal
 index d5ae8b56a01add86c126d31baab433b65f000852..661d1eba793d1abc1824c728409fcc0153123d23 100644
 --- a/tests/probes/samplers/pixel_sampler_marks_texture_pixel_sampled.metal
@@ -13859,19 +12849,6 @@ index 535c44b1f4379b4b5a907e6a21a864a4f2e8b735..ce24d6ac59808ba899f2222f6d89b2ed
 +  constexpr sampler px(coord::pixel, filter::linear);
    return t.sample(px, float3(0.5));
  }
-diff --git a/tests/probes/textures/texture_env_mixed_struct_rejected.metal b/tests/probes/textures/texture_env_mixed_struct.metal
-similarity index 82%
-rename from tests/probes/textures/texture_env_mixed_struct_rejected.metal
-rename to tests/probes/textures/texture_env_mixed_struct.metal
-index f30aba45adbdabbf05c5141332addad25c20bd22..6fc9d04caa8b9e8e132850ff1636fa8c62bde523 100644
---- a/tests/probes/textures/texture_env_mixed_struct_rejected.metal
-+++ b/tests/probes/textures/texture_env_mixed_struct.metal
-@@ -1,4 +1,4 @@
--// EXPECT: error has texture or sampler pointer members beside other members
-+// EXPECT: valid
- #include <metal_stdlib>
- using namespace metal;
- struct Env { thread texture2d<float>* texture; thread sampler* sampler; };
 diff --git a/tests/probes/textures/texture_member_method_of_same_name.metal b/tests/probes/textures/texture_member_method_of_same_name.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..d5e0df30985d5b10d5a4b6630b95720dcebb2e15
@@ -14334,16 +13311,6 @@ index 0000000000000000000000000000000000000000..3eebf45f7c136340ea4afd95e9c88357
 +  Vars const vars = {.shared_=g, .count=c, .image=t};
 +  work(i, vars);
 +}
-diff --git a/tests/probes/types/struct_operator_subscript_write_device_reference_rejected.metal b/tests/probes/types/struct_operator_subscript_write_device_reference_rejected.metal
-index a0fd5a8a3802e96b176cf8ef0db8d6cb5a078752..edc4133a0c1cb5a1e97e2a706eff7f656c267e32 100644
---- a/tests/probes/types/struct_operator_subscript_write_device_reference_rejected.metal
-+++ b/tests/probes/types/struct_operator_subscript_write_device_reference_rejected.metal
-@@ -1,4 +1,4 @@
--// EXPECT: error a pointer field in value struct "S" is not lowered yet
-+// EXPECT: error this returns a place outside the object's own storage
- // Refs #470: a device T& return; Apple accepts it, mslc diagnoses it rather than writing onto a copy.
- struct S { device float* p; device float& operator[](int i) thread { return p[i]; } };
- kernel void struct_operator_subscript_write_device_reference_rejected(device float* out [[buffer(0)]]) { S a = {out}; a[1] = 9.0f; }
 diff --git a/tests/probes/types/struct_pointer_member_assigned_rejected.metal b/tests/probes/types/struct_pointer_member_assigned_rejected.metal
 deleted file mode 100644
 index e8ae04b690a6d10fff508dd1dcd82c81cf86817b..0000000000000000000000000000000000000000
@@ -14355,21 +13322,6 @@ index e8ae04b690a6d10fff508dd1dcd82c81cf86817b..00000000000000000000000000000000
 -struct S { device float *p; };
 -kernel void struct_pointer_member_assigned_rejected(device S &s [[buffer(0)]])
 -{ s.p += 1; }
-diff --git a/tests/probes/types/struct_pointer_member_nested_rejected.metal b/tests/probes/types/struct_pointer_member_nested.metal
-similarity index 55%
-rename from tests/probes/types/struct_pointer_member_nested_rejected.metal
-rename to tests/probes/types/struct_pointer_member_nested.metal
-index 6fea89922713151b8d734a65895b00e671997d33..52b70b8f3434d4c2c4365d7142a087a59b8aad42 100644
---- a/tests/probes/types/struct_pointer_member_nested_rejected.metal
-+++ b/tests/probes/types/struct_pointer_member_nested.metal
-@@ -1,5 +1,5 @@
--// EXPECT: error a pointer field in value struct "S" is not lowered yet
--// Pins the existing value-path refusal of a pointer member in a struct nested in a local struct.
-+// EXPECT: valid
-+// A pointer member in a struct nested in a local struct: each member is a variable of its own.
- struct S { device float *p; float q; };
- struct N { S s; float r; };
- kernel void struct_pointer_member_nested_rejected(device float *o [[buffer(0)]], uint i [[thread_position_in_grid]])
 diff --git a/tests/probes/types/struct_pointer_member_stepped.metal b/tests/probes/types/struct_pointer_member_stepped.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..712fcb08740a59628ed6d67318af26332b563086
@@ -14381,18 +13333,6 @@ index 0000000000000000000000000000000000000000..712fcb08740a59628ed6d67318af2633
 +struct S { device float *p; };
 +kernel void struct_pointer_member_stepped(device S &s [[buffer(0)]])
 +{ s.p += 1; }
-diff --git a/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal b/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal
-index 59d3478c2b1366269824cd767ffe6b69354bb04f..8aaa34bd50d59f50c8bc09051a98d62155ce24ce 100644
---- a/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal
-+++ b/tests/probes/types/struct_pointer_member_threadgroup_rejected.metal
-@@ -1,5 +1,5 @@
--// EXPECT: error a pointer field in value struct "S" is not lowered yet
--// Pins the existing value-path refusal of a threadgroup pointer member of a local struct.
-+// EXPECT: error the pointer "s.p" has no initialiser
-+// A threadgroup pointer member of a local struct is a threadgroup pointer local, which has to be initialised.
- struct S { threadgroup float *p; float q; };
- kernel void struct_pointer_member_threadgroup_rejected(device float *o [[buffer(0)]],
-     uint i [[thread_position_in_grid]])
 diff --git a/tests/probes/types/texture_struct_beside_bound_references.metal b/tests/probes/types/texture_struct_beside_bound_references.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..2efdc93d9c7e3c4e96f3abd51005d45d6222c607

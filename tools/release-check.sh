@@ -5,8 +5,11 @@ cd "$(dirname "$0")/.."; . tools/testenv.sh; A=~/.local/share/anyon; O=$(realpat
 export ANYON_ENGINE=$A/engines/dev ANYON_HOME=$A/testhome; X=$A/testhome/prefixes; C=engine/src/external/cocotron/tests; G=engine/src/external/metal/test/guest
 
 TRAY=" com.knollsoft.Rectangle " # no window, by design
+SHADER="mslc could not|indium refused|Shader compilation error"
 app() { # <seconds> <id> [args]
   local t=$1 n=$2 r k; shift 2; r=$(tools/shot.sh "$t" "$O/$n.png" target/release/anyon run "$n" "$@" 2>/dev/null | tr '\n' ' ')
+  # a picture can look alive without its text or icons
+  grep -aqE "$SHADER" "$O/$n.log" 2>/dev/null && { echo "FAIL $n: $(grep -aE "$SHADER" "$O/$n.log" | head -1 | cut -c1-300)"; return; }
   k=$(grep -oP '\d+(?= colours)' <<<"$r"); [[ $TRAY = *" $n "* ]] && k=40
   [ "${k:-0}" -ge 40 ] && grep -q 'still running' <<<"$r" && { echo "PASS $n"; return; }
   [ "$t" = 24 ] && echo "$n $*" >>"$O/again" || echo "FAIL $n: $r"
@@ -21,7 +24,7 @@ apps() {
   [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
 }
 guest() { # one line for each test program
-  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
 quits() { # closing the last window ends an app as on the desktop, see the .sh
@@ -50,15 +53,16 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
     $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/{appkit-services-menu-updater,appkit-application-observes-voiceover,coregraphics-event-port}.m \
-    engine/tests/src/{mach_calendar_clock.c,localauthenticationembeddedui_view.m} \
+    engine/tests/src/{mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
 quits >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
+tools/swiftui.sh >"$O/8-swiftui.txt"
 # these type and wait for answers, so not while the apps start
 { shortcuts; clipboard; } >"$O/6-keys.txt"
 wayland >"$O/7-wayland.txt" # alone: these use the test apps' own data, which the first group had open
 montage -label '%t' "$O"/*.png -tile 5x -geometry 380x240+4+4 -background gray80 "$O/apps.png" 2>/dev/null
-grep -hE '^(FAIL|not ok)' "$O"/[1-7]-*.txt; echo "$(cat "$O"/[1-7]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-7]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
-! grep -qE '^(FAIL|not ok)' "$O"/[1-7]-*.txt
+grep -hE '^(FAIL|not ok)' "$O"/[1-8]-*.txt; echo "$(cat "$O"/[1-8]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-8]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
+! grep -qE '^(FAIL|not ok)' "$O"/[1-8]-*.txt

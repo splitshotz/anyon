@@ -81,7 +81,7 @@ index bf88a97fc141ba1ac12a7948e782a152cf079602..78ae8bd260d372208cff3cb9608cf43a
  	{
  		strlcpy(name, mnton + root->length, name_size);
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
-index d06bda9d7db5d49bafe008c207aeedaa7fdf7b4e..06f9bcffd6af7cfb656fa7aa89d154f451c2a035 100644
+index 3fd619a98447123fde21611a6daa609ad9b8d08b..2e7d678c549c293d58ad6527706e051c0fc6b054 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 @@ -55,12 +55,15 @@

@@ -42,21 +42,20 @@ index 9128f81e5025006b0fe086e82dfddeeb14a7051d..067130b6a57a5580d4a4871fcfb470f2
  #if SWIFT_STDLIB_HAS_ENVIRON
  #if os(macOS) || os(iOS) || os(watchOS) || os(tvOS) || os(visionOS) || os(FreeBSD) || os(OpenBSD) || os(PS4)
 diff --git a/overlays/Foundation/URLResourceValues.swift b/overlays/Foundation/URLResourceValues.swift
-index 328fc16d9ef141bf4cbc0b7485defa3c18687d2f..fe23f29dd4239e55a94bbf9d6b4b8631dcea12cd 100644
+index 37b543a6006cf02c391e672183e592bcce29ef3d..992509c42f0c0cebad525b783966da64a5192771 100644
 --- a/overlays/Foundation/URLResourceValues.swift
 +++ b/overlays/Foundation/URLResourceValues.swift
-@@ -96,6 +96,11 @@ public struct URLResourceValues {
-     /// Localized or extension-hidden name as displayed to users.
-     public var localizedName: String? { return _get(.localizedNameKey) }
-     
-+    /// The type of the file system object.
+@@ -202,7 +202,9 @@ public struct URLResourceValues {
+     }
+         
+     /// The type of the file system object.
+-    public var fileResourceType: URLFileResourceType? { return _get(.fileResourceTypeKey) }
 +    public var fileResourceType: URLFileResourceType? {
 +        return (_values[.fileResourceTypeKey] as? String).map(URLFileResourceType.init(rawValue:))
 +    }
-+
-     /// True for regular files.
-     public var isRegularFile: Bool? { return _get(.isRegularFileKey) }
      
+     /// An identifier which can be used to compare two file system objects for equality using `isEqual`.
+     ///
 diff --git a/overlays/Network/NWConnection.swift b/overlays/Network/NWConnection.swift
 index 666bda0ec94758d63df3fdd8c66f7a8f6f1ee267..97d7f1be043a84bdf792c272812c05d035ee46a0 100644
 --- a/overlays/Network/NWConnection.swift
@@ -338,6 +337,18 @@ index 0000000000000000000000000000000000000000..dfe058839dc2e6db1d82ed98e25375f7
 +		}
 +	}
 +}
+diff --git a/overlays/OpenSwiftUI/core-link-sources.txt b/overlays/OpenSwiftUI/core-link-sources.txt
+index 7460b559cf27373b1248db80b23866c643fe6173..c4675fb7ce5fcf4e8d19ff98c8f5a7dd4fc10a16 100644
+--- a/overlays/OpenSwiftUI/core-link-sources.txt
++++ b/overlays/OpenSwiftUI/core-link-sources.txt
+@@ -86,6 +86,7 @@ View/LazyView.swift
+ View/List/HeaderProminence.swift
+ View/Modifier/PhaseAnimator.swift
+ View/Text/TextSelection.swift
++App/Window/MenuBarExtraConfiguration.swift
+ App/Window/PresentedWindowContent.swift
+ App/Window/Window.swift
+ App/Window/WindowBehaviors.swift
 diff --git a/overlays/WebKit/WebKit.swift b/overlays/WebKit/WebKit.swift
 index f914224839d088f3946c466830037b825515a821..31e34238705294989e10a208caa09559d94dce02 100644
 --- a/overlays/WebKit/WebKit.swift
@@ -557,10 +568,10 @@ index 0000000000000000000000000000000000000000..caa885935f66156042c7ed8b17c8c1a9
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_app_scenes.swift b/overlays/tests/swiftui_gui_app_scenes.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..73070386caa6cf17baa5b69ce18fefc00b16ca70
+index 0000000000000000000000000000000000000000..77d54ee00eb6bd98f5a204e66cf5cb587d226e73
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_app_scenes.swift
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,162 @@
 +// The macOS app lifecycle: the windows of WindowGroup, Window and Settings scenes and how the environment's actions open and
 +// close them, the main menu with the commands of the scenes, and native menu items made from buttons, toggles, pickers,
 +// sections and menus. Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui). Written
@@ -716,15 +727,95 @@ index 0000000000000000000000000000000000000000..73070386caa6cf17baa5b69ce18fefc0
 +    check(settings.count == 1 && near(settings.first?.contentView?.frame.width, 320), "the settings window opens")
 +}
 +
-+DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
++// Not on the main queue, which would hold back what the actions put there until run() is over.
++Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in
 +    run()
-+    print(failures == 0 ? "PASS" : "FAIL")
++    print(failures == 0 ? "PASS: swiftui_gui_app_scenes" : "FAIL")
 +    exit(failures == 0 ? 0 : 1)
 +}
 +ScenesApp.main()
+diff --git a/overlays/tests/swiftui_gui_navigation_columns.swift b/overlays/tests/swiftui_gui_navigation_columns.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4ea216b0d6276adef266f6c2ab98d28922a4d20
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_navigation_columns.swift
+@@ -0,0 +1,73 @@
++// NavigationSplitView with a content column: three columns side by side, and the leading ones shown and hidden by the binding of
++// columnVisibility. Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui). Written from
++// Apple's documentation and not run on a Mac.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++
++final class Model: ObservableObject {
++    @Published var visibility = NavigationSplitViewVisibility.all
++}
++let model = Model()
++var columns: [String: NSView] = [:]
++
++struct Marker: NSViewRepresentable {
++    let name: String
++    func makeNSView(context: Context) -> NSView {
++        let view = NSView()
++        columns[name] = view
++        return view
++    }
++    func updateNSView(_ view: NSView, context: Context) {}
++}
++struct Columns: View {
++    @ObservedObject var model: Model
++    var body: some View {
++        NavigationSplitView(columnVisibility: $model.visibility) {
++            Marker(name: "sidebar")
++        } content: {
++            Marker(name: "content")
++        } detail: {
++            Marker(name: "detail")
++        }
++    }
++}
++
++/// The column's place in the window, or nil while it is hidden.
++func place(_ name: String) -> CGRect? {
++    guard let view = columns[name], view.window != nil, !view.isHiddenOrHasHiddenAncestor, view.visibleRect.width > 1 else { return nil }
++    return view.convert(view.bounds, to: nil)
++}
++
++let app = NSApplication.shared
++let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1000, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
++window.contentView = NSHostingView(rootView: Columns(model: model))
++window.makeKeyAndOrderFront(nil)
++spin(1.5)
++
++func shown() -> [String] { ["sidebar", "content", "detail"].filter { place($0) != nil } }
++check(shown() == ["sidebar", "content", "detail"], "all three columns show (\(shown()))")
++if let sidebar = place("sidebar"), let content = place("content"), let detail = place("detail") {
++    check(sidebar.maxX <= content.minX + 1 && content.maxX <= detail.minX + 1, "they stand beside each other (\(sidebar), \(content), \(detail))")
++    check(detail.width > sidebar.width && detail.width > content.width, "the detail column takes the space that is left")
++    check(sidebar.width >= 100 && content.width >= 100, "the leading columns have a width of their own")
++}
++model.visibility = .doubleColumn
++spin(1)
++check(shown() == ["content", "detail"], ".doubleColumn hides the sidebar (\(shown()))")
++model.visibility = .detailOnly
++spin(1)
++check(shown() == ["detail"], ".detailOnly leaves the detail column (\(shown()))")
++model.visibility = .all
++spin(1)
++check(shown() == ["sidebar", "content", "detail"], ".all brings the columns back (\(shown()))")
++check(model.visibility == .all, "nothing but the program changed the binding")
++
++if failures == 0 { print("PASS: swiftui_gui_navigation_columns") }
++exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_scroll_view_reader.swift b/overlays/tests/swiftui_gui_scroll_view_reader.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..9ea212612a92b457e42f939ea1931929a3cece92
+index 0000000000000000000000000000000000000000..a5e25dea5c4bd1fd9e403ffd95b878f308e38f45
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_scroll_view_reader.swift
 @@ -0,0 +1,74 @@
@@ -768,7 +859,7 @@ index 0000000000000000000000000000000000000000..9ea212612a92b457e42f939ea1931929
 +            return AnyView(ScrollView(.vertical) {
 +                VStack(spacing: 0) {
 +                    Color.green.frame(height: 30).id("head").record(1000, in: .global)
-+                    ForEach(0 ..< 50) { index in
++                    ForEach(0 ..< 50, id: \.self) { index in
 +                        Color.red.frame(height: 20).record(index, in: .global)
 +                    }
 +                }

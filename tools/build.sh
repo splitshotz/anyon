@@ -3,6 +3,7 @@
 cd "$(dirname "$0")/.."; . tools/env.sh
 exec 8>"$ANYON_HOME/build.lock"; flock 8   # one build at a time
 D=$ANYON_HOME/engines/dev
+export CMAKE_BUILD_PARALLEL_LEVEL=${WEBKIT_J:-10}   # WebKit is a build of its own beside this one, and its files take 1 GB of memory and more each
 nice -n 15 ninja -C build -j${J:-20} "$@" > build.last.log 2>&1 || { echo BUILD FAILED; grep -E '^FAILED|error:|undefined symbol' build.last.log | cut -c1-260 | head -40; exit 1; }
 tail -1 build.last.log | cut -c1-120
 # staged, then swapped in whole: no half-installed engine, and no root-only step

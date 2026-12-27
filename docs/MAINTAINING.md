@@ -32,7 +32,10 @@ Every week or two; Darling moves fast, and waiting makes it harder. In the engin
    and merges them with our changes. `patches/versions` and the patches are written only when all of it is merged.
 2. Where both sides changed the same lines it stops and names the files. If Darling now does the same thing, take theirs and drop ours. Commit there and run it again.
 3. Look through [UPSTREAM.md](UPSTREAM.md): what Darling now has leaves the list.
-4. Build, then the whole release list above. If something got worse and cannot be fixed soon, go back: `refs/anyon/before-adopt` in each part is where it was.
+4. Build, then `tools/lostsyms.py <stable engine> <dev engine>`: a merge drops functions without any error. Bring back what is public.
+   If Darling wrote its own version of something we have, compare the initializers and options as well, and build our tests against it.
+5. The whole release list above, with a look at every picture: in December 2026 one app had lost its text and icons and still "passed".
+   If something got worse and cannot be fixed soon, go back: `refs/anyon/before-adopt` in each part is where it was.
 
 Needed before that? A single fix can be taken over with `git cherry-pick -x` in its part; the next `adopt` sees that both have it.
 
