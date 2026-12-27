@@ -16,7 +16,7 @@ index 00908b1a6784d8a27aca4d325bf8a1a9865a3c41..463b9369d5af7aa2d0b84484a09c3958
  {
      dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC));
 diff --git a/NSURL.m b/NSURL.m
-index c81e291282e130294685e141ac3cee1394369fbc..01f695dc8767ded7e7e27d114ba6a58601a53485 100644
+index 7b355fa16c64bd759fbd066ca2dcabc3454798c0..a64df943cb99a6951744ef0ab098d64d26936c03 100644
 --- a/NSURL.m
 +++ b/NSURL.m
 @@ -290,6 +290,16 @@ static Boolean CFURLGetIsVolumeRoot(CFURLRef url, Boolean *isRoot)

@@ -467,26 +467,26 @@ index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985d
 +_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
 +_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
 diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
-index 7371add08f46e779978e59e9bf4e19f8ac0f48e3..797e5d1306655935d826fcf7a8073eb252663ae8 100644
+index ba6492cf763e9b6499841f432a74dadd2679e00c..39cb7b4ef9d69f0e6160fe55da112a05f1c988fd 100644
 --- a/overlays/OpenSwiftUI/openswiftui.cmake
 +++ b/overlays/OpenSwiftUI/openswiftui.cmake
-@@ -569,7 +569,7 @@ add_darling_swift_library(SwiftUICore
+@@ -596,7 +596,7 @@ add_darling_swift_library(SwiftUICore
  	FRAMEWORK
  	MODULES ${osui_modules}
  	OBJECTS ${osui_exported_objects} ${osui_core_shim_objects} ${OpenAttributeGraphShims_OBJECT}
--	LINK_FLAGS ${osui_link_flags}
-+	LINK_FLAGS ${osui_link_flags} "-Wl,-alias_list,${OPENSWIFTUI_DIR}/extension-aliases.txt"
+-	LINK_FLAGS ${osui_link_flags} "-Wl,-alias_list,\"${osui_core_alias_list}\""
++	LINK_FLAGS ${osui_link_flags} "-Wl,-alias_list,\"${osui_core_alias_list}\"" "-Wl,-alias_list,${OPENSWIFTUI_DIR}/extension-aliases.txt"
  	LIBRARIES ${osui_link_libraries})
  add_darling_swift_library(SwiftUI
  	FRAMEWORK
-@@ -582,6 +582,7 @@ add_darling_swift_library(SwiftUI
- set(osui_library_dependencies ${osui_link_dependencies} OpenSwiftUIModules OpenSwiftUILogging OpenSwiftUIObservation
+@@ -612,6 +612,7 @@ set(osui_library_dependencies ${osui_link_dependencies} OpenSwiftUIModules OpenS
  	AttributeGraph OpenSwiftUIRenderBox swiftCoreTransferable)
- add_dependencies(swiftSwiftUICore ${osui_library_dependencies})
+ add_dependencies(swiftSwiftUICore OpenSwiftUIAliasLists ${osui_library_dependencies})
+ add_dependencies(swiftSwiftUI swiftSwiftUICore OpenSwiftUIAliasLists ${osui_library_dependencies})
 +set_property(TARGET swiftSwiftUICore APPEND PROPERTY LINK_DEPENDS "${OPENSWIFTUI_DIR}/extension-aliases.txt")
- add_dependencies(swiftSwiftUI swiftSwiftUICore ${osui_library_dependencies})
  foreach(library IN ITEMS swiftSwiftUICore swiftSwiftUI)
  	reexport(${library} OpenSwiftUIStubCoreTransferable
+ 		"${CMAKE_CURRENT_BINARY_DIR}/libopenswiftui-stub-CoreTransferable.dylib")
 diff --git a/overlays/WebKit/WebKit.swift b/overlays/WebKit/WebKit.swift
 index f914224839d088f3946c466830037b825515a821..31e34238705294989e10a208caa09559d94dce02 100644
 --- a/overlays/WebKit/WebKit.swift

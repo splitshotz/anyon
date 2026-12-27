@@ -1943,10 +1943,10 @@ index 0000000000000000000000000000000000000000..43a0744f31153de307aa1295f5cdfde5
 +	return true;
 +}
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
-index 52fe5834a1ff1b8ca640406cdc1e2cd5a3f50fbe..6505905f2beb2b08b959ca63c743d1ad80b219d7 100644
+index 85b02358f4f546be073a959487693d142a027c58..455ac6f0cf9afd866d44ca0fc00255922da03d76 100644
 --- a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
 +++ b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
-@@ -67,74 +67,12 @@ Boolean GetApplicationIsDaemon(void)
+@@ -68,75 +68,12 @@ Boolean GetApplicationIsDaemon(void)
      return g_isDaemon;
  }
  
@@ -1958,16 +1958,17 @@ index 52fe5834a1ff1b8ca640406cdc1e2cd5a3f50fbe..6505905f2beb2b08b959ca63c743d1ad
 -    return NULL;
 -}
 -
--void* AXIsProcessTrusted(void)
+-// The accessibility right is what lets a program post input to others. There is no right to grant here, so
+-// the answer is whether posting works (CGPreflightPostEventAccess), and there is nothing to prompt for.
+-Boolean AXIsProcessTrusted(void)
 -{
--    if (verbose) puts("STUB: AXIsProcessTrusted called");
--    return NULL;
+-    return CGPreflightPostEventAccess();
 -}
 -
--void* AXIsProcessTrustedWithOptions(void)
+-Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
 -{
--    if (verbose) puts("STUB: AXIsProcessTrustedWithOptions called");
--    return NULL;
+-    (void) options;
+-    return CGPreflightPostEventAccess();
 -}
 -
 -AXError AXMakeProcessTrusted(void)
@@ -2021,7 +2022,7 @@ index 52fe5834a1ff1b8ca640406cdc1e2cd5a3f50fbe..6505905f2beb2b08b959ca63c743d1ad
  void* AXObserverRemoveNotificationAsync(void)
  {
      if (verbose) puts("STUB: AXObserverRemoveNotificationAsync called");
-@@ -153,156 +91,18 @@ void* AXTextMarkerRangeCreateWithBytes(void)
+@@ -155,156 +92,18 @@ void* AXTextMarkerRangeCreateWithBytes(void)
      return NULL;
  }
  
@@ -2178,7 +2179,7 @@ index 52fe5834a1ff1b8ca640406cdc1e2cd5a3f50fbe..6505905f2beb2b08b959ca63c743d1ad
  void* ApplicationTypeGet(void)
  {
      if (verbose) puts("STUB: ApplicationTypeGet called");
-@@ -2211,12 +2011,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
+@@ -2213,12 +2012,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
      return NULL;
  }
  
@@ -4296,7 +4297,7 @@ index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d4
 +
  #endif
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index 036ababdbd7af0e1d95d5a89f31d0211be1641f7..082d518c75c2635853ef6cb395ccf3f9d96a6408 100644
+index 697b36d7e90790e690da00d1cc07d5d061f70ae4..16ad73cb76bed5bb4977dded8be053458e8ffa92 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
 @@ -33,6 +33,7 @@ set(mldr_sources

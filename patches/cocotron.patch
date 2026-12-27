@@ -3599,10 +3599,10 @@ index 8d1d386c4d9a25bfcfb27846e411429c308aaa12..4335e12dc0bd84a85ad044e8e2773562
  // frame boundary and the granularity is one refresh interval.
  - (NSTimeInterval) displayUpdateGranularity {
 diff --git a/AppKit/NSScrollView.m b/AppKit/NSScrollView.m
-index 1e2174b6e37c5d96ffc8fcc08f7b47c5b4901dd2..2554e1383290b44564f808101bd9c90906daf2e5 100644
+index 0d89803b10ea86d9353af705c4bc89220789113f..122e898437b730224be8e48e1539a3c02a1f8a6f 100644
 --- a/AppKit/NSScrollView.m
 +++ b/AppKit/NSScrollView.m
-@@ -363,6 +363,8 @@ static Class _rulerViewClass = nil;
+@@ -364,6 +364,8 @@ static Class _rulerViewClass = nil;
  - initWithCoder: (NSCoder *) coder {
      [super initWithCoder: coder];
  
@@ -3611,7 +3611,7 @@ index 1e2174b6e37c5d96ffc8fcc08f7b47c5b4901dd2..2554e1383290b44564f808101bd9c909
      if ([coder allowsKeyedCoding]) {
          NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
          unsigned flags = [keyed decodeIntForKey: @"NSsFlags"];
-@@ -826,6 +828,8 @@ static Class _rulerViewClass = nil;
+@@ -827,6 +829,8 @@ static Class _rulerViewClass = nil;
                  setAutoresizingMask: NSViewMinXMargin | NSViewHeightSizable];
          [_verticalScroller setTarget: self];
          [_verticalScroller setAction: @selector(_verticalScroll:)];
@@ -3620,7 +3620,7 @@ index 1e2174b6e37c5d96ffc8fcc08f7b47c5b4901dd2..2554e1383290b44564f808101bd9c909
      }
  }
  
-@@ -837,12 +841,16 @@ static Class _rulerViewClass = nil;
+@@ -838,12 +842,16 @@ static Class _rulerViewClass = nil;
                  setAutoresizingMask: NSViewMaxYMargin | NSViewWidthSizable];
          [_horizontalScroller setTarget: self];
          [_horizontalScroller setAction: @selector(_horizontalScroll:)];
@@ -4296,7 +4296,7 @@ index f14e96d30fa62244f6525eb50a59706673e92824..cbd178e2cbb8358039e3b98fb126623a
  
  - (void) moveToBeginningOfParagraph: sender {
 diff --git a/AppKit/NSThemeFrame.h b/AppKit/NSThemeFrame.h
-index 3dadaedfe47a334c5a1526956994ec90d7baa399..67274770eb764db99826dca1938fc284f3ae0724 100644
+index f497abf435c7fcc16e0cb3e48b3afde32c5a7a8f..0b3f5e9e9ce67b91eb1bf0609e7378af47c6017a 100644
 --- a/AppKit/NSThemeFrame.h
 +++ b/AppKit/NSThemeFrame.h
 @@ -25,10 +25,13 @@ typedef enum {
@@ -4313,7 +4313,7 @@ index 3dadaedfe47a334c5a1526956994ec90d7baa399..67274770eb764db99826dca1938fc284
  }
  - (NSWindowBorderType) windowBorderType;
  - (void) setWindowBorderType: (NSWindowBorderType) borderType;
-@@ -40,4 +43,6 @@ typedef enum {
+@@ -42,4 +45,6 @@ typedef enum {
  // Private: rebuilds the window's mouse tracking after a change of the window (see the QUIRK in NSThemeFrame.m).
  - (void) _updateMouseTracking;
  
@@ -4321,7 +4321,7 @@ index 3dadaedfe47a334c5a1526956994ec90d7baa399..67274770eb764db99826dca1938fc284
 +
  @end
 diff --git a/AppKit/NSThemeFrame.m b/AppKit/NSThemeFrame.m
-index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c8ba2647d 100644
+index 35c3b8d30bc2d99e3352beacbcd6f70bb46e14ba..d565af21d2b01728fc7b536b8e8756953731a4d1 100644
 --- a/AppKit/NSThemeFrame.m
 +++ b/AppKit/NSThemeFrame.m
 @@ -16,13 +16,18 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
@@ -4343,7 +4343,7 @@ index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c
  #import <AppKit/NSToolbarView.h>
  #import <AppKit/NSWindow-Private.h>
  #import <AppKit/NSWindow.h>
-@@ -55,6 +60,89 @@ static void fillThemeBackground(NSWindow *window, NSRect rect) {
+@@ -60,6 +65,89 @@ static void fillThemeBackground(NSWindow *window, NSRect rect) {
      }
  }
  
@@ -4433,7 +4433,7 @@ index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c
  // Defined in NSTitlebarAccessoryViewController.m
  @interface NSTitlebarContainerView : NSView
  @end
-@@ -209,8 +297,7 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+@@ -214,8 +302,7 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
  // frame view, also when the window manager draws the title bar: -[NSView superview] of a standard button is not nil.
  // Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2): the three buttons of a titled window share
  // the superview of class NSTitlebarView, whose superview is an NSTitlebarContainerView in the frame view.
@@ -4443,7 +4443,7 @@ index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c
  - (NSView *) _hiddenTitlebarView {
      if (_titlebarContainer == nil) {
          NSRect bounds = [self bounds];
-@@ -227,45 +314,52 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+@@ -232,47 +319,28 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
      return [[_titlebarContainer subviews] objectAtIndex: 0];
  }
  
@@ -4489,7 +4489,19 @@ index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c
 +        [holder addSubview: button];
      }
      _updatingStandardButtons = NO;
+-    if (shown)
+-        [window _layerBackStandardWindowButtonsIfCovered];
 +    [self _updateHeaderMenuButton];
+ }
+ 
+ // The native window of a layer-backed view, or of an OpenGL context, covers what views without a layer draw in the
+-// window's backing store, also the standard buttons of a window that shows no title bar of its own. macOS keeps them
++// window's backing store, also standard buttons placed in the frame view. macOS keeps such buttons
+ // above the content, so they are given layers, and with them native windows stacked in view order. The buttons in the
+ // hidden title bar view are not shown and stay as they are.
+ // Test: tests/appkit-window-buttons-over-layer-content.m
+@@ -286,8 +354,32 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+     }
  }
  
 -// The buttons stay in front of the content, also of a content view set after
@@ -4523,7 +4535,7 @@ index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c
  // QUIRK: the frame view answers the private -_updateMouseTracking, which applications send to it after they change the
  // window. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2, runtime queries only): NSThemeFrame
  // responds to it, the frame view of a titled window is an NSThemeFrame, and the message returns normally. Here it makes the
-@@ -278,12 +372,8 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+@@ -300,12 +392,8 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
  - (void) didAddSubview: (NSView *) subview {
      [super didAddSubview: subview];
  
@@ -4538,7 +4550,7 @@ index efcbd4af65559ab478fc01a9874f65dd3c96428b..421e61ce7981fc218c07817e0b90399c
  }
  
  
-@@ -307,7 +397,7 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
+@@ -329,7 +417,7 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
  
      NSPoint point = [self convertPoint: location fromView: nil];
      CGFloat strip = [window hasMainMenu] ? [NSMainMenuView menuHeight] : 0;
@@ -4563,10 +4575,10 @@ index f022c1df55f663f053904886060ab791f61ea859..3939a93cfbdbf4b9b88cbf3a057e27d7
      return self;
  }
 diff --git a/AppKit/NSView.m b/AppKit/NSView.m
-index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4c14c946c 100644
+index d25a502d502901f56667085eab6f2752a61e91ab..81c5c4937045403936f0c58024f7df1e79d5a715 100644
 --- a/AppKit/NSView.m
 +++ b/AppKit/NSView.m
-@@ -932,6 +932,9 @@ static id viewOfLayoutItem(id item) {
+@@ -939,6 +939,9 @@ static id viewOfLayoutItem(id item) {
  
      NS_EXTRA(NSView, self)->_translatesAutoresizingMaskIntoConstraints = YES;
      NS_EXTRA(NSView, self)->_alphaValue = 1.0;
@@ -4576,7 +4588,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
      NS_EXTRA(NSView, self)->_allowedTouchTypes = NSTouchTypeMaskDirect;
      [self _setDefaultLayoutPriorities];
      markNewViewNeedsLayout(self);
-@@ -2474,6 +2477,12 @@ static int setWindowDepth;
+@@ -2482,6 +2485,12 @@ static int setWindowDepth;
          } else if (_layer != nil && _window != nil) {
              [self _addLayerToSuperlayer];
          }
@@ -4589,7 +4601,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
  
          [_subviews makeObjectsPerformSelector: _cmd withObject: window];
          NS_EXTRA(NSView, self)->_validTrackingAreas = NO;
-@@ -3630,34 +3639,40 @@ static inline void clearOwnedBackingLayerDelegate(NSView *self) {
+@@ -3644,34 +3653,40 @@ static inline void clearOwnedBackingLayerDelegate(NSView *self) {
  // a window are composited in one layer tree: a label over a view that only sets its layer's background
  // color, for one. The view stays layer-backed without wanting a layer. Its subviews have to follow, as
  // the ones left without a layer would draw into the backing store again, under the sibling's window.
@@ -4650,7 +4662,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
  }
  
  - (void) setWantsLayer: (BOOL) value {
-@@ -4293,6 +4308,13 @@ static BOOL isBeingPrinted(NSView *view) {
+@@ -4307,6 +4322,13 @@ static BOOL isBeingPrinted(NSView *view) {
          return;
      }
  
@@ -4664,7 +4676,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
      // This method returns all the rects being drawn concerning the view
      // That's all of the dirty rects from the view, but also all the ones
      // from the superview that might have caused the redraw.
-@@ -4317,11 +4339,13 @@ static BOOL isBeingPrinted(NSView *view) {
+@@ -4331,11 +4353,13 @@ static BOOL isBeingPrinted(NSView *view) {
                  for (int i = 0; i < NS_EXTRA(NSView, self)->_rectsBeingRedrawnCount; ++i) {
                      NSRect r = [opaqueAncestor convertRect: ancestorRects[i]
                                                      toView: self];
@@ -4680,7 +4692,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
                  *rects = NS_EXTRA(NSView, self)->_rectsBeingRedrawn;
                  *count = rectsCount;
              }
-@@ -4345,9 +4369,8 @@ static BOOL isBeingPrinted(NSView *view) {
+@@ -4359,9 +4383,8 @@ static BOOL isBeingPrinted(NSView *view) {
                      for (int i = 0; i < ancestorRectsCount; ++i) {
                          NSRect r = [opaqueAncestor convertRect: ancestorRects[i]
                                                          toView: self];
@@ -4692,7 +4704,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
                              NS_EXTRA(NSView, self)->_rectsBeingRedrawn[rectsCount++] = r;
                          }
                      }
-@@ -4612,12 +4635,26 @@ display_subviews:
+@@ -4626,12 +4649,26 @@ display_subviews:
      }
  }
  
@@ -4720,7 +4732,7 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4
  }
  
  - (void) displayRectIgnoringOpacity: (NSRect) rect {
-@@ -4821,7 +4858,22 @@ display_subviews:
+@@ -4835,7 +4872,22 @@ display_subviews:
  - (void) displayRectIgnoringOpacity: (NSRect) rect
                            inContext: (NSGraphicsContext *) context
  {
@@ -4767,7 +4779,7 @@ index 3f348b1002d9834e70ae1016f8ec602be6e05220..69a6cabd8a1ddb50b0d8a6b3a24c3189
  - (void) _closeOnBehalfOfUser;
  // What -performClose: and -_close: do
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d60f84cacf 100644
+index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a50030353dc79 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -4969,7 +4981,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
          [NS_EXTRA(NSWindow, self)->_menuView setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
          [_backgroundView addSubview: NS_EXTRA(NSWindow, self)->_menuView];
          // The strip is there for a menu set later, and takes no room until there are items to show.
-@@ -1737,7 +1807,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -1738,7 +1808,7 @@ static NSArray *onScreenWindowDescriptions(void) {
  }
  
  - (NSWindowDepth) depthLimit {
@@ -4978,7 +4990,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
  }
  
  - (NSSize) resizeIncrements {
-@@ -2495,8 +2565,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2513,8 +2583,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      NS_EXTRA(NSWindow, self)->_contentResizeIncrements = value;
  }
  
@@ -4989,7 +5001,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
  }
  
  - (void) setDisplaysWhenScreenProfileChanges: (BOOL) value {
-@@ -2651,6 +2722,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2669,6 +2740,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      if (NS_EXTRA(NSWindow, self)->_standardWindowButtons[value] == nil) {
          NSButton *button = [[[self class] standardWindowButton: value
                                                   forStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] retain];
@@ -4999,7 +5011,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
          // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
          // their target is the window).
          [button setTarget: self];
-@@ -3002,25 +3076,25 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -3020,25 +3094,25 @@ static NSArray *onScreenWindowDescriptions(void) {
  
  // A titled window shows nothing of a title bar of its own when the title bar
  // is transparent and either the content view extends under it or there is
@@ -5037,7 +5049,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
              return NO;
      }
      return YES;
-@@ -4305,13 +4379,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4332,13 +4406,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      BOOL wasVisible = NS_EXTRA(NSWindow, self)->_isVisible;
      NSArray *appearance = nil;
  
@@ -5051,7 +5063,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
      switch (place) {
      case NSWindowAbove:
          [self _willOrderOnScreen: YES];
-@@ -4382,10 +4449,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4409,10 +4476,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
          }
          if ([self isKeyWindow])
              [self _passKeyToFrontmostWindow];
@@ -5066,7 +5078,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
  
      [self _updateOcclusionState];
      [NSViewController _didPerformAppearanceTransitions: appearance];
-@@ -5228,8 +5297,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -5255,8 +5324,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -5083,7 +5095,7 @@ index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d6
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -6244,6 +6320,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6278,6 +6354,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -13318,10 +13330,10 @@ index 21d10beb013d3042f934d2141eed7f58f66d6493..d90d1722faa204f0f7fad300287aafe1
  
      WaylandDisplay *display = [_parent waylandDisplay];
 diff --git a/AppKit/Wayland.backend/WaylandWindow.h b/AppKit/Wayland.backend/WaylandWindow.h
-index 9aec45b1b254948f7d476e03185c22b1dfa71b0b..03e9ee9f40d9a24cf810e96c8a3ed58b667d0b30 100644
+index 5ad0359a7191818c76a8a14ceb5fec4c7645c145..1e690853c3cf0f44cd710715cba65349ab0b8877 100644
 --- a/AppKit/Wayland.backend/WaylandWindow.h
 +++ b/AppKit/Wayland.backend/WaylandWindow.h
-@@ -139,6 +139,7 @@ typedef enum {
+@@ -140,6 +140,7 @@ typedef enum {
      BOOL _toplevelIconSet; // the compositor was given an icon for the toplevel
      BOOL _activated;
      NSMutableSet *_surfaceOutputs;
@@ -13330,16 +13342,18 @@ index 9aec45b1b254948f7d476e03185c22b1dfa71b0b..03e9ee9f40d9a24cf810e96c8a3ed58b
      uint32_t _renderScale120;
      BOOL _scaleUpdatePending, _subwindowRedrawPending, _subwindowRedrawNeeded;
 diff --git a/AppKit/Wayland.backend/WaylandWindow.m b/AppKit/Wayland.backend/WaylandWindow.m
-index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b4886b22760 100644
+index 40efa98197cd5f5b5c2140298602b92aadfed652..e56dbfa40fafdabca7610ff48e62f80e6d028f30 100644
 --- a/AppKit/Wayland.backend/WaylandWindow.m
 +++ b/AppKit/Wayland.backend/WaylandWindow.m
-@@ -687,9 +687,10 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -688,11 +688,10 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
      WaylandWindow *parent = tooltip ? tooltipParent : menu ? [_display popupParentForWindow: self]
                            : genericPopup ? [_display popupParentForGenericPopup: self] : nil;
      _genericPopup = genericPopup && parent != nil;
--    // A menu opened before its parent's first configure is mapped when that configure arrives
--    // (-[WaylandDisplay mapPopupsWaitingForParent]), as a popup of that parent.
--    _popupWaitingForParent = parent != nil && !parent->_configured;
+-    // A menu or child window ordered in before its parent has contents is mapped when it has
+-    // (-[WaylandDisplay mapPopupsWaitingForParent]), as a popup of that parent: a compositor may never configure a
+-    // popup that was made before its parent was mapped (Sway does not).
+-    _popupWaitingForParent = parent != nil &&
+-                             (!parent->_configured || ![(CGSWindowWayland *) parent->_cgsWindow hasContentsOnSurface]);
 +    // xdg_popup: "The parent surface must be mapped before the popup". One made between the parent's first configure and its
 +    // first contents, which a program may draw much later, is never configured by some compositors (Hyprland). So a menu or
 +    // panel opened that early is mapped once the parent is on an output (-[WaylandDisplay mapPopupsWaitingForParent]).
@@ -13347,16 +13361,16 @@ index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b48
      if (_popupWaitingForParent)
          return;
      if (parent == nil && !tooltip && !menu && !_remappingForRole && [self mapWouldTakeFocusFromOthers]) {
-@@ -845,7 +846,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
- // shown again, so the role objects are destroyed and created again on show.
- - (BOOL) isPopupWaitingForParent { return _popupWaitingForParent; }
+@@ -849,7 +848,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+ - (BOOL) isPopupWaitingForParent { return _popupWaitingForParent && !_popupDismissed; }
+ - (void) allowDismissedPopup { _popupDismissed = NO; }
  
 -// Hidden with its parent, which stays ordered in: shown again after the parent's next first configure
 +// Hidden with its parent, which stays ordered in: shown again once the parent is on the screen again
  // (-[WaylandDisplay mapPopupsWaitingForParent]).
  - (void) waitForParent {
      if (_mapped || _invalidated)
-@@ -889,6 +890,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -894,6 +893,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
      _surfaceCommitted = YES;
      _toplevel = _xdgSurface = _layerSurface = NULL;
      [_surfaceOutputs removeAllObjects];
@@ -13364,7 +13378,7 @@ index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b48
  
      _mapped = NO;
      [self updateIdleInhibitor];
-@@ -1389,7 +1391,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -1394,7 +1394,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
  }
  
  - (void) updateTitle {
@@ -13373,7 +13387,7 @@ index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b48
      if (_toplevel == NULL)
          return;
      [self updateToplevelTags];
-@@ -1925,6 +1927,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
+@@ -1930,6 +1930,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
      case WaylandObjectSurface:
          if (opcode == WP_SURFACE_EV_ENTER) {
              [_surfaceOutputs addObject: [NSValue valueWithPointer: args[0].o]];
@@ -13384,7 +13398,7 @@ index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b48
              [self scheduleScaleUpdate];
          } else if (opcode == WP_SURFACE_EV_LEAVE) {
              [self outputRemoved: (struct wl_proxy *) args[0].o];
-@@ -2205,12 +2211,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
+@@ -2228,12 +2232,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
      }
      BOOL firstConfigure = !_configured;
      _configured = YES;
@@ -14128,7 +14142,7 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
  
  
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
-index d30a078143312ac8c75a4b1c2f5cc67381181578..fcc5c058b0e8bf3f8db022817935a36d79b382b1 100644
+index ef6b9c085ab7535d0f5f6e2c73f31582b24cbc4a..22329537059855c2aacd74f4ab7a84c6a54ddf63 100644
 --- a/AppKit/include/AppKit/NSWindow.h
 +++ b/AppKit/include/AppKit/NSWindow.h
 @@ -329,6 +329,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
@@ -14150,10 +14164,10 @@ index d30a078143312ac8c75a4b1c2f5cc67381181578..fcc5c058b0e8bf3f8db022817935a36d
          BOOL _hiddenForDeactivate;
          BOOL _isActive;
 diff --git a/AppKit/include/AppKit/NSWorkspace.h b/AppKit/include/AppKit/NSWorkspace.h
-index 13a699440e692fcc805ebc5e3601d7cef9b735e6..b2c40a83198af3c6adf7db6af7f683b70d8273b7 100644
+index 22fca7fab873a7d9340fc163d335e62a71f406e7..fb139b59453a083d91bed57a0247ca4c4b779cec 100644
 --- a/AppKit/include/AppKit/NSWorkspace.h
 +++ b/AppKit/include/AppKit/NSWorkspace.h
-@@ -217,6 +217,7 @@ typedef NS_ENUM(NSInteger, NSWorkspaceAuthorizationType) {
+@@ -219,6 +219,7 @@ typedef NS_ENUM(NSInteger, NSWorkspaceAuthorizationType) {
           options: (NSWorkspaceIconCreationOptions) options;
  - (void) activateFileViewerSelectingURLs: (NSArray<NSURL *> *) fileURLs;
  - (nullable NSURL *) URLForApplicationToOpenURL: (NSURL *) url;
@@ -14261,10 +14275,10 @@ index f0d5f0bd8f4714febd38a179de8d9ced406b5597..e39762ac9ca4c7ad1a2bb56ef49513ba
      return seconds;
  }
 diff --git a/CoreGraphics/CGS.m b/CoreGraphics/CGS.m
-index 81bb057efce5035175cc85d3a4b64d5a4f613086..94670e76653391058e24eb8ae96c3549ba17ef7b 100644
+index e12661ff024d8a2cc084925d6b0a25d783d1fdf3..2836691875128cb3865a79a96796710ba9674406 100644
 --- a/CoreGraphics/CGS.m
 +++ b/CoreGraphics/CGS.m
-@@ -1488,6 +1488,21 @@ CGError CGSReleaseConnection(CGSConnectionID connId)
+@@ -1494,6 +1494,21 @@ CGError CGSReleaseConnection(CGSConnectionID connId)
  	return kCGSErrorSuccess;
  }
  
@@ -14487,7 +14501,7 @@ index 94bfb1f3fafaa48a8bc3bafbe328dfe7fc3be2e5..0e8a6145fa317b062c3ec7962781ff7d
  @implementation CGWindow
  
 diff --git a/CoreGraphics/DarlingFileURIList.m b/CoreGraphics/DarlingFileURIList.m
-index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe23040507 100644
+index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..fde6693c03ad925169db84e59e3000e5866686bb 100644
 --- a/CoreGraphics/DarlingFileURIList.m
 +++ b/CoreGraphics/DarlingFileURIList.m
 @@ -19,7 +19,11 @@
@@ -14502,7 +14516,7 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
  
  static const NSUInteger DarlingURITransferLimit = 16 * 1024 * 1024;
  static const NSUInteger DarlingURIRecordLimit = 4096;
-@@ -27,6 +31,50 @@ static const NSUInteger DarlingURIRecordLimit = 4096;
+@@ -27,6 +31,87 @@ static const NSUInteger DarlingURIRecordLimit = 4096;
  // file agree on its name whichever backend delivered it.
  static NSString *const DarlingURIHostRoot = @"/Volumes/SystemRoot";
  
@@ -14518,8 +14532,45 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
 +           guest.st_dev == host.st_dev && guest.st_ino == host.st_ino;
 +}
 +
++extern int __darling_vchroot_expand(const char *path, char *out) __attribute__((weak_import));
++// __darling_vchroot_expand copies the path and its result through buffers of this size without a length check.
++enum { DarlingVchrootPathSize = 4096 };
++
++static BOOL DarlingSameFile(NSString *one, NSString *other) {
++    struct stat a, b;
++    return stat([one fileSystemRepresentation], &a) == 0 && stat([other fileSystemRepresentation], &b) == 0 &&
++           a.st_dev == b.st_dev && a.st_ino == b.st_ino;
++}
++
++static NSString *DarlingExpandedPath(NSString *guest) {
++    char host[DarlingVchrootPathSize];
++    const char *path = [guest fileSystemRepresentation];
++    if (__darling_vchroot_expand == NULL || strlen(path) >= sizeof(host) || __darling_vchroot_expand(path, host) != 0)
++        return nil;
++    return [NSString stringWithUTF8String: host];
++}
++
++// Files of the guest's own directories (/tmp, ~/Library) are below the prefix on the host. Such a name is used only
++// when the host's file system shows the same file there.
++static NSString *DarlingHostPathInPrefix(NSString *guest) {
++    NSString *host = DarlingExpandedPath(guest);
++    return host != nil && DarlingSameFile(guest, [DarlingURIHostRoot stringByAppendingString: host]) ? host : nil;
++}
++
++static NSString *DarlingGuestPathInPrefix(NSString *host) {
++    NSString *prefix = DarlingExpandedPath(@"/");
++    while ([prefix hasSuffix: @"/"])
++        prefix = [prefix substringToIndex: [prefix length] - 1];
++    if ([prefix length] == 0 || ![host hasPrefix: [prefix stringByAppendingString: @"/"]])
++        return nil;
++    NSString *guest = [host substringFromIndex: [prefix length]];
++    return DarlingSameFile(guest, [DarlingURIHostRoot stringByAppendingString: host]) ? guest : nil;
++}
++
 +NSString *DarlingGuestPathForHostPath(NSString *host) {
-+    return DarlingPathIsBelowHostLink(host) ? host : [DarlingURIHostRoot stringByAppendingString: host];
++    if (DarlingPathIsBelowHostLink(host))
++        return host;
++    return DarlingGuestPathInPrefix(host) ?: [DarlingURIHostRoot stringByAppendingString: host];
 +}
 +
 +static NSString *DarlingHostPathByName(NSString *guest) {
@@ -14553,7 +14604,7 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
  static BOOL DarlingURILiteralByte(unsigned char c) {
      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
             (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' ||
-@@ -121,7 +169,7 @@ NSArray *DarlingFilenamesFromURIList(NSData *data) {
+@@ -121,7 +206,7 @@ NSArray *DarlingFilenamesFromURIList(NSData *data) {
          if (![line length] || [line hasPrefix: @"#"]) continue;
          NSString *host = DarlingURIHostPathFromLine(line);
          if (!host) return nil; // All or nothing: a partial list would drop files.
@@ -14562,7 +14613,7 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
      }
      return [files count] ? files : nil;
  }
-@@ -131,13 +179,12 @@ NSData *DarlingURIListFromFilenames(NSArray *filenames) {
+@@ -131,13 +216,12 @@ NSData *DarlingURIListFromFilenames(NSArray *filenames) {
          [filenames count] > DarlingURIRecordLimit)
          return nil;
      NSMutableData *result = [NSMutableData data];
@@ -14574,7 +14625,7 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
              return nil;
 -        NSString *host = [filename substringFromIndex: [DarlingURIHostRoot length]];
 -        if (!DarlingURIValidHostPath(host)) return nil;
-+        NSString *host = DarlingHostPathForGuestPath(filename);
++        NSString *host = DarlingHostPathForGuestPath(filename) ?: DarlingHostPathInPrefix(filename);
 +        if (host == nil || !DarlingURIValidHostPath(host)) return nil;
          NSData *bytes = [host dataUsingEncoding: NSUTF8StringEncoding];
          if ([result length] + 9 + 3 * [bytes length] > DarlingURITransferLimit) return nil;
@@ -15213,7 +15264,7 @@ index f6183981eb6200f0f20c800d0ae899bf71c488a2..f2a333d30e3737b042b6bb6b3008b8f2
                                                         CGFloat b, CGFloat a);
  COREGRAPHICS_EXPORT CGColorRef CGColorCreateSRGB(CGFloat red, CGFloat green,
 diff --git a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
-index a48a47e52fdafb0d904644119e89ac44fb155791..0685186c51330813801c78c94c349a77d2fcd731 100644
+index f9874f30e402c5ea5d7d88aa51b795fda64abf46..f7b1bf068b5e8702aa9e4a3ed4183dc8375ffa7a 100644
 --- a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
 +++ b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
 @@ -42,6 +42,8 @@ extern void CGSInitialize(void);
@@ -15226,10 +15277,10 @@ index a48a47e52fdafb0d904644119e89ac44fb155791..0685186c51330813801c78c94c349a77
  // Sets no window server debugging options (there are none here) and succeeds.
  extern CGError CGSSetDebugOptions(uint32_t options);
 diff --git a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
-index 0f3f3408164febbee72a123f1e19c9126dbc32e9..e80b6b25fb9dac5f1becf9e70538a8efad7c03db 100644
+index 0f3f3408164febbee72a123f1e19c9126dbc32e9..1e1ffd4e0d3e32373cb1a21c6d22599f184aff25 100644
 --- a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
 +++ b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
-@@ -24,13 +24,20 @@
+@@ -24,13 +24,19 @@
  // Conversion between an RFC 2483 text/uri-list and the guest-visible file paths an
  // AppKit pasteboard (NSFilenamesPboardType) carries, shared by the window-system
  // backends' clipboard and drag-and-drop code. Host paths are visible in the guest
@@ -15249,9 +15300,10 @@ index 0f3f3408164febbee72a123f1e19c9126dbc32e9..e80b6b25fb9dac5f1becf9e70538a8ef
  NSArray *DarlingFilenamesFromURIList(NSData *data);
  
 -// A text/uri-list for guest paths below /Volumes/SystemRoot, or nil if any entry is
-+// A text/uri-list for guest paths that are files of the host, or nil if any entry is
- // not a host-visible absolute path (a path that exists only in the guest cannot be
- // named to another process) or the list is empty or too large.
+-// not a host-visible absolute path (a path that exists only in the guest cannot be
+-// named to another process) or the list is empty or too large.
++// A text/uri-list for guest paths, or nil if any entry is not an absolute path whose file the host can see, or the
++// list is empty or too large. An existing file in a directory of the guest (/tmp) has the name it has below the prefix.
  NSData *DarlingURIListFromFilenames(NSArray *filenames);
 diff --git a/CoreGraphics/src/CPS.c b/CoreGraphics/src/CPS.c
 index ff51d385df01ced3e033c6ddede0c7ce765a6a16..8684cda6a297727c7e1194b79373df292968c76c 100644
@@ -15687,7 +15739,7 @@ index aebcb147655a8f5dcabc5143066ea3cd57889e2b..78859b38619e3677f02279784cbcf71e
          (targetModel == kO2ColorSpaceModelMonochrome ||
           targetModel == kO2ColorSpaceModelRGB ||
 diff --git a/Onyx2D/O2Context_builtin.m b/Onyx2D/O2Context_builtin.m
-index 0bef42d21667bb110de63433d0815585698bf49c..871f6c42bbef7b4d4b13533bb75a5d7001bd3ac8 100644
+index e11d0ad0facd110ca0f5d3064e64a83d341f2779..8016b0ae597e008ccf6de88b21b3750be4bb109b 100644
 --- a/Onyx2D/O2Context_builtin.m
 +++ b/Onyx2D/O2Context_builtin.m
 @@ -626,6 +626,18 @@ ONYX2D_STATIC O2Paint *paintFromColor(O2Context_builtin *self, O2ColorRef color,
@@ -16045,7 +16097,7 @@ index e56130f5649721817176e459a8aafca2b6d36f36..d1479c1d5a2c92620b5cb03232a318ce
 +
  @end
 diff --git a/QuartzCore/CALayer.m b/QuartzCore/CALayer.m
-index c487f253628b4fbd70d05d63e7ea697bc5644b17..d29c21d5a27cab4de48fefc41edf3d3c84e1f24b 100644
+index fa58a4a11885c87364fc12e786074a62e630e13e..6f49d24a605872fb8b30c4b2d15c6d90055428fd 100644
 --- a/QuartzCore/CALayer.m
 +++ b/QuartzCore/CALayer.m
 @@ -63,6 +63,29 @@ NSString *const CAToneMapModeAutomatic = @"automatic";
@@ -16138,7 +16190,7 @@ index c487f253628b4fbd70d05d63e7ea697bc5644b17..d29c21d5a27cab4de48fefc41edf3d3c
          return YES;
 -    return [layer _textureContents] == value &&
 +    return NS_EXTRA(CALayer, layer)->_textureContents == value &&
-            IOSurfaceGetSeed((IOSurfaceRef) value) == [layer _textureSeed];
+            !CASurfaceChangedSince((IOSurfaceRef) value, [layer _textureSeed]);
  }
  
 @@ -657,7 +683,7 @@ static void unuseSurfaceContents(id contents) {
@@ -16374,7 +16426,7 @@ index c487f253628b4fbd70d05d63e7ea697bc5644b17..d29c21d5a27cab4de48fefc41edf3d3c
      if ([key isEqualToString: @"transform"])
          return [NSValue valueWithCATransform3D: NS_EXTRA(CALayer, self)->_transform];
      if ([key isEqualToString: @"sublayerTransform"])
-@@ -2937,13 +2992,12 @@ static void makeLayerDefaults(void) {
+@@ -2980,13 +3035,12 @@ static void makeLayerDefaults(void) {
  }
  
  - (id) _textureContents {
@@ -16390,7 +16442,7 @@ index c487f253628b4fbd70d05d63e7ea697bc5644b17..d29c21d5a27cab4de48fefc41edf3d3c
  }
  
  - (uint32_t) _textureSeed {
-@@ -2998,7 +3052,7 @@ static void makeLayerDefaults(void) {
+@@ -3041,7 +3095,7 @@ static void makeLayerDefaults(void) {
  }
  
  - (CGColorRef) contentsMultiplyColor {
@@ -16452,7 +16504,7 @@ index 8240b6fc1075bbebeea7308ca63888a085a51242..2e93f43c97f4fee3fd92d30ec5399f19
  @implementation CAMediaTimingFunction
  
 diff --git a/QuartzCore/CAMetalDrawable.mm b/QuartzCore/CAMetalDrawable.mm
-index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371e304d16e 100644
+index ddc1c264750e3a61b8db7f14b65bc70c87bc2d0d..512280f968b21eb838c1eca663e923e8c9dbd322 100644
 --- a/QuartzCore/CAMetalDrawable.mm
 +++ b/QuartzCore/CAMetalDrawable.mm
 @@ -31,6 +31,7 @@
@@ -16499,7 +16551,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  };
  
  // Whether the drawable's image is to be shared with GL as a DMA-BUF (see CAMetalZeroCopy.h). Says why not, once, when
-@@ -349,6 +351,14 @@ void CAMetalDrawableTexture::createReadbackBuffer() {
+@@ -354,6 +356,14 @@ void CAMetalDrawableTexture::createReadbackBuffer() {
  	}
  };
  
@@ -16514,7 +16566,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  void CAMetalDrawableTexture::build() {
  	//
  	// create the images
-@@ -378,9 +388,8 @@ void CAMetalDrawableTexture::build() {
+@@ -383,9 +393,8 @@ void CAMetalDrawableTexture::build() {
  	imgInfo.pQueueFamilyIndices = nullptr;
  	imgInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
  
@@ -16526,7 +16578,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  	}
  
  	// now create the internal image (with exportable memory, or in device memory for the CPU readback's copy)
-@@ -430,9 +439,8 @@ void CAMetalDrawableTexture::build() {
+@@ -435,9 +444,8 @@ void CAMetalDrawableTexture::build() {
  		}
  		_internalImage = _dmabuf->image();
  		_internalMemory = _dmabuf->memory();
@@ -16538,7 +16590,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  	}
  
  	//
-@@ -525,6 +533,9 @@ void CAMetalDrawableTexture::build() {
+@@ -530,6 +538,9 @@ void CAMetalDrawableTexture::build() {
  	// transition the images into the general layout
  	//
  
@@ -16548,7 +16600,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  	VkCommandBufferAllocateInfo cmdBufAllocInfo {};
  	cmdBufAllocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
  	cmdBufAllocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-@@ -532,9 +543,8 @@ void CAMetalDrawableTexture::build() {
+@@ -537,9 +548,8 @@ void CAMetalDrawableTexture::build() {
  	cmdBufAllocInfo.commandBufferCount = 1;
  
  	VkCommandBuffer cmdBuf;
@@ -16560,7 +16612,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  	}
  
  	VkCommandBufferBeginInfo cmdBufBeginInfo {};
-@@ -577,9 +587,8 @@ void CAMetalDrawableTexture::build() {
+@@ -582,9 +592,8 @@ void CAMetalDrawableTexture::build() {
  
  	VkFence theFence = VK_NULL_HANDLE;
  
@@ -16572,7 +16624,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  	}
  
  	VkSubmitInfo submitInfo {};
-@@ -587,15 +596,21 @@ void CAMetalDrawableTexture::build() {
+@@ -592,15 +601,21 @@ void CAMetalDrawableTexture::build() {
  	submitInfo.commandBufferCount = 1;
  	submitInfo.pCommandBuffers = &cmdBuf;
  
@@ -16598,7 +16650,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  
  	//
  	// create an image view for the public image
-@@ -612,9 +627,8 @@ void CAMetalDrawableTexture::build() {
+@@ -617,9 +632,8 @@ void CAMetalDrawableTexture::build() {
  	imgViewInfo.components.a = VK_COMPONENT_SWIZZLE_A;
  	imgViewInfo.subresourceRange = barriers[0].subresourceRange;
  
@@ -16610,7 +16662,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  	}
  
  	if (_usesCPUUpload) {
-@@ -651,9 +665,8 @@ void CAMetalDrawableTexture::build() {
+@@ -656,9 +670,8 @@ void CAMetalDrawableTexture::build() {
  
  		int fd = -1;
  
@@ -16622,7 +16674,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  		}
  
  		// an error that an earlier call left pending is not this import's
-@@ -1328,6 +1341,11 @@ void CAMetalSwapchainDrawable::present() {
+@@ -1345,6 +1358,11 @@ void CAMetalSwapchainDrawable::present() {
  		}
  	});
  
@@ -16635,7 +16687,7 @@ index 9f941aad03dba3c947c6e8a6aa5239f23ea1f14b..ed1da3dcadac8e042dd9e5d1e38b0371
  };
  
 diff --git a/QuartzCore/CAMetalDrawableInternal.h b/QuartzCore/CAMetalDrawableInternal.h
-index 15341990225cc36c83c45c4427368944494a380c..bf168d936e455e4ddff2ad15d5964865e2d26bf1 100644
+index 6015d04b387d1d050d925d79162716dcfcd2a6dc..2238f73e47b5df90285e8e64a9f04966e4a70d92 100644
 --- a/QuartzCore/CAMetalDrawableInternal.h
 +++ b/QuartzCore/CAMetalDrawableInternal.h
 @@ -79,6 +79,7 @@ class CAMetalDrawableTexture: public Indium::PrivateTexture {
@@ -16647,10 +16699,10 @@ index 15341990225cc36c83c45c4427368944494a380c..bf168d936e455e4ddff2ad15d5964865
  public:
  	CAMetalDrawableTexture(CGSize size, Indium::PixelFormat pixelFormat, bool linearLight, bool framebufferOnly, bool exportsSemaphore, std::shared_ptr<Indium::PrivateDevice> privateDevice);
 diff --git a/QuartzCore/CAMetalLayer.mm b/QuartzCore/CAMetalLayer.mm
-index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac751163e6 100644
+index cc2eb1431da7fcb2b585d12e93fc297ee5fb5c36..0195ea0730b98578d779ba2eb0286c92cec154de 100644
 --- a/QuartzCore/CAMetalLayer.mm
 +++ b/QuartzCore/CAMetalLayer.mm
-@@ -858,6 +858,16 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -861,6 +861,16 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	[self recreateDrawables];
  }
  
@@ -16667,7 +16719,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  - (CGSize)drawableSize
  {
  	return _drawableSize;
-@@ -868,6 +878,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -871,6 +881,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	if (CGSizeEqualToSize(_drawableSize, drawableSize)) {
  		return;
  	}
@@ -16680,7 +16732,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  	_drawableSizeExplicitlySet = YES;
  	_drawableSize = drawableSize;
  	[self recreateDrawables];
-@@ -928,6 +944,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -931,6 +947,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  		return [self nextSwapchainDrawable];
  	}
  
@@ -16693,7 +16745,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  	std::shared_ptr<CAMetalDrawableActual> drawable = nullptr;
  
  	[_drawableCondition lock];
-@@ -945,6 +967,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -962,6 +984,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  			if ([dropTime timeIntervalSinceNow] > 0) {
  				[_drawableCondition waitUntilDate: dropTime];
  			} else if (_queuedDrawableCount > 0 && _drawables[_queuedDrawables[0]]->texture()->waitForRendering(0)) {
@@ -16701,7 +16753,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  				[self dropOldestQueuedPresent];
  			} else if (_allowsNextDrawableTimeout && [endTime timeIntervalSinceNow] <= 0) {
  				break;
-@@ -1017,7 +1040,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1034,7 +1057,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	if (_usableDrawablesBitmap == 0) {
  		// timeout reached
@@ -16712,7 +16764,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  		return nil;
  	}
  
-@@ -1302,7 +1328,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1319,7 +1345,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	swapchain->setFramebufferSize(surface.pixelSize.width, surface.pixelSize.height);
  	swapchain->setImageCount(_maximumDrawableCount);
@@ -16721,7 +16773,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  	// Where an in-order present can block for ever (see metalSurfacePresentsCanStall) the swapchain replaces the
  	// queued frame instead, and -nextDrawable keeps to the display's rate.
  	const BOOL stalls = [subwindow respondsToSelector: @selector(metalSurfacePresentsCanStall)] &&
-@@ -1394,6 +1420,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1411,6 +1437,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	return [[[CAMetalDrawableInternal alloc] initWithLayer: self drawable: wrapped] autorelease];
  }
  
@@ -16818,7 +16870,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  - (void)releaseSwapchainDrawable
  {
  	[_drawableCondition lock];
-@@ -1404,6 +1520,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1421,6 +1537,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	[_drawableCondition unlock];
  }
  
@@ -16845,7 +16897,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  - (void)queuePresent: (NSUInteger)drawableID
  {
  	std::shared_ptr<CAMetalDrawableActual> overflowed;
-@@ -1435,7 +1571,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1475,7 +1611,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	// Get the presented drawable composited. Not through -display: presenting
  	// does not ask the delegate to display the layer again.
@@ -16861,7 +16913,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  }
  
  // Reports the drawable shown by the last composited present as presented, which
-@@ -1633,6 +1776,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1682,6 +1825,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  		drawable = _drawables[_queuedDrawables[0]];
  		--_queuedDrawableCount;
  		++_takenPresentCount;
@@ -16872,7 +16924,7 @@ index 942bebe542dcb261da6f6f2edc86b646a9fa42fb..9b4db539af2f72c5ec18b127602816ac
  	}
  	[_drawableCondition unlock];
 diff --git a/QuartzCore/CAMetalLayerInternal.h b/QuartzCore/CAMetalLayerInternal.h
-index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..64829648779568f3a9e18e3978ea4849a6e9b147 100644
+index db3b28208c635c435cec032ac2040d95a9e9adb5..f7208dca6b6fe031e258af940d065afe2eedf366 100644
 --- a/QuartzCore/CAMetalLayerInternal.h
 +++ b/QuartzCore/CAMetalLayerInternal.h
 @@ -33,7 +33,12 @@ namespace IndiumKit {
@@ -16900,7 +16952,7 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..64829648779568f3a9e18e3978ea4849
  	uint8_t _usableDrawablesBitmap;
  	NSCondition* _drawableCondition;
  	// YES while the main thread waits for a drawable in -nextDrawable; guarded by _drawableCondition.
-@@ -92,6 +101,9 @@ namespace IndiumKit {
+@@ -99,6 +108,9 @@ namespace IndiumKit {
  	id<CAMetalLayerSurfaceProvider> _surfaceProvider;
  	CANativeSurface _nativeSurface;
  	CGRect _surfaceFrame;
@@ -16910,7 +16962,7 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..64829648779568f3a9e18e3978ea4849
  	// Drawables handed out and not presented yet, and the next drawable ID; guarded by _drawableCondition.
  	NSUInteger _swapchainOutstanding;
  	NSUInteger _nextSwapchainDrawableID;
-@@ -113,6 +125,8 @@ namespace IndiumKit {
+@@ -120,6 +132,8 @@ namespace IndiumKit {
  - (void)releaseDisplayedDrawable;
  // A drawable from the swapchain is no longer in use.
  - (void)releaseSwapchainDrawable;
@@ -16969,7 +17021,7 @@ index a6059272d438f0eb710a6da6652b99e0c2eb84e8..bd7f96ecd02dcd632660c66cea05eec6
 +
  @end
 diff --git a/QuartzCore/CARenderer.m b/QuartzCore/CARenderer.m
-index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80bc03fd14 100644
+index d873daf04e920c722e758af4ac2df0ceb7b00fce..570a076fb67822628839f412e9d8105f9edd448b 100644
 --- a/QuartzCore/CARenderer.m
 +++ b/QuartzCore/CARenderer.m
 @@ -15,6 +15,7 @@
@@ -16989,7 +17041,22 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
      NS_EXTRA(CARenderer, self)->_bounds = CGRectZero;
      NS_EXTRA(CARenderer, self)->_rootLayer = nil;
      return self;
-@@ -418,7 +421,8 @@ static BOOL animationForProperty(CALayer *layer, NSString *property,
+@@ -238,6 +241,14 @@ static void startAnimationsInLayer(CALayer *layer, CFTimeInterval parentTime) {
+     startAnimationsInLayer(root, timeOfSuperlayer(root, currentTime));
+ }
+ 
++// Every frame draws the whole layer tree, so there is nothing to add to it.
++- (void) addUpdateRect: (CGRect) rect {
++}
++
++- (CGRect) updateBounds {
++    return NS_EXTRA(CARenderer, self)->_bounds;
++}
++
+ static CGFloat applyMediaTimingFunction(CAMediaTimingFunction *function,
+                                         CGFloat t)
+ {
+@@ -418,7 +429,8 @@ static BOOL animationForProperty(CALayer *layer, NSString *property,
              *result = list[i];
              return YES;
          }
@@ -16999,7 +17066,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
              *result = list[i];
              found = YES;
          }
-@@ -960,42 +964,126 @@ static CATransform3D blendTransforms(CATransform3D from, CATransform3D to,
+@@ -960,42 +972,126 @@ static CATransform3D blendTransforms(CATransform3D from, CATransform3D to,
      return result;
  }
  
@@ -17146,7 +17213,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
      for (NSUInteger i = 0; i < count; i++) {
          CAAnimation *part = list[i].animation;
          if (![part isKindOfClass: [CAPropertyAnimation class]])
-@@ -1101,6 +1189,8 @@ static GLint interpolationFromName(NSString *name) {
+@@ -1101,6 +1197,8 @@ static GLint interpolationFromName(NSString *name) {
          return GL_LINEAR;
  }
  
@@ -17155,7 +17222,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
  // Column-major 4x4 matrix helpers mirroring OpenGL modelview state on the CPU
  // so clean/empty layers issue zero glGetDoublev or redundant glLoadMatrixd calls.
  typedef struct {
-@@ -1108,6 +1198,7 @@ typedef struct {
+@@ -1108,6 +1206,7 @@ typedef struct {
      GLint viewport[4];
      GLdouble loadedModelview[16];
      BOOL modelviewValid;
@@ -17163,7 +17230,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
  } CARendererFrameState;
  
  static void mat4Identity(GLdouble *m) {
-@@ -2368,11 +2459,10 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
+@@ -2368,11 +2467,10 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
  // The first backdrop path supports rectangles aligned with the drawable.
  // Restrict the capture to this application framebuffer and draw the result
  // only where the layer intersects the inherited clip.
@@ -17179,7 +17246,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
      if (!windowPoint(model, projection, viewport, 0, 0, origin) ||
          !windowPoint(model, projection, viewport, size.width, 0, right) ||
          !windowPoint(model, projection, viewport, 0, size.height, top) ||
-@@ -2386,8 +2476,20 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
+@@ -2386,8 +2484,20 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
            fabs(corner[1] - top[1]) < tolerance))
          return CGRectZero;
  
@@ -17202,7 +17269,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
      if (CGRectIsEmpty(rect))
          return CGRectZero;
      CGRect drawable = CGRectMake(viewport[0], viewport[1], viewport[2], viewport[3]);
-@@ -2552,6 +2654,435 @@ restore:
+@@ -2552,6 +2662,435 @@ restore:
      glDeleteTextures(2, textures);
  }
  
@@ -17638,7 +17705,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
  // The depth of a sublayer as used for ordering siblings. A NaN counts as 0, the default
  // zPosition, so every layer has a comparable depth.
  static CGFloat siblingDepth(CALayer *child, CFTimeInterval currentTime) {
-@@ -2806,8 +3337,44 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2806,8 +3345,44 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
  
      if (!isTransformLayer) {
          if ([layer isKindOfClass: [CABackdropLayer class]])
@@ -17685,7 +17752,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
          CGColorRef background = interpolateColorInLayerKey(
                  layer, @"backgroundColor", hasAnims, layer.backgroundColor, currentTime);
          if (background != NULL)
-@@ -2848,6 +3415,28 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2848,6 +3423,28 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
          memcpy(sublayerMatrix, localMatrix, sizeof(sublayerMatrix));
          mat4ApplySublayerTransform(sublayerMatrix, layer.sublayerTransform, anchorPoint, bounds);
          mat4Translate(sublayerMatrix, -bounds.origin.x, -bounds.origin.y, 0.0);
@@ -17714,7 +17781,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
          for (CALayer *child in children)
              [self _renderLayer: child
                      currentTime: currentTime
-@@ -2856,6 +3445,9 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2856,6 +3453,9 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
                     parentMatrix: sublayerMatrix
                            frame: frame
                             clip: clip];
@@ -17724,7 +17791,7 @@ index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80
      }
  
      if (masks)
-@@ -3123,6 +3715,7 @@ static void displayLayerTreeIfNeeded(CALayer *layer, CATransform3D superlayerToR
+@@ -3123,6 +3723,7 @@ static void displayLayerTreeIfNeeded(CALayer *layer, CATransform3D superlayerToR
      glGetIntegerv(GL_VIEWPORT, frameState.viewport);
      mat4Identity(frameState.loadedModelview);
      frameState.modelviewValid = YES;
@@ -17852,7 +17919,7 @@ index 0ac9d91950df79399c2854a5397148004febbfca..d96fc0f70cf181ef6fef543a3e374759
  - (BOOL) canDrawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts;
  - (void) drawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts;
 diff --git a/QuartzCore/include/QuartzCore/CARenderer.h b/QuartzCore/include/QuartzCore/CARenderer.h
-index 02b6f892996300196f8baace15c6781a5b02a5a0..9555fc371a6794d29dd033ac60371f32bca67998 100644
+index 02b6f892996300196f8baace15c6781a5b02a5a0..2cbb7830146c85db5ac7fd488a3bb11e4855018a 100644
 --- a/QuartzCore/include/QuartzCore/CARenderer.h
 +++ b/QuartzCore/include/QuartzCore/CARenderer.h
 @@ -23,6 +23,8 @@ CA_EXPORT NSString *const kCARendererClearsDestination;
@@ -17864,6 +17931,19 @@ index 02b6f892996300196f8baace15c6781a5b02a5a0..9555fc371a6794d29dd033ac60371f32
          int _backdropDestination;
          BOOL _compositesOnly;
      NS_EXTRA_IVARS_END(CARenderer)
+@@ -37,6 +39,12 @@ CA_EXPORT NSString *const kCARendererClearsDestination;
+ - (void) beginFrameAtTime: (CFTimeInterval) currentTime
+                 timeStamp: (CVTimeStamp *) timeStamp;
+ 
++// Adds the rectangle to what the current frame draws.
++- (void) addUpdateRect: (CGRect) rect;
++
++// The bounds of everything the current frame draws.
++- (CGRect) updateBounds;
++
+ - (void) render;
+ 
+ - (void) endFrame;
 diff --git a/tests/appkit-appearance-frame-view.m b/tests/appkit-appearance-frame-view.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..7c90bf455aab7f295004150dd257e9139afc311f
@@ -18600,10 +18680,10 @@ index 0000000000000000000000000000000000000000..7655d68e409fdd022e8237bf2bfdefb9
 +    return failures ? 1 : 0;
 +}
 diff --git a/tests/appkit-file-uri-list.m b/tests/appkit-file-uri-list.m
-index bfb662e7ff91a7d1632110915a76f17a489b487f..a91387f2b2554cab2cd1bbd14da69a0fe57e74d1 100644
+index bfb662e7ff91a7d1632110915a76f17a489b487f..5e2132b87d9b2940ad77a81d0f07b1fba4965749 100644
 --- a/tests/appkit-file-uri-list.m
 +++ b/tests/appkit-file-uri-list.m
-@@ -47,6 +47,13 @@ int main(void) {
+@@ -47,6 +47,27 @@ int main(void) {
          }
  
          expect(DarlingURIListFromFilenames(@[@"/tmp/guest-only"]) == nil, "guest-only path refused");
@@ -18614,6 +18694,20 @@ index bfb662e7ff91a7d1632110915a76f17a489b487f..a91387f2b2554cab2cd1bbd14da69a0f
 +        NSString *linked = [NSHomeDirectory() stringByAppendingPathComponent: @"LinuxHome/not there yet"];
 +        NSString *offered = [[[NSString alloc] initWithData: DarlingURIListFromFilenames(@[linked]) ?: [NSData data] encoding: NSUTF8StringEncoding] autorelease];
 +        expect([offered hasPrefix: @"file:///home/"] && [offered hasSuffix: @"/not%20there%20yet\r\n"], "a file reached through a link of the guest");
++        // A file in the guest's temporary directory, as programs make for a drag, has a name on the host as well.
++        NSString *made = [NSTemporaryDirectory() stringByAppendingPathComponent: @"uri list test.txt"];
++        [@"made" writeToFile: made atomically: YES encoding: NSUTF8StringEncoding error: NULL];
++        NSData *madeList = DarlingURIListFromFilenames(@[made]);
++        expect(madeList != nil, "a file in the guest's temporary directory is offered");
++        NSString *back = [DarlingFilenamesFromURIList(madeList) lastObject];
++        expect([[back stringByResolvingSymlinksInPath] isEqual: [made stringByResolvingSymlinksInPath]] && ![back hasPrefix: @"/Volumes/"],
++               "and comes back by its own name");
++        NSString *uri = [[[[NSString alloc] initWithData: madeList ?: [NSData data] encoding: NSUTF8StringEncoding] autorelease]
++            stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
++        NSString *seen = [@"/Volumes/SystemRoot" stringByAppendingString: [[NSURL URLWithString: uri] path] ?: @"/none"];
++        expect([[NSString stringWithContentsOfFile: seen encoding: NSUTF8StringEncoding error: NULL] isEqual: @"made"],
++               "the host finds the file by the name it is given");
++        [[NSFileManager defaultManager] removeItemAtPath: made error: NULL];
          expect(DarlingURIListFromFilenames(@[@"/Volumes/SystemRoot/tmp/ok", @"/tmp/guest-only"]) == nil,
                 "a mixed export is all or nothing");
          expect(DarlingURIListFromFilenames(@[@"/Volumes/SystemRooted/tmp/no"]) == nil, "host boundary is exact");
