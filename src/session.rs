@@ -41,6 +41,8 @@ pub struct Session {
     pub phase: Phase,
     pub since: u64,
     pub failure: Option<Failure>,
+    /// Parts of macOS the app asks for and the engine does not have. It runs without them.
+    pub missing: Vec<String>,
 }
 
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
@@ -56,7 +58,7 @@ impl Anyon {
     pub fn session(&self, id: &str) -> Session {
         let mut s: Session = fs::read(self.run_file(id, "json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         if !Lock::is_held(&self.run_lock(id)) { s.phase = Phase::Stopped }
-        else if s.phase == Phase::Stopped { s = Session { phase: Phase::Starting, since: s.since, failure: None } }
+        else if s.phase == Phase::Stopped { s = Session { phase: Phase::Starting, since: s.since, ..Session::default() } }
         s
     }
 
@@ -77,7 +79,7 @@ impl Anyon {
         let _lock = self.claim(app)?;
         let _ = fs::remove_file(self.run_file(&app.id, "stop"));
         for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] { unsafe { libc::signal(s, on_signal as extern "C" fn(i32) as libc::sighandler_t); } }
-        let mut s = Session { phase: if self.prefix(&app.id).exists() { Phase::Starting } else { Phase::Preparing }, since: now(), failure: None };
+        let mut s = Session { phase: if self.prefix(&app.id).exists() { Phase::Starting } else { Phase::Preparing }, since: now(), ..Session::default() };
         self.save(&app.id, &s)?;
         let log = self.log_file(&app.id);
         if to_log && log.exists() { fs::rename(&log, log.with_extension("log.old"))? }
@@ -139,6 +141,7 @@ impl Anyon {
             if !windowed && tick % (if started.elapsed().as_secs() < 30 { 3 } else { 30 }) == 0 && self.has_window(&app.id) {
                 windowed = true;
                 s.phase = Phase::Running;
+                s.missing = log.map(missing_in).unwrap_or_default();
                 self.save(&app.id, s)?;
             }
             if let (Some(log), 0) = (log, tick % 50) {
@@ -150,13 +153,15 @@ impl Anyon {
         };
         stopped |= SIGNALLED.load(Ordering::Relaxed);
         let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
+        // its helpers may have asked for more since
+        if let Some(log) = log { for m in missing_in(log) { if !s.missing.contains(&m) { s.missing.push(m) } } }
         if !stopped {
             let mut text = log.map(|l| tail(l, 256 << 10)).unwrap_or_default();
             if let (Some(log), true) = (log, text.trim().is_empty()) {
                 text = format!("{} ended after {:.1} seconds with code {code} and printed nothing.\n", app.name, started.elapsed().as_secs_f32());
                 let _ = fs::write(log, &text);
             }
-            s.failure = explain(&app.name, code, windowed, started.elapsed(), &text);
+            s.failure = explain(&app.name, code, windowed, started.elapsed(), &text, &s.missing);
             s.phase = Phase::Stopping;
             self.save(&app.id, s)?;
             // Its background services would otherwise stay in memory after the app has closed
@@ -254,18 +259,40 @@ pub fn tail(file: &Path, most: u64) -> String {
     String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
 }
 
+/// The name by which people know a library or framework.
+fn part(path: &str) -> String {
+    path.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_end_matches(".dylib").trim_start_matches('_').to_owned()
+}
+
+fn missing_in(log: &Path) -> Vec<String> { missing_parts(&tail(log, LOG_LIMIT)) }
+
+/// What the engine's loader reported as missing when it let the app start without it.
+fn missing_parts(log: &str) -> Vec<String> {
+    let mut found = vec![];
+    for l in log.lines().filter_map(|l| Some(l.split_once("dyld: warning, ")?.1)) {
+        let path = match l.strip_prefix("the library ") {
+            Some(rest) => rest.split_once(" is missing (").map(|(p, _)| p),
+            None => l.split_once(" is missing from ").map(|(_, p)| p),
+        };
+        let p = path.map(part).unwrap_or_default();
+        if !p.is_empty() && !found.contains(&p) { found.push(p) }
+    }
+    found
+}
+
 /// What to tell the user about a run that ended by itself. None when it simply closed.
-fn explain(name: &str, code: i32, windowed: bool, ran: Duration, log: &str) -> Option<Failure> {
+fn explain(name: &str, code: i32, windowed: bool, ran: Duration, log: &str, without: &[String]) -> Option<Failure> {
     let quick = !windowed && ran < Duration::from_secs(20);
     if code == 0 && !quick { return None }
     let after = |mark: &str| log.lines().rev().find_map(|l| Some(l.split_once(mark)?.1.trim().to_owned()));
     let title = if windowed { format!("{name} closed unexpectedly") } else { format!("{name} didn't start") };
-    let part = |p: &str| p.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_end_matches(".dylib").trim_start_matches('_').to_owned();
     let missing = after("Library not loaded:").or_else(|| after("Symbol not found:").map(|s| after("Expected in:").unwrap_or(s))).map(|p| part(&p)).filter(|p| !p.is_empty());
     let message = if let Some(m) = missing {
         format!("It needs a part of macOS that Anyon doesn't have yet ({m}).")
     } else if log.contains("unrecognized selector") {
         "It used a part of macOS that Anyon doesn't have yet.".into()
+    } else if (code > 128 || !windowed) && !without.is_empty() {
+        format!("It closed. The reason may be that Anyon doesn't have these parts of macOS yet: {}.", without.join(", "))
     } else if code > 128 {
         "It crashed. This is most likely a fault in Anyon, not in the app.".into()
     } else if windowed {
@@ -285,7 +312,7 @@ mod tests {
     const LONG: Duration = Duration::from_secs(60);
     #[test]
     fn explains_failures_plainly() {
-        let e = |code, win, t, log| explain("Demo", code, win, t, log).map(|f| (f.title, f.message));
+        let e = |code, win, t, log| explain("Demo", code, win, t, log, &missing_parts(log)).map(|f| (f.title, f.message));
         assert_eq!(e(0, true, Duration::ZERO, ""), None);
         assert_eq!(e(0, false, LONG, ""), None); // a menu-bar app that was used and quit
         assert!(e(0, false, Duration::from_secs(1), "").unwrap().0.contains("didn't start"));
@@ -294,6 +321,17 @@ mod tests {
         assert!(e(134, false, LONG, "Symbol not found: _MTLNewThing").unwrap().1.contains("(MTLNewThing)"));
         assert!(e(134, false, LONG, "Symbol not found: _$s4Body\n  Referenced from: /a/B\n  Expected in: /System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI\n").unwrap().1.contains("(SwiftUI)"));
         assert!(e(139, false, LONG, "").unwrap().1.contains("crashed"));
+        let log = "dyld: warning, the library /System/Library/Frameworks/ExtensionKit.framework/Versions/A/ExtensionKit is missing (for /Applications/A.app/Contents/MacOS/A)\n\
+            dyld: warning, _OBJC_CLASS_$_WKNew is missing from /System/Library/Frameworks/WebKit.framework/Versions/A/WebKit (it is empty, for /Applications/A.app/Contents/MacOS/A)\n\
+            dyld: warning, _WKOther is missing from /System/Library/Frameworks/WebKit.framework/Versions/A/WebKit (the program ends if it is called, for /Applications/A)\nother\n";
+        assert_eq!(missing_parts(log), ["ExtensionKit", "WebKit"]);
+        assert_eq!(missing_parts("dyld: warning, something else"), Vec::<String>::new());
+        assert!(e(139, true, LONG, log).unwrap().1.contains("ExtensionKit, WebKit."));
+        assert!(e(0, false, Duration::from_secs(1), log).unwrap().1.contains("ExtensionKit, WebKit."));
+        // the function that ended it is the better answer
+        let called = format!("{log}dyld: Symbol not found: _WKOther\n  Expected in: /usr/lib/libfoo.dylib\n");
+        assert!(e(134, true, LONG, &called).unwrap().1.contains("(libfoo)"));
+        assert_eq!(e(0, true, LONG, log), None);
     }
     #[test]
     fn tail_starts_on_a_line() {
@@ -348,7 +386,7 @@ mod tests {
             a.stop(&app).unwrap();
             assert_eq!(run.join().unwrap().unwrap(), 0);
         });
-        assert_eq!(settled(), Session { phase: Phase::Stopped, since: a.session(&app.id).since, failure: None });
+        assert_eq!(settled(), Session { phase: Phase::Stopped, since: a.session(&app.id).since, ..Session::default() });
         assert_eq!(tail(&a.log_file(&app.id), 99), "hello from the app\n");
         let calls = fs::read_to_string(t.0.join("engine/bin/darling.calls")).unwrap();
         let own = a.prefix(&app.id).display().to_string();

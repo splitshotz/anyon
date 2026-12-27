@@ -26,9 +26,10 @@ def phase():
 if args == ["--json", "watch"]:
     previous = ""
     while True:
-        current = phase()
+        limited = (home / "limited").exists()
+        current = phase(), limited
         if current != previous:
-            say(engine=True, apps=[dict(app, phase=current)] if current else [])
+            say(engine=True, apps=[dict(app, phase=phase(), missing=["ExtensionKit"] if limited else [])] if phase() else [])
             previous = current
         if select([sys.stdin], [], [], 0.02)[0]:
             break  # Backend closed the pipe
@@ -37,6 +38,8 @@ elif args == ["--json", "install", str(home / "Test App.app")] and not phase():
     say(installed=app)
 elif args == ["run", "--log", app["id"]] and phase() == "stopped":
     (home / "running").touch()
+elif args == ["--json", "log", app["id"]]:
+    say(log="dyld: warning")
 elif args == ["--json", "remove", app["id"]] and phase() == "running":
     (home / "installed").unlink()
     (home / "running").unlink()

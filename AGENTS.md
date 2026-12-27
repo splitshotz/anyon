@@ -15,6 +15,8 @@ You are working on a translation layer for macOS software. Most of its bugs come
 - Look for the existing way before adding one. Match the code around you. Touch only what the task needs.
 - Run the test without your change (it must fail) and with it (it must pass). Then run the other tests of that part.
 - Never weaken, skip or delete a test to get a pass, silence an error, or return success for work that was not done.
+- A picture with a window is not proof that an app works. Do not stub a missing framework or make up return values to get past an app's start: build what the
+  part does, with tests from its documentation, or let it fail as macOS documents and log it. Use the app for its main job before calling it working.
 - No checks for one app's name or identifier. No code from Apple's binaries, leaked source or macOS files; do not disassemble them.
 - If two attempts fail, write down what you learned and ask. Do not pile up workarounds.
 

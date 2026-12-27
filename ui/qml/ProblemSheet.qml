@@ -14,13 +14,13 @@ Sheet {
     onClosed: if (later.length) { const next = later.shift(); next() }
     // Several things can go wrong at once: each gets its turn
     function say(title, message, details) {
-        if (opened) { later.push(() => say(title, message, details)); return }
+        if (visible) { later.push(() => say(title, message, details)); return }
         root.title = title; root.message = message; root.details = details; root.appId = ""; open_ = copied = false
         open()
         ok.forceActiveFocus()
     }
     function sayFor(app, title, message, unfolded) {
-        if (opened) { later.push(() => sayFor(app, title, message, unfolded)); return }
+        if (visible) { later.push(() => sayFor(app, title, message, unfolded)); return }
         say(title, message, "")
         appId = app
         open_ = unfolded

@@ -24,6 +24,10 @@ ApplicationWindow {
         const app = Backend.apps.byId(id)
         if (app.failure) problem.sayFor(id, app.failure.title, app.failure.message, false)
     }
+    function missing(app) {
+        problem.sayFor(app.id, app.name + " runs with limits", "Anyon doesn't have these parts of macOS yet: " + app.missing.join(", ")
+            + ". What needs them in " + app.name + " doesn't work, and using it can close the app.", false)
+    }
     function showLog(id) { problem.sayFor(id, "Log of " + name(id), "What the app printed the last time it was open.", true) }
     function settings(id) { settingsFor = id; settingsPage.show(id) }
     function leaveSettings() { settingsFor = ""; grid.forceActiveFocus() }
@@ -127,6 +131,7 @@ ApplicationWindow {
                 onMenuWanted: near => { grid.currentIndex = index; menu.show(app, near) }
                 onStopWanted: stopSheet.ask(app)
                 onWhyWanted: win.why(app.id)
+                onMissingWanted: win.missing(app)
             }
             Keys.onPressed: e => {
                 const app = currentItem?.app
@@ -202,9 +207,11 @@ ApplicationWindow {
         id: menu
         property var app: ({})
         readonly property bool up: ["running", "starting", "preparing"].includes(app.phase)
+        readonly property bool limited: !!app.missing?.length
         function show(a, near) { app = a; popup(near, 0, near.height) }
         MenuEntry { text: menu.up ? "Stop" : "Open"; enabled: menu.app.phase !== "stopping"; onTriggered: menu.up ? stopSheet.ask(menu.app) : win.open(menu.app) }
         MenuEntry { text: "Settings"; onTriggered: win.settings(menu.app.id) }
+        MenuEntry { text: "What doesn't work"; visible: menu.limited; height: menu.limited ? implicitHeight : 0; onTriggered: win.missing(menu.app) }
         MenuEntry { text: "Show log"; onTriggered: win.showLog(menu.app.id) }
         MenuEntry { text: "Remove…"; danger: true; onTriggered: removeSheet.ask(menu.app) }
     }

@@ -62,6 +62,26 @@ private slots:
         click(visible("Test App"));
         QTRY_VERIFY(visible("Running"));
 
+        // The user is told what the engine lacks for this app, from the tile and from the menu
+        QVERIFY(!visible("Limits"));
+        QVERIFY(QDir().mkdir(QDir::home().filePath("limited")));
+        QTRY_VERIFY(visible("Limits"));
+        if (const QByteArray to = qgetenv("ANYON_TEST_PICTURE"); !to.isEmpty()) QVERIFY(window->grabWindow().save(to));
+        click(visible("Limits"));
+        QTRY_VERIFY(visible("Test App runs with limits"));
+        QTRY_VERIFY(visible("OK"));
+        click(visible("OK"));
+        QTRY_VERIFY(!visible("Test App runs with limits"));
+        QTest::qWait(400); // the sheet takes the clicks until it has faded
+        click(visible("Test App"), Qt::RightButton);
+        QTRY_VERIFY(visible("What doesn't work"));
+        QTest::qWait(100); // the entry is new in this menu, which lays its entries out again
+        click(visible("What doesn't work"));
+        QTRY_VERIFY(visible("Test App runs with limits"));
+        click(visible("OK"));
+        QTRY_VERIFY(!visible("Test App runs with limits"));
+        QTest::qWait(400);
+
         click(visible("Test App"), Qt::RightButton);
         QTRY_VERIFY(visible("Remove…"));
         click(visible("Remove…"));

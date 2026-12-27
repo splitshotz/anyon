@@ -80,6 +80,8 @@ pub struct AppState {
     /// It has been running for a while without a window. Menu-bar apps do that, and so do apps that hang.
     pub no_window: bool,
     pub failure: Option<session::Failure>,
+    /// Parts of macOS it was missing the last time it ran
+    pub missing: Vec<String>,
     pub args: String,
     pub hide_nvidia: bool,
 }
@@ -177,7 +179,7 @@ impl Anyon {
         let apps = self.list()?.into_iter().map(|app| {
             let (s, p) = (self.session(&app.id), self.profile(&app.id).unwrap_or_default());
             AppState {
-                icon: self.icon(&app), problem: app.problem(), phase: s.phase, failure: s.failure,
+                icon: self.icon(&app), problem: app.problem(), phase: s.phase, failure: s.failure, missing: s.missing,
                 no_window: s.phase == Phase::Starting && now.saturating_sub(s.since) >= 30,
                 args: join_args(&p.args), hide_nvidia: p.hide_nvidia, app,
             }

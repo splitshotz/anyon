@@ -11,10 +11,12 @@ Item {
     signal menuWanted(Item near)
     signal stopWanted()
     signal whyWanted()
+    signal missingWanted()
 
     readonly property string phase: app.phase
     readonly property bool busy: phase === "preparing" || phase === "starting" && !app.no_window || phase === "stopping"
     readonly property bool up: phase === "running" || phase === "starting" || phase === "preparing"
+    readonly property bool limited: !busy && !app.problem && !app.failure && !!app.missing?.length
     readonly property string status: app.problem ? (app.archs.includes("arm64") ? "Needs Apple silicon" : "Too old for Anyon")
         : phase === "preparing" ? "Setting up…" : phase === "starting" ? (app.no_window ? "Running, no window" : "Starting…")
         : phase === "running" ? "Running" : phase === "stopping" ? "Closing…"
@@ -73,6 +75,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
+            visible: !root.limited // no room for both, and the dot says it too
             text: root.status
             color: !root.up && root.app.failure && root.phase !== "stopping" ? Theme.danger : Theme.faint
             font.pixelSize: Theme.small
@@ -80,6 +83,7 @@ Item {
         }
         SmallLink { visible: root.up; text: "Stop"; onClicked: root.stopWanted() }
         SmallLink { visible: root.phase === "stopped" && !root.app.problem && !!root.app.failure; text: "Why?"; onClicked: root.whyWanted() }
+        SmallLink { visible: root.limited; text: "Limits"; onClicked: root.missingWanted() }
     }
     GlyphButton {
         id: more
