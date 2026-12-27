@@ -13397,6 +13397,130 @@ index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b48
  
      // Tell the delegate when the compositor's fullscreen state changes.
      BOOL fullscreenChanged = _pendingFullscreen != _fullscreenReported;
+diff --git a/AppKit/Wayland.backend/tests/color-session-probe.m b/AppKit/Wayland.backend/tests/color-session-probe.m
+index d25d50de6f7914c8edab4f775e7d08f53465d0ed..f3dd8d7fef7daa450b277e14426d4c7561907aeb 100644
+--- a/AppKit/Wayland.backend/tests/color-session-probe.m
++++ b/AppKit/Wayland.backend/tests/color-session-probe.m
+@@ -6,8 +6,8 @@
+ // Guest side of wayland-color-session.sh. It exercises the compositor's color description (NSScreen),
+ // the per-surface description and alpha mode (WaylandWindow), and the three ways a compositor session
+ // can start: launch, recover after a crash, and restore saved state. The output mode only runs while
+-// the compositor changes the description of its output.
+-// Usage: color-session-probe <color|launch|restore|recover|marker|output> <seconds>
++// the compositor changes the description of its output, the preference mode while it changes the one a surface should have.
++// Usage: color-session-probe <color|launch|restore|recover|marker|output|preference> <seconds>
+ // The marker mode runs on any backend, only to report whether the running marker exists while the
+ // application runs: it is expected with a window-system session (Wayland offering
+ // xdg-session-management) and nowhere else.
+@@ -325,13 +325,13 @@ static int RunBundled(const char *mode, double seconds) {
+ 
+ int main(int argc, char **argv) {
+     if (argc < 3) {
+-        fprintf(stderr, "usage: color-session-probe <color|launch|restore|recover|marker|output> <seconds>\n");
++        fprintf(stderr, "usage: color-session-probe <color|launch|restore|recover|marker|output|preference> <seconds>\n");
+         return 2;
+     }
+     const char *mode = argv[1];
+     if (strcmp(mode, "color") != 0 && strcmp(mode, "launch") != 0 &&
+         strcmp(mode, "restore") != 0 && strcmp(mode, "recover") != 0 && strcmp(mode, "marker") != 0 &&
+-        strcmp(mode, "output") != 0) {
++        strcmp(mode, "output") != 0 && strcmp(mode, "preference") != 0) {
+         fprintf(stderr, "unknown mode %s\n", mode);
+         return 2;
+     }
+diff --git a/AppKit/Wayland.backend/tests/wayland-color-session-server.c b/AppKit/Wayland.backend/tests/wayland-color-session-server.c
+index da54942d14b5ab1a7f14f4de8fea8793ba753e2f..9dfe4a9ce8fb68efa96814861e368b601d3a6d78 100644
+--- a/AppKit/Wayland.backend/tests/wayland-color-session-server.c
++++ b/AppKit/Wayland.backend/tests/wayland-color-session-server.c
+@@ -10,7 +10,7 @@
+ // wayland-color-session.sh. With the "surface" scenario it also changes each surface's preferred
+ // description once, for wayland-surface-color.sh. With the "output" scenario the description of the
+ // output changes twice, a moment after the client asks for the output's color management object, for
+-// wayland-color-session.sh. The "formats" scenario advertises every format
++// wayland-color-session.sh. With "preference" it changes as soon as the client asks for it. The "formats" scenario advertises every format
+ // the render manager can negotiate, for wayland-render-formats.sh. The "tablet" scenario also offers a
+ // seat and zwp_tablet_manager_v2 and plays one pen stroke on the first toplevel, for
+ // wayland-tablet-session.sh.
+@@ -493,6 +493,15 @@ static void feedbackPreferred(struct wl_client *c, struct wl_resource *r, uint32
+     struct color_feedback *feedback = wl_resource_get_user_data(r);
+     new_description(c, id, descriptionForFeedback(feedback));
+     schedulePreferenceChange(feedback);
++    if (strcmp(scenario, "preference") == 0 && !feedback->changed) {
++        // The client reads these together with the description: it asks for the information of that one and, before the
++        // information arrives, for the new description.
++        feedback->changed = feedback->alternate = 1;
++        logPreferenceChange(feedback, 2);
++        wp_color_management_surface_feedback_v1_send_preferred_changed2(feedback->resource, 0, 2);
++        logPreferenceChange(feedback, 3);
++        wp_color_management_surface_feedback_v1_send_preferred_changed2(feedback->resource, 0, 3);
++    }
+ }
+ 
+ static void feedback_get_preferred(struct wl_client *c, struct wl_resource *r, uint32_t id) {
+@@ -764,12 +773,13 @@ static void params_add(struct wl_client *c, struct wl_resource *r, int fd, uint3
+         close(fd);
+ }
+ 
+-static void dmabuf_params_create(struct wl_client *c, struct wl_resource *r, uint32_t id,
++static void dmabuf_params_create(struct wl_client *c, struct wl_resource *r,
+                                  int32_t width, int32_t height, uint32_t format, uint32_t flags) {
+-    new_buffer(c, id);
++    // The buffer comes back in an event, with an id of the compositor's; the client destroys the params object.
++    struct wl_resource *buffer = new_buffer(c, 0);
+     printf("DMABUF_BUFFER %dx%d format=%u flags=%u\n", width, height, format, flags);
+     fflush(stdout);
+-    wl_resource_destroy(r);
++    zwp_linux_buffer_params_v1_send_created(r, buffer);
+ }
+ 
+ static void dmabuf_params_create_immed(struct wl_client *c, struct wl_resource *r, uint32_t id,
+diff --git a/AppKit/Wayland.backend/tests/wayland-color-session.sh b/AppKit/Wayland.backend/tests/wayland-color-session.sh
+index 3935e3eafda11b3e916c06af2417b1f5b32ecdff..b620ba7c4153971d343335236ccb504bcdfe0f23 100755
+--- a/AppKit/Wayland.backend/tests/wayland-color-session.sh
++++ b/AppKit/Wayland.backend/tests/wayland-color-session.sh
+@@ -18,6 +18,8 @@
+ #   output     the description of the output changes twice: the application asks for the output's
+ #              new description after each change and keeps running (freed memory is scribbled,
+ #              so that a use after free fails at once)
++#   preference the preferred description of a surface changes while the information of the one before is on its way: the
++#              application asks for the new one and keeps running (freed memory is scribbled here too)
+ # Compile the guest probe first, for example:
+ #   scripts/guest-cc.sh -o /tmp/color-session-probe tests/color-session-probe.m -framework AppKit
+ #   wayland-color-session.sh color darling shell /Volumes/SystemRoot/tmp/color-session-probe
+@@ -37,7 +39,7 @@ trap cleanup EXIT INT TERM
+ for tool in wayland-scanner pkg-config cc timeout; do
+     command -v "$tool" >/dev/null || { echo "need $tool" >&2; exit 2; }
+ done
+-case "$scenario" in color|launch|restore|recover|output) ;; *) echo "unknown scenario $scenario" >&2; exit 2 ;; esac
++case "$scenario" in color|launch|restore|recover|output|preference) ;; *) echo "unknown scenario $scenario" >&2; exit 2 ;; esac
+ 
+ protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+ for pair in \
+@@ -66,11 +68,11 @@ sock="$work/r/w"
+ server_out="$work/server.out"
+ guest_out="$work/guest.out"
+ export XDG_RUNTIME_DIR="$work/r"
+-# Only the output scenario changes what the compositor does.
++# Only these scenarios change what the compositor does.
+ server_scenario=
+ guest_env=
+-if [ "$scenario" = output ]; then
+-    server_scenario=output
++if [ "$scenario" = output ] || [ "$scenario" = preference ]; then
++    server_scenario=$scenario
+     guest_env=MallocScribble=1
+ fi
+ "$work/server" w $server_scenario > "$server_out" 2>&1 &
+@@ -136,6 +138,9 @@ output)
+     expect_server '^OUTPUT_CHANGED 2$' "the output description changed twice"
+     expect_server '^COLOR_OUTPUT 3$' "the output asked for again after each change"
+     ;;
++preference)
++    expect_server '^OUTPUT_INFO primaries=6 tf=11 ' "the information of the new preferred description"
++    ;;
+ esac
+ expect_guest '^RUNNING_MARKER present=1$' "running marker kept while the application runs (the compositor has sessions)"
+ expect_guest '^MARKER absent=1$' "running marker removed on quit"
 diff --git a/AppKit/X11.backend/X11Display.m b/AppKit/X11.backend/X11Display.m
 index f1609472796ac83bae81342b0490a87e637df76b..529f9642322a4b21e32d6c3213144d04a9b56c0f 100644
 --- a/AppKit/X11.backend/X11Display.m
@@ -14455,6 +14579,94 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
          NSData *bytes = [host dataUsingEncoding: NSUTF8StringEncoding];
          if ([result length] + 9 + 3 * [bytes length] > DarlingURITransferLimit) return nil;
          [result appendBytes: "file://" length: 7];
+diff --git a/CoreGraphics/WaylandSupport/WaylandColor.m b/CoreGraphics/WaylandSupport/WaylandColor.m
+index e4ac1cb3589b269902b99705e9b7149eeedc6f40..14dfad9df1d2629f29487543b2d804b737af0f95 100644
+--- a/CoreGraphics/WaylandSupport/WaylandColor.m
++++ b/CoreGraphics/WaylandSupport/WaylandColor.m
+@@ -632,6 +632,19 @@ static WaylandColorHDRMetadata HDRMetadataFromColorInfo(NSDictionary *info, CGCo
+     return proxy;
+ }
+ 
++// Forgets what was asked for the feedback object and is not answered yet. Both dictionaries have the object that
++// answers as the key and the feedback object as the value.
++- (void) dropPreferredRequestsForFeedback: (NSValue *) feedback {
++    for (NSValue *description in [_pendingPreferredDescriptions allKeysForObject: feedback]) {
++        SendDestroy((struct wl_proxy *) [description pointerValue], WP_IMAGE_DESCRIPTION_DESTROY);
++        [_pendingPreferredDescriptions removeObjectForKey: description];
++    }
++    for (NSValue *information in [_pendingPreferredInfos allKeysForObject: feedback]) {
++        WL.wl_proxy_destroy((struct wl_proxy *) [information pointerValue]);
++        [_pendingPreferredInfos removeObjectForKey: information];
++    }
++}
++
+ - (void) destroySurfaceFeedback: (struct wl_proxy *) proxy {
+     if (proxy == NULL)
+         return;
+@@ -639,16 +652,7 @@ static WaylandColorHDRMetadata HDRMetadataFromColorInfo(NSDictionary *info, CGCo
+     [_surfaceFeedbacks removeObject: key];
+     [_preferredInfos removeObjectForKey: key];
+     [_preferredIdentities removeObjectForKey: key];
+-    NSValue *description = [_pendingPreferredDescriptions objectForKey: key];
+-    if (description != nil) {
+-        SendDestroy((struct wl_proxy *) [description pointerValue], WP_IMAGE_DESCRIPTION_DESTROY);
+-        [_pendingPreferredDescriptions removeObjectForKey: key];
+-    }
+-    NSValue *information = [_pendingPreferredInfos objectForKey: key];
+-    if (information != nil) {
+-        WL.wl_proxy_destroy((struct wl_proxy *) [information pointerValue]);
+-        [_pendingPreferredInfos removeObjectForKey: key];
+-    }
++    [self dropPreferredRequestsForFeedback: key];
+     if (_colorManager != NULL)
+         SendDestroy(proxy, WP_COLOR_FEEDBACK_DESTROY);
+     else
+@@ -879,16 +883,7 @@ static WaylandColorHDRMetadata HDRMetadataFromColorInfo(NSDictionary *info, CGCo
+     if ([known unsignedLongLongValue] == identity)
+         return;
+ 
+-    NSValue *description = [_pendingPreferredDescriptions objectForKey: key];
+-    if (description != nil) {
+-        SendDestroy((struct wl_proxy *) [description pointerValue], WP_IMAGE_DESCRIPTION_DESTROY);
+-        [_pendingPreferredDescriptions removeObjectForKey: key];
+-    }
+-    NSValue *information = [_pendingPreferredInfos objectForKey: key];
+-    if (information != nil) {
+-        WL.wl_proxy_destroy((struct wl_proxy *) [information pointerValue]);
+-        [_pendingPreferredInfos removeObjectForKey: key];
+-    }
++    [self dropPreferredRequestsForFeedback: key];
+     [_preferredInfos removeObjectForKey: key];
+     [_preferredIdentities setObject: [NSNumber numberWithUnsignedLongLong: identity] forKey: key];
+     [self requestPreferredDescription: feedback];
+@@ -896,7 +891,7 @@ static WaylandColorHDRMetadata HDRMetadataFromColorInfo(NSDictionary *info, CGCo
+ 
+ - (void) requestPreferredDescription: (struct wl_proxy *) feedback {
+     NSValue *key = Key(feedback);
+-    if ([_pendingPreferredDescriptions objectForKey: key] != nil)
++    if ([[_pendingPreferredDescriptions allKeysForObject: key] count] > 0)
+         return;
+     // Version 3 can guarantee a parametric description, which avoids asking the compositor
+     // for an ICC profile when the client only understands named primaries/transfers.
+@@ -961,7 +956,8 @@ static WaylandColorHDRMetadata HDRMetadataFromColorInfo(NSDictionary *info, CGCo
+                      proxy: (struct wl_proxy *) proxy
+ {
+     NSValue *key = Key(proxy);
+-    NSValue *feedback = [_pendingPreferredInfos objectForKey: key];
++    // The dictionary owns it; it is used after being removed from there below.
++    NSValue *feedback = [[[_pendingPreferredInfos objectForKey: key] retain] autorelease];
+     NSValue *output = feedback == nil ? [_pendingInfos objectForKey: key] : nil;
+     if (feedback == nil && output == nil)
+         return;
+@@ -1187,7 +1183,7 @@ static WaylandColorHDRMetadata HDRMetadataFromColorInfo(NSDictionary *info, CGCo
+             [_pendingOutputDescriptions removeObjectForKey: descriptionKey];
+             [_pendingSurfaceDescriptions removeObjectForKey: descriptionKey];
+             [_pendingDescriptionIntents removeObjectForKey: descriptionKey];
+-            NSValue *feedback = [_pendingPreferredDescriptions objectForKey: descriptionKey];
++            NSValue *feedback = [[[_pendingPreferredDescriptions objectForKey: descriptionKey] retain] autorelease];
+             if (feedback != nil) {
+                 [_pendingPreferredDescriptions removeObjectForKey: descriptionKey];
+                 [_preferredInfos removeObjectForKey: feedback];
 diff --git a/CoreGraphics/WaylandSupport/WaylandRender.m b/CoreGraphics/WaylandSupport/WaylandRender.m
 index cba505e7e08ab66a7d79afe3974f66779118fe1e..f31d00ba4700254122efa9d4159037bb31825052 100644
 --- a/CoreGraphics/WaylandSupport/WaylandRender.m

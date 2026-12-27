@@ -41,9 +41,13 @@ clipboard() {
   DPREFIX=$X/rcc HT=60 tools/hid.sh bash $C/appkit-pasteboard-own-then-host-x11.sh tools/run.sh "$b" 2>&1 | grep -oE '^(PASS|FAIL)' | sed 's/$/ clipboard/'
 }
 wayland() { # as a native Wayland client: against a compositor that has no linear buffers, and on Hyprland, both as on a desktop with an NVIDIA card
-  local b m n r; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-wayland-release-after-done.m -framework AppKit 2>&1 | tail -1)
+  local b m n r W=engine/src/external/cocotron/AppKit/Wayland.backend/tests; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-wayland-release-after-done.m -framework AppKit 2>&1 | tail -1)
   for m in implicit-dmabuf reject-dmabuf; do
     DPREFIX=$X/rcw T=80 timeout 100 bash $C/appkit-wayland-release-after-done.sh "$b" "$PWD/tools/waylandrun.sh" "$O/wayland-$m-guest.log" $m >"$O/wayland-$m.txt" 2>&1 && echo "PASS wayland $m" || echo "FAIL wayland $m: see wayland-$m.txt"
+  done
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $W/color-session-probe.m -framework AppKit 2>&1 | tail -1)
+  for m in color output preference; do
+    ANYON_ENV="MallocScribble=1" DPREFIX=$X/rcw T=70 timeout 100 bash $W/wayland-color-session.sh $m "$PWD/tools/waylandrun.sh" "$b" >"$O/wayland-color-$m.txt" 2>&1 && echo "PASS wayland color $m" || echo "FAIL wayland color $m: see wayland-color-$m.txt"
   done
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-empty-layer-above-layer.m -framework AppKit -framework QuartzCore 2>&1 | tail -1)
   DPREFIX=$X/rcw tools/hyprshot.sh 10 "$O/hyprland-layers.png" tools/waylandrun.sh "$b" >/dev/null 2>&1

@@ -1234,18 +1234,6 @@ index 0000000000000000000000000000000000000000..d928185e020814291114e82f235d248e
 +	fprintf(stderr, "KeyboardSetupAssistant: keyboards are set up in the settings of the host\n");
 +	return 0;
 +}
-diff --git a/src/frameworks/AVFAudio/CMakeLists.txt b/src/frameworks/AVFAudio/CMakeLists.txt
-index e1d49dd25d0ab573613342d75bc3d3721db586e8..bfb78cb2296c21d35029e1d5b5363f8ab4702f3d 100644
---- a/src/frameworks/AVFAudio/CMakeLists.txt
-+++ b/src/frameworks/AVFAudio/CMakeLists.txt
-@@ -73,6 +73,7 @@ add_framework(AVFAudio
-         src/AVAudioUnit.m
-         src/AVAudioEngine.m
-         src/AVAudioSourceNode.m
-+        src/AVAudioSinkNode.m
-         src/AVAudioChannelLayout.m
-         src/AVSpeechSynthesis.m
-         src/AVAudioRoutingArbiter.m
 diff --git a/src/frameworks/AVFAudio/include/AVFAudio/AVAudioApplication.h b/src/frameworks/AVFAudio/include/AVFAudio/AVAudioApplication.h
 index f2895833c3167c2d30322eb1510c02dffae98ab3..f463b0e4b7b08985a373826a2d77ecce86763a93 100644
 --- a/src/frameworks/AVFAudio/include/AVFAudio/AVAudioApplication.h
@@ -1266,65 +1254,6 @@ index f2895833c3167c2d30322eb1510c02dffae98ab3..f463b0e4b7b08985a373826a2d77ecce
  + (void)requestRecordPermissionWithCompletionHandler:(void (^)(BOOL granted))response;
  
  @end
-diff --git a/src/frameworks/AVFAudio/include/AVFAudio/AVAudioSinkNode.h b/src/frameworks/AVFAudio/include/AVFAudio/AVAudioSinkNode.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..403d68a49400ecc2f9f4a1f796e7e6486d8d989e
---- /dev/null
-+++ b/src/frameworks/AVFAudio/include/AVFAudio/AVAudioSinkNode.h
-@@ -0,0 +1,41 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 Darling Developers
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+#ifndef AVFAUDIO_AVAUDIOSINKNODE_H
-+#define AVFAUDIO_AVAUDIOSINKNODE_H
-+
-+#import <Foundation/Foundation.h>
-+#import <CoreAudio/CoreAudioTypes.h>
-+#import <AVFAudio/AVAudioTypes.h>
-+#import <AVFAudio/AVAudioNode.h>
-+
-+NS_ASSUME_NONNULL_BEGIN
-+
-+typedef OSStatus (^AVAudioSinkNodeReceiverBlock)(const AudioTimeStamp *timestamp, AVAudioFrameCount frameCount,
-+	const AudioBufferList *inputData);
-+
-+@interface AVAudioSinkNode : AVAudioNode
-+
-+- (instancetype)initWithReceiverBlock:(AVAudioSinkNodeReceiverBlock)block;
-+
-+@end
-+
-+NS_ASSUME_NONNULL_END
-+
-+#endif
-diff --git a/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h b/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h
-index c9a4c04c76c003e0c02fa373f4043288f275044f..4de7f2fb5c6eda4deeda294c06e378b5d04bc490 100644
---- a/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h
-+++ b/src/frameworks/AVFAudio/include/AVFAudio/AVFAudio.h
-@@ -84,6 +84,7 @@
- #import <AVFAudio/AVAudioUnit.h>
- #import <AVFAudio/AVAudioEngine.h>
- #import <AVFAudio/AVAudioSourceNode.h>
-+#import <AVFAudio/AVAudioSinkNode.h>
- #import <AVFAudio/AVAudioChannelLayout.h>
- #import <AVFAudio/AVAudioRoutingArbiter.h>
- 
 diff --git a/src/frameworks/AVFAudio/src/AVAudioApplication.m b/src/frameworks/AVFAudio/src/AVAudioApplication.m
 index e025141b660a1655c1b950490a8d7ea2c7bea260..bebe65204c596dfbca83b57dc4099fa3dc1b4208 100644
 --- a/src/frameworks/AVFAudio/src/AVAudioApplication.m
@@ -1371,60 +1300,6 @@ index e025141b660a1655c1b950490a8d7ea2c7bea260..bebe65204c596dfbca83b57dc4099fa3
 +}
 +
  @end
-diff --git a/src/frameworks/AVFAudio/src/AVAudioSinkNode.m b/src/frameworks/AVFAudio/src/AVAudioSinkNode.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..5167e37737c0572327155977ea802b5d9deedec2
---- /dev/null
-+++ b/src/frameworks/AVFAudio/src/AVAudioSinkNode.m
-@@ -0,0 +1,48 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 Darling Developers
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+#import <AVFAudio/AVAudioSinkNode.h>
-+#import "AVAudioNodeInternal.h"
-+#include <Block.h>
-+#include <os/log.h>
-+
-+// A node that hands an engine's input to a block. INCOMPLETE: AVAudioEngine has no input chain yet, so the block is kept
-+// but never called; an application that records through it gets no sound, which is logged.
-+@implementation AVAudioSinkNode
-+{
-+	AVAudioSinkNodeReceiverBlock _receiverBlock;
-+}
-+
-+- (instancetype)initWithReceiverBlock:(AVAudioSinkNodeReceiverBlock)block
-+{
-+	if (!(self = [super init]))
-+		return nil;
-+	_receiverBlock = Block_copy(block);
-+	os_log(OS_LOG_DEFAULT, "AVAudioSinkNode: audio input through AVAudioEngine is not implemented; the receiver block will not be called");
-+	return self;
-+}
-+
-+- (void)dealloc
-+{
-+	if (_receiverBlock)
-+		Block_release(_receiverBlock);
-+	[super dealloc];
-+}
-+
-+@end
 diff --git a/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt b/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt
 index d75ffb15ee29a8f468d0d5a9eb23435668a57418..0adfd405591d8a85580ce9d3225a56a8ac5f67af 100644
 --- a/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt
@@ -2374,18 +2249,6 @@ index 9eba0797fb53d389d7645f51b25293a5bd74349f..8534cc7244b27caee8c984e60acd6dba
  @interface ASAuthorizationOpenIDRequest : NSObject
  
  @end
-diff --git a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationWebBrowserPublicKeyCredentialManager.h b/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationWebBrowserPublicKeyCredentialManager.h
-index 52a29abe09c6f9ed8bca393035dba9d5a3df2e09..3ac05e9a7e996277fd8416535f91cada79a79115 100644
---- a/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationWebBrowserPublicKeyCredentialManager.h
-+++ b/src/frameworks/AuthenticationServices/include/AuthenticationServices/ASAuthorizationWebBrowserPublicKeyCredentialManager.h
-@@ -32,6 +32,7 @@ typedef NS_ENUM(NSInteger, ASAuthorizationWebBrowserPublicKeyCredentialManagerAu
- 
- @interface ASAuthorizationWebBrowserPublicKeyCredentialManager : NSObject
- 
-+@property (class, nonatomic, readonly, getter=isDeviceConfiguredForPasskeys) BOOL deviceConfiguredForPasskeys API_AVAILABLE(macos(15.4));
- @property (nonatomic, readonly) ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationState authorizationStateForPlatformCredentials;
- 
- - (void)requestAuthorizationForPublicKeyCredentials:(void (^)(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationState authorizationState))completionHandler;
 diff --git a/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m b/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m
 index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb930e4be90 100644
 --- a/src/frameworks/AuthenticationServices/src/ASAuthorizationOpenIDRequest.m
@@ -2403,36 +2266,6 @@ index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb9
  @implementation ASAuthorizationOpenIDRequest
  
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-diff --git a/src/frameworks/AuthenticationServices/src/ASAuthorizationPublicKeyCredentialExtensions.m b/src/frameworks/AuthenticationServices/src/ASAuthorizationPublicKeyCredentialExtensions.m
-index 308a98280484de7b0b6ac75108528209f9cbab0f..18c4f45934a5d1644afb3fa4a5eeb81047c0d75c 100644
---- a/src/frameworks/AuthenticationServices/src/ASAuthorizationPublicKeyCredentialExtensions.m
-+++ b/src/frameworks/AuthenticationServices/src/ASAuthorizationPublicKeyCredentialExtensions.m
-@@ -184,6 +184,13 @@
- 
- @implementation ASAuthorizationWebBrowserPublicKeyCredentialManager
- 
-+// There is no keychain that passkeys are kept in and shared from, so browsers use their own or a security key.
-+// Test: tests/src/authservices_passkey_extensions.m
-++ (BOOL)isDeviceConfiguredForPasskeys
-+{
-+	return NO;
-+}
-+
- - (ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationState)authorizationStateForPlatformCredentials
- {
- 	return ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateDenied;
-diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
-index f3c0237a259aebab042edd20eb9da25a0a5d9eff..54c66c654cd7d7c16d7078777a1aa7607300105e 100644
---- a/src/frameworks/CMakeLists.txt
-+++ b/src/frameworks/CMakeLists.txt
-@@ -140,6 +140,7 @@ if (COMPONENT_gui_stubs)
- 	darling_add_unit(fw-CalendarStore CalendarStore)
- 	darling_add_unit(fw-Collaboration Collaboration)
- 	darling_add_unit(fw-ContactsUI ContactsUI)
-+	darling_add_unit(fw-LocalAuthenticationEmbeddedUI LocalAuthenticationEmbeddedUI)
- 	darling_add_unit(fw-CoreAudioKit CoreAudioKit)
- 	darling_add_unit(fw-CoreBluetooth CoreBluetooth)
- 	darling_add_unit(fw-CoreHaptics CoreHaptics)
 diff --git a/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c b/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
 index 4a58a8e5914d485270ff97b4290eb320d006bd65..e8790ea75140f0297dca8db1962361adb3d00e82 100644
 --- a/src/frameworks/Carbon/HIToolbox/src/TextInputSources.c
@@ -2919,197 +2752,6 @@ index 09f3a4773133c433579fce8414f6bcf61dc18846..6e5e29255281788431a1beaf2c5665de
  }
  
  CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef self, size_t index,CFDictionaryRef options) {
-diff --git a/src/frameworks/LocalAuthenticationEmbeddedUI/CMakeLists.txt b/src/frameworks/LocalAuthenticationEmbeddedUI/CMakeLists.txt
-new file mode 100644
-index 0000000000000000000000000000000000000000..474ba47a748db4fff39585719cfbbd9c63ed2aa7
---- /dev/null
-+++ b/src/frameworks/LocalAuthenticationEmbeddedUI/CMakeLists.txt
-@@ -0,0 +1,33 @@
-+project(LocalAuthenticationEmbeddedUI)
-+
-+remove_sdk_framework(LocalAuthenticationEmbeddedUI)
-+
-+include_directories(
-+	${CMAKE_CURRENT_SOURCE_DIR}/include
-+)
-+
-+set(DYLIB_COMPAT_VERSION "1.0.0")
-+set(DYLIB_CURRENT_VERSION "1.0.0")
-+
-+set(FRAMEWORK_VERSION "A")
-+
-+generate_sdk_framework(LocalAuthenticationEmbeddedUI
-+	VERSION ${FRAMEWORK_VERSION}
-+	HEADER "include/LocalAuthenticationEmbeddedUI"
-+)
-+
-+add_framework(LocalAuthenticationEmbeddedUI
-+	FAT
-+	CURRENT_VERSION
-+	VERSION ${FRAMEWORK_VERSION}
-+
-+	SOURCES
-+		src/LAAuthenticationView.m
-+
-+	DEPENDENCIES
-+		system
-+		objc
-+		Foundation
-+		AppKit
-+		LocalAuthentication
-+)
-diff --git a/src/frameworks/LocalAuthenticationEmbeddedUI/include/LocalAuthenticationEmbeddedUI/LAAuthenticationView.h b/src/frameworks/LocalAuthenticationEmbeddedUI/include/LocalAuthenticationEmbeddedUI/LAAuthenticationView.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..e76f33bbbb62b6976a33d34edeed3edfd6a7313f
---- /dev/null
-+++ b/src/frameworks/LocalAuthenticationEmbeddedUI/include/LocalAuthenticationEmbeddedUI/LAAuthenticationView.h
-@@ -0,0 +1,44 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 Darling Developers
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+#ifndef _LAAuthenticationView_H_
-+#define _LAAuthenticationView_H_
-+
-+#import <AppKit/NSControl.h>
-+#import <AppKit/NSView.h>
-+#import <LocalAuthentication/LAContext.h>
-+
-+NS_ASSUME_NONNULL_BEGIN
-+
-+API_AVAILABLE(macos(12.0))
-+@interface LAAuthenticationView : NSView
-+
-+- (instancetype)initWithFrame:(NSRect)frameRect NS_UNAVAILABLE;
-+- (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
-+- (instancetype)initWithContext:(LAContext *)context;
-+- (instancetype)initWithContext:(LAContext *)context controlSize:(NSControlSize)controlSize NS_DESIGNATED_INITIALIZER;
-+
-+@property (nonatomic, readonly) LAContext *context;
-+@property (nonatomic, readonly) NSControlSize controlSize;
-+
-+@end
-+
-+NS_ASSUME_NONNULL_END
-+
-+#endif
-diff --git a/src/frameworks/LocalAuthenticationEmbeddedUI/include/LocalAuthenticationEmbeddedUI/LocalAuthenticationEmbeddedUI.h b/src/frameworks/LocalAuthenticationEmbeddedUI/include/LocalAuthenticationEmbeddedUI/LocalAuthenticationEmbeddedUI.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..35fa282856955f1726a1911f7eaf321fa7f7d096
---- /dev/null
-+++ b/src/frameworks/LocalAuthenticationEmbeddedUI/include/LocalAuthenticationEmbeddedUI/LocalAuthenticationEmbeddedUI.h
-@@ -0,0 +1,25 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 Darling Developers
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+#ifndef _LocalAuthenticationEmbeddedUI_H_
-+#define _LocalAuthenticationEmbeddedUI_H_
-+
-+#import <LocalAuthenticationEmbeddedUI/LAAuthenticationView.h>
-+
-+#endif
-diff --git a/src/frameworks/LocalAuthenticationEmbeddedUI/src/LAAuthenticationView.m b/src/frameworks/LocalAuthenticationEmbeddedUI/src/LAAuthenticationView.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..d2ee85f5ca807897d93a45bbf78cd6574028da7e
---- /dev/null
-+++ b/src/frameworks/LocalAuthenticationEmbeddedUI/src/LAAuthenticationView.m
-@@ -0,0 +1,65 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 Darling Developers
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+#import <LocalAuthenticationEmbeddedUI/LAAuthenticationView.h>
-+
-+// The place in a window where macOS shows Touch ID for a context. There is no such sensor here: LAContext answers that it is not
-+// available, so the view has a size and draws nothing.
-+// Test: tests/src/localauthenticationembeddedui_view.m
-+@implementation LAAuthenticationView {
-+	LAContext *_context;
-+	NSControlSize _controlSize;
-+}
-+
-+@synthesize context = _context;
-+@synthesize controlSize = _controlSize;
-+
-+- (instancetype)initWithContext:(LAContext *)context
-+{
-+	return [self initWithContext: context controlSize: NSControlSizeRegular];
-+}
-+
-+- (instancetype)initWithContext:(LAContext *)context controlSize:(NSControlSize)controlSize
-+{
-+	if ((self = [super initWithFrame: NSZeroRect])) {
-+		_context = [context retain];
-+		_controlSize = controlSize;
-+		[self setFrameSize: [self intrinsicContentSize]];
-+	}
-+	return self;
-+}
-+
-+- (void)dealloc
-+{
-+	[_context release];
-+	[super dealloc];
-+}
-+
-+// GUESS: the documentation gives no measures, only that the view has a size for each control size.
-+- (NSSize)intrinsicContentSize
-+{
-+	switch (_controlSize) {
-+		case NSControlSizeMini: return NSMakeSize(16, 16);
-+		case NSControlSizeSmall: return NSMakeSize(24, 24);
-+		case NSControlSizeLarge: return NSMakeSize(64, 64);
-+		default: return NSMakeSize(32, 32);
-+	}
-+}
-+
-+@end
 diff --git a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
 index ae39f7e7d6db79bd74f9f7d5f3ddaedeecefe9f3..773a69f364c25a96be0f2359aea8e1e6c0620d18 100644
 --- a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
@@ -5536,18 +5178,6 @@ index 0000000000000000000000000000000000000000..59f889ba7c472aa06a40e9ccf802564e
 +	puts(failures ? "FAIL" : "PASS");
 +	return failures != 0;
 +}
-diff --git a/tests/src/authservices_passkey_extensions.m b/tests/src/authservices_passkey_extensions.m
-index 7af22c5055679d633e45bf2a1027909db118ba6a..315d01d4121dc50d41fc79b60c9abb3154491533 100644
---- a/tests/src/authservices_passkey_extensions.m
-+++ b/tests/src/authservices_passkey_extensions.m
-@@ -97,6 +97,7 @@ int main(void)
- 	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateAuthorized == 0);
- 	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateDenied == 1);
- 	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateNotDetermined == 2);
-+	CHECK(!ASAuthorizationWebBrowserPublicKeyCredentialManager.isDeviceConfiguredForPasskeys);
- 	ASAuthorizationWebBrowserPublicKeyCredentialManager *manager =
- 		[[[ASAuthorizationWebBrowserPublicKeyCredentialManager alloc] init] autorelease];
- 	CHECK(manager.authorizationStateForPlatformCredentials ==
 diff --git a/tests/src/avfaudio_input_mute_handler.m b/tests/src/avfaudio_input_mute_handler.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..d843c89155d147dc1c46d1e571b6d42549bb935f
@@ -5807,49 +5437,6 @@ index 0000000000000000000000000000000000000000..e4af014ba57f295eff11e161ca377895
 +	CFRelease(observer); CFRelease(rect); CFRelease(app); CFRelease(again); CFRelease(all);
 +	puts(bad ? "FAIL" : "PASS");
 +	return bad;
-+}
-diff --git a/tests/src/localauthenticationembeddedui_view.m b/tests/src/localauthenticationembeddedui_view.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..7bf45efcc7d7dec6ea17b9d8eb536a4dd21404ce
---- /dev/null
-+++ b/tests/src/localauthenticationembeddedui_view.m
-@@ -0,0 +1,37 @@
-+// CFLAGS: -framework Foundation -framework AppKit -framework LocalAuthentication -framework LocalAuthenticationEmbeddedUI
-+//
-+// Copyright (C) 2026 Darling developers
-+//
-+// LAAuthenticationView keeps its context and control size and takes part in layout.
-+// Prints OK, or one line per failure with a non-zero exit status.
-+#import <AppKit/AppKit.h>
-+#import <LocalAuthentication/LocalAuthentication.h>
-+#include <stdio.h>
-+
-+@interface LAAuthenticationView : NSView
-+- (instancetype)initWithContext:(LAContext *)context;
-+- (instancetype)initWithContext:(LAContext *)context controlSize:(NSControlSize)size;
-+@property (nonatomic, readonly) LAContext *context;
-+@property (nonatomic, readonly) NSControlSize controlSize;
-+@end
-+
-+int main(void)
-+{
-+	int failures = 0;
-+	@autoreleasepool {
-+		LAContext *context = [[LAContext alloc] init];
-+		LAAuthenticationView *view = [[LAAuthenticationView alloc] initWithContext:context];
-+		if (view.context != context || view.controlSize != NSControlSizeRegular) { printf("FAIL: context or regular size\n"); failures++; }
-+		if (view.intrinsicContentSize.width <= 0 || view.intrinsicContentSize.height <= 0) { printf("FAIL: no size\n"); failures++; }
-+		view = [[LAAuthenticationView alloc] initWithContext:context controlSize:NSControlSizeMini];
-+		if (view.controlSize != NSControlSizeMini) { printf("FAIL: mini\n"); failures++; }
-+		// what a program does that wants another size
-+		[view removeConstraints:view.constraints];
-+		[view.widthAnchor constraintEqualToConstant:64].active = YES;
-+		NSView *parent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
-+		[parent addSubview:view];
-+		if (view.superview != parent) { printf("FAIL: not in the view tree\n"); failures++; }
-+	}
-+	if (!failures) printf("OK\n");
-+	return failures != 0;
 +}
 diff --git a/tests/src/mach_calendar_clock.c b/tests/src/mach_calendar_clock.c
 new file mode 100644
