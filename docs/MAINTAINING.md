@@ -37,6 +37,10 @@ Every week or two; Darling moves fast, and waiting makes it harder. In the engin
 5. The whole release list above, with a look at every picture: in December 2026 one app had lost its text and icons and still "passed".
    If something got worse and cannot be fixed soon, go back: `refs/anyon/before-adopt` in each part is where it was.
 
+**Before every push of major work**, look at what Darling has done since: new commits in it and in its parts, and whether they fix or touch the same things
+(`git merge-tree --write-tree HEAD <their commit>` in a part shows conflicts without changing anything). Take it over first if the overlap is small; otherwise push
+and take it over as the next step. A line of docs/UPSTREAM.md that Darling has fixed itself is removed, and its version is kept unless ours passes a test that theirs fails.
+
 Needed before that? A single fix can be taken over with `git cherry-pick -x` in its part; the next `adopt` sees that both have it.
 
 This is how Proton and Wine do it, looked up in Valve's repositories in December 2026: Proton's Wine is a branch on a fixed release of Wine (`proton_10.0` on Wine 10.0),

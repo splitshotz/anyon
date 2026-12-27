@@ -3400,6 +3400,34 @@ index 424b1ffe0d9046935a87bd796aa8d0cc92caea6a..a777ce1015a3cb8c0439e6a13f3f1834
 +}
 +
 +@end
+diff --git a/AppKit/NSNextStepFrame.m b/AppKit/NSNextStepFrame.m
+index c4f26ac51fcd127efc29435cbbfdc5e3d6e731b5..1dac9229c15546f9527e94c490855095990db830 100644
+--- a/AppKit/NSNextStepFrame.m
++++ b/AppKit/NSNextStepFrame.m
+@@ -18,6 +18,23 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+ #import <AppKit/NSNextStepFrame.h>
++#import <AppKit/NSWindow.h>
+ 
+ @implementation NSNextStepFrame
++
++// The content view fills the window whatever its autoresizing mask says, as NSThemeFrame does it; the other subviews follow
++// theirs. Test: tests/appkit-borderless-frame-content-size.m
++- (void) resizeSubviewsWithOldSize: (NSSize) oldSize {
++    NSWindow *window = [self window];
++    // The subview that is or holds the content view
++    NSView *content = [window contentView];
++    while (content != nil && [content superview] != self)
++        content = [content superview];
++
++    for (NSView *view in [[[self subviews] copy] autorelease])
++        if (view != content)
++            [view resizeWithOldSuperviewSize: oldSize];
++    [content setFrame: [[window class] contentRectForFrameRect: [self bounds] styleMask: [window styleMask]]];
++}
++
+ @end
 diff --git a/AppKit/NSOpenGL/NSOpenGLView.m b/AppKit/NSOpenGL/NSOpenGLView.m
 index 287d69d5edb08625dffe50122a88cd3a73d08885..b95354f3cc01f0509d87b3bce685feca4e59f6d1 100644
 --- a/AppKit/NSOpenGL/NSOpenGLView.m
@@ -4500,7 +4528,7 @@ index f022c1df55f663f053904886060ab791f61ea859..3939a93cfbdbf4b9b88cbf3a057e27d7
      return self;
  }
 diff --git a/AppKit/NSView.m b/AppKit/NSView.m
-index 4782eafb01be47c32382b4863d2000e0fde501e0..385edf51cc108639d18a5ddf8decda7aa1fd849e 100644
+index 4782eafb01be47c32382b4863d2000e0fde501e0..21e2f11fa450d4c8f2cf4ef74408dfd4c14c946c 100644
 --- a/AppKit/NSView.m
 +++ b/AppKit/NSView.m
 @@ -932,6 +932,9 @@ static id viewOfLayoutItem(id item) {
@@ -4587,6 +4615,100 @@ index 4782eafb01be47c32382b4863d2000e0fde501e0..385edf51cc108639d18a5ddf8decda7a
  }
  
  - (void) setWantsLayer: (BOOL) value {
+@@ -4293,6 +4308,13 @@ static BOOL isBeingPrinted(NSView *view) {
+         return;
+     }
+ 
++    // A display that was asked for draws all of its rect; the views below find theirs through this one.
++    if (displayedRect.view == self && !NSIsEmptyRect(displayedRect.rect)) {
++        *rects = &displayedRect.rect;
++        *count = 1;
++        return;
++    }
++
+     // This method returns all the rects being drawn concerning the view
+     // That's all of the dirty rects from the view, but also all the ones
+     // from the superview that might have caused the redraw.
+@@ -4317,11 +4339,13 @@ static BOOL isBeingPrinted(NSView *view) {
+                 for (int i = 0; i < NS_EXTRA(NSView, self)->_rectsBeingRedrawnCount; ++i) {
+                     NSRect r = [opaqueAncestor convertRect: ancestorRects[i]
+                                                     toView: self];
+-                    // No need for the rects that are outside of the visibleRect
+-                    if (NSIntersectsRect(r, NS_EXTRA(NSView, self)->_visibleRect)) {
++                    // The list covers what the view is asked to draw, so nothing outside of the visible rect.
++                    r = NSIntersectionRect(r, NS_EXTRA(NSView, self)->_visibleRect);
++                    if (!NSIsEmptyRect(r)) {
+                         NS_EXTRA(NSView, self)->_rectsBeingRedrawn[rectsCount++] = r;
+                     }
+                 }
++                NS_EXTRA(NSView, self)->_rectsBeingRedrawnCount = rectsCount;
+                 *rects = NS_EXTRA(NSView, self)->_rectsBeingRedrawn;
+                 *count = rectsCount;
+             }
+@@ -4345,9 +4369,8 @@ static BOOL isBeingPrinted(NSView *view) {
+                     for (int i = 0; i < ancestorRectsCount; ++i) {
+                         NSRect r = [opaqueAncestor convertRect: ancestorRects[i]
+                                                         toView: self];
+-                        // No need for the rects that are outside of the
+-                        // visibleRect
+-                        if (NSIntersectsRect(r, NS_EXTRA(NSView, self)->_visibleRect)) {
++                        r = NSIntersectionRect(r, NS_EXTRA(NSView, self)->_visibleRect);
++                        if (!NSIsEmptyRect(r)) {
+                             NS_EXTRA(NSView, self)->_rectsBeingRedrawn[rectsCount++] = r;
+                         }
+                     }
+@@ -4612,12 +4635,26 @@ display_subviews:
+     }
+ }
+ 
++// What -displayRect: draws, whether it was marked as needing display or not. Without a view while nothing is.
++static struct {
++    NSView *view;
++    NSRect rect;
++} displayedRect;
++
+ - (void) displayRect: (NSRect) rect {
+     NSView *target = displayRootView(self);
+ 
+     if (target != self)
+         rect = [self convertRect: rect toView: target];
+-    [target displayRectIgnoringOpacity: rect];
++    __typeof__(displayedRect) previous = displayedRect;
++    displayedRect.view = target;
++    displayedRect.rect = NSIntersectionRect(rect, [target visibleRect]);
++    clearRectsBeingRedrawn(target);
++    @try {
++        [target displayRectIgnoringOpacity: rect];
++    } @finally {
++        displayedRect = previous;
++    }
+ }
+ 
+ - (void) displayRectIgnoringOpacity: (NSRect) rect {
+@@ -4821,7 +4858,22 @@ display_subviews:
+ - (void) displayRectIgnoringOpacity: (NSRect) rect
+                           inContext: (NSGraphicsContext *) context
+ {
+-    NSUnimplementedMethod();
++    CGContextRef port = [context graphicsPort];
++    NSRect bounds = [self bounds];
++
++    rect = NSIntersectionRect(rect, bounds);
++    if (port == NULL || NSIsEmptyRect(rect))
++        return;
++    [self layoutSubtreeIfNeeded];
++    CGContextSaveGState(port);
++    // The context has the view's coordinates. GUESS: where only one of the two is flipped, the view is still drawn upright, in
++    // the place of its bounds.
++    if ([self isFlipped] != [context isFlipped]) {
++        CGContextTranslateCTM(port, 0, NSMinY(bounds) + NSMaxY(bounds));
++        CGContextScaleCTM(port, 1, -1);
++    }
++    drawViewTreeInContext(self, port, rect);
++    CGContextRestoreGState(port);
+ }
+ 
+ - (void) drawRect: (NSRect) rect {
 diff --git a/AppKit/NSWindow-Private.h b/AppKit/NSWindow-Private.h
 index c88db47de3b967fa1d192923c6cec062b86ee507..3000c853f79a231fe725a6f93bebeb4892bc302c 100644
 --- a/AppKit/NSWindow-Private.h
@@ -4610,7 +4732,7 @@ index c88db47de3b967fa1d192923c6cec062b86ee507..3000c853f79a231fe725a6f93bebeb48
  - (void) _closeOnBehalfOfUser;
  - (void) _setVisible: (BOOL) visible;
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa331813d8d 100644
+index 3632df8a2d720f562320ae4329ecdbf7412289f9..b903c88c457ab0dadc8c2ceac7bb724052484dfd 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -4717,7 +4839,46 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
  @end
  
  // The SPI protocol of views that register with -registerScrollViewSeparatorTrackingAdapter:.
-@@ -960,12 +989,35 @@ static BOOL menuStripMainTouched;
+@@ -859,6 +888,12 @@ static BOOL menuStripMainTouched;
+            [self _menuStripPossible] && [self _hasMenuItemsToShow];
+ }
+ 
++// A window that can be neither resized nor miniaturized is a dialog, also when it is no panel and not modal: a question at
++// the start, for example.
++- (BOOL) _isDialogForMenuStrip {
++    return (NS_EXTRA(NSWindow, self)->_styleMask & (NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable)) == 0;
++}
++
+ - (void) _setCarriesMenuStrip: (BOOL) carries {
+     if (NS_EXTRA(NSWindow, self)->_carriesMenuStrip == carries)
+         return;
+@@ -882,7 +917,8 @@ static BOOL menuStripMainTouched;
+ // While the main window cannot carry it (a sheet, a panel or a modal window is main, or there is none: the application
+ // is not active, or the main window was closed and no other has taken over yet), the window that was main most recently
+ // and could carry it keeps it, as long as it is shown. A window of another framework of the process (a Carbon window)
+-// that was made main more recently takes it from all of them (_CGSMenuStripGoesToOwner()). With no window to carry it,
++// that was made main more recently takes it from all of them (_CGSMenuStripGoesToOwner()). A dialog has it only while no
++// other window can carry it, one that was not main yet included. With no window to carry it,
+ // the menu bar along the top of the screen is shown (NSMenuBarController).
+ + (void) _updateMainWindowMenuStrips {
+     static char stripOwner;
+@@ -914,6 +950,15 @@ static BOOL menuStripMainTouched;
+             [window _canCarryMainWindowMenuStrip])
+             chosen = window;
+     }
++    if (chosen != nil && [chosen _isDialogForMenuStrip]) {
++        NSWindow *other = nil;
++        for (NSWindow *window in windows)
++            if (![window _isDialogForMenuStrip] && [window _canCarryMainWindowMenuStrip] &&
++                (other == nil || NS_EXTRA(NSWindow, window)->_menuStripMainSequence > NS_EXTRA(NSWindow, other)->_menuStripMainSequence))
++                other = window;
++        if (other != nil)
++            chosen = other;
++    }
+ 
+     if (madeMain)
+         _CGSMenuStripWindowMadeMain(&stripOwner);
+@@ -960,12 +1005,35 @@ static BOOL menuStripMainTouched;
  - (BOOL) _hasMenuItemsToShow {
      NSMenu *menu = NS_EXTRA(NSWindow, self)->_menuView != nil ? NS_EXTRA(NSWindow, self)->_menu : [NSApp mainMenu];
  
@@ -4755,7 +4916,7 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
             ([NSWindow _menuStripIsOnlyMenu] ||
              ![self _hasInvisibleTitlebarForStyleMask: NS_EXTRA(NSWindow, self)->_styleMask]);
  }
-@@ -985,7 +1037,7 @@ static BOOL menuStripMainTouched;
+@@ -985,7 +1053,7 @@ static BOOL menuStripMainTouched;
  // window only, a window starts without it (it is not the main window yet) and grows when it gets it.
  + (BOOL) _reservesMenuStripForStyleMask: (NSWindowStyleMask) styleMask {
      return ![NSWindow _menuStripOnMainWindowOnly] && [self hasMainMenuForStyleMask: styleMask] &&
@@ -4764,7 +4925,7 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
  }
  
  + (NSRect) frameRectForContentRect: (NSRect) contentRect
-@@ -1251,6 +1303,8 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -1251,6 +1319,8 @@ static NSArray *onScreenWindowDescriptions(void) {
  
          NS_EXTRA(NSWindow, self)->_menuView = [[NSMainMenuView alloc] initWithFrame: menuFrame
                                                       menu: NS_EXTRA(NSWindow, self)->_menu];
@@ -4773,7 +4934,27 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
          [NS_EXTRA(NSWindow, self)->_menuView setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
          [_backgroundView addSubview: NS_EXTRA(NSWindow, self)->_menuView];
          // The strip is there for a menu set later, and takes no room until there are items to show.
-@@ -2637,6 +2691,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -1738,7 +1808,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+ }
+ 
+ - (NSWindowDepth) depthLimit {
+-    return 0;
++    return NS_EXTRA(NSWindow, self)->_depthLimit;
+ }
+ 
+ - (NSSize) resizeIncrements {
+@@ -2481,8 +2551,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+     NS_EXTRA(NSWindow, self)->_contentResizeIncrements = value;
+ }
+ 
++// Remembered only: the buffers of a window have the depth that its contents ask for. 0 is the default limit.
+ - (void) setDepthLimit: (NSWindowDepth) value {
+-    NSUnimplementedMethod();
++    NS_EXTRA(NSWindow, self)->_depthLimit = value;
+ }
+ 
+ - (void) setDisplaysWhenScreenProfileChanges: (BOOL) value {
+@@ -2637,6 +2708,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      if (NS_EXTRA(NSWindow, self)->_standardWindowButtons[value] == nil) {
          NSButton *button = [[[self class] standardWindowButton: value
                                                   forStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] retain];
@@ -4783,7 +4964,7 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
          // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
          // their target is the window).
          [button setTarget: self];
-@@ -2988,25 +3045,25 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2988,25 +3062,25 @@ static NSArray *onScreenWindowDescriptions(void) {
  
  // A titled window shows nothing of a title bar of its own when the title bar
  // is transparent and either the content view extends under it or there is
@@ -4821,7 +5002,7 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
              return NO;
      }
      return YES;
-@@ -4291,13 +4348,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4291,13 +4365,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      BOOL wasVisible = NS_EXTRA(NSWindow, self)->_isVisible;
      NSArray *appearance = nil;
  
@@ -4835,7 +5016,22 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
      switch (place) {
      case NSWindowAbove:
          [self _willOrderOnScreen: YES];
-@@ -5201,8 +5251,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4368,10 +4435,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+         }
+         if ([self isKeyWindow])
+             [self _passKeyToFrontmostWindow];
+-        // A window that carried the strip gives it to the main window, or to the last main window still shown
+-        [NSWindow _updateMainWindowMenuStrips];
+         break;
+     }
++    // A window that carried the strip gives it to the main window, or to the last main window still shown; one that comes up
++    // takes it from a dialog.
++    if (place == NSWindowOut || !wasVisible)
++        [NSWindow _updateMainWindowMenuStrips];
+ 
+     [self _updateOcclusionState];
+     [NSViewController _didPerformAppearanceTransitions: appearance];
+@@ -5201,8 +5270,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -4852,7 +5048,7 @@ index 3632df8a2d720f562320ae4329ecdbf7412289f9..d4120f1f4eb1eccb1cc5446e8c361fa3
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -6231,6 +6288,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6231,6 +6307,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -13086,11 +13282,54 @@ index 21d10beb013d3042f934d2141eed7f58f66d6493..d90d1722faa204f0f7fad300287aafe1
      }
  
      WaylandDisplay *display = [_parent waylandDisplay];
+diff --git a/AppKit/Wayland.backend/WaylandWindow.h b/AppKit/Wayland.backend/WaylandWindow.h
+index 9aec45b1b254948f7d476e03185c22b1dfa71b0b..03e9ee9f40d9a24cf810e96c8a3ed58b667d0b30 100644
+--- a/AppKit/Wayland.backend/WaylandWindow.h
++++ b/AppKit/Wayland.backend/WaylandWindow.h
+@@ -139,6 +139,7 @@ typedef enum {
+     BOOL _toplevelIconSet; // the compositor was given an icon for the toplevel
+     BOOL _activated;
+     NSMutableSet *_surfaceOutputs;
++    BOOL _wasOnOutput; // since the window was mapped: its contents were on the screen
+     int32_t _bufferScale; // Integer output fallback, not fractional wire scale.
+     uint32_t _renderScale120;
+     BOOL _scaleUpdatePending, _subwindowRedrawPending, _subwindowRedrawNeeded;
 diff --git a/AppKit/Wayland.backend/WaylandWindow.m b/AppKit/Wayland.backend/WaylandWindow.m
-index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..be0afae7691b9aa616120774529c6663c264ec50 100644
+index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..49152d55c50f32b4476869b6946c7b4886b22760 100644
 --- a/AppKit/Wayland.backend/WaylandWindow.m
 +++ b/AppKit/Wayland.backend/WaylandWindow.m
-@@ -1389,7 +1389,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -687,9 +687,10 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+     WaylandWindow *parent = tooltip ? tooltipParent : menu ? [_display popupParentForWindow: self]
+                           : genericPopup ? [_display popupParentForGenericPopup: self] : nil;
+     _genericPopup = genericPopup && parent != nil;
+-    // A menu opened before its parent's first configure is mapped when that configure arrives
+-    // (-[WaylandDisplay mapPopupsWaitingForParent]), as a popup of that parent.
+-    _popupWaitingForParent = parent != nil && !parent->_configured;
++    // xdg_popup: "The parent surface must be mapped before the popup". One made between the parent's first configure and its
++    // first contents, which a program may draw much later, is never configured by some compositors (Hyprland). So a menu or
++    // panel opened that early is mapped once the parent is on an output (-[WaylandDisplay mapPopupsWaitingForParent]).
++    _popupWaitingForParent = parent != nil && !parent->_wasOnOutput;
+     if (_popupWaitingForParent)
+         return;
+     if (parent == nil && !tooltip && !menu && !_remappingForRole && [self mapWouldTakeFocusFromOthers]) {
+@@ -845,7 +846,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+ // shown again, so the role objects are destroyed and created again on show.
+ - (BOOL) isPopupWaitingForParent { return _popupWaitingForParent; }
+ 
+-// Hidden with its parent, which stays ordered in: shown again after the parent's next first configure
++// Hidden with its parent, which stays ordered in: shown again once the parent is on the screen again
+ // (-[WaylandDisplay mapPopupsWaitingForParent]).
+ - (void) waitForParent {
+     if (_mapped || _invalidated)
+@@ -889,6 +890,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+     _surfaceCommitted = YES;
+     _toplevel = _xdgSurface = _layerSurface = NULL;
+     [_surfaceOutputs removeAllObjects];
++    _wasOnOutput = NO;
+ 
+     _mapped = NO;
+     [self updateIdleInhibitor];
+@@ -1389,7 +1391,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
  }
  
  - (void) updateTitle {
@@ -13099,6 +13338,30 @@ index f4a755e655ecbcfe1053cfb0c84638c8d29f0661..be0afae7691b9aa616120774529c6663
      if (_toplevel == NULL)
          return;
      [self updateToplevelTags];
+@@ -1925,6 +1927,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
+     case WaylandObjectSurface:
+         if (opcode == WP_SURFACE_EV_ENTER) {
+             [_surfaceOutputs addObject: [NSValue valueWithPointer: args[0].o]];
++            if (!_wasOnOutput) {
++                _wasOnOutput = YES;
++                [_display performAfterDispatchTarget: _display action: @selector(mapPopupsWaitingForParent) object: nil other: nil];
++            }
+             [self scheduleScaleUpdate];
+         } else if (opcode == WP_SURFACE_EV_LEAVE) {
+             [self outputRemoved: (struct wl_proxy *) args[0].o];
+@@ -2205,12 +2211,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
+     }
+     BOOL firstConfigure = !_configured;
+     _configured = YES;
+-    if (firstConfigure) {
+-        [_display performAfterDispatchTarget: _display
+-                                      action: @selector(mapPopupsWaitingForParent)
+-                                      object: nil
+-                                       other: nil];
+-    }
+ 
+     // Tell the delegate when the compositor's fullscreen state changes.
+     BOOL fullscreenChanged = _pendingFullscreen != _fullscreenReported;
 diff --git a/AppKit/X11.backend/X11Display.m b/AppKit/X11.backend/X11Display.m
 index f1609472796ac83bae81342b0490a87e637df76b..529f9642322a4b21e32d6c3213144d04a9b56c0f 100644
 --- a/AppKit/X11.backend/X11Display.m
@@ -13713,10 +13976,18 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
  
  
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
-index ba54b725f4933ac199b87ced7062175dfdc6a89a..d5cb9a7ddd05e2d09196dc8380f40db0de679a99 100644
+index ba54b725f4933ac199b87ced7062175dfdc6a89a..dd1ab4d7f105b88ae6c95892a2f6a251d08a5878 100644
 --- a/AppKit/include/AppKit/NSWindow.h
 +++ b/AppKit/include/AppKit/NSWindow.h
-@@ -336,6 +336,9 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
+@@ -329,6 +329,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
+         BOOL _excludedFromWindowsMenu;
+         BOOL _isDeferred;
+         BOOL _dynamicDepthLimit;
++        NSWindowDepth _depthLimit;
+         BOOL _canStoreColor;
+         BOOL _isOneShot;
+         BOOL _useOptimizedDrawing;
+@@ -336,6 +337,9 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
          BOOL _isClosed;
          // YES while performClose: is closing the window on behalf of the user.
          BOOL _closingByUser;
@@ -14411,7 +14682,7 @@ index ff51d385df01ced3e033c6ddede0c7ce765a6a16..8684cda6a297727c7e1194b79373df29
 +	return kCGErrorSuccess;
 +}
 diff --git a/CoreText/CTFont.m b/CoreText/CTFont.m
-index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..cc7b22966f9726b3be0c692a209c3910e4c91346 100644
+index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..2decbbf70cdf9d1465f8624473e2b0a727c8a06e 100644
 --- a/CoreText/CTFont.m
 +++ b/CoreText/CTFont.m
 @@ -373,7 +373,7 @@ static CTFontRef copyFontInFamilyWithStyleName(CFStringRef family, CFStringRef s
@@ -14441,7 +14712,20 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..cc7b22966f9726b3be0c692a209c3910
      if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
          CFRelease(traits);
          traits = NULL;
-@@ -1972,7 +1972,7 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
+@@ -1783,8 +1783,10 @@ CFStringEncoding CTFontGetStringEncoding(CTFontRef font)
+ 
+ CFArrayRef CTFontCopySupportedLanguages(CTFontRef font)
+ {
+-    printf("STUB %s\n", __PRETTY_FUNCTION__);
+-    return nil;
++    if (font == NULL)
++        return NULL;
++    NSString *name = [(NSString *) CTFontCopyPostScriptName(font) autorelease];
++    return (CFArrayRef) O2FontCopyLanguagesOfFace(O2FontFaceNameForSystemName(name));
+ }
+ 
+ CGFloat CTFontGetAscent(CTFontRef self) {
+@@ -1972,7 +1974,7 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
      printf("STUB %s\n", __PRETTY_FUNCTION__);
  }
  
@@ -14450,7 +14734,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..cc7b22966f9726b3be0c692a209c3910
  {
      O2Font_freetype *freeType = copyFreeTypeFont(font);
      NSArray *axes = [freeType copyVariationAxes];
-@@ -1991,7 +1991,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
+@@ -1991,7 +1993,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
                   forKey: (NSString *) kCTFontVariationAxisMaximumValueKey];
          [info setObject: [axis objectForKey: @"default"]
                   forKey: (NSString *) kCTFontVariationAxisDefaultValueKey];
@@ -14459,7 +14743,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..cc7b22966f9726b3be0c692a209c3910
          if (name != nil)
              [info setObject: name forKey: (NSString *) kCTFontVariationAxisNameKey];
          // Only the hidden axes carry the key.
-@@ -2004,6 +2004,19 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
+@@ -2004,6 +2006,19 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
      return (CFArrayRef) result;
  }
  
@@ -14480,7 +14764,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..cc7b22966f9726b3be0c692a209c3910
  {
      O2Font_freetype *freeType = copyFreeTypeFont(font);
 diff --git a/CoreText/CTFontDescriptor.m b/CoreText/CTFontDescriptor.m
-index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..2114785c6015fe10f5390395dc2eba0f7de739c9 100644
+index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217dec75abee 100644
 --- a/CoreText/CTFontDescriptor.m
 +++ b/CoreText/CTFontDescriptor.m
 @@ -326,6 +326,34 @@ static id attributeOrAlias(NSDictionary *attributes, CFStringRef attribute)
@@ -14518,7 +14802,81 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..2114785c6015fe10f5390395dc2eba0f
  static NSString *familyOfFont(KTFontDescriptor *descriptor);
  
  // The value of kCTFontPriorityAttribute: where the font that the descriptor stands for comes from; nil if there is none.
-@@ -368,6 +396,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
+@@ -360,6 +388,73 @@ static NSNumber *priorityOfFont(KTFontDescriptor *descriptor)
+     return [NSNumber numberWithLongLong: scope == kCTFontManagerScopeNone ? kCTFontPrioritySystem : kCTFontPriorityDynamic];
+ }
+ 
++// The format of a font file, by how it starts: https://learn.microsoft.com/typography/opentype/spec/otff#table-directory
++// GUESS: a font with TrueType outlines and layout tables of OpenType counts as OpenType, one without them as TrueType.
++static CTFontFormat formatOfFontData(NSData *data)
++{
++    const uint8_t *bytes = [data bytes];
++    NSUInteger length = [data length], start = 0;
++    if (length < 12)
++        return kCTFontFormatUnrecognized;
++    if (memcmp(bytes, "ttcf", 4) == 0) {
++        if (length < 16)
++            return kCTFontFormatUnrecognized;
++        start = OSReadBigInt32(bytes, 12);
++        if (start > length - 12)
++            return kCTFontFormatUnrecognized;
++    }
++    const uint8_t *font = bytes + start;
++    if (memcmp(font, "OTTO", 4) == 0)
++        return kCTFontFormatOpenTypePostScript;
++    if (memcmp(font, "true", 4) == 0)
++        return kCTFontFormatTrueType;
++    if (OSReadBigInt32(font, 0) == 0x00010000) {
++        NSUInteger tables = OSReadBigInt16(font, 4);
++        for (NSUInteger i = 0; i < tables && start + 12 + 16 * (i + 1) <= length; i++)
++            if (memcmp(font + 12 + 16 * i, "GSUB", 4) == 0 || memcmp(font + 12 + 16 * i, "GPOS", 4) == 0)
++                return kCTFontFormatOpenTypeTrueType;
++        return kCTFontFormatTrueType;
++    }
++    if (memcmp(font, "typ1", 4) == 0 || memcmp(font, "%!", 2) == 0 || (font[0] == 0x80 && font[1] == 1))
++        return kCTFontFormatPostScript;
++    if (memcmp(font, "\1fcp", 4) == 0 || memcmp(font, "STARTFONT", 9) == 0)
++        return kCTFontFormatBitmap;
++    return kCTFontFormatUnrecognized;
++}
++
++// What the font file or the font itself says, for the attributes that no descriptor carries. Programs read the numbers without
++// a check for their presence. Nil if there is no such font.
++static id attributeOfFont(CTFontDescriptorRef descriptor, CFStringRef attribute)
++{
++    KTFontDescriptor *object = descriptorObject(descriptor);
++    BOOL characters = CFEqual(attribute, kCTFontCharacterSetAttribute);
++    if (characters || CFEqual(attribute, kCTFontLanguagesAttribute)) {
++        if ([object fontData] == nil && [(id) CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute) autorelease] == nil)
++            return nil;
++        CTFontRef font = CTFontCreateWithFontDescriptor(descriptor, 0, NULL);
++        if (font == NULL)
++            return nil;
++        id value = characters ? (id) CTFontCopyCharacterSet(font) : (id) CTFontCopySupportedLanguages(font);
++        CFRelease(font);
++        return [value autorelease];
++    }
++    BOOL format = CFEqual(attribute, kCTFontFormatAttribute), scope = CFEqual(attribute, kCTFontRegistrationScopeAttribute);
++    if (!format && !scope && !CFEqual(attribute, kCTFontEnabledAttribute))
++        return nil;
++    if ([object fontData] != nil)
++        return [NSNumber numberWithInt: format ? (int) formatOfFontData([object fontData]) : 0];
++    id url = [(id) CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute) autorelease];
++    if (![url isKindOfClass: [NSURL class]])
++        return nil;
++    if (format)
++        return [NSNumber numberWithInt: (int) formatOfFontData([NSData dataWithContentsOfFile: [url path]
++                                                                                     options: NSDataReadingMappedIfSafe
++                                                                                       error: NULL])];
++    // An installed font, or one that is registered and was not disabled, can be used.
++    int found = O2FontScopeOfFontFile([url path]);
++    return [NSNumber numberWithInt: scope ? found : found != kCTFontManagerScopeNone];
++}
++
+ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute)
+ {
+     if (descriptor == NULL || attribute == NULL)
+@@ -368,6 +463,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
      id value = attributeOrAlias([object attributes], attribute);
      if (value == nil)
          value = installedFaceAttribute(object, attribute);
@@ -14527,7 +14885,16 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..2114785c6015fe10f5390395dc2eba0f
      CFStringRef alias = aliasOfAttribute(attribute);
      if (value == nil && alias != NULL)
          value = installedFaceAttribute(object, alias);
-@@ -876,7 +906,7 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
+@@ -381,6 +478,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
+         value = [NSNumber numberWithInt: 0];
+     if (value == nil && CFEqual(attribute, kCTFontPriorityAttribute))
+         value = priorityOfFont(object);
++    if (value == nil)
++        value = attributeOfFont(descriptor, attribute);
+     return (CFTypeRef) [value retain];
+ }
+ 
+@@ -876,7 +975,7 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
      if (descriptor == NULL)
          return NULL;
      if (weight != kCTFontWeightRegular) {
@@ -14564,6 +14931,26 @@ index dcde5a1dd736e2d59d62d62b04979ccbf91a139d..90e8c63f34dfbd37593e957f5ff4eb23
  // Descriptor attribute (a CFBoolean) that CTFontCopyFontDescriptor() sets for the
  // descriptor of a system UI font; read by CTFontDescriptorIsSystemUIFont().
  __attribute__((visibility("hidden")))
+diff --git a/CoreText/include/CoreText/CTFontDescriptor.h b/CoreText/include/CoreText/CTFontDescriptor.h
+index 21a41f868e3ba865bc1b42ed9b7c8afbe1810af4..15578536c75cdeed6a98fd7733448ff3931bdd05 100644
+--- a/CoreText/include/CoreText/CTFontDescriptor.h
++++ b/CoreText/include/CoreText/CTFontDescriptor.h
+@@ -24,6 +24,15 @@ CORETEXT_EXPORT const CFStringRef kCTFontFixedAdvanceAttribute;
+ CORETEXT_EXPORT const CFStringRef kCTFontOrientationAttribute;
+ CORETEXT_EXPORT const CFStringRef kCTFontEnabledAttribute;
+ CORETEXT_EXPORT const CFStringRef kCTFontFormatAttribute;
++// The values of kCTFontFormatAttribute
++typedef CF_ENUM(uint32_t, CTFontFormat) {
++    kCTFontFormatUnrecognized = 0,
++    kCTFontFormatOpenTypePostScript = 1,
++    kCTFontFormatOpenTypeTrueType = 2,
++    kCTFontFormatTrueType = 3,
++    kCTFontFormatPostScript = 4,
++    kCTFontFormatBitmap = 5,
++};
+ CORETEXT_EXPORT const CFStringRef kCTFontRegistrationScopeAttribute;
+ // CFNumber, a CTFontPriority
+ CORETEXT_EXPORT const CFStringRef kCTFontPriorityAttribute;
 diff --git a/Onyx2D/O2Color.m b/Onyx2D/O2Color.m
 index aebcb147655a8f5dcabc5143066ea3cd57889e2b..78859b38619e3677f02279784cbcf71ed21d9e76 100644
 --- a/Onyx2D/O2Color.m
@@ -14710,6 +15097,50 @@ index e264b3b827800f74e5df25fb8a7510919abfa5b4..7ec47e061e22eb42114cf910a56f8611
          O2Surface *surface = [self createSurfaceWithWidth: size.width
                                                     height: size.height];
          O2BitmapContext *context =
+diff --git a/Onyx2D/O2Font_freetype.m b/Onyx2D/O2Font_freetype.m
+index 4de77a334bad900f079f9c0a53fcba69027f9149..6dcc4e28f553293f97d29e91e523581b64207318 100644
+--- a/Onyx2D/O2Font_freetype.m
++++ b/Onyx2D/O2Font_freetype.m
+@@ -1020,6 +1020,39 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
+     return copyInstalledFaces(family, postScriptName, style, fullName, languages);
+ }
+ 
++NSArray *O2FontCopyLanguagesOfFace(NSString *postScriptName) {
++    if (postScriptName == nil)
++        return nil;
++    NSMutableArray *result = nil;
++    FcPattern *pattern = FcPatternCreate();
++    FcObjectSet *objects = FcObjectSetCreate();
++    FcObjectSetAdd(objects, FC_LANG);
++    FcPatternAddString(pattern, FC_POSTSCRIPT_NAME, (const FcChar8 *) [postScriptName UTF8String]);
++    FcFontSet *fonts = O2FontListFonts(pattern, objects);
++    FcLangSet *supported = NULL;
++    if (fonts != NULL && fonts->nfont > 0 && FcPatternGetLangSet(fonts->fonts[0], FC_LANG, 0, &supported) == FcResultMatch) {
++        // fontconfig names the scripts of Chinese by territory
++        NSDictionary *scripts = @{@"zh-cn" : @"zh-Hans", @"zh-tw" : @"zh-Hant", @"zh-hk" : @"zh-HK", @"zh-mo" : @"zh-MO", @"zh-sg" : @"zh-SG"};
++        FcStrSet *names = FcLangSetGetLangs(supported);
++        FcStrList *list = names != NULL ? FcStrListCreate(names) : NULL;
++        result = [[NSMutableArray alloc] init];
++        for (FcChar8 *name; list != NULL && (name = FcStrListNext(list)) != NULL;) {
++            NSString *tag = [NSString stringWithUTF8String: (const char *) name];
++            if (tag != nil)
++                [result addObject: [scripts objectForKey: tag] ?: tag];
++        }
++        if (list != NULL)
++            FcStrListDone(list);
++        if (names != NULL)
++            FcStrSetDestroy(names);
++    }
++    if (fonts != NULL)
++        FcFontSetDestroy(fonts);
++    FcObjectSetDestroy(objects);
++    FcPatternDestroy(pattern);
++    return result;
++}
++
+ // The families macOS ships, each with the free families that have its advance widths, if any, and the generic class that picks
+ // its stand-in, so that a name fontconfig has no alias for (Lucida Grande) still resolves like its siblings. The families
+ // with the same widths come before the generic class: fontconfig would otherwise take the user's default face of the class,
 diff --git a/Onyx2D/O2Image.m b/Onyx2D/O2Image.m
 index 0445207da984f3dbd82dfa468b61ed13901bc645..7f5885282180a9e759f2780acb71e45136764ffd 100644
 --- a/Onyx2D/O2Image.m
@@ -14725,6 +15156,21 @@ index 0445207da984f3dbd82dfa468b61ed13901bc645..7f5885282180a9e759f2780acb71e451
          (bitmapInfo & kO2BitmapAlphaInfoMask) == kO2ImageAlphaOnly) {
          self->_read_a8u = O2ImageRead_G8_to_A8;
          self->_read_argb8u = O2ImageRead_A8_to_argb8u;
+diff --git a/Onyx2D/include/Onyx2D/O2Font_freetype.h b/Onyx2D/include/Onyx2D/O2Font_freetype.h
+index dcbbdf9bee75cb32685c6d32124299047e0d1733..3e9ae6c5e1e65d4920267e8753d4a40f1e0ce8e4 100644
+--- a/Onyx2D/include/Onyx2D/O2Font_freetype.h
++++ b/Onyx2D/include/Onyx2D/O2Font_freetype.h
+@@ -176,6 +176,10 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
+                                                      NSString *postScriptName, NSString *style,
+                                                      NSString *fullName);
+ 
++/* The languages the installed face with this PostScript name supports, as BCP 47 tags in the order of fontconfig's
++ * language set; nil if there is no such face. The caller owns the returned array. */
++NSArray *O2FontCopyLanguagesOfFace(NSString *postScriptName);
++
+ /* macOS always has a set of font families (Times, Helvetica, Lucida Grande, ...) that
+  * applications name without checking that they exist. When family (compared without regard
+  * to case) is one of them and no installed family has that name, returns the installed
 diff --git a/QuartzCore/CAAnimation.m b/QuartzCore/CAAnimation.m
 index 85d2b997c73c8d6b4d9993c1a9102fda67acfe15..98dbc778c571c2e5c3b4c10cc1d184bf56100eaf 100644
 --- a/QuartzCore/CAAnimation.m
@@ -15342,10 +15788,21 @@ index 0201d7f4ca4304401f906e66ffadf28e6f561845..9eba9bb84f8ac60b366301d0284d958a
  
  - (void) setContentsMultiplyColor: (CGColorRef) value {
 diff --git a/QuartzCore/CALayerContext.m b/QuartzCore/CALayerContext.m
-index 393cd7f4a7c4b56f8557106bc651ef2184b06f96..003c1b126e628ce2110bd72b67a528e52eeac596 100644
+index 393cd7f4a7c4b56f8557106bc651ef2184b06f96..08094b0d214ae3c40ab8a8de981f4b92dc5cd8d7 100644
 --- a/QuartzCore/CALayerContext.m
 +++ b/QuartzCore/CALayerContext.m
-@@ -320,7 +320,10 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
+@@ -70,6 +70,10 @@ static void UpdateSubwindowEDRContent(CALayer *layer, CGSubWindow *subwindow) {
+         return nil;
+     }
+ 
++    // An alpha channel is not enough: the surface of a context is shown opaque unless the context says otherwise.
++    GLint opacity = 0;
++    CGLSetParameter(_glContext, kCGLCPSurfaceOpacity, &opacity);
++
+     _frame = rect;
+     _clipRect = CGRectInfinite;
+     _deleteTextureIds = [[NSMutableArray alloc] init];
+@@ -320,7 +324,10 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
          return;
      _renderInProgress = YES;
      @try {
@@ -16975,6 +17432,40 @@ index 0000000000000000000000000000000000000000..542a51cc278560c2b2684f4004a7a690
 +		return voiceOver || !other;
 +	}
 +}
+diff --git a/tests/appkit-borderless-frame-content-size.m b/tests/appkit-borderless-frame-content-size.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..916befcd5fd8f76aa859d4676dae3e4fa8c0b90c
+--- /dev/null
++++ b/tests/appkit-borderless-frame-content-size.m
+@@ -0,0 +1,28 @@
++// The content view fills its window whatever its autoresizing mask is, also in a borderless window whose frame view the program
++// derived from NSNextStepFrame (+frameViewClassForStyleMask:, not in the public headers). Panels that are made small and sized
++// when their content is known need it.
++#import <Cocoa/Cocoa.h>
++#import <objc/runtime.h>
++static int failures;
++static void expect(BOOL ok, NSString *what) { printf("%s: %s\n", ok ? "ok" : "FAIL", what.UTF8String); if (!ok) failures++; }
++static Class frameClass;
++@interface Panel : NSWindow @end
++@implementation Panel
+++ (Class) frameViewClassForStyleMask: (NSUInteger) mask { return frameClass; }
++@end
++static void sized(NSWindow *w, NSString *what) {
++  NSView *content = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 1, 1)] autorelease], *beside = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 1, 1)] autorelease];
++  content.autoresizingMask = NSViewNotSizable; w.contentView = content;
++  beside.autoresizingMask = NSViewNotSizable; [content.superview addSubview: beside];
++  [w setFrame: NSMakeRect(100, 100, 320, 238) display: YES];
++  expect(NSEqualRects(content.frame, NSMakeRect(0, 0, 320, 238)), [NSString stringWithFormat: @"%@: content %@", what, NSStringFromRect(content.frame)]);
++  expect(NSEqualSizes(beside.frame.size, NSMakeSize(1, 1)), [what stringByAppendingString: @": a view beside it keeps its size"]);
++  [w setContentSize: NSMakeSize(50, 40)];
++  expect(NSEqualSizes(content.frame.size, NSMakeSize(50, 40)), [what stringByAppendingString: @": and follows -setContentSize:"]);
++}
++int main(void) { @autoreleasepool {
++  [NSApplication sharedApplication];
++  sized([[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 1, 1) styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO], @"a borderless window");
++  frameClass = objc_allocateClassPair(NSClassFromString(@"NSNextStepFrame"), "OwnFrame", 0); objc_registerClassPair(frameClass);
++  sized([[Panel alloc] initWithContentRect: NSMakeRect(0, 0, 1, 1) styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO], @"with a frame view of its own");
++  puts(failures ? "FAIL" : "PASS"); return failures != 0; } }
 diff --git a/tests/appkit-button-accelerator-level.m b/tests/appkit-button-accelerator-level.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..ec8d0f1bb5081785bf16fed600a1a750120a8e23
@@ -17347,6 +17838,67 @@ index 0000000000000000000000000000000000000000..2391113a65cf122ce74f798597b7b425
 +        return failures != 0;
 +    }
 +}
+diff --git a/tests/appkit-display-rect-in-context.m b/tests/appkit-display-rect-in-context.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..33c8ea1735d11209ad7ffe6406e83309fada0a01
+--- /dev/null
++++ b/tests/appkit-display-rect-in-context.m
+@@ -0,0 +1,34 @@
++// -displayRectIgnoringOpacity:inContext: draws a view and the views in it into a context of the program's, without a window. Programs
++// read system colors that way: a box of one point with the color, and the pixel it leaves.
++#import <Cocoa/Cocoa.h>
++static int failures;
++static void expect(BOOL ok, NSString *what) { printf("%s: %s\n", ok ? "ok" : "FAIL", what.UTF8String); if (!ok) failures++; }
++@interface Flipped : NSView @end
++@implementation Flipped
++- (BOOL) isFlipped { return YES; }
++- (void) drawRect: (NSRect) r { [NSColor.blueColor set]; NSRectFill(NSMakeRect(0, 0, 10, 2)); } // its top
++@end
++static uint32_t pixels[100];
++static NSGraphicsContext *context(int size) {
++  memset(pixels, 0, sizeof pixels); CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
++  CGContextRef c = CGBitmapContextCreate(pixels, size, size, 8, size * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
++  return [NSGraphicsContext graphicsContextWithCGContext: c flipped: NO];
++}
++static NSString *hex(int i) { const uint8_t *p = (const uint8_t *) &pixels[i]; return [NSString stringWithFormat: @"%02x%02x%02x%02x", p[0], p[1], p[2], p[3]]; }
++int main(void) { @autoreleasepool {
++  [NSApplication sharedApplication];
++  NSRect one = NSMakeRect(0, 0, 1, 1);
++  NSBox *box = [[NSBox alloc] initWithFrame: one]; box.boxType = NSBoxCustom; box.borderType = NSNoBorder;
++  box.fillColor = [NSColor colorWithDeviceRed: 0 green: 1 blue: 0 alpha: 1];
++  [box displayRectIgnoringOpacity: one inContext: context(1)];
++  expect([hex(0) isEqual: @"00ff00ff"], [@"a box of one point leaves its color: " stringByAppendingString: hex(0)]);
++  box.fillColor = NSColor.windowBackgroundColor; [box displayRectIgnoringOpacity: one inContext: context(1)];
++  expect([hex(0) hasSuffix: @"ff"], [@"the window background is opaque: " stringByAppendingString: hex(0)]);
++  NSView *outer = [[NSView alloc] initWithFrame: NSMakeRect(50, 60, 10, 10)]; Flipped *f = [[Flipped alloc] initWithFrame: outer.bounds]; [outer addSubview: f];
++  [outer displayRectIgnoringOpacity: outer.bounds inContext: context(10)];
++  expect([hex(5) isEqual: @"0000ffff"] && [hex(95) isEqual: @"00000000"], @"a flipped view inside is upright");
++  [f displayRectIgnoringOpacity: f.bounds inContext: context(10)];
++  expect([hex(5) isEqual: @"0000ffff"] && [hex(95) isEqual: @"00000000"], @"a flipped view itself is upright");
++  [f displayRectIgnoringOpacity: NSMakeRect(0, 0, 5, 10) inContext: context(10)];
++  expect([hex(2) isEqual: @"0000ffff"] && [hex(8) isEqual: @"00000000"], @"only the rect is drawn");
++  puts(failures ? "FAIL" : "PASS"); return failures != 0; } }
+diff --git a/tests/appkit-empty-layer-above-layer.m b/tests/appkit-empty-layer-above-layer.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..50267cb91d54153f8bf6880abea6285717ee8f0d
+--- /dev/null
++++ b/tests/appkit-empty-layer-above-layer.m
+@@ -0,0 +1,15 @@
++// An empty layer-backed view above another one, as a view that only takes drops is: what is below it has to show. The window is
++// all green; where the upper view hides the lower one it is black. Look at a picture of the screen, tools/hyprshot.sh takes one
++// (the surfaces are blended by the compositor, so a program cannot see it). Seen on Wayland with drivers that have
++// EGL_EXT_present_opaque.
++#import <Cocoa/Cocoa.h>
++#import <QuartzCore/QuartzCore.h>
++int main(int c, char **v) { @autoreleasepool {
++  [NSApplication sharedApplication]; [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++  NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(100,100,600,400) styleMask: 15 backing: NSBackingStoreBuffered defer: NO];
++  NSView *root = w.contentView;
++  NSView *a = [[NSView alloc] initWithFrame: root.bounds]; a.autoresizingMask = 18;
++  NSView *b = [[NSView alloc] initWithFrame: NSMakeRect(0,0,300,400)]; b.autoresizingMask = 18;
++  a.wantsLayer = YES; a.layer.backgroundColor = [NSColor greenColor].CGColor; [root addSubview: a];
++  [root addSubview: b]; b.wantsLayer = YES;
++  [w makeKeyAndOrderFront: nil]; [NSApp run]; } }
 diff --git a/tests/appkit-file-uri-list.m b/tests/appkit-file-uri-list.m
 index bfb662e7ff91a7d1632110915a76f17a489b487f..a91387f2b2554cab2cd1bbd14da69a0fe57e74d1 100644
 --- a/tests/appkit-file-uri-list.m
@@ -18327,6 +18879,31 @@ index 0000000000000000000000000000000000000000..384d9a14add8e2ae75b1431e370e02bb
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-popup-before-parent-contents.m b/tests/appkit-popup-before-parent-contents.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..31cb5cce3740b8b351a06fa63572e46eab88c0be
+--- /dev/null
++++ b/tests/appkit-popup-before-parent-contents.m
+@@ -0,0 +1,19 @@
++// A panel that belongs to a window (a borderless child window) and is ordered in before the window has any contents, which are drawn
++// later, is shown once the window is. Wayland: an xdg_popup whose parent is not mapped is never configured by some compositors.
++// The program stays open; the picture must have the window green and the panel in it blue.
++#import <Cocoa/Cocoa.h>
++#import <OpenGL/gl.h>
++@interface Late : NSOpenGLView @end
++@implementation Late
++- (void) drawRect: (NSRect) r {} // nothing until the timer
++- (void) paint { [self.openGLContext makeCurrentContext]; glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT); [self.openGLContext flushBuffer]; }
++@end
++int main(void) { @autoreleasepool {
++  [NSApplication sharedApplication]; [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++  NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 600, 400) styleMask: NSWindowStyleMaskTitled backing: NSBackingStoreBuffered defer: NO];
++  Late *v = [[Late alloc] initWithFrame: NSMakeRect(0, 0, 600, 400) pixelFormat: [NSOpenGLView defaultPixelFormat]]; w.contentView = v;
++  NSWindow *panel = [[NSWindow alloc] initWithContentRect: NSMakeRect(200, 200, 200, 100) styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO];
++  panel.backgroundColor = [NSColor colorWithDeviceRed: 0 green: 0 blue: 1 alpha: 1];
++  [w makeKeyAndOrderFront: nil]; [w addChildWindow: panel ordered: NSWindowAbove];
++  for (int i = 0; i < 20; i++) [NSTimer scheduledTimerWithTimeInterval: 2 + i * .2 target: v selector: @selector(paint) userInfo: nil repeats: NO];
++  [NSApp run]; } }
 diff --git a/tests/appkit-portal-file-chooser-mapping.m b/tests/appkit-portal-file-chooser-mapping.m
 index dc97d15966bad1a164a4239c75c718714a474a5a..c598396f41dd5da48b7982b827a4a39e6590ae56 100644
 --- a/tests/appkit-portal-file-chooser-mapping.m
@@ -18379,6 +18956,49 @@ index fb8457abaed5a78b5db56c033fc67a1afdd3e207..176209e984c8b4b82517d168c3a0f531
  s.close()
  
  s = Scenario("app", ["0", "file:///tmp/a.txt"])
+diff --git a/tests/appkit-rects-being-drawn.m b/tests/appkit-rects-being-drawn.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6cfe08af6627aa400f2d8d4e52dba7ef5e4b4a5
+--- /dev/null
++++ b/tests/appkit-rects-being-drawn.m
+@@ -0,0 +1,37 @@
++// -getRectsBeingDrawn:count: covers what the view is asked to draw: with -display all of the view, also where nothing was marked
++// as needing display; otherwise the marked parts. Never anything outside of the view, and the same list each time it is asked.
++#import <Cocoa/Cocoa.h>
++static int failures;
++static void expect(BOOL ok, NSString *what) { printf("%s: %s\n", ok ? "ok" : "FAIL", what.UTF8String); if (!ok) failures++; }
++
++@interface Asker : NSView { @public int draws; NSRect asked, covered; NSInteger number, again; BOOL inside, overlap; } @end
++@implementation Asker
++- (void) drawRect: (NSRect) rect {
++  const NSRect *r = NULL; NSInteger n = 0;
++  draws++; asked = rect; covered = NSZeroRect; inside = YES; overlap = NO;
++  [self getRectsBeingDrawn: &r count: &n]; number = n;
++  for (NSInteger i = 0; i < n; i++) { covered = NSUnionRect(covered, r[i]); inside = inside && !NSIsEmptyRect(r[i]) && NSContainsRect(self.bounds, r[i]); }
++  [self getRectsBeingDrawn: &r count: &n]; again = n;
++}
++@end
++static void look(Asker *v, NSRect want, NSString *what) {
++  expect(v->draws > 0, [what stringByAppendingString: @": it draws"]);
++  expect(v->number > 0 && NSContainsRect(NSInsetRect(v->covered, -1, -1), want), [NSString stringWithFormat: @"%@: the list covers it (%ld, %@)", what, (long) v->number, NSStringFromRect(v->covered)]);
++  expect(v->inside, [what stringByAppendingString: @": nothing is outside of the view"]);
++  expect(v->again == v->number, [what stringByAppendingString: @": the same when asked again"]); v->draws = 0;
++}
++int main(void) { @autoreleasepool {
++  [NSApplication sharedApplication];
++  NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(50, 50, 400, 300) styleMask: NSWindowStyleMaskTitled backing: NSBackingStoreBuffered defer: NO];
++  NSView *holder = [[NSView alloc] initWithFrame: NSMakeRect(20, 20, 300, 200)]; [w.contentView addSubview: holder];
++  Asker *v = [[Asker alloc] initWithFrame: NSMakeRect(10, 10, 200, 100)]; [holder addSubview: v];
++  [w orderFront: nil]; [w displayIfNeeded]; look(v, v.bounds, @"first display");
++  [w displayIfNeeded]; expect(v->draws == 0, @"nothing is drawn without a need"); v->draws = 0;
++  [w display]; look(v, v.bounds, @"-[NSWindow display] without a need");
++  [v display]; look(v, v.bounds, @"-[NSView display] without a need");
++  [v setNeedsDisplayInRect: NSMakeRect(0, 0, 20, 20)]; [w display]; look(v, v.bounds, @"-display with a small part marked");
++  [v setNeedsDisplayInRect: NSMakeRect(0, 0, 20, 20)]; [w displayIfNeeded]; look(v, NSMakeRect(0, 0, 20, 20), @"only a small part marked");
++  expect(v->covered.size.width <= 22 && v->covered.size.height <= 22, @"and no more than that part");
++  [v displayRect: NSMakeRect(50, 50, 30, 30)]; look(v, NSMakeRect(50, 50, 30, 30), @"-displayRect:");
++  expect(v->covered.size.width <= 32, @"and no more than its rect");
++  puts(failures ? "FAIL" : "PASS"); return failures != 0; } }
 diff --git a/tests/appkit-screen-depth.m b/tests/appkit-screen-depth.m
 index abc8891a57daff01177fdcdac831d162e30414b0..f53a1bcc5df971607c5bcc2b71d5f697044b8779 100644
 --- a/tests/appkit-screen-depth.m
@@ -19607,6 +20227,43 @@ index 0000000000000000000000000000000000000000..59cf50261b1c2d36ec9565d40662d461
 +    }
 +    return bad;
 +}
+diff --git a/tests/appkit-window-menu-strip-main.m b/tests/appkit-window-menu-strip-main.m
+index 75aa9e14eae1f4454ee7dc591c31351e98be4e6c..692ce10a2276d3919dc22d26032c610a4ffcfa75 100644
+--- a/tests/appkit-window-menu-strip-main.m
++++ b/tests/appkit-window-menu-strip-main.m
+@@ -10,7 +10,8 @@
+ //   3. the window that gets or loses the strip grows or shrinks at its top: the content keeps its size, and where the
+ //      window system lets a program place its windows (X11), its place on the screen;
+ //   4. the key equivalent of a menu item works with the panel (no strip) as the key window;
+-//   5. closing the main window moves the strip to the window that was main before it.
++//   5. closing the main window moves the strip to the window that was main before it;
++//   6. a window that can be neither resized nor miniaturized has it only while no other window can.
+ // With the argument "each" (the harness sets DarlingMenuBarStyle to window) both titled windows carry the strip, as
+ // before the main-window style existed.
+ // Needs a window system (X11 or Wayland). Prints one PASS or FAIL line per check, "STAGE n" lines where a harness may take
+@@ -191,6 +192,22 @@ int main(int argc, char **argv) {
+         stage("4", first, second, panel);
+         expect([second hasMainMenu] && ![panel hasMainMenu], @"the strip stays on that window");
+         expect(contentKept(second, secondContent), @"its content stays where it was");
++
++        if (!each) {
++            NSWindow *question = [[NSWindow alloc] initWithContentRect: NSMakeRect(300, 200, 300, 120) styleMask: NSWindowStyleMaskTitled
++                                                               backing: NSBackingStoreBuffered defer: NO];
++            [question setReleasedWhenClosed: NO];
++            [question makeKeyAndOrderFront: nil];
++            runFor(1);
++            expect([NSApp mainWindow] == question, @"the dialog is the main window");
++            expect([second hasMainMenu] && ![question hasMainMenu], @"the strip stays on the window beside the dialog");
++            [second orderOut: nil];
++            runFor(1);
++            expect([question hasMainMenu], @"a dialog on its own has it");
++            [second orderFront: nil];
++            runFor(1);
++            expect([second hasMainMenu] && ![question hasMainMenu], @"and gives it to a window that comes up");
++        }
+     }
+     if (failures) {
+         printf("FAIL: %d checks failed\n", failures);
 diff --git a/tests/appkit-window-saved-frame-menu-strip.m b/tests/appkit-window-saved-frame-menu-strip.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..44193b2b900a20348418f0da3853de53a67aac92
@@ -20279,6 +20936,48 @@ index 0000000000000000000000000000000000000000..f2f41f71d43573d362743571f2793159
 +		return !ok;
 +	}
 +}
+diff --git a/tests/coretext-font-descriptor-attributes.m b/tests/coretext-font-descriptor-attributes.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed7bcf0ab6e0dd28b3f4c2b498906ab450dcc408
+--- /dev/null
++++ b/tests/coretext-font-descriptor-attributes.m
+@@ -0,0 +1,36 @@
++// CFLAGS: -framework CoreText -framework Foundation
++// The attributes that a font has and no descriptor carries: whether it can be used, the scope and the format of its file, its
++// characters and its languages. Programs read the numbers of every available font without a check for their presence.
++#import <CoreText/CoreText.h>
++#import <Foundation/Foundation.h>
++static int failures;
++static void expect(BOOL ok, const char *what, id about) { if (!ok) { failures++; printf("FAIL %s: %s\n", what, [about description].UTF8String); } }
++static int number(id descriptor, CFStringRef key) {
++  id v = [(id) CTFontDescriptorCopyAttribute((CTFontDescriptorRef) descriptor, key) autorelease];
++  return [v isKindOfClass: [NSNumber class]] ? [v intValue] : -1;
++}
++int main(void) { @autoreleasepool {
++  CTFontCollectionRef all = CTFontCollectionCreateFromAvailableFonts(NULL);
++  NSArray *fonts = [(NSArray *) CTFontCollectionCreateMatchingFontDescriptors(all) autorelease]; unsigned n = 0;
++  expect(fonts.count > 0, "fonts", fonts);
++  for (id d in fonts) {
++    id name = [(id) CTFontDescriptorCopyAttribute((CTFontDescriptorRef) d, kCTFontNameAttribute) autorelease];
++    NSString *path = [[(id) CTFontDescriptorCopyAttribute((CTFontDescriptorRef) d, kCTFontURLAttribute) autorelease] path];
++    int format = number(d, kCTFontFormatAttribute); NSString *kind = path.pathExtension.lowercaseString;
++    expect(number(d, kCTFontEnabledAttribute) == 1, "enabled", name);
++    expect(number(d, kCTFontRegistrationScopeAttribute) > 0, "scope", name);
++    expect(format > kCTFontFormatUnrecognized && format <= kCTFontFormatBitmap, "format", path);
++    if ([kind isEqual: @"otf"]) expect(format != kCTFontFormatBitmap && format != kCTFontFormatPostScript, "format of .otf", path);
++    if ([kind isEqual: @"ttf"]) expect(format == kCTFontFormatOpenTypeTrueType || format == kCTFontFormatTrueType || format == kCTFontFormatOpenTypePostScript, "format of .ttf", path);
++    if (n++ % 40) continue;
++    CFCharacterSetRef set = CTFontDescriptorCopyAttribute((CTFontDescriptorRef) d, kCTFontCharacterSetAttribute);
++    NSArray *languages = [(id) CTFontDescriptorCopyAttribute((CTFontDescriptorRef) d, kCTFontLanguagesAttribute) autorelease];
++    expect(set != NULL && CFGetTypeID(set) == CFCharacterSetGetTypeID(), "characters", name);
++    expect([languages isKindOfClass: [NSArray class]], "languages", name);
++    if ([languages containsObject: @"en"]) expect(set && CFCharacterSetIsCharacterMember(set, 'e'), "a font for English has an e", name);
++  }
++  CTFontRef font = CTFontCreateWithName(CFSTR("Helvetica"), 12, NULL);
++  expect([[(id) CTFontCopySupportedLanguages(font) autorelease] containsObject: @"en"], "Helvetica supports English", nil);
++  CTFontDescriptorRef none = CTFontDescriptorCreateWithNameAndSize(CFSTR("NoSuchFont-Anywhere"), 12);
++  expect(number((id) none, kCTFontEnabledAttribute) != 1, "a name without a font is not enabled", nil);
++  puts(failures ? "FAIL" : "PASS"); return failures != 0; } }
 diff --git a/tests/coretext-font-descriptor-traits-of-font.m b/tests/coretext-font-descriptor-traits-of-font.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..35c8b6953b542ce9436c41c2d8286e182b550f3c

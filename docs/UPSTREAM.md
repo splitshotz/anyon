@@ -31,6 +31,7 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
+| Layer-backed views are shown opaque on Wayland where the driver has `EGL_EXT_present_opaque` (since "CGL: show the window surfaces of an opaque context opaque") | cocotron | `appkit-empty-layer-above-layer.m`, `appkit-layer-backed-transparency.m` | candidate |
 | IOSurface: a lock waits for the GPU work of every process, and flushes the CPU's cache | darling, metal | `iosurface_gpu_write.m` | candidate |
 | CAMetalLayer: drawables for render threads while the main thread is blocked, every waiting thread is woken, locks around the queue | cocotron | `quartzcore-metal-drawable-blocked-main-thread.m`, `quartzcore-metal-present-busy-main-thread.m` | candidate |
 | OpenGL: 4.1 core contexts on NVIDIA; memory-object support is asked of the host's driver | darling, cocotron | **none yet** | candidate |
@@ -50,6 +51,12 @@ person who opens it must be able to explain every line and answers questions per
 | Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | candidate |
 | X11 clipboard: every copy is noticed, with XFixes | cocotron, darling | `appkit-pasteboard-own-then-host-x11.sh`, `appkit-pasteboard-own-then-host.m` | candidate |
 | NSStackView: hidden views, the center area | cocotron | `appkit-stack-view-gravity-areas.m`, `appkit-stack-view-hidden-detaches-by-default.m` and 2 more | candidate |
+| Font descriptions: enabled, format, registration scope, characters and languages; programs read them without a check (LibreOffice ended) | cocotron | `coretext-font-descriptor-attributes.m` | candidate |
+| `-displayRectIgnoringOpacity:inContext:` | cocotron | `appkit-display-rect-in-context.m` | candidate |
+| The content view fills a borderless window whose frame view is the program's own | cocotron | `appkit-borderless-frame-content-size.m` | candidate |
+| Wayland: a popup waits until its window is on the screen, not only configured | cocotron | `appkit-popup-before-parent-contents.m` | candidate |
+| `-getRectsBeingDrawn:count:` covers all that `-display` draws, never more than the view, and counts right | cocotron | `appkit-rects-being-drawn.m` | candidate |
+| In-window menu: a dialog has it only while no other window can | cocotron | `appkit-window-menu-strip-main.m` | candidate |
 | NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
 | QuartzCore: value functions, additive transforms, order of animations; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
 | CAOpenGLLayer: upright in flipped layers, color space | cocotron | `quartzcore-opengl-layer-flipped.m`, `appkit-view-extended-range-surface.m` and 1 more | candidate |

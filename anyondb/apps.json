@@ -13,7 +13,8 @@
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
   {"name": "Chrome", "kind": "app", "made_with": "Chromium", "site": "https://www.google.com/chrome/", "reports": [
-    {"date": "2026-12-26", "rating": "faulty", "seen": "stays open, its first window is black", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "new tab page and its question about restoring pages draw, no other page opened", "session": "X11"},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the same", "session": "Wayland (Hyprland)"}]},
   {"name": "Clash Verge", "kind": "app", "made_with": "Tauri (WebKit)", "site": "https://github.com/clash-verge-rev/clash-verge-rev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "home page draws, a click opens the profiles page", "session": "X11"}]},
   {"name": "Claude", "kind": "app", "made_with": "Electron", "site": "https://claude.ai/download", "reports": [
@@ -54,17 +55,18 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome window draws, very low", "session": "Wayland (Hyprland)"}]},
   {"name": "iTerm2", "kind": "app", "made_with": "AppKit, Metal", "site": "https://iterm2.com", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "typed commands run in the shell", "session": "X11"},
-    {"date": "2026-12-26", "rating": "no", "seen": "ends at its first drawing", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the prompt and the question about updates draw, no command typed", "session": "Wayland (Hyprland)"}]},
   {"name": "Jumpy", "kind": "game", "made_with": "Bevy, Metal", "site": "https://github.com/fishfolk/jumpy", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu, no game played; has to be started from its own folder", "session": "X11"}]},
   {"name": "KeePassXC", "kind": "app", "made_with": "Qt", "site": "https://keepassxc.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first-start question", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first-start question", "session": "Wayland (Hyprland)"}]},
   {"name": "LibreOffice", "kind": "app", "made_with": "own toolkit", "site": "https://www.libreoffice.org", "reports": [
-    {"date": "2026-12-26", "rating": "no", "seen": "ends with \"Unspecified Application Error\"", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "mostly", "seen": "typing in Writer and a formula in Calc work; opening, saving and printing not tried", "session": "X11"},
+    {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "Wayland (Hyprland)"}]},
   {"name": "LocalSend", "kind": "app", "made_with": "Flutter, Metal", "site": "https://localsend.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "all three pages draw and answer to clicks, no transfer tried", "session": "X11"},
-    {"date": "2026-12-26", "rating": "faulty", "seen": "menu bar, and a black window under it", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "first page draws, not used further", "session": "Wayland (Hyprland)"}]},
   {"name": "LÖVE", "kind": "game", "made_with": "SDL", "site": "https://love2d.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "Wayland (Hyprland)"}]},

@@ -24,7 +24,7 @@ apps() {
   [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
 }
 guest() { # one line for each test program
-  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
 quits() { # closing the last window ends an app as on the desktop, see the .sh
@@ -45,14 +45,23 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   for m in implicit-dmabuf reject-dmabuf; do
     DPREFIX=$X/rcw T=80 timeout 100 bash $C/appkit-wayland-release-after-done.sh "$b" "$PWD/tools/waylandrun.sh" "$O/wayland-$m-guest.log" $m >"$O/wayland-$m.txt" 2>&1 && echo "PASS wayland $m" || echo "FAIL wayland $m: see wayland-$m.txt"
   done
-  for n in dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox; do
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-empty-layer-above-layer.m -framework AppKit -framework QuartzCore 2>&1 | tail -1)
+  DPREFIX=$X/rcw tools/hyprshot.sh 10 "$O/hyprland-layers.png" tools/waylandrun.sh "$b" >/dev/null 2>&1
+  r=$(convert "$O/hyprland-layers.png" -crop 1200x700+40+60 -format '%[fx:int(100*mean.g)] %[fx:int(100*mean.r)]' info: 2>/dev/null)
+  [ "${r%% *}" -ge 95 ] 2>/dev/null && [ "${r#* }" -le 5 ] && echo "PASS hyprland layers" || echo "FAIL hyprland layers: green and red are $r of 100"
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-popup-before-parent-contents.m -framework AppKit -framework OpenGL 2>&1 | tail -1)
+  DPREFIX=$X/rcw HYPR_FLOAT=1 tools/hyprshot.sh 10 "$O/hyprland-popup.png" tools/waylandrun.sh "$b" >/dev/null 2>&1
+  r=$(convert "$O/hyprland-popup.png" -fill black +opaque '#0000ff' -format '%[fx:int(mean.b*w*h)]' info: 2>/dev/null)
+  [ "$r" -ge 19000 ] 2>/dev/null && echo "PASS hyprland popup" || echo "FAIL hyprland popup: $r blue pixels of 20000"
+  for n in dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox org.localsend.localsendApp com.googlecode.iterm2; do
     r=$(tools/hyprshot.sh 28 "$O/hyprland-$n.png" target/release/anyon run $n 2>/dev/null | tr '\n' ' ')
+    grep -aqE "$SHADER" "$O/hyprland-$n.log" && r="a shader does not compile"
     [[ $r = *window*still\ running* ]] && echo "PASS hyprland $n" || echo "FAIL hyprland $n: $r"
   done
 }
 apps >"$O/1-apps.txt" & 
-{ guest $C/appkit-{window-desktop-titlebar,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
-    $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/{appkit-services-menu-updater,appkit-application-observes-voiceover,coregraphics-event-port}.m \
+{ guest $C/appkit-{window-desktop-titlebar,rects-being-drawn,display-rect-in-context,borderless-frame-content-size,window-menu-strip-main,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
+    $C/coretext-font-descriptor-attributes.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/{appkit-services-menu-updater,appkit-application-observes-voiceover,coregraphics-event-port}.m \
     engine/tests/src/{mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &

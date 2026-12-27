@@ -1,10 +1,5 @@
 # Known issues
 
-## Wayland: LocalSend is black, iTerm2 ends (open)
-Both work through X11. Seen on Hyprland with the RTX 4060 (`tools/hyprshot.sh 28 out.png target/release/anyon run <app id>`).
-- LocalSend (Flutter) shows its menu bar and black below it, and logs no error.
-- iTerm2 gets a null pointer in its own code during `-[NSWindow display]`, called from `-[WaylandDisplay runAfterDispatchBlocks]`.
-
 ## Short dashes of older contents in Chromium windows (open)
 Now and then a window of VS Code shows a few runs of exactly 16 pixels (one 64-byte line) that still have older contents. Seen on
 the RTX 4060 with X11 under gamescope: 5 runs in one of 3 pictures while drawing on the GPU, up to 133 while drawing in software.

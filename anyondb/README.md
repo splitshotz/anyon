@@ -7,9 +7,9 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 2 | Usable; what is missing or was not tried is named |
-| Opens | 36 | The first screen is right. Nobody has used it further |
-| Faulty | 8 | Something shows, but it cannot be used as it should |
-| Does not start | 5 | No window, or it ends at once |
+| Opens | 40 | The first screen is right. Nobody has used it further |
+| Faulty | 6 | Something shows, but it cannot be used as it should |
+| Does not start | 3 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
 
@@ -22,7 +22,8 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
 | CC Switch |  | X11 | Opens | first window draws |
 | Cemu | wxWidgets | X11 | Opens | its window, no game tried |
-| Chrome | Chromium | X11 | Faulty | stays open, its first window is black |
+| Chrome | Chromium | Wayland | Opens | the same |
+| Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | home page draws, a click opens the profiles page |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
@@ -44,13 +45,14 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | IINA | AppKit, mpv | X11 | Mostly works | plays video at its proper speed with sound, opens files; pause, seeking and the controls work |
 | Inkscape | GTK | Wayland | Opens | welcome window draws, very low |
 | Inkscape | GTK | X11 | Mostly works | opens files, drawing with the mouse works; its first window is very low |
-| iTerm2 | AppKit, Metal | Wayland | Does not start | ends at its first drawing |
+| iTerm2 | AppKit, Metal | Wayland | Opens | the prompt and the question about updates draw, no command typed |
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
 | KeePassXC | Qt | Wayland | Opens | first-start question |
 | KeePassXC | Qt | X11 | Opens | first-start question |
-| LibreOffice | own toolkit | X11 | Does not start | ends with "Unspecified Application Error" |
-| LocalSend | Flutter, Metal | Wayland | Faulty | menu bar, and a black window under it |
+| LibreOffice | own toolkit | Wayland | Opens | start screen draws |
+| LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
+| LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
 | LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
 | LÖVE | SDL | Wayland | Opens | "no game" screen draws |
 | LÖVE | SDL | X11 | Opens | "no game" screen draws |
