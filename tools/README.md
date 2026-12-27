@@ -58,6 +58,8 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 | | |
 |---|---|
 | `corpus.sh` | <mslc> [folder]: compile every shader recorded from real programs; how many work, and what stops the others |
+| `apilist.py` | <folder>: the names of everything public in the frameworks of macOS, from the index of Apple's documentation. The lists stay out of the repository |
+| `apicheck.m` | <list> <result>: asks the system it runs on, the engine or a Mac, which of those names it has. A name that is there need not work |
 | `mtltrace.sh` | <app id> <out dir> [seconds] [args]: run an app on a hidden display and record every Metal shader it compiles |
 
 ## Releases
