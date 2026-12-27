@@ -25,5 +25,6 @@ buffer is not the size of the surface). Not looked into yet; whether the sizes c
 their fields matters; it follows the order of the parameters and has not been seen confirmed in an application yet.
 
 ## Proxies of single connections (open)
-`ProxyConfiguration` of Network and `WKWebsiteDataStore.proxyConfigurations` are missing on purpose: connections do not use such a proxy
-yet, and a program that sets one must not believe that its traffic goes through it. The two belong together with support in CFNetwork.
+URL sessions and web views use the proxies that a program sets (`connectionProxyDictionary`, `proxyConfigurations`). A connection of Network
+(`NWConnection`) does not: `NWParameters.PrivacyContext.proxyConfigurations` is missing on purpose, as a program that sets one must not believe that
+its traffic goes through it. Automatic proxy scripts (PAC) in `connectionProxyDictionary` are not run: such a session connects directly.

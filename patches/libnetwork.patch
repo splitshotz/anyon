@@ -12,6 +12,27 @@ index 54c08807d75f66835e3f70f742dabdc969647d5f..96c95745f6c73ed53b13ef85882c6f6e
  // A block parameter that the callee only calls before it returns.
  #define NW_NOESCAPE __attribute__((__noescape__))
  
+diff --git a/include/nw/endpoint.h b/include/nw/endpoint.h
+index a6c27a61beac7559f2021f7bd91fb9761138e6e8..c17cb7bd4dacab395574b57f1308aabffd41f227 100644
+--- a/include/nw/endpoint.h
++++ b/include/nw/endpoint.h
+@@ -25,6 +25,9 @@
+ 
+ #include <nw/base.h>
+ #include <nw/interface.h>
++#include <sys/cdefs.h>
++
++__BEGIN_DECLS
+ 
+ _NW_OPAQUE(nw_endpoint);
+ 
+@@ -132,4 +135,6 @@ NW_RETURNS_RETAINED nw_endpoint_t NW_NON_NULL nw_endpoint_create_host(const char
+ const char * NW_NON_NULL nw_endpoint_get_hostname(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2018;
+ uint16_t nw_endpoint_get_port(nw_endpoint_t NW_NON_NULL endpoint) NW_AVAILABLE_2018;
+ 
++__END_DECLS
++
+ #endif // _NW_ENDPOINT_H_
 diff --git a/include/nw/internal/content_context.h b/include/nw/internal/content_context.h
 index 257300068e59612d541bd8913b52ec626810a998..0f236affa6d68afd9fb9bf438622c325590d3ab7 100644
 --- a/include/nw/internal/content_context.h
@@ -92,6 +113,43 @@ index e7346fbe902a089f9e4d9a1281bf4c0b7bf9c1ed..01cd8fb5e53352a7f956079777a394f5
  
  @end
  
+diff --git a/include/nw/internal/proxy_config.h b/include/nw/internal/proxy_config.h
+index 82bd12197a91eeb339d3c54f0297d45cca599581..dc9ca269ced94b4a3eeaa05554c0bdcefe99dab0 100644
+--- a/include/nw/internal/proxy_config.h
++++ b/include/nw/internal/proxy_config.h
+@@ -20,6 +20,8 @@
+ #ifndef _NW_INTERNAL_PROXY_CONFIG_H_
+ #define _NW_INTERNAL_PROXY_CONFIG_H_
+ 
++#include <uuid/uuid.h>
++
+ #include <nw/base.h>
+ #include <nw/proxy_config.h>
+ 
+@@ -28,8 +30,23 @@
+ 	id endpoint;
+ 	id tls_options;
+ 	NSMutableArray<NSString *> *match_domains;
++	NSMutableArray<NSString *> *excluded_domains;
++	NSString *username;
++	NSString *password;
++	bool socks;
++	bool failover_allowed;
++	uuid_t identifier;
+ }
+ 
++// How the URL loader of CFNetwork reads a configuration.
++- (BOOL)_isForHost:(NSString *)host;
++- (BOOL)_isSOCKS;
++- (BOOL)_usesTLS;
++- (NSString *)_proxyHost;
++- (NSInteger)_proxyPort;
++- (NSString *)_username;
++- (NSString *)_password;
++
+ @end
+ 
+ #endif // _NW_INTERNAL_PROXY_CONFIG_H_
 diff --git a/include/nw/ip.h b/include/nw/ip.h
 index 8e49880b527a2704c1bd37b34df79212c2bff4bb..e2f94709935d9b5c3d2341f2cbb02af0dc851f16 100644
 --- a/include/nw/ip.h
@@ -158,6 +216,82 @@ index 0bb7e6b7b438270c8980cdfa49e21f4b40d354aa..4737da04d62693c603f07615d69fde84
  void* nw_protocol_metadata_set_original(void);
  void* nw_protocol_metadata_supports_replies(void);
  #endif // DARLING
+diff --git a/include/nw/protocol_options.h b/include/nw/protocol_options.h
+index 96b47191bfc5dda366f72d721ab25bf79fdc5566..a667f4bf1f6c7e6b12b31ccc4debbe3f98da6a26 100644
+--- a/include/nw/protocol_options.h
++++ b/include/nw/protocol_options.h
+@@ -22,6 +22,9 @@
+ 
+ #include <nw/base.h>
+ #include <nw/protocol_definition.h>
++#include <sys/cdefs.h>
++
++__BEGIN_DECLS
+ 
+ _NW_OPAQUE(nw_protocol_options);
+ 
+@@ -44,4 +47,6 @@ void* nw_protocol_options_is_quic_stream(void);
+ void* nw_protocol_options_is_tcp(void);
+ #endif // DARLING
+ 
++__END_DECLS
++
+ #endif // _NW_PROTOCOL_OPTIONS_H_
+diff --git a/include/nw/proxy_config.h b/include/nw/proxy_config.h
+index c6b0374d9b28d72d187ce26796358fd90d2a1260..fbfc50260044be6d63c6515b7f10ead308ea45ca 100644
+--- a/include/nw/proxy_config.h
++++ b/include/nw/proxy_config.h
+@@ -23,12 +23,49 @@
+ #include <nw/base.h>
+ #include <nw/endpoint.h>
+ #include <nw/protocol_options.h>
++#include <sys/cdefs.h>
++#include <uuid/uuid.h>
++
++__BEGIN_DECLS
+ 
+ _NW_OPAQUE(nw_proxy_config);
+ 
+-// A proxy configuration. Darling's connections do not use proxies yet, so it only keeps what it was given.
++// A proxy configuration. URL sessions use it; the connections of this library (nw_connection_t) do not yet.
+ NW_RETURNS_RETAINED nw_proxy_config_t NW_NON_NULL nw_proxy_config_create_http_connect(
+ 	nw_endpoint_t NW_NON_NULL proxy_endpoint, nw_protocol_options_t NW_NULLABLE proxy_tls_options);
++NW_RETURNS_RETAINED nw_proxy_config_t NW_NON_NULL nw_proxy_config_create_socksv5(nw_endpoint_t NW_NON_NULL proxy_endpoint);
++
++void nw_proxy_config_set_username_and_password(nw_proxy_config_t NW_NON_NULL config, const char * NW_NON_NULL username,
++	const char * NW_NULLABLE password);
++
++// Whether connections may go to the server directly when the proxy cannot be used. A session of Darling never does that.
++void nw_proxy_config_set_failover_allowed(nw_proxy_config_t NW_NON_NULL config, bool failover_allowed);
++bool nw_proxy_config_get_failover_allowed(nw_proxy_config_t NW_NON_NULL config);
++
++#ifdef __BLOCKS__
++typedef void (^nw_proxy_domain_enumerator_t)(const char * NW_NON_NULL domain);
++void nw_proxy_config_enumerate_match_domains(nw_proxy_config_t NW_NON_NULL config,
++	NW_NOESCAPE nw_proxy_domain_enumerator_t NW_NON_NULL enumerator);
++void nw_proxy_config_enumerate_excluded_domains(nw_proxy_config_t NW_NON_NULL config,
++	NW_NOESCAPE nw_proxy_domain_enumerator_t NW_NON_NULL enumerator);
++#endif
++
++// Without match domains the proxy is for every domain that is not excluded.
+ void nw_proxy_config_add_match_domain(nw_proxy_config_t NW_NON_NULL config, const char * NW_NON_NULL match_domain);
++void nw_proxy_config_clear_match_domains(nw_proxy_config_t NW_NON_NULL config);
++void nw_proxy_config_add_excluded_domain(nw_proxy_config_t NW_NON_NULL config, const char * NW_NON_NULL excluded_domain);
++void nw_proxy_config_clear_excluded_domains(nw_proxy_config_t NW_NON_NULL config);
++
++// SPI that WebKit uses to hand a configuration to its network process, declared in WebKit's CFNetworkSPI.h. The data has
++// Darling's own format, a property list.
++NW_RETURNS_RETAINED dispatch_data_t NW_NON_NULL nw_proxy_config_copy_agent_data(nw_proxy_config_t NW_NON_NULL config);
++void nw_proxy_config_get_identifier(nw_proxy_config_t NW_NON_NULL config, uuid_t NW_NON_NULL out_identifier);
++NW_RETURNS_RETAINED nw_proxy_config_t NW_NULLABLE nw_proxy_config_create_with_agent_data(const uint8_t * NW_NON_NULL data,
++	size_t length, const uuid_t NW_NON_NULL identifier);
++
++// Whether a session has to be made anew to use the configuration. In Darling that is always so.
++bool nw_proxy_config_stack_requires_http_protocols(nw_proxy_config_t NW_NULLABLE config);
++
++__END_DECLS
+ 
+ #endif // _NW_PROXY_CONFIG_H_
 diff --git a/include/nw/ws.h b/include/nw/ws.h
 index f1b203c51c3490cfcc987e435c731145a5560340..b08d4215732bb00f57a9eff8fd1972d0402a420a 100644
 --- a/include/nw/ws.h
@@ -811,6 +945,217 @@ index c6ad24c1a4cdd123322a1269bf10de870f31847d..402841880da65c9f2bf28a7eda90e0bc
 +nw_protocol_options_t nw_protocol_stack_copy_internet_protocol(nw_protocol_stack_t stack) {
 +	return darling_nw_protocol_options_create(DARLING_NW_PROTOCOL_IP);
 +}
+diff --git a/src/nw/proxy_config.m b/src/nw/proxy_config.m
+index c8864dd00a67e21850d4ba5b3a31ed26a7e0c6c7..2e20f2bc9b3ed87383aa0515bad653eb02e11679 100644
+--- a/src/nw/proxy_config.m
++++ b/src/nw/proxy_config.m
+@@ -19,30 +19,199 @@
+ 
+ #include <nw/internal/proxy_config.h>
+ 
++#include <nw/endpoint.h>
++#include <nw/tls.h>
++
+ @implementation _NW_CONCRETE_IMPL(nw_proxy_config)
+ 
+ - (void)dealloc {
+ 	[endpoint release];
+ 	[tls_options release];
+ 	[match_domains release];
++	[excluded_domains release];
++	[username release];
++	[password release];
+ 	[super dealloc];
+ }
+ 
++// A domain stands for itself and for the hosts below it.
++static BOOL hostIsInDomains(NSString *host, NSArray<NSString *> *domains) {
++	for (NSString *entry in domains) {
++		NSString *domain = [entry lowercaseString];
++		if ([domain hasPrefix:@"."])
++			domain = [domain substringFromIndex:1];
++		if ([host isEqualToString:domain] || [host hasSuffix:[@"." stringByAppendingString:domain]])
++			return YES;
++	}
++	return NO;
++}
++
++- (BOOL)_isForHost:(NSString *)host {
++	host = [host lowercaseString];
++	if (hostIsInDomains(host, excluded_domains))
++		return NO;
++	return [match_domains count] == 0 || hostIsInDomains(host, match_domains);
++}
++
++- (BOOL)_isSOCKS {
++	return socks;
++}
++
++- (BOOL)_usesTLS {
++	return tls_options != nil;
++}
++
++- (NSString *)_proxyHost {
++	// An endpoint made from an address has no name.
++	if (nw_endpoint_get_type((nw_endpoint_t)endpoint) != nw_endpoint_type_address)
++		return [NSString stringWithUTF8String:nw_endpoint_get_hostname((nw_endpoint_t)endpoint)];
++	char *address = nw_endpoint_copy_address_string((nw_endpoint_t)endpoint);
++	NSString *host = address != NULL ? [NSString stringWithUTF8String:address] : nil;
++	free(address);
++	return host;
++}
++
++- (NSInteger)_proxyPort {
++	return nw_endpoint_get_port((nw_endpoint_t)endpoint);
++}
++
++- (NSString *)_username {
++	return username;
++}
++
++- (NSString *)_password {
++	return password;
++}
++
+ @end
+ 
+-nw_proxy_config_t nw_proxy_config_create_http_connect(nw_endpoint_t proxy_endpoint,
+-                                                      nw_protocol_options_t proxy_tls_options) {
++static NWConcrete_nw_proxy_config *createConfig(nw_endpoint_t proxy_endpoint) {
+ 	NWConcrete_nw_proxy_config *config = [NWConcrete_nw_proxy_config new];
+ 	config->endpoint = [(id)proxy_endpoint retain];
+-	config->tls_options = [(id)proxy_tls_options retain];
+ 	config->match_domains = [NSMutableArray new];
++	config->excluded_domains = [NSMutableArray new];
++	uuid_generate(config->identifier);
++	return config;
++}
++
++nw_proxy_config_t nw_proxy_config_create_http_connect(nw_endpoint_t proxy_endpoint,
++                                                      nw_protocol_options_t proxy_tls_options) {
++	NWConcrete_nw_proxy_config *config = createConfig(proxy_endpoint);
++	config->tls_options = [(id)proxy_tls_options retain];
+ 	return (nw_proxy_config_t)config;
+ }
+ 
+-void nw_proxy_config_add_match_domain(nw_proxy_config_t config, const char *match_domain) {
+-	if (!config || !match_domain)
++nw_proxy_config_t nw_proxy_config_create_socksv5(nw_endpoint_t proxy_endpoint) {
++	NWConcrete_nw_proxy_config *config = createConfig(proxy_endpoint);
++	config->socks = true;
++	return (nw_proxy_config_t)config;
++}
++
++void nw_proxy_config_set_username_and_password(nw_proxy_config_t opaque, const char *username, const char *password) {
++	NWConcrete_nw_proxy_config *config = (NWConcrete_nw_proxy_config *)opaque;
++	if (!config)
+ 		return;
+-	NSString *domain = [NSString stringWithUTF8String:match_domain];
++	[config->username release];
++	[config->password release];
++	config->username = username ? [[NSString alloc] initWithUTF8String:username] : nil;
++	config->password = password ? [[NSString alloc] initWithUTF8String:password] : nil;
++}
++
++void nw_proxy_config_set_failover_allowed(nw_proxy_config_t config, bool failover_allowed) {
++	if (config)
++		((NWConcrete_nw_proxy_config *)config)->failover_allowed = failover_allowed;
++}
++
++bool nw_proxy_config_get_failover_allowed(nw_proxy_config_t config) {
++	return config && ((NWConcrete_nw_proxy_config *)config)->failover_allowed;
++}
++
++static void addDomain(NSMutableArray<NSString *> *domains, const char *name) {
++	NSString *domain = name ? [NSString stringWithUTF8String:name] : nil;
+ 	if (domain)
+-		[((NWConcrete_nw_proxy_config *)config)->match_domains addObject:domain];
++		[domains addObject:domain];
++}
++
++static void enumerateDomains(NSArray<NSString *> *domains, nw_proxy_domain_enumerator_t enumerator) {
++	for (NSString *domain in domains)
++		enumerator([domain UTF8String]);
++}
++
++void nw_proxy_config_add_match_domain(nw_proxy_config_t config, const char *match_domain) {
++	if (config)
++		addDomain(((NWConcrete_nw_proxy_config *)config)->match_domains, match_domain);
++}
++
++void nw_proxy_config_clear_match_domains(nw_proxy_config_t config) {
++	if (config)
++		[((NWConcrete_nw_proxy_config *)config)->match_domains removeAllObjects];
++}
++
++void nw_proxy_config_enumerate_match_domains(nw_proxy_config_t config, nw_proxy_domain_enumerator_t enumerator) {
++	if (config)
++		enumerateDomains(((NWConcrete_nw_proxy_config *)config)->match_domains, enumerator);
++}
++
++void nw_proxy_config_add_excluded_domain(nw_proxy_config_t config, const char *excluded_domain) {
++	if (config)
++		addDomain(((NWConcrete_nw_proxy_config *)config)->excluded_domains, excluded_domain);
++}
++
++void nw_proxy_config_clear_excluded_domains(nw_proxy_config_t config) {
++	if (config)
++		[((NWConcrete_nw_proxy_config *)config)->excluded_domains removeAllObjects];
++}
++
++void nw_proxy_config_enumerate_excluded_domains(nw_proxy_config_t config, nw_proxy_domain_enumerator_t enumerator) {
++	if (config)
++		enumerateDomains(((NWConcrete_nw_proxy_config *)config)->excluded_domains, enumerator);
++}
++
++#pragma mark - For WebKit
++
++dispatch_data_t nw_proxy_config_copy_agent_data(nw_proxy_config_t opaque) {
++	NWConcrete_nw_proxy_config *config = (NWConcrete_nw_proxy_config *)opaque;
++	NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary:@{
++		@"host": [config _proxyHost],
++		@"port": @([config _proxyPort]),
++		@"socks": @(config->socks),
++		// The settings of TLS themselves stay behind: the proxy is reached with the default ones.
++		@"tls": @([config _usesTLS]),
++		@"failover": @(config->failover_allowed),
++		@"match": config->match_domains,
++		@"excluded": config->excluded_domains,
++	}];
++	[values setValue:config->username forKey:@"username"];
++	[values setValue:config->password forKey:@"password"];
++	NSData *data = [NSPropertyListSerialization dataWithPropertyList:values format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
++	return dispatch_data_create([data bytes], [data length], NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
++}
++
++void nw_proxy_config_get_identifier(nw_proxy_config_t config, uuid_t out_identifier) {
++	uuid_copy(out_identifier, ((NWConcrete_nw_proxy_config *)config)->identifier);
++}
++
++nw_proxy_config_t nw_proxy_config_create_with_agent_data(const uint8_t *data, size_t length, const uuid_t identifier) {
++	NSDictionary *values = [NSPropertyListSerialization propertyListWithData:[NSData dataWithBytes:data length:length]
++	                                                                options:NSPropertyListImmutable format:NULL error:NULL];
++	if (![values isKindOfClass:[NSDictionary class]] || ![values objectForKey:@"host"])
++		return nil;
++	nw_endpoint_t proxy = nw_endpoint_create_host([[values objectForKey:@"host"] UTF8String],
++		[[[values objectForKey:@"port"] stringValue] UTF8String]);
++	NWConcrete_nw_proxy_config *config = createConfig(proxy);
++	[(id)proxy release];
++	config->socks = [[values objectForKey:@"socks"] boolValue];
++	config->failover_allowed = [[values objectForKey:@"failover"] boolValue];
++	if ([[values objectForKey:@"tls"] boolValue])
++		config->tls_options = (id)nw_tls_create_options();
++	config->username = [[values objectForKey:@"username"] copy];
++	config->password = [[values objectForKey:@"password"] copy];
++	[config->match_domains addObjectsFromArray:[values objectForKey:@"match"]];
++	[config->excluded_domains addObjectsFromArray:[values objectForKey:@"excluded"]];
++	uuid_copy(config->identifier, identifier);
++	return (nw_proxy_config_t)config;
++}
++
++bool nw_proxy_config_stack_requires_http_protocols(nw_proxy_config_t config) {
++	return true;
+ }
 diff --git a/src/nw/udp.m b/src/nw/udp.m
 index 57aeb6a23c4443b2ae99a22d1a85508547e29619..a2a6c2f213d46d8f8ab1b518bbffd9937ff8a804 100644
 --- a/src/nw/udp.m

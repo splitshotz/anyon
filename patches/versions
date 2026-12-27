@@ -14,3 +14,6 @@ src/external/xnu 9aa8089c62d5d24523a9b67c2b53f312dae338e4 https://github.com/dar
 src/external/metal 92d544e1e2a256d1e4ff4b82ded5b9bfd1940756 https://github.com/darlinghq/darling-metal.git
 src/external/metal/deps/indium 08650c8e14799ed97f585fed9b0b02cbf12e5671 https://github.com/darlinghq/indium.git
 src/external/metal/deps/mslc 9c364ef7406e0d99b667ef974a0d839372bda4ba https://github.com/darlinghq/mslc.git
+src/external/cfnetwork 1fda8ad0b49d407d265b4c7914b7b7b0553401b3 https://github.com/darlinghq/darling-cfnetwork.git
+src/external/foundation f1fb527b4845fcd4e7b31d4057b8b6370ecfdd8b https://github.com/darlinghq/darling-foundation.git
+src/external/WebKit 30ac25c3dc8b3ddf0b06ae46f83d0097aa4becb1 https://github.com/darlinghq/darling-webkit.git

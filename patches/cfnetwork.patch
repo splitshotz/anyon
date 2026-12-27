@@ -1,0 +1,449 @@
+diff --git a/include/CFNetwork/NSCFURLSession.h b/include/CFNetwork/NSCFURLSession.h
+index 0396aa3f8a876c7806378c9f1cf2823616f090f8..624fdfad28288dd9ac29878ae4fd6b8fa3f7c30d 100644
+--- a/include/CFNetwork/NSCFURLSession.h
++++ b/include/CFNetwork/NSCFURLSession.h
+@@ -21,6 +21,7 @@ __attribute__((visibility("hidden")))
+     BOOL _discretionary;
+     BOOL _sessionSendsLaunchEvents;
+     NSDictionary *_connectionProxyDictionary;
++    NSArray *_proxyConfigurations;
+     SSLProtocol _TLSMinimumSupportedProtocol;
+     SSLProtocol _TLSMaximumSupportedProtocol;
+     BOOL _HTTPShouldUsePipelining;
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index b3899396dbf40a652410014fb039e19156a9cee4..f35ad6087426230e0439b6c75f2b597719f134b2 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -107,6 +107,7 @@ set(cfnetwork_sources
+ 	URL/NSHSTSStorage.m
+ 	URL/NSCFURLSession.m
+ 	URL/NSURLSessionCurl.m
++	URL/NSURLSessionProxy.m
+ 	URL/NSURLSessionUploadStream.c
+ 	URL/NSURLSessionTLS.c
+ 	URL/NSURLSessionHTTPAuth.c
+diff --git a/src/URL/NSCFURLSession.m b/src/URL/NSCFURLSession.m
+index 9ff7e4b4d9c56aab5a13fbe526e643074d33889b..b2eea519fac5ae71913ee6513e299495bd90c5ac 100644
+--- a/src/URL/NSCFURLSession.m
++++ b/src/URL/NSCFURLSession.m
+@@ -12,6 +12,7 @@
+ 
+ #import "NSCFURLSession.h"
+ #import "NSURLSessionCurl.h"
++#import "NSURLSessionProxy.h"
+ #import "NSURLSessionCurlErrors.h"
+ #import "NSURLRequestInternal.h"
+ #import "CFHTTPInternal.h"
+@@ -1171,6 +1172,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+     curl->easy_setopt(easy, CURLOPT_HEADERDATA, self);
+     curl->easy_setopt(easy, CURLOPT_WRITEFUNCTION, writeCallback);
+     curl->easy_setopt(easy, CURLOPT_WRITEDATA, self);
++    _NSURLSessionProxyConfigure(easy, curl, configuration, url);
+ 
+     // libcurl's TLS backend decides server trust, using libcurl's CA bundle
+     // (/etc/ssl/cert.pem) as the only anchors; SecTrust, the keychain and
+diff --git a/src/URL/NSCFURLSessionWebSocketTask.m b/src/URL/NSCFURLSessionWebSocketTask.m
+index 531877bc32b4aa391605c9d4315f094b56d38ec9..a8e43c8312a6e298a26ee819a98acf79d56b836a 100644
+--- a/src/URL/NSCFURLSessionWebSocketTask.m
++++ b/src/URL/NSCFURLSessionWebSocketTask.m
+@@ -23,6 +23,7 @@
+ 
+ #import "NSCFURLSession.h"
+ #import "NSURLSessionCurl.h"
++#import "NSURLSessionProxy.h"
+ #import "NSURLSessionCurlErrors.h"
+ #import "NSURLRequestInternal.h"
+ #import <CFNetwork/CFNSURLConnection.h>
+@@ -724,6 +725,7 @@ LOCKED_GETTER(NSURLSessionWebSocketCloseCode, closeCode, _closeCode)
+     curl->easy_setopt(easy, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
+     // Through an HTTP proxy, the connection is a tunnel to the server.
+     curl->easy_setopt(easy, CURLOPT_HTTPPROXYTUNNEL, 1L);
++    _NSURLSessionProxyConfigure(easy, curl, [_session _configurationNoCopy], url);
+     // As for data tasks: libcurl's TLS backend decides server trust.
+     if (_NSURLSessionTLSConfigure(easy, curl->easy_setopt, curl->easy_getinfo, _NSURLSessionTLSVersionsOfConfiguration([_session _configurationNoCopy])) != CURLE_OK &&
+         [[url scheme] caseInsensitiveCompare:@"https"] == NSOrderedSame)
+diff --git a/src/URL/NSURLSession.m b/src/URL/NSURLSession.m
+index 21551780d466ac18770a436d1c63c50c7f92d5b6..e2083a36f09cfd6848fa7f14787e73f7b03cf3f9 100644
+--- a/src/URL/NSURLSession.m
++++ b/src/URL/NSURLSession.m
+@@ -341,7 +341,7 @@ static const NSInteger kDefaultMaximumConnectionsPerHost = 6;
+ 
+ @dynamic identifier, requestCachePolicy, timeoutIntervalForRequest, timeoutIntervalForResource;
+ @dynamic networkServiceType, allowsCellularAccess, discretionary, sessionSendsLaunchEvents;
+-@dynamic connectionProxyDictionary, TLSMinimumSupportedProtocol, TLSMaximumSupportedProtocol;
++@dynamic connectionProxyDictionary, proxyConfigurations, TLSMinimumSupportedProtocol, TLSMaximumSupportedProtocol;
+ @dynamic HTTPShouldUsePipelining, HTTPShouldSetCookies, HTTPCookieAcceptPolicy, HTTPAdditionalHeaders;
+ @dynamic HTTPMaximumConnectionsPerHost, HTTPCookieStorage, URLCredentialStorage, URLCache, protocolClasses;
+ @dynamic waitsForConnectivity, allowsExpensiveNetworkAccess, allowsConstrainedNetworkAccess, requiresDNSSECValidation;
+@@ -438,6 +438,7 @@ static uint16_t versionOfSSLProtocol(SSLProtocol protocol)
+ @synthesize discretionary = _discretionary;
+ @synthesize sessionSendsLaunchEvents = _sessionSendsLaunchEvents;
+ @synthesize connectionProxyDictionary = _connectionProxyDictionary;
++@synthesize proxyConfigurations = _proxyConfigurations;
+ @synthesize TLSMinimumSupportedProtocol = _TLSMinimumSupportedProtocol;
+ @synthesize TLSMaximumSupportedProtocol = _TLSMaximumSupportedProtocol;
+ @synthesize HTTPShouldUsePipelining = _HTTPShouldUsePipelining;
+@@ -511,6 +512,7 @@ _NSURLSessionTLSVersions _NSURLSessionTLSVersionsOfConfiguration(NSURLSessionCon
+ {
+     [_identifier release];
+     [_connectionProxyDictionary release];
++    [_proxyConfigurations release];
+     [_HTTPAdditionalHeaders release];
+     [_HTTPCookieStorage release];
+     [_URLCredentialStorage release];
+@@ -540,6 +542,7 @@ _NSURLSessionTLSVersions _NSURLSessionTLSVersionsOfConfiguration(NSURLSessionCon
+     copy->_discretionary = _discretionary;
+     copy->_sessionSendsLaunchEvents = _sessionSendsLaunchEvents;
+     copy->_connectionProxyDictionary = [_connectionProxyDictionary copy];
++    copy->_proxyConfigurations = [_proxyConfigurations copy];
+     copy->_TLSMinimumSupportedProtocol = _TLSMinimumSupportedProtocol;
+     copy->_TLSMaximumSupportedProtocol = _TLSMaximumSupportedProtocol;
+     copy->_HTTPShouldUsePipelining = _HTTPShouldUsePipelining;
+diff --git a/src/URL/NSURLSessionProxy.h b/src/URL/NSURLSessionProxy.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..35da75536daf57900655b1fb9469527a1292eb59
+--- /dev/null
++++ b/src/URL/NSURLSessionProxy.h
+@@ -0,0 +1,16 @@
++//
++//  Copyright (C) 2026 Lubos Dolezel
++//
++//  Darling is free software: you can redistribute it and/or modify
++//  it under the terms of the GNU General Public License as published by
++//  the Free Software Foundation, either version 3 of the License, or
++//  (at your option) any later version.
++//
++#import <Foundation/NSURLSession.h>
++#import "NSURLSessionCurl.h"
++
++@class NSURL;
++
++// Makes the handle use the proxy that the configuration names for the URL: the first of its proxyConfigurations that
++// is for the host, or else the one in its connectionProxyDictionary. Without either, libcurl decides as before.
++void _NSURLSessionProxyConfigure(CURL *easy, const _NSURLSessionCurlAPI *curl, NSURLSessionConfiguration *configuration, NSURL *url);
+diff --git a/src/URL/NSURLSessionProxy.m b/src/URL/NSURLSessionProxy.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..92d64dd43e20ace7b1d4154062a42581e7941b70
+--- /dev/null
++++ b/src/URL/NSURLSessionProxy.m
+@@ -0,0 +1,118 @@
++//
++//  Copyright (C) 2026 Lubos Dolezel
++//
++//  Darling is free software: you can redistribute it and/or modify
++//  it under the terms of the GNU General Public License as published by
++//  the Free Software Foundation, either version 3 of the License, or
++//  (at your option) any later version.
++//
++#import "NSURLSessionProxy.h"
++#import <Foundation/Foundation.h>
++#import <CFNetwork/CFProxySupport.h>
++#include <fnmatch.h>
++
++// What a nw_proxy_config_t of libnetwork tells about itself. libnetwork is not linked for it.
++@protocol _NSURLSessionProxyConfig <NSObject>
++- (BOOL)_isForHost:(NSString *)host;
++- (BOOL)_isSOCKS;
++- (BOOL)_usesTLS;
++- (NSString *)_proxyHost;
++- (NSInteger)_proxyPort;
++- (NSString *)_username;
++- (NSString *)_password;
++@end
++
++static void useProxy(CURL *easy, const _NSURLSessionCurlAPI *curl, NSString *scheme, NSString *host, NSInteger port, NSString *username, NSString *password)
++{
++    if ([host rangeOfString:@":"].location != NSNotFound && ![host hasPrefix:@"["])
++        host = [NSString stringWithFormat:@"[%@]", host];
++    NSString *proxy = [NSString stringWithFormat:@"%@://%@", scheme, host];
++    curl->easy_setopt(easy, CURLOPT_PROXY, [proxy UTF8String]);
++    if (port > 0)
++        curl->easy_setopt(easy, CURLOPT_PROXYPORT, (long)port);
++    // The variable no_proxy of the environment has no say in what the program chose.
++    curl->easy_setopt(easy, CURLOPT_NOPROXY, "");
++    if ([username length] != 0)
++    {
++        curl->easy_setopt(easy, CURLOPT_PROXYUSERNAME, [username UTF8String]);
++        curl->easy_setopt(easy, CURLOPT_PROXYPASSWORD, password ? [password UTF8String] : "");
++        curl->easy_setopt(easy, CURLOPT_PROXYAUTH, (long)CURLAUTH_ANY);
++    }
++}
++
++static void useNoProxy(CURL *easy, const _NSURLSessionCurlAPI *curl)
++{
++    // An empty name also turns off the variables of the environment.
++    curl->easy_setopt(easy, CURLOPT_PROXY, "");
++}
++
++static BOOL isException(NSDictionary *settings, NSString *host)
++{
++    if ([[settings objectForKey:(id)kCFNetworkProxiesExcludeSimpleHostnames] boolValue] && [host rangeOfString:@"."].location == NSNotFound)
++        return YES;
++    NSArray *exceptions = [settings objectForKey:(id)kCFNetworkProxiesExceptionsList];
++    if (![exceptions isKindOfClass:[NSArray class]])
++        return NO;
++    for (NSString *pattern in exceptions)
++    {
++        if ([pattern isKindOfClass:[NSString class]] && fnmatch([[pattern lowercaseString] UTF8String], [host UTF8String], 0) == 0)
++            return YES;
++    }
++    return NO;
++}
++
++// The proxy of one kind in a dictionary, or nil if there is none or it is turned off.
++// GUESS: a proxy without its "Enable" key counts as turned on, since going around a proxy that was named is the worse mistake.
++static NSString *enabledHost(NSDictionary *settings, CFStringRef enableKey, CFStringRef hostKey)
++{
++    NSNumber *enable = [settings objectForKey:(id)enableKey];
++    NSString *host = [settings objectForKey:(id)hostKey];
++    if ((enable != nil && ![enable boolValue]) || ![host isKindOfClass:[NSString class]] || [host length] == 0)
++        return nil;
++    return host;
++}
++
++void _NSURLSessionProxyConfigure(CURL *easy, const _NSURLSessionCurlAPI *curl, NSURLSessionConfiguration *configuration, NSURL *url)
++{
++    NSString *host = [[url host] lowercaseString];
++    BOOL secure = [[url scheme] caseInsensitiveCompare:@"https"] == NSOrderedSame || [[url scheme] caseInsensitiveCompare:@"wss"] == NSOrderedSame;
++
++    for (id<_NSURLSessionProxyConfig> config in [configuration proxyConfigurations])
++    {
++        if (![config _isForHost:host])
++            continue;
++        // With SOCKS the proxy looks up the name of the server, not this computer.
++        useProxy(easy, curl, [config _isSOCKS] ? @"socks5h" : [config _usesTLS] ? @"https" : @"http",
++                 [config _proxyHost], [config _proxyPort], [config _username], [config _password]);
++        // HTTP CONNECT makes a tunnel for every connection, not only for those with TLS.
++        if (![config _isSOCKS])
++            curl->easy_setopt(easy, CURLOPT_HTTPPROXYTUNNEL, 1L);
++        return;
++    }
++
++    // NULL means the settings of the system. libcurl takes those of Linux from the environment.
++    NSDictionary *settings = [configuration connectionProxyDictionary];
++    if (settings == nil)
++        return;
++    if (isException(settings, host))
++    {
++        useNoProxy(easy, curl);
++        return;
++    }
++    NSString *username = [settings objectForKey:(id)kCFProxyUsernameKey];
++    NSString *password = [settings objectForKey:(id)kCFProxyPasswordKey];
++    CFStringRef portKey = secure ? kCFNetworkProxiesHTTPSPort : kCFNetworkProxiesHTTPPort;
++    NSString *scheme = @"http";
++    NSString *proxy = secure ? enabledHost(settings, kCFNetworkProxiesHTTPSEnable, kCFNetworkProxiesHTTPSProxy)
++                             : enabledHost(settings, kCFNetworkProxiesHTTPEnable, kCFNetworkProxiesHTTPProxy);
++    if (proxy == nil)
++    {
++        proxy = enabledHost(settings, kCFNetworkProxiesSOCKSEnable, kCFNetworkProxiesSOCKSProxy);
++        portKey = kCFNetworkProxiesSOCKSPort;
++        scheme = @"socks5h";
++    }
++    if (proxy == nil)
++        useNoProxy(easy, curl);
++    else
++        useProxy(easy, curl, scheme, proxy, [[settings objectForKey:(id)portKey] integerValue], username, password);
++}
+diff --git a/tests/nsurlsession-proxy-server.py b/tests/nsurlsession-proxy-server.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..2acf4d76dce86f5aff968d276b5f1d39d081e365
+--- /dev/null
++++ b/tests/nsurlsession-proxy-server.py
+@@ -0,0 +1,80 @@
++#!/usr/bin/env python3
++"""Host-side proxies for nsurlsession-proxy.m, on 127.0.0.1 only.
++
++usage: nsurlsession-proxy-server.py COMMAND [ARGUMENT...]
++Runs COMMAND with the port of an HTTP proxy and the port of a SOCKS5 proxy as its last arguments. The proxies connect
++to nowhere: they answer every request themselves, with a line that says how it came to them.
++"""
++import base64
++import socketserver
++import subprocess
++import sys
++import threading
++
++
++class Handler(socketserver.StreamRequestHandler):
++    def head(self):
++        line = self.rfile.readline().decode().strip()
++        fields = {}
++        while True:
++            field = self.rfile.readline().decode().strip()
++            if not field:
++                return line, fields
++            name, value = field.split(":", 1)
++            fields[name.lower()] = value.strip()
++
++    def reply(self, text, status="200 OK", extra=""):
++        body = text.encode()
++        self.wfile.write(f"HTTP/1.1 {status}\r\n{extra}Content-Type: text/plain\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
++
++
++class HTTPProxy(Handler):
++    def handle(self):
++        line, fields = self.head()
++        if not line:
++            return
++        method, target, _ = line.split(" ", 2)
++        login = fields.get("proxy-authorization", "")
++        user = base64.b64decode(login[6:]).decode() if login.startswith("Basic ") else "-"
++        if "locked" in target and user == "-":
++            self.reply("", "407 Proxy Authentication Required", 'Proxy-Authenticate: Basic realm="test"\r\n')
++        elif method == "CONNECT":
++            self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
++            line, _ = self.head()
++            self.reply(f"tunnel {target} {user} {line}")
++        else:
++            self.reply(f"proxy {target} {user}")
++
++
++class SOCKSProxy(Handler):
++    def handle(self):
++        methods = self.rfile.read(self.rfile.read(2)[1])
++        user = "-"
++        if 2 in methods:
++            self.wfile.write(b"\5\2")
++            self.rfile.read(1)
++            name = self.rfile.read(self.rfile.read(1)[0]).decode()
++            user = name + ":" + self.rfile.read(self.rfile.read(1)[0]).decode()
++            self.wfile.write(b"\1\0")
++        else:
++            self.wfile.write(b"\5\0")
++        kind = self.rfile.read(4)[3]
++        # 3 is a name: the proxy has to look it up.
++        host = self.rfile.read(self.rfile.read(1)[0]).decode() if kind == 3 else f"address-{kind}"
++        port = int.from_bytes(self.rfile.read(2), "big")
++        self.wfile.write(b"\5\0\0\1\0\0\0\0\0\0")
++        self.head()
++        self.reply(f"socks {host}:{port} {user}")
++
++
++class Server(socketserver.ThreadingTCPServer):
++    daemon_threads = True
++    allow_reuse_address = True
++
++
++ports = []
++for handler in (HTTPProxy, SOCKSProxy):
++    server = Server(("127.0.0.1", 0), handler)
++    threading.Thread(target=server.serve_forever, daemon=True).start()
++    ports.append(str(server.server_address[1]))
++sys.exit(subprocess.run(sys.argv[1:] + ports).returncode)
+diff --git a/tests/nsurlsession-proxy.m b/tests/nsurlsession-proxy.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..32e8f447bbc7b91bce9bc100e4fb0f3dc3f376df
+--- /dev/null
++++ b/tests/nsurlsession-proxy.m
+@@ -0,0 +1,110 @@
++// The proxies of a session: connectionProxyDictionary and proxyConfigurations. The servers do not exist, so an answer
++// can only have come through the proxy. Run it with nsurlsession-proxy-server.py PROGRAM.
++// usage: nsurlsession-proxy HTTP_PORT SOCKS_PORT
++#import <Foundation/Foundation.h>
++#import <CFNetwork/CFNetwork.h>
++#include <nw/endpoint.h>
++#include <nw/proxy_config.h>
++#include <stdio.h>
++
++static int failures, httpPort, socksPort;
++
++static NSString *load(NSURLSessionConfiguration *configuration, NSString *url)
++{
++    __block NSString *result = nil;
++    dispatch_semaphore_t done = dispatch_semaphore_create(0);
++    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration];
++    [[session dataTaskWithURL:[NSURL URLWithString:url] completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
++        result = error ? [[NSString alloc] initWithFormat:@"error %ld", (long)[error code]] : [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
++        dispatch_semaphore_signal(done);
++    }] resume];
++    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
++    [session finishTasksAndInvalidate];
++    return result ? result : @"no answer";
++}
++
++static void expect(NSString *got, NSString *wanted, const char *label)
++{
++    BOOL ok = [got isEqualToString:wanted];
++    printf("%s: %s: %s\n", ok ? "ok" : "FAIL", label, [got UTF8String]);
++    failures += !ok;
++}
++
++static NSURLSessionConfiguration *withDictionary(NSDictionary *settings)
++{
++    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
++    [configuration setConnectionProxyDictionary:settings];
++    return configuration;
++}
++
++static NSURLSessionConfiguration *withConfigs(NSArray *configs)
++{
++    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
++    [configuration setProxyConfigurations:configs];
++    return configuration;
++}
++
++static nw_endpoint_t endpoint(int port)
++{
++    char text[16];
++    snprintf(text, sizeof(text), "%d", port);
++    return nw_endpoint_create_host("127.0.0.1", text);
++}
++
++int main(int argc, char **argv)
++{
++    NSAutoreleasePool *pool = [NSAutoreleasePool new];
++    if (argc < 3)
++        return 2;
++    httpPort = atoi(argv[1]);
++    socksPort = atoi(argv[2]);
++    NSString *notFound = [NSString stringWithFormat:@"error %ld", (long)NSURLErrorCannotFindHost];
++
++    NSDictionary *http = @{(id)kCFNetworkProxiesHTTPEnable: @1, (id)kCFNetworkProxiesHTTPProxy: @"127.0.0.1", (id)kCFNetworkProxiesHTTPPort: @(httpPort),
++                           (id)kCFNetworkProxiesExceptionsList: @[@"*.direct.invalid"]};
++    expect(load(withDictionary(http), @"http://a.invalid/x"), @"proxy http://a.invalid/x -", "dictionary, HTTP");
++    expect(load(withDictionary(http), @"http://b.direct.invalid/"), notFound, "dictionary, an exception goes directly");
++
++    NSMutableDictionary *off = [[http mutableCopy] autorelease];
++    [off setObject:@0 forKey:(id)kCFNetworkProxiesHTTPEnable];
++    expect(load(withDictionary(off), @"http://a.invalid/x"), notFound, "dictionary, turned off");
++
++    NSMutableDictionary *login = [[http mutableCopy] autorelease];
++    [login setObject:@"me" forKey:(id)kCFProxyUsernameKey];
++    [login setObject:@"secret" forKey:(id)kCFProxyPasswordKey];
++    expect(load(withDictionary(login), @"http://locked.invalid/"), @"proxy http://locked.invalid/ me:secret", "dictionary, with a password");
++
++    NSDictionary *socks = @{(id)kCFNetworkProxiesSOCKSEnable: @1, (id)kCFNetworkProxiesSOCKSProxy: @"127.0.0.1", (id)kCFNetworkProxiesSOCKSPort: @(socksPort)};
++    expect(load(withDictionary(socks), @"http://a.invalid/x"), @"socks a.invalid:80 -", "dictionary, SOCKS, the proxy looks up the name");
++    expect(load(withDictionary(@{}), @"http://a.invalid/x"), notFound, "an empty dictionary");
++
++    nw_proxy_config_t tunnel = nw_proxy_config_create_http_connect(endpoint(httpPort), NULL);
++    expect(load(withConfigs(@[(id)tunnel]), @"http://a.invalid/x"), @"tunnel a.invalid:80 - GET /x HTTP/1.1", "configuration, HTTP CONNECT");
++    nw_proxy_config_t five = nw_proxy_config_create_socksv5(endpoint(socksPort));
++    nw_proxy_config_set_username_and_password(five, "me", "secret");
++    expect(load(withConfigs(@[(id)five]), @"http://a.invalid:81/"), @"socks a.invalid:81 me:secret", "configuration, SOCKS with a password");
++    expect(load(withConfigs(@[(id)five, (id)tunnel]), @"http://a.invalid/"), @"socks a.invalid:80 me:secret", "the first configuration is used");
++
++    nw_proxy_config_add_match_domain(five, "inside.invalid");
++    expect(load(withConfigs(@[(id)five, (id)tunnel]), @"http://a.inside.invalid/"), @"socks a.inside.invalid:80 me:secret", "a match domain, a host below it");
++    expect(load(withConfigs(@[(id)five, (id)tunnel]), @"http://notinside.invalid/"), @"tunnel notinside.invalid:80 - GET / HTTP/1.1", "another domain goes to the next");
++    nw_proxy_config_add_excluded_domain(five, "b.inside.invalid");
++    expect(load(withConfigs(@[(id)five]), @"http://b.inside.invalid/"), notFound, "an excluded domain goes directly");
++
++    NSURLSessionConfiguration *copy = [[withConfigs(@[(id)tunnel]) copy] autorelease];
++    expect(load(copy, @"http://a.invalid/"), @"tunnel a.invalid:80 - GET / HTTP/1.1", "a copy of the session's configuration");
++    NSURLSessionConfiguration *both = withDictionary(socks);
++    [both setProxyConfigurations:@[(id)tunnel]];
++    expect(load(both, @"http://a.invalid/"), @"tunnel a.invalid:80 - GET / HTTP/1.1", "a configuration goes before the dictionary");
++
++    // Nobody listens on port 1: the request fails instead of going around the proxy.
++    nw_proxy_config_t dead = nw_proxy_config_create_socksv5(endpoint(1));
++    char direct[64];
++    snprintf(direct, sizeof(direct), "http://127.0.0.1:%d/", httpPort);
++    expect(load(withConfigs(@[(id)dead]), [NSString stringWithUTF8String:direct]),
++           [NSString stringWithFormat:@"error %ld", (long)NSURLErrorCannotConnectToHost], "a proxy that is down");
++
++    printf(failures ? "FAILED: %d\n" : "PASS: nsurlsession-proxy\n", failures);
++    [pool drain];
++    return failures != 0;
++}

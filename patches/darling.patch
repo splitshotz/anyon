@@ -2849,6 +2849,31 @@ index 3cf5c6431f17eccf87b0e026ab8623db95f50c6e..846a98c303f0e6c77b2f273883cb976b
  @implementation MPSkipIntervalCommandEvent
  
  @synthesize interval = _interval;
+diff --git a/src/frameworks/Network/include/Network/Network.h b/src/frameworks/Network/include/Network/Network.h
+index 9cb72a04e30bd5e9d44948d3a59c34c74dd6d2ea..4d31d8a5faeca2f3121b1a95cee1e4eb02a826c9 100644
+--- a/src/frameworks/Network/include/Network/Network.h
++++ b/src/frameworks/Network/include/Network/Network.h
+@@ -24,6 +24,7 @@
+ #ifdef __OBJC__
+ #import <Foundation/Foundation.h>
+ 
++#import <Network/proxy_config.h>
+ #import <Network/NWPrettyDescription.h>
+ #import <Network/NWTCPListenerDelegate.h>
+ #import <Network/NWAWDLibnetcoreMPTCPStatsReport.h>
+diff --git a/src/frameworks/Network/include/Network/proxy_config.h b/src/frameworks/Network/include/Network/proxy_config.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c4fa5188d35cae1f9f9c60e6a3510e3ad2051ec
+--- /dev/null
++++ b/src/frameworks/Network/include/Network/proxy_config.h
+@@ -0,0 +1,7 @@
++#ifndef _NETWORK_PROXY_CONFIG_H_
++#define _NETWORK_PROXY_CONFIG_H_
++
++// WebKit offers proxies for a web view if the SDK has this header.
++#include <nw/proxy_config.h>
++
++#endif // _NETWORK_PROXY_CONFIG_H_
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
 index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc87828aed01d0 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
@@ -6297,6 +6322,91 @@ index 0000000000000000000000000000000000000000..1b037dc5f101db45cbc1f3559f13b79b
 +		expect(delegate->properties != nil && [delegate->properties count] == 0, "no installed extensions");
 +	}
 +	printf(failures ? "FAILED: %d\n" : "PASS: systemextensions_requests\n", failures);
++	return failures != 0;
++}
+diff --git a/tests/src/webkit_proxy_configurations.m b/tests/src/webkit_proxy_configurations.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..de605e98574b18f52f3441ccda96e5d9ad3be16e
+--- /dev/null
++++ b/tests/src/webkit_proxy_configurations.m
+@@ -0,0 +1,79 @@
++// CFLAGS: -framework AppKit -framework WebKit
++// WKWebsiteDataStore.proxyConfigurations: a web view loads its pages through the proxy, and directly again once the
++// proxies are taken away. The server's name does not exist, so a page can only have come through the proxy.
++// Run it with src/external/cfnetwork/tests/nsurlsession-proxy-server.py PROGRAM; needs a window server.
++// usage: webkit_proxy_configurations HTTP_PORT SOCKS_PORT
++#import <AppKit/AppKit.h>
++#import <WebKit/WebKit.h>
++#include <nw/endpoint.h>
++#include <nw/proxy_config.h>
++#include <stdio.h>
++
++static int failures;
++
++@interface Loader : NSObject <WKNavigationDelegate>
++{
++@public
++	NSString *result;
++}
++@end
++@implementation Loader
++- (void) webView: (WKWebView *) view didFinishNavigation: (WKNavigation *) navigation {
++	[view evaluateJavaScript: @"document.body.innerText" completionHandler: ^(id text, NSError *error) {
++		result = [[text description] copy] ?: @"no text";
++	}];
++}
++- (void) webView: (WKWebView *) view didFailProvisionalNavigation: (WKNavigation *) navigation withError: (NSError *) error {
++	result = [[NSString alloc] initWithFormat: @"error %ld", (long) [error code]];
++}
++- (void) webView: (WKWebView *) view didFailNavigation: (WKNavigation *) navigation withError: (NSError *) error {
++	result = [[NSString alloc] initWithFormat: @"error %ld", (long) [error code]];
++}
++@end
++
++static void load(WKWebView *view, Loader *loader, NSString *url, NSString *wanted, const char *label) {
++	loader->result = nil;
++	[view loadRequest: [NSURLRequest requestWithURL: [NSURL URLWithString: url]]];
++	NSDate *end = [NSDate dateWithTimeIntervalSinceNow: 20];
++	while (loader->result == nil && [end timeIntervalSinceNow] > 0)
++		[[NSRunLoop mainRunLoop] runMode: NSDefaultRunLoopMode beforeDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]];
++	BOOL ok = [loader->result hasPrefix: wanted];
++	printf("%s: %s: %s\n", ok ? "ok" : "FAIL", label, loader->result ? [loader->result UTF8String] : "no answer");
++	fflush(stdout);
++	failures += !ok;
++}
++
++static nw_endpoint_t endpoint(const char *port) {
++	return nw_endpoint_create_host("127.0.0.1", port);
++}
++
++int main(int argc, char **argv) {
++	@autoreleasepool {
++		if (argc < 3)
++			return 2;
++		[NSApplication sharedApplication];
++		WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
++		WKWebsiteDataStore *store = [WKWebsiteDataStore nonPersistentDataStore];
++		[configuration setWebsiteDataStore: store];
++		nw_proxy_config_t tunnel = nw_proxy_config_create_http_connect(endpoint(argv[1]), NULL);
++		nw_proxy_config_t socks = nw_proxy_config_create_socksv5(endpoint(argv[2]));
++		nw_proxy_config_set_username_and_password(socks, "me", "secret");
++
++		[store setProxyConfigurations: @[(id) tunnel]];
++		NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 400, 300) styleMask: NSWindowStyleMaskTitled
++		                                                 backing: NSBackingStoreBuffered defer: NO];
++		WKWebView *view = [[WKWebView alloc] initWithFrame: NSMakeRect(0, 0, 400, 300) configuration: configuration];
++		Loader *loader = [Loader new];
++		[view setNavigationDelegate: loader];
++		[window setContentView: view];
++		[window makeKeyAndOrderFront: nil];
++
++		load(view, loader, @"http://a.invalid/one", @"tunnel a.invalid:80 - GET /one", "set before the first page");
++		[store setProxyConfigurations: @[(id) socks]];
++		load(view, loader, @"http://b.invalid/two", @"socks b.invalid:80 me:secret", "changed, with a password");
++		[store setProxyConfigurations: @[]];
++		load(view, loader, @"http://c.invalid/three", @"error -1003", "taken away");
++	}
++	printf(failures ? "FAILED: %d\n" : "PASS: webkit_proxy_configurations\n", failures);
 +	return failures != 0;
 +}
 diff --git a/tests/src/widgetkit_definition.swift b/tests/src/widgetkit_definition.swift

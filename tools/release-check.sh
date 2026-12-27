@@ -27,6 +27,16 @@ guest() { # one line for each test program
   local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
+proxies() { # web requests, web views and Network's Swift interface go through the proxy that the program chose
+  local b s N=engine/src/external/cfnetwork/tests L=engine/src/external/libnetwork/include
+  for s in $N/nsurlsession-proxy.m engine/tests/src/webkit_proxy_configurations.m; do
+    b=$(ANYON_LINK=$ANYON_ENGINE MBFLAGS="-I$L" tools/macbuild.sh $s -L $ANYON_ENGINE/libexec/darling/usr/lib -L $ANYON_ENGINE/libexec/darling/usr/lib/system -framework AppKit -framework WebKit -framework Foundation -framework CFNetwork -lnetwork 2>&1 | tail -1)
+    DPREFIX=$X/rcp HT=150 timeout 200 python3 $N/nsurlsession-proxy-server.py tools/hid.sh tools/run.sh "$b" >"$O/$(basename $s).txt" 2>&1 && echo "PASS $(basename $s)" || echo "FAIL $(basename $s): see $(basename $s).txt"
+  done
+  s=network_proxy_configuration
+  DPREFIX=$X/rcp HT=150 timeout 200 python3 $N/nsurlsession-proxy-server.py bash -c 'ANYON_ENV="HTTP_PORT=$1 SOCKS_PORT=$2" tools/swifttest.sh engine/src/external/swift/overlays/tests/network_proxy_configuration.swift' x >"$O/$s.txt" 2>&1
+  grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
+}
 quits() { # closing the last window ends an app as on the desktop, see the .sh
   local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-terminate-after-last-window.m -framework AppKit 2>&1 | tail -1)
   printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture"; chmod +x "$O/quit-fixture"
@@ -83,7 +93,7 @@ apps >"$O/1-apps.txt" &
     engine/tests/src/{mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
-quits >"$O/4-quit.txt" &
+{ quits; proxies; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
 tools/swiftui.sh >"$O/8-swiftui.txt"

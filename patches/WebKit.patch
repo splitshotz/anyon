@@ -1,0 +1,83 @@
+diff --git a/Source/WebKit/NetworkProcess/cocoa/NetworkSessionCocoa.mm b/Source/WebKit/NetworkProcess/cocoa/NetworkSessionCocoa.mm
+index 57921c32b9af934a69ff2ccf3e3727eb5c7d405c..e3fbc5561d24308c63262317216004d49319fc8e 100644
+--- a/Source/WebKit/NetworkProcess/cocoa/NetworkSessionCocoa.mm
++++ b/Source/WebKit/NetworkProcess/cocoa/NetworkSessionCocoa.mm
+@@ -105,8 +105,6 @@ void WebKit::NetworkSessionCocoa::removeNetworkWebsiteData(std::optional<WallTim
+ #include <Network/NSURLSession+Network.h>
+ #endif
+ SOFT_LINK_LIBRARY_OPTIONAL(libnetwork)
+-SOFT_LINK_OPTIONAL(libnetwork, nw_context_add_proxy, void, __cdecl, (nw_context_t, nw_proxy_config_t))
+-SOFT_LINK_OPTIONAL(libnetwork, nw_context_clear_proxies, void, __cdecl, (nw_context_t))
+ SOFT_LINK_OPTIONAL(libnetwork, nw_proxy_config_create_with_agent_data, nw_proxy_config_t, __cdecl, (const uint8_t*, size_t, const uuid_t))
+ SOFT_LINK_OPTIONAL(libnetwork, nw_proxy_config_stack_requires_http_protocols, bool, __cdecl, (nw_proxy_config_t))
+ #endif
+@@ -2087,30 +2085,23 @@ void NetworkSessionCocoa::forEachSessionWrapper(NOESCAPE const Function<void(Ses
+ #if HAVE(NW_PROXY_CONFIG)
+ void NetworkSessionCocoa::clearProxyConfigData()
+ {
+-    auto* clearProxies = nw_context_clear_proxiesPtr();
+-    if (!clearProxies)
++    if (m_nwProxyConfigs.isEmpty())
+         return;
+ 
+     m_nwProxyConfigs.clear();
+ 
+-    RetainPtr<NSMutableSet> contexts = adoptNS([[NSMutableSet alloc] init]);
+-    forEachSessionWrapper([&contexts](SessionWrapper& sessionWrapper) {
+-        if (!sessionWrapper.session)
+-            return;
+-        [contexts.get() addObject:retainPtr(sessionWrapper.session.get()._networkContext).get()];
++    // DARLING: sessions have no nw_context_t to take a proxy from, so they are made anew without it.
++    forEachSessionWrapper([this](SessionWrapper& sessionWrapper) {
++        if (sessionWrapper.session)
++            sessionWrapper.recreateSessionWithUpdatedProxyConfigurations(*this);
+     });
+-
+-    for (nw_context_t context in contexts.get())
+-        clearProxies(context);
+ }
+ 
+ void NetworkSessionCocoa::setProxyConfigData(const Vector<std::pair<Vector<uint8_t>, std::optional<WTF::UUID>>>& proxyConfigurations)
+ {
+-    auto* clearProxies = nw_context_clear_proxiesPtr();
+-    auto* addProxy = nw_context_add_proxyPtr();
+     auto* createProxyConfig = nw_proxy_config_create_with_agent_dataPtr();
+     auto* requiresHTTPProtocols = nw_proxy_config_stack_requires_http_protocolsPtr();
+-    if (!clearProxies || !addProxy || !createProxyConfig || !requiresHTTPProtocols)
++    if (!createProxyConfig || !requiresHTTPProtocols)
+         return;
+ 
+     m_nwProxyConfigs.clear();
+@@ -2135,27 +2126,12 @@ void NetworkSessionCocoa::setProxyConfigData(const Vector<std::pair<Vector<uint8
+         m_nwProxyConfigs.append(WTF::move(nwProxyConfig));
+     }
+ 
+-    if (recreateSessions) {
+-        forEachSessionWrapper([this](SessionWrapper& sessionWrapper) {
+-            if (sessionWrapper.session)
+-                sessionWrapper.recreateSessionWithUpdatedProxyConfigurations(*this);
+-        });
+-        return;
+-    }
+-
+-    RetainPtr<NSMutableSet> contexts = adoptNS([[NSMutableSet alloc] init]);
+-    forEachSessionWrapper([&contexts](SessionWrapper& sessionWrapper) {
+-        if (!sessionWrapper.session)
+-            return;
+-        [contexts.get() addObject:retainPtr(sessionWrapper.session.get()._networkContext).get()];
++    // DARLING: the sessions are always made anew, see clearProxyConfigData().
++    ASSERT_UNUSED(recreateSessions, recreateSessions);
++    forEachSessionWrapper([this](SessionWrapper& sessionWrapper) {
++        if (sessionWrapper.session)
++            sessionWrapper.recreateSessionWithUpdatedProxyConfigurations(*this);
+     });
+-
+-    for (nw_context_t context in contexts.get()) {
+-        clearProxies(context);
+-
+-        for (auto& proxyConfig : m_nwProxyConfigs)
+-            addProxy(context, proxyConfig.get());
+-    }
+ }
+ 
+ void NetworkSessionCocoa::applyProxyConfigurationToSessionConfiguration(NSURLSessionConfiguration *configuration)

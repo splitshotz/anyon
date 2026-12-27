@@ -1,0 +1,12 @@
+diff --git a/include/Foundation/NSURLSession.h b/include/Foundation/NSURLSession.h
+index 4122ce92df036686217104130ca8e9aa27db049e..e629e4d52a092a25e9e74741d611a9fd5b5a4c36 100644
+--- a/include/Foundation/NSURLSession.h
++++ b/include/Foundation/NSURLSession.h
+@@ -220,6 +220,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionMultipathServiceType) {
+ @property (getter=isDiscretionary) BOOL discretionary;
+ @property BOOL sessionSendsLaunchEvents;
+ @property (nullable, copy) NSDictionary *connectionProxyDictionary;
++@property (copy) NSArray *proxyConfigurations NS_REFINED_FOR_SWIFT; // of nw_proxy_config_t
+ @property SSLProtocol TLSMinimumSupportedProtocol;
+ @property SSLProtocol TLSMaximumSupportedProtocol;
+ @property BOOL HTTPShouldUsePipelining;
