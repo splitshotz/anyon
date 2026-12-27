@@ -13,6 +13,10 @@ Models: <!-- every model that designed, wrote or changed code, with its version:
 <!-- Commands and their output, before and after. Pictures for anything visible. Your distribution, desktop and graphics card -->
 
 
+## Sources
+<!-- Where the knowledge comes from: links to public documentation or standards, or your own test on a Mac and its macOS version. See docs/CLEAN-ROOM.md -->
+
+
 ## Not checked
 <!-- What you did not try: other apps, Wayland, other graphics cards. Or "nothing" -->
 

@@ -18,6 +18,7 @@ You are working on a translation layer for macOS software. Most of its bugs come
 - A picture with a window is not proof that an app works. Do not stub a missing framework or make up return values to get past an app's start: build what the
   part does, with tests from its documentation, or let it fail as macOS documents and log it. Use the app for its main job before calling it working.
 - No checks for one app's name or identifier. No code from Apple's binaries, leaked source or macOS files; do not disassemble them.
+  Follow [docs/CLEAN-ROOM.md](docs/CLEAN-ROOM.md): name your public source, never write from memory of Apple's code.
 - If two attempts fail, write down what you learned and ask. Do not pile up workarounds.
 
 ## Safety on your user's PC

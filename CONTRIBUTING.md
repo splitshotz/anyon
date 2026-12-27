@@ -35,6 +35,7 @@ Read [docs/GOAL.md](docs/GOAL.md) (what matters most), the roadmap in the [READM
 - **The documented behaviour.** Link to Apple's public documentation, or say that it was observed, and how. Mark guesses with `GUESS:`.
 - **Honest gaps.** A function that cannot do its work returns the documented error. It never claims success.
 - **Clean room.** Nothing from Apple's binaries, disassembly, leaked source or files of macOS, and no bypassing of copy protection.
+  Read [docs/CLEAN-ROOM.md](docs/CLEAN-ROOM.md) before your first change; it also says who should not work on a part.
   Ask before you use code from another project; its licence must fit.
 - **Small.** One thing per pull request, at most 800 added lines besides tests and documents. No drive-by clean-ups or reformatting.
 - **No second way.** Search for what exists and extend it. A new dependency, setting, background process or abstraction needs a reason in the task.
