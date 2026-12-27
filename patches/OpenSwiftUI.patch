@@ -2301,7 +2301,7 @@ index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830
  }
  
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift b/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
-index 1f34de4454f2c4ed75addb4d5d48d6b6d7d09051..9b7f455545e29e0f641407ef582e6911b3ebcb3a 100644
+index 337137ca1d428cc34110d95663a29797f692fee7..664c535e46bcc0a45e593274994f139624e09e20 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
 +++ b/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
 @@ -184,6 +184,22 @@ extension _VariadicView.Children {
@@ -2838,11 +2838,11 @@ index 0000000000000000000000000000000000000000..6e823611e3d87f2a627a22e2539a275e
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift b/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
-index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a386e0d49f7 100644
+index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f067f7ce6e 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
-@@ -5,6 +5,31 @@ import AppKit
- import Dispatch
+@@ -6,6 +6,31 @@ import Dispatch
+ @_spi(ForOpenSwiftUIOnly)
  import OpenSwiftUICore
  
 +/// The leading column of a split view. One with three columns is a split view of the sidebar and another split view.
@@ -2873,7 +2873,7 @@ index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a38
  /// The columns of a navigation split view, each in a hosting view of its own.
  @available(OpenSwiftUI_v4_0, *)
  nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSViewRepresentable {
-@@ -13,16 +38,24 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
+@@ -14,16 +39,24 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
      // Not optional, so that the graph sees the binding and follows its state.
      @Binding var visibility: NavigationSplitViewVisibility
      var isVisibilityBound: Bool
@@ -2899,7 +2899,7 @@ index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a38
      }
  
      // A split view nested in a column or an inspector must not size it.
-@@ -33,7 +66,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
+@@ -34,7 +67,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
  
      @MainActor
      func makeCoordinator() -> AppKitSplitViewCoordinator {
@@ -2908,7 +2908,7 @@ index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a38
      }
  
      @MainActor
-@@ -41,7 +74,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
+@@ -42,7 +75,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
          context.coordinator.makeView(
              sidebar: AnyView(sidebar),
              detail: AnyView(detail),
@@ -2917,7 +2917,7 @@ index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a38
          )
      }
  
-@@ -264,10 +297,23 @@ class AppKitSidePaneCoordinator: NSObject {
+@@ -265,10 +298,23 @@ class AppKitSidePaneCoordinator: NSObject {
  @available(OpenSwiftUI_v4_0, *)
  final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
      private var visibility: Binding<NavigationSplitViewVisibility> = .constant(.all)
@@ -2942,7 +2942,7 @@ index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a38
          }
      }
  
-@@ -279,7 +325,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
+@@ -280,7 +326,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
          self.visibility = visibility
          // Without a binding the sidebar stays where the user left it.
          guard isBound else { return }
@@ -2951,7 +2951,7 @@ index c77791a840ee364083902c5957084e2135139984..6723eda89027fb6ca864ba5d63fe3a38
      }
  
      override func root(_ content: AnyView, pane: Int) -> AnyView {
-@@ -289,7 +335,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
+@@ -290,7 +336,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
      }
  
      override func write(isSideCollapsed: Bool) {

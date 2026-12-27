@@ -1,8 +1,8 @@
 diff --git a/AppKit/CMakeLists.txt b/AppKit/CMakeLists.txt
-index 5d21b5f14610dfcdad55f557974c0baf04e2bf84..160da5b62a8aa7fc6cd7f8413149c31d845c4bba 100644
+index 78c804f6f842085ad0833a2bb58de6bf3efd56b4..728ad55c30400ea2592b9d9dcd8c97779a76d308 100644
 --- a/AppKit/CMakeLists.txt
 +++ b/AppKit/CMakeLists.txt
-@@ -508,6 +508,7 @@ set(AppKit_sources
+@@ -509,6 +509,7 @@ set(AppKit_sources
  	NSCollectionViewCompositionalLayout.m
  
  	NSSharingCollaborationModeRestriction.m
@@ -10,7 +10,7 @@ index 5d21b5f14610dfcdad55f557974c0baf04e2bf84..160da5b62a8aa7fc6cd7f8413149c31d
  	NSSharingService.m
  	NSUserInterfaceCompressionOptions.m
  	NSPrivateFunctions.m
-@@ -612,6 +613,49 @@ set(AppKit_resources
+@@ -613,6 +614,49 @@ set(AppKit_resources
  	SystemSymbols/system-search-symbolic.svg SystemSymbols/system-search-symbolic.svg
  	SystemSymbols/zoom-in-symbolic.svg SystemSymbols/zoom-in-symbolic.svg
  	SystemSymbols/zoom-out-symbolic.svg SystemSymbols/zoom-out-symbolic.svg
@@ -60,7 +60,7 @@ index 5d21b5f14610dfcdad55f557974c0baf04e2bf84..160da5b62a8aa7fc6cd7f8413149c31d
  	SystemSymbols/document-send-symbolic.svg SystemSymbols/document-send-symbolic.svg
  	SystemSymbols/document-edit-symbolic.svg SystemSymbols/document-edit-symbolic.svg
  	SystemSymbols/document-new-symbolic.svg SystemSymbols/document-new-symbolic.svg
-@@ -698,6 +742,8 @@ set(AppKit_resources
+@@ -699,6 +743,8 @@ set(AppKit_resources
  	SystemSymbols/COPYING.Adwaita SystemSymbols/COPYING.Adwaita
  
  	SystemSymbols/LICENSE.Tabler SystemSymbols/LICENSE.Tabler
@@ -798,10 +798,10 @@ index 9ffe4576190e446dfb5f1e40172499d9bb04e41d..198c7b9a8ec2c41b4b581534e95f7c26
      } else if ([_colorSpaceName isEqualToString: NSDeviceWhiteColorSpace]) {
          CGFloat white = components[0];
 diff --git a/AppKit/NSControl.m b/AppKit/NSControl.m
-index 8ed515f89f6451b568bb48646ad1eead322d6eca..bfbcdcc944da06909d6d572b9106300e4564d3a4 100644
+index f3d8dc2913ee7d8ed6232a95dcaa775b7a5b64dd..13bb152167095ad16ed5bf5ba4d341a7c4ce6440 100644
 --- a/AppKit/NSControl.m
 +++ b/AppKit/NSControl.m
-@@ -282,6 +282,10 @@ static NSMutableDictionary *cellClassDictionary = nil;
+@@ -286,6 +286,10 @@ static NSMutableDictionary *cellClassDictionary = nil;
      return [_cell alignment];
  }
  
@@ -812,7 +812,7 @@ index 8ed515f89f6451b568bb48646ad1eead322d6eca..bfbcdcc944da06909d6d572b9106300e
  - (BOOL) isEnabled {
      if (_cell != nil)
          return [_cell isEnabled];
-@@ -423,6 +427,11 @@ static NSMutableDictionary *cellClassDictionary = nil;
+@@ -431,6 +435,11 @@ static NSMutableDictionary *cellClassDictionary = nil;
      [self setNeedsDisplay: YES];
  }
  
@@ -971,7 +971,7 @@ index 618d8f211e25ffeac5cde86a35eac4ab0bfb21c2..9f92dd3479099cb002f390621f223345
          NSWindow *window = windowNumber != 0 ? [NSApp windowWithWindowNumber: windowNumber] : nil;
          NSPoint location = screenLocation(cgEvent);
 diff --git a/AppKit/NSFont.m b/AppKit/NSFont.m
-index aa7c80b70159e4525be954d5e507dc34d94d101c..aa303b1ae49366e1e0120dc07118fba4d0cbbfbd 100644
+index c970da1a11ca0a0974449a3943d52f8ebdc93c3e..96abc3383124d8dbb23173179470dfd485b2e2b9 100644
 --- a/AppKit/NSFont.m
 +++ b/AppKit/NSFont.m
 @@ -746,8 +746,25 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
@@ -3637,59 +3637,6 @@ index 1e2174b6e37c5d96ffc8fcc08f7b47c5b4901dd2..2554e1383290b44564f808101bd9c909
      _clipView = [[NSClipView alloc] initWithFrame: [self clipViewFrame]];
      [_clipView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
  
-diff --git a/AppKit/NSSegmentedControl/NSSegmentedControl.m b/AppKit/NSSegmentedControl/NSSegmentedControl.m
-index a5026f0a5955b2266e62f966027f3b80f2185d35..3eb5d16c73af69e2cc94194c86a40b89d21b8937 100644
---- a/AppKit/NSSegmentedControl/NSSegmentedControl.m
-+++ b/AppKit/NSSegmentedControl/NSSegmentedControl.m
-@@ -80,6 +80,48 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
-     return [NSSegmentedCell class];
- }
- 
-+// The public documentation of the two constructors: a control with one segment per label or image, in order.
-+// GUESS: the control comes back with the size that fits its segments, like the constructors of NSButton.
-+// Test: tests/appkit-segmented-control-constructors.m
-++ (instancetype) _segmentedControlWithCount: (NSUInteger) count
-+                               trackingMode: (NSSegmentSwitchTracking) trackingMode
-+                                     target: (id) target
-+                                     action: (SEL) action
-+{
-+    NSSegmentedControl *control = [[[self alloc] initWithFrame: NSZeroRect] autorelease];
-+    [control setSegmentCount: count];
-+    [control setTrackingMode: trackingMode];
-+    [control setTarget: target];
-+    [control setAction: action];
-+    return control;
-+}
-+
-++ (instancetype) segmentedControlWithLabels: (NSArray *) labels
-+                               trackingMode: (NSSegmentSwitchTracking) trackingMode
-+                                     target: (id) target
-+                                     action: (SEL) action
-+{
-+    NSSegmentedControl *control = [self _segmentedControlWithCount: [labels count] trackingMode: trackingMode target: target action: action];
-+    NSInteger segment = 0;
-+    for (NSString *label in labels)
-+        [control setLabel: label forSegment: segment++];
-+    [control sizeToFit];
-+    return control;
-+}
-+
-++ (instancetype) segmentedControlWithImages: (NSArray *) images
-+                               trackingMode: (NSSegmentSwitchTracking) trackingMode
-+                                     target: (id) target
-+                                     action: (SEL) action
-+{
-+    NSSegmentedControl *control = [self _segmentedControlWithCount: [images count] trackingMode: trackingMode target: target action: action];
-+    NSInteger segment = 0;
-+    for (NSImage *image in images)
-+        [control setImage: image forSegment: segment++];
-+    [control sizeToFit];
-+    return control;
-+}
-+
- // Segmented controls are flipped views on macOS 10.14.4 and 26.7.3.
- - (BOOL) isFlipped {
-     return YES;
 diff --git a/AppKit/NSServicesMenuUpdater.m b/AppKit/NSServicesMenuUpdater.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..4cfc40c2f0b6f4923d0c663187e7d92f3b4778d5
@@ -4172,10 +4119,10 @@ index 64979e9e353b670799a0450c82220ec45eeef676..0faa578d6e4cca5e9180874d88b4d989
                      dictionaryWithObject: [NSFont systemFontOfSize: 13.0 * scale]
                                    forKey: NSFontAttributeName];
 diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
-index 477bdb8b57be30289ba925cdda8a1374f4144da9..1fa199428f47c09ea8aec0a43d103d1b10d95069 100644
+index 7511742c9c7b6d2502160b251772c0c2d99c0242..ed23e14e45e369fc4f10e04dd48da53aa99bf612 100644
 --- a/AppKit/NSTextInput.m
 +++ b/AppKit/NSTextInput.m
-@@ -90,10 +90,10 @@ static BOOL hidesCursorAccessories;
+@@ -97,10 +97,10 @@ static BOOL hidesCursorAccessories;
      [self notifyDisplayOfCandidateRectChange];
  }
  
@@ -4189,7 +4136,7 @@ index 477bdb8b57be30289ba925cdda8a1374f4144da9..1fa199428f47c09ea8aec0a43d103d1b
  }
  
  static BOOL isInsertableText(NSString *text) {
-@@ -118,9 +118,7 @@ static BOOL isInsertableText(NSString *text) {
+@@ -125,9 +125,7 @@ static BOOL isInsertableText(NSString *text) {
          return NO;
  
      NSKeyboardBinding *binding = [[NSKeyboardBindingManager
@@ -4820,7 +4767,7 @@ index 3f348b1002d9834e70ae1016f8ec602be6e05220..69a6cabd8a1ddb50b0d8a6b3a24c3189
  - (void) _closeOnBehalfOfUser;
  // What -performClose: and -_close: do
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70ba4c279ac 100644
+index 0a2af5d40d6686192601c7075ed7c1d1442e3ab1..1ad82f6b7b1c04b469b25fc78c4381d60f84cacf 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -5022,7 +4969,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
          [NS_EXTRA(NSWindow, self)->_menuView setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
          [_backgroundView addSubview: NS_EXTRA(NSWindow, self)->_menuView];
          // The strip is there for a menu set later, and takes no room until there are items to show.
-@@ -1738,7 +1808,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -1737,7 +1807,7 @@ static NSArray *onScreenWindowDescriptions(void) {
  }
  
  - (NSWindowDepth) depthLimit {
@@ -5031,7 +4978,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
  }
  
  - (NSSize) resizeIncrements {
-@@ -2481,8 +2551,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2495,8 +2565,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      NS_EXTRA(NSWindow, self)->_contentResizeIncrements = value;
  }
  
@@ -5042,7 +4989,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
  }
  
  - (void) setDisplaysWhenScreenProfileChanges: (BOOL) value {
-@@ -2637,6 +2708,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2651,6 +2722,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      if (NS_EXTRA(NSWindow, self)->_standardWindowButtons[value] == nil) {
          NSButton *button = [[[self class] standardWindowButton: value
                                                   forStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] retain];
@@ -5052,7 +4999,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
          // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
          // their target is the window).
          [button setTarget: self];
-@@ -2988,25 +3062,25 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -3002,25 +3076,25 @@ static NSArray *onScreenWindowDescriptions(void) {
  
  // A titled window shows nothing of a title bar of its own when the title bar
  // is transparent and either the content view extends under it or there is
@@ -5090,7 +5037,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
              return NO;
      }
      return YES;
-@@ -4291,13 +4365,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4305,13 +4379,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      BOOL wasVisible = NS_EXTRA(NSWindow, self)->_isVisible;
      NSArray *appearance = nil;
  
@@ -5104,7 +5051,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
      switch (place) {
      case NSWindowAbove:
          [self _willOrderOnScreen: YES];
-@@ -4368,10 +4435,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4382,10 +4449,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
          }
          if ([self isKeyWindow])
              [self _passKeyToFrontmostWindow];
@@ -5119,7 +5066,7 @@ index 243471b1592badc8c066ef0836021258dbdd4b0a..477dda07b2a6523e9e004ad68845a70b
  
      [self _updateOcclusionState];
      [NSViewController _didPerformAppearanceTransitions: appearance];
-@@ -5214,8 +5283,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -5228,8 +5297,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -13708,10 +13655,10 @@ index fe09bc04dbdc1085d1382179740c3726a15eff29..0882c1b732b0ad695c8c87ecb197f0ee
                         components: (const CGFloat *) components
                              count: (NSInteger) count;
 diff --git a/AppKit/include/AppKit/NSControl.h b/AppKit/include/AppKit/NSControl.h
-index f64f7609f63ba82bcf25a13270858984d5945906..cede1e984892994c350c614464aedb22ea04158d 100644
+index 7733e4a52e3cf4ae1b06cf9076a3eb052cc50571..68b8f7e661244842c872b719b12c4c45016aecb8 100644
 --- a/AppKit/include/AppKit/NSControl.h
 +++ b/AppKit/include/AppKit/NSControl.h
-@@ -78,6 +78,7 @@ typedef NS_ENUM(NSInteger, NSTintProminence) {
+@@ -79,6 +79,7 @@ typedef NS_ENUM(NSInteger, NSTintProminence) {
  @property (nullable, retain) NSFont *font;
  @property(null_unspecified, nonatomic, retain) NSImage *image;
  @property(nonatomic) NSTextAlignment alignment;
@@ -14035,26 +13982,6 @@ index a02214c38bd2d5a95f9b15678589006db9dd7f16..db91eeef0480ed178f1e2794d08074e6
  @property(readonly) NSEdgeInsets safeAreaInsets;
  @property(readonly) NSRect auxiliaryTopLeftArea;
  @property(readonly) NSRect auxiliaryTopRightArea;
-diff --git a/AppKit/include/AppKit/NSSegmentedControl.h b/AppKit/include/AppKit/NSSegmentedControl.h
-index 9f2dc0cd1db75debad4751e2997ebb14b6555e36..64ee8d381e86f35307f6b2ac0a7d4b2c401076b0 100644
---- a/AppKit/include/AppKit/NSSegmentedControl.h
-+++ b/AppKit/include/AppKit/NSSegmentedControl.h
-@@ -53,6 +53,15 @@ typedef NS_ENUM(NSInteger, NSSegmentDistribution) {
-     NS_LEGACY_IVAR_PAD(_NSSegmentedControlReserved1, 16)
- }
- 
-++ (instancetype) segmentedControlWithLabels: (NSArray<NSString *> *) labels
-+                               trackingMode: (NSSegmentSwitchTracking) trackingMode
-+                                     target: (nullable id) target
-+                                     action: (nullable SEL) action API_AVAILABLE(macos(10.12));
-++ (instancetype) segmentedControlWithImages: (NSArray<NSImage *> *) images
-+                               trackingMode: (NSSegmentSwitchTracking) trackingMode
-+                                     target: (nullable id) target
-+                                     action: (nullable SEL) action API_AVAILABLE(macos(10.12));
-+
- @property(nonatomic) NSInteger segmentCount;
- @property(nonatomic) NSSegmentStyle segmentStyle;
- @property(nonatomic) NSSegmentSwitchTracking trackingMode;
 diff --git a/AppKit/include/AppKit/NSSlider.h b/AppKit/include/AppKit/NSSlider.h
 index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb4ee409a2 100644
 --- a/AppKit/include/AppKit/NSSlider.h
@@ -14077,7 +14004,7 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
  
  
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
-index ba54b725f4933ac199b87ced7062175dfdc6a89a..dd1ab4d7f105b88ae6c95892a2f6a251d08a5878 100644
+index d30a078143312ac8c75a4b1c2f5cc67381181578..fcc5c058b0e8bf3f8db022817935a36d79b382b1 100644
 --- a/AppKit/include/AppKit/NSWindow.h
 +++ b/AppKit/include/AppKit/NSWindow.h
 @@ -329,6 +329,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
@@ -14736,7 +14663,7 @@ index f6183981eb6200f0f20c800d0ae899bf71c488a2..f2a333d30e3737b042b6bb6b3008b8f2
                                                         CGFloat b, CGFloat a);
  COREGRAPHICS_EXPORT CGColorRef CGColorCreateSRGB(CGFloat red, CGFloat green,
 diff --git a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
-index caede99484e696484a7e526f2a84ff3c054c2b24..1f8918ac7e563dda87b87405f4c85efccdd1d203 100644
+index a48a47e52fdafb0d904644119e89ac44fb155791..0685186c51330813801c78c94c349a77d2fcd731 100644
 --- a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
 +++ b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
 @@ -42,6 +42,8 @@ extern void CGSInitialize(void);
@@ -14817,7 +14744,7 @@ index ff51d385df01ced3e033c6ddede0c7ce765a6a16..8684cda6a297727c7e1194b79373df29
 +	return kCGErrorSuccess;
 +}
 diff --git a/CoreText/CTFont.m b/CoreText/CTFont.m
-index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..2decbbf70cdf9d1465f8624473e2b0a727c8a06e 100644
+index acf13b36bcbbc25149a31ddeb53424f74c2df147..92e6db1468791ed14f03abf355f697f34bb4e04c 100644
 --- a/CoreText/CTFont.m
 +++ b/CoreText/CTFont.m
 @@ -373,7 +373,7 @@ static CTFontRef copyFontInFamilyWithStyleName(CFStringRef family, CFStringRef s
@@ -14847,7 +14774,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..2decbbf70cdf9d1465f8624473e2b0a7
      if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
          CFRelease(traits);
          traits = NULL;
-@@ -1783,8 +1783,10 @@ CFStringEncoding CTFontGetStringEncoding(CTFontRef font)
+@@ -1818,8 +1818,10 @@ CFStringEncoding CTFontGetStringEncoding(CTFontRef font)
  
  CFArrayRef CTFontCopySupportedLanguages(CTFontRef font)
  {
@@ -14860,7 +14787,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..2decbbf70cdf9d1465f8624473e2b0a7
  }
  
  CGFloat CTFontGetAscent(CTFontRef self) {
-@@ -1972,7 +1974,7 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
+@@ -2007,7 +2009,7 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
      printf("STUB %s\n", __PRETTY_FUNCTION__);
  }
  
@@ -14869,7 +14796,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..2decbbf70cdf9d1465f8624473e2b0a7
  {
      O2Font_freetype *freeType = copyFreeTypeFont(font);
      NSArray *axes = [freeType copyVariationAxes];
-@@ -1991,7 +1993,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
+@@ -2026,7 +2028,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
                   forKey: (NSString *) kCTFontVariationAxisMaximumValueKey];
          [info setObject: [axis objectForKey: @"default"]
                   forKey: (NSString *) kCTFontVariationAxisDefaultValueKey];
@@ -14878,7 +14805,7 @@ index 7ffe61876549147b1fe3e3ae632b15031c4e8d15..2decbbf70cdf9d1465f8624473e2b0a7
          if (name != nil)
              [info setObject: name forKey: (NSString *) kCTFontVariationAxisNameKey];
          // Only the hidden axes carry the key.
-@@ -2004,6 +2006,19 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
+@@ -2039,6 +2041,19 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
      return (CFArrayRef) result;
  }
  
@@ -15210,7 +15137,7 @@ index aebcb147655a8f5dcabc5143066ea3cd57889e2b..78859b38619e3677f02279784cbcf71e
          (targetModel == kO2ColorSpaceModelMonochrome ||
           targetModel == kO2ColorSpaceModelRGB ||
 diff --git a/Onyx2D/O2Context_builtin.m b/Onyx2D/O2Context_builtin.m
-index e264b3b827800f74e5df25fb8a7510919abfa5b4..7ec47e061e22eb42114cf910a56f86115961ba1a 100644
+index 0bef42d21667bb110de63433d0815585698bf49c..871f6c42bbef7b4d4b13533bb75a5d7001bd3ac8 100644
 --- a/Onyx2D/O2Context_builtin.m
 +++ b/Onyx2D/O2Context_builtin.m
 @@ -626,6 +626,18 @@ ONYX2D_STATIC O2Paint *paintFromColor(O2Context_builtin *self, O2ColorRef color,
@@ -15568,7 +15495,7 @@ index e56130f5649721817176e459a8aafca2b6d36f36..d1479c1d5a2c92620b5cb03232a318ce
 +
  @end
 diff --git a/QuartzCore/CALayer.m b/QuartzCore/CALayer.m
-index 0201d7f4ca4304401f906e66ffadf28e6f561845..9eba9bb84f8ac60b366301d0284d958a33af1fed 100644
+index c487f253628b4fbd70d05d63e7ea697bc5644b17..d29c21d5a27cab4de48fefc41edf3d3c84e1f24b 100644
 --- a/QuartzCore/CALayer.m
 +++ b/QuartzCore/CALayer.m
 @@ -63,6 +63,29 @@ NSString *const CAToneMapModeAutomatic = @"automatic";
@@ -15897,7 +15824,7 @@ index 0201d7f4ca4304401f906e66ffadf28e6f561845..9eba9bb84f8ac60b366301d0284d958a
      if ([key isEqualToString: @"transform"])
          return [NSValue valueWithCATransform3D: NS_EXTRA(CALayer, self)->_transform];
      if ([key isEqualToString: @"sublayerTransform"])
-@@ -2881,13 +2936,12 @@ static void makeLayerDefaults(void) {
+@@ -2937,13 +2992,12 @@ static void makeLayerDefaults(void) {
  }
  
  - (id) _textureContents {
@@ -15913,7 +15840,7 @@ index 0201d7f4ca4304401f906e66ffadf28e6f561845..9eba9bb84f8ac60b366301d0284d958a
  }
  
  - (uint32_t) _textureSeed {
-@@ -2942,7 +2996,7 @@ static void makeLayerDefaults(void) {
+@@ -2998,7 +3052,7 @@ static void makeLayerDefaults(void) {
  }
  
  - (CGColorRef) contentsMultiplyColor {
@@ -16443,7 +16370,7 @@ index 1416b0f0d8e64b77d79b37ebc3e8ba1f9854d6a2..64829648779568f3a9e18e3978ea4849
  - (BOOL)presentsThroughSwapchain;
  
 diff --git a/QuartzCore/CAOpenGLLayer.m b/QuartzCore/CAOpenGLLayer.m
-index 37ef480313a7279d44d40127758116752b3771a8..97e5db903877a668ca5c33e6db39e51c69bb47b3 100644
+index 411b407bb05523ad64a3e13e82f34a97706f33f5..81f982161ca2c02fe01ee671e6152db3090c9c3d 100644
 --- a/QuartzCore/CAOpenGLLayer.m
 +++ b/QuartzCore/CAOpenGLLayer.m
 @@ -49,6 +49,23 @@
@@ -16470,7 +16397,7 @@ index 37ef480313a7279d44d40127758116752b3771a8..97e5db903877a668ca5c33e6db39e51c
  - (BOOL) canDrawInCGLContext: (CGLContextObj) ctx pixelFormat: (CGLPixelFormatObj) pf forLayerTime: (CFTimeInterval) t displayTime: (const CVTimeStamp *) ts {
      return YES;
  }
-@@ -540,6 +557,7 @@ static IOSurfaceRef createFrameSurface(GLsizei width, GLsizei height) {
+@@ -555,6 +572,7 @@ static IOSurfaceRef createFrameSurface(GLsizei width, GLsizei height) {
          if (GLX(self)->_slotSurface[i] != NULL)
              CFRelease(GLX(self)->_slotSurface[i]);
      }
@@ -16492,7 +16419,7 @@ index a6059272d438f0eb710a6da6652b99e0c2eb84e8..bd7f96ecd02dcd632660c66cea05eec6
 +
  @end
 diff --git a/QuartzCore/CARenderer.m b/QuartzCore/CARenderer.m
-index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8a81799ac 100644
+index 5262a6015ff456282043ef2b14eb6b38ca857745..9a90a05231bd471fb1a4ab10b6d7aa80bc03fd14 100644
 --- a/QuartzCore/CARenderer.m
 +++ b/QuartzCore/CARenderer.m
 @@ -15,6 +15,7 @@
@@ -16686,7 +16613,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
  } CARendererFrameState;
  
  static void mat4Identity(GLdouble *m) {
-@@ -2374,11 +2465,10 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
+@@ -2368,11 +2459,10 @@ static CGFloat backdropBlurRadius(CALayer *layer) {
  // The first backdrop path supports rectangles aligned with the drawable.
  // Restrict the capture to this application framebuffer and draw the result
  // only where the layer intersects the inherited clip.
@@ -16702,7 +16629,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
      if (!windowPoint(model, projection, viewport, 0, 0, origin) ||
          !windowPoint(model, projection, viewport, size.width, 0, right) ||
          !windowPoint(model, projection, viewport, 0, size.height, top) ||
-@@ -2392,8 +2482,20 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
+@@ -2386,8 +2476,20 @@ static CGRect backdropRectangle(CGSize size, const GLint viewport[4],
            fabs(corner[1] - top[1]) < tolerance))
          return CGRectZero;
  
@@ -16725,7 +16652,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
      if (CGRectIsEmpty(rect))
          return CGRectZero;
      CGRect drawable = CGRectMake(viewport[0], viewport[1], viewport[2], viewport[3]);
-@@ -2558,6 +2660,435 @@ restore:
+@@ -2552,6 +2654,435 @@ restore:
      glDeleteTextures(2, textures);
  }
  
@@ -17161,7 +17088,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
  // The depth of a sublayer as used for ordering siblings. A NaN counts as 0, the default
  // zPosition, so every layer has a comparable depth.
  static CGFloat siblingDepth(CALayer *child, CFTimeInterval currentTime) {
-@@ -2812,8 +3343,44 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2806,8 +3337,44 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
  
      if (!isTransformLayer) {
          if ([layer isKindOfClass: [CABackdropLayer class]])
@@ -17208,7 +17135,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
          CGColorRef background = interpolateColorInLayerKey(
                  layer, @"backgroundColor", hasAnims, layer.backgroundColor, currentTime);
          if (background != NULL)
-@@ -2854,6 +3421,28 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2848,6 +3415,28 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
          memcpy(sublayerMatrix, localMatrix, sizeof(sublayerMatrix));
          mat4ApplySublayerTransform(sublayerMatrix, layer.sublayerTransform, anchorPoint, bounds);
          mat4Translate(sublayerMatrix, -bounds.origin.x, -bounds.origin.y, 0.0);
@@ -17237,7 +17164,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
          for (CALayer *child in children)
              [self _renderLayer: child
                      currentTime: currentTime
-@@ -2862,6 +3451,9 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
+@@ -2856,6 +3445,9 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
                     parentMatrix: sublayerMatrix
                            frame: frame
                             clip: clip];
@@ -17247,7 +17174,7 @@ index f8fbdf59c82aa047c651e3241b2a2d5a7f7c3d37..e64dedcab206816fc6e2788ac82039d8
      }
  
      if (masks)
-@@ -3129,6 +3721,7 @@ static void displayLayerTreeIfNeeded(CALayer *layer, CATransform3D superlayerToR
+@@ -3123,6 +3715,7 @@ static void displayLayerTreeIfNeeded(CALayer *layer, CATransform3D superlayerToR
      glGetIntegerv(GL_VIEWPORT, frameState.viewport);
      mat4Identity(frameState.loadedModelview);
      frameState.modelviewValid = YES;
@@ -19187,62 +19114,6 @@ index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f
 +    [pool release];
 +    return failures ? 1 : 0;
 +}
-diff --git a/tests/appkit-segmented-control-constructors.m b/tests/appkit-segmented-control-constructors.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..4fda024ed95f5e86630cc0a14801e5e45bfd31a5
---- /dev/null
-+++ b/tests/appkit-segmented-control-constructors.m
-@@ -0,0 +1,50 @@
-+// +segmentedControlWithLabels:trackingMode:target:action:, its images form and +[NSSlider sliderWithTarget:action:]
-+// (public, macOS 10.12): what the documentation says of the control they return. Not verified on macOS.
-+#import <AppKit/AppKit.h>
-+#include <stdio.h>
-+
-+static int failures;
-+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
-+
-+@interface CustomSegmentedControl : NSSegmentedControl
-+@end
-+@implementation CustomSegmentedControl
-+@end
-+
-+int main(void)
-+{
-+    @autoreleasepool {
-+        [NSApplication sharedApplication];
-+        NSObject *target = [[NSObject alloc] init];
-+        NSSegmentedControl *c = [NSSegmentedControl segmentedControlWithLabels: @[@"One", @"Two", @"Three"]
-+            trackingMode: NSSegmentSwitchTrackingMomentary target: target action: @selector(description)];
-+        CHECK([c segmentCount] == 3);
-+        CHECK([[c labelForSegment: 0] isEqualToString: @"One"]);
-+        CHECK([[c labelForSegment: 2] isEqualToString: @"Three"]);
-+        CHECK([c trackingMode] == NSSegmentSwitchTrackingMomentary);
-+        CHECK([c target] == target);
-+        CHECK([c action] == @selector(description));
-+        CHECK([c frame].size.width > 0 && [c frame].size.height > 0);
-+
-+        NSImage *image = [[NSImage alloc] initWithSize: NSMakeSize(16, 16)];
-+        c = [CustomSegmentedControl segmentedControlWithImages: @[image, image]
-+            trackingMode: NSSegmentSwitchTrackingSelectAny target: nil action: NULL];
-+        CHECK([c isKindOfClass: [CustomSegmentedControl class]]);
-+        CHECK([c segmentCount] == 2);
-+        CHECK([c imageForSegment: 1] == image);
-+        CHECK([c trackingMode] == NSSegmentSwitchTrackingSelectAny);
-+        CHECK([c target] == nil);
-+        CHECK([[NSSegmentedControl segmentedControlWithLabels: @[] trackingMode: NSSegmentSwitchTrackingSelectOne
-+            target: nil action: NULL] segmentCount] == 0);
-+
-+        NSSlider *slider = [NSSlider sliderWithTarget: target action: @selector(description)];
-+        CHECK([slider minValue] == 0.0 && [slider maxValue] == 1.0);
-+        CHECK([slider isContinuous]);
-+        CHECK([slider target] == target);
-+    }
-+    if (failures == 0) {
-+        printf("PASS\n");
-+        return 0;
-+    }
-+    return 1;
-+}
 diff --git a/tests/appkit-services-menu-updater.m b/tests/appkit-services-menu-updater.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..d5e52f1ce7c88340f68b3d7d4f71ea3ce4209543
@@ -19302,6 +19173,28 @@ index 0000000000000000000000000000000000000000..d5e52f1ce7c88340f68b3d7d4f71ea3c
 +		expect(context.numberOfItems == 3 && [context itemAtIndex:2].submenu == services, "services go to the end of a menu");
 +	}
 +	return failures != 0;
++}
+diff --git a/tests/appkit-slider-constructor.m b/tests/appkit-slider-constructor.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa76a2c479896b4bc640225918f42675ff269a3f
+--- /dev/null
++++ b/tests/appkit-slider-constructor.m
+@@ -0,0 +1,16 @@
++// CFLAGS: -framework Foundation -framework AppKit
++// +[NSSlider sliderWithTarget:action:] (macOS 10.12): what the documentation says of the control it returns. Not run on a Mac.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSObject *target = [[NSObject alloc] init];
++        NSSlider *slider = [NSSlider sliderWithTarget: target action: @selector(description)];
++        BOOL passed = [slider minValue] == 0.0 && [slider maxValue] == 1.0 && [slider isContinuous] &&
++                      [slider target] == target && [slider action] == @selector(description);
++        printf("%s\n", passed ? "PASS" : "FAIL");
++        return passed ? 0 : 1;
++    }
 +}
 diff --git a/tests/appkit-slider-neutral-value.m b/tests/appkit-slider-neutral-value.m
 new file mode 100644
