@@ -6,6 +6,7 @@ Runs Mac apps and games on Linux, the way Proton runs Windows games. Drop in a `
 
 Anyon is a window and an app manager on top of a modified [Darling](https://github.com/darlinghq/darling), which
 translates macOS system calls and frameworks. Metal is translated to Vulkan. No Apple software is included or downloaded.
+
 Anyon is to Darling what Proton is to Wine: we take over its progress, and [what is useful to everybody](docs/UPSTREAM.md) is meant to go back.
 
 <!-- progress: written by tools/progress.py from progress/status.json -->
