@@ -50,6 +50,51 @@ extern "C" fn on_signal(_: i32) { SIGNALLED.store(true, Ordering::Relaxed) }
 
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppProcess {
+    System,
+    Helper,
+    Main,
+}
+
+fn classify_process(cmdline: &[u8], app_exec: &str, bundle_prefix: &str, host_exec: &str, host_bundle: &str) -> AppProcess {
+    let raw = cmdline.split(|&b| b == 0).next().unwrap_or(cmdline);
+    let argv0 = String::from_utf8_lossy(raw);
+    if argv0 == app_exec || argv0 == host_exec {
+        AppProcess::Main
+    } else if argv0.starts_with(bundle_prefix) || argv0.starts_with(host_bundle) {
+        AppProcess::Helper
+    } else if argv0.contains(".app/Contents/MacOS/") && !argv0.starts_with("/System/Library/") {
+        AppProcess::Helper
+    } else {
+        AppProcess::System
+    }
+}
+
+fn prefix_pids(prefix: &Path) -> Vec<u32> {
+    let Some(server) = fs::read_to_string(prefix.join(".init.pid")).ok().and_then(|t| t.trim().parse::<u32>().ok()) else { return vec![] };
+    let mut parents = std::collections::HashMap::<u32, Vec<u32>>::new();
+    let mut alive = std::collections::HashSet::<u32>::new();
+    for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+        let stat = fs::read_to_string(e.path().join("stat")).unwrap_or_default();
+        // the name in brackets may hold spaces and brackets itself
+        let mut fields = stat.rsplit(')').next().into_iter().flat_map(str::split_whitespace);
+        if matches!(fields.next(), Some("Z" | "X")) { continue }
+        if let Some(pp) = fields.next().and_then(|s| s.parse().ok()) {
+            alive.insert(pid);
+            parents.entry(pp).or_default().push(pid);
+        }
+    }
+    let mut out = vec![];
+    let mut todo = vec![server];
+    while let Some(p) = todo.pop() {
+        if alive.contains(&p) { out.push(p); }
+        todo.extend(parents.remove(&p).into_iter().flatten());
+    }
+    out
+}
+
 impl Anyon {
     fn run_file(&self, id: &str, kind: &str) -> PathBuf { self.home.join("run").join(format!("{id}.{kind}")) }
     pub(crate) fn run_lock(&self, id: &str) -> PathBuf { self.run_file(id, "lock") }
@@ -152,6 +197,52 @@ impl Anyon {
             std::thread::sleep(TICK);
         };
         stopped |= SIGNALLED.load(Ordering::Relaxed);
+        // Self-updating apps (e.g. Firefox, Sparkle) spawn an updater/helper and exit the initial process with 0.
+        // Keep the prefix alive while any app or updater process remains, instead of shutting down launchservicesd mid-handoff.
+        if !stopped && status.success() {
+            let mut saw_helper = false;
+            let mut helper_since: Option<Instant> = None;
+            let mut handoff_deadline: Option<Instant> = None;
+            loop {
+                if SIGNALLED.load(Ordering::Relaxed) || self.run_file(&app.id, "stop").exists() {
+                    stopped = true;
+                    s.phase = Phase::Stopping;
+                    self.save(&app.id, s)?;
+                    self.shutdown(&app.id);
+                    break;
+                }
+                match self.prefix_app_state(app) {
+                    AppProcess::Main => {
+                        saw_helper = false;
+                        helper_since = None;
+                        handoff_deadline = None;
+                        if !windowed && tick % (if started.elapsed().as_secs() < 30 { 3 } else { 30 }) == 0 && self.has_window(&app.id) {
+                            windowed = true;
+                            s.phase = Phase::Running;
+                            s.missing = log.map(missing_in).unwrap_or_default();
+                            self.save(&app.id, s)?;
+                        }
+                    }
+                    AppProcess::Helper => {
+                        saw_helper = true;
+                        handoff_deadline = None;
+                        let since = *helper_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() >= Duration::from_secs(120) { break }
+                    }
+                    AppProcess::System => {
+                        if !saw_helper { break }
+                        let deadline = *handoff_deadline.get_or_insert_with(|| Instant::now() + Duration::from_millis(1500));
+                        if Instant::now() >= deadline { break }
+                    }
+                }
+                if let (Some(log), 0) = (log, tick % 50) {
+                    if fs::metadata(log).is_ok_and(|m| m.len() > LOG_LIMIT) { let _ = fs::OpenOptions::new().write(true).open(log).and_then(|f| f.set_len(0)); }
+                }
+                tick = tick.wrapping_add(1);
+                std::thread::sleep(TICK);
+            }
+        }
+        stopped |= SIGNALLED.load(Ordering::Relaxed);
         let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
         // its helpers may have asked for more since
         if let Some(log) = log { for m in missing_in(log) { if !s.missing.contains(&m) { s.missing.push(m) } } }
@@ -194,20 +285,27 @@ impl Anyon {
     /// Estimate whether the app has shown a window from the resources its processes have mapped.
     /// Desktops offer no common way to ask about other programs' windows.
     fn has_window(&self, id: &str) -> bool {
-        let Some(server) = fs::read_to_string(self.prefix(id).join(".init.pid")).ok().and_then(|t| t.trim().parse::<u32>().ok()) else { return false };
-        let mut parents = std::collections::HashMap::<u32, Vec<u32>>::new();
-        for e in fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
-            let stat = fs::read_to_string(e.path().join("stat")).unwrap_or_default();
-            // the name in brackets may hold spaces and brackets itself
-            if let Some(pp) = stat.rsplit(')').next().and_then(|r| r.split_whitespace().nth(1)?.parse().ok()) { parents.entry(pp).or_default().push(pid) }
+        prefix_pids(&self.prefix(id)).into_iter().any(|p| fs::read(format!("/proc/{p}/maps")).is_ok_and(|m| shows_window(&m)))
+    }
+
+    fn prefix_app_state(&self, app: &App) -> AppProcess {
+        let app_bundle = Path::new("/Applications").join(&app.bundle);
+        let app_exec = app_bundle.join(&app.executable).to_string_lossy().into_owned();
+        let bundle_prefix = format!("{}/", app_bundle.to_string_lossy());
+        let host_bundle_path = self.app_dir(&app.id).join(&app.bundle);
+        let host_exec = host_bundle_path.join(&app.executable).to_string_lossy().into_owned();
+        let host_bundle = format!("{}/", host_bundle_path.to_string_lossy());
+        let mut state = AppProcess::System;
+        for p in prefix_pids(&self.prefix(&app.id)) {
+            if let Ok(cmd) = fs::read(format!("/proc/{p}/cmdline")) {
+                match classify_process(&cmd, &app_exec, &bundle_prefix, &host_exec, &host_bundle) {
+                    AppProcess::Main => return AppProcess::Main,
+                    AppProcess::Helper => state = AppProcess::Helper,
+                    AppProcess::System => {}
+                }
+            }
         }
-        let mut todo = vec![server];
-        while let Some(p) = todo.pop() {
-            if fs::read(format!("/proc/{p}/maps")).is_ok_and(|m| shows_window(&m)) { return true }
-            todo.extend(parents.remove(&p).into_iter().flatten());
-        }
-        false
+        state
     }
 }
 
@@ -411,5 +509,67 @@ mod tests {
         fs::remove_file(a.prefix(&app.id).join("down")).unwrap();
         assert_eq!(a.run(&app, &["crash".into()], &[], true).unwrap(), 139);
         assert!(a.session(&app.id).failure.unwrap().message.contains("crashed"));
+    }
+
+    #[test]
+    fn classifies_app_and_updater_processes() {
+        let app_exec = "/Applications/Firefox.app/Contents/MacOS/firefox";
+        let bundle = "/Applications/Firefox.app/";
+        let host_exec = "/home/u/.local/share/anyon/apps/org.mozilla.firefox/Firefox.app/Contents/MacOS/firefox";
+        let host_bundle = "/home/u/.local/share/anyon/apps/org.mozilla.firefox/Firefox.app/";
+        let c = |s: &[u8]| classify_process(s, app_exec, bundle, host_exec, host_bundle);
+        assert_eq!(c(b"/Applications/Firefox.app/Contents/MacOS/firefox\0-foreground\0"), AppProcess::Main);
+        assert_eq!(c(b"/home/u/.local/share/anyon/apps/org.mozilla.firefox/Firefox.app/Contents/MacOS/firefox\0"), AppProcess::Main);
+        assert_eq!(c(b"/Users/u/Library/Caches/Mozilla/updates/updater.app/Contents/MacOS/org.mozilla.updater\0"), AppProcess::Helper);
+        assert_eq!(c(b"/Applications/Firefox.app/Contents/MacOS/gpu-helper.app/Contents/MacOS/Firefox GPU Helper\0"), AppProcess::Helper);
+        assert_eq!(c(b"/System/Library/CoreServices/launchservicesd\0"), AppProcess::System);
+        assert_eq!(c(b"/sbin/launchd\0"), AppProcess::System);
+        assert_eq!(c(b"/usr/libexec/secd\0"), AppProcess::System);
+        assert_eq!(c(b"darlingserver\0/tmp/prefix\0"), AppProcess::System);
+        assert_eq!(c(b"aslmanager\0"), AppProcess::System);
+        assert_eq!(c(b"/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\0"), AppProcess::System);
+    }
+
+    #[test]
+    fn waits_for_updater_and_relaunched_app_before_shutdown() {
+        struct KillGuard(PathBuf);
+        impl Drop for KillGuard {
+            fn drop(&mut self) {
+                for f in [".child.pid", ".init.pid"] {
+                    if let Ok(p) = fs::read_to_string(self.0.join(f)) {
+                        let _ = std::process::Command::new("kill").arg(p.trim()).status();
+                    }
+                }
+            }
+        }
+        let (t, mut a) = anyon();
+        let e = t.0.join("engine/bin");
+        fs::create_dir_all(&e).unwrap();
+        fs::write(e.join("darling"), "#!/bin/bash\necho \"$1 $DPREFIX\" >>\"$0.calls\"\ncase $1 in\nprefix) mkdir -p \"$DPREFIX\";;\nexec)\n  if [ \"$3\" = relaunch ]; then\n    (\n      echo \"$BASHPID\" > \"$DPREFIX/.init.pid\"\n      exec -a /Applications/Demo.app/Contents/MacOS/demo sleep 30 &\n      echo \"$!\" > \"$DPREFIX/.child.pid\"\n      wait\n    ) >/dev/null 2>&1 &\n    sleep 0.1\n    exit 0\n  fi\n  exit 0\n  ;;\nshutdown)\n  for f in .child.pid .init.pid; do [ -f \"$DPREFIX/$f\" ] && kill \"$(cat \"$DPREFIX/$f\")\" 2>/dev/null || true; rm -f \"$DPREFIX/$f\"; done\n  ;;\nesac\n").unwrap();
+        fs::set_permissions(e.join("darling"), fs::Permissions::from_mode(0o755)).unwrap();
+        a.engine = Some(t.0.join("engine"));
+        let app = a.install(&bundle(&t.0, "org.example.relaunch", "demo")).unwrap();
+        let _guard = KillGuard(a.prefix(&app.id));
+
+        // 1. Exiting with a relaunched app still alive waits until stopped.
+        std::thread::scope(|s| {
+            let run = s.spawn(|| a.run(&app, &["relaunch".into()], &[], true));
+            std::thread::sleep(Duration::from_millis(700));
+            assert!(a.is_open(&app.id), "session should remain open while relaunched app runs");
+            let calls = fs::read_to_string(e.join("darling.calls")).unwrap_or_default();
+            assert!(!calls.contains("shutdown"), "should not shut down while relaunched app runs: {calls}");
+            a.stop(&app).unwrap();
+            assert_eq!(run.join().unwrap().unwrap(), 0);
+        });
+        let calls = fs::read_to_string(e.join("darling.calls")).unwrap();
+        assert!(calls.contains("shutdown"), "stop must shut down the prefix: {calls}");
+
+        // 2. Normal exit with no app/helper left alive shuts down promptly.
+        fs::remove_file(e.join("darling.calls")).unwrap();
+        let start = Instant::now();
+        assert_eq!(a.run(&app, &[], &[], true).unwrap(), 0);
+        assert!(start.elapsed() < Duration::from_secs(5), "normal quit took too long: {:?}", start.elapsed());
+        let calls = fs::read_to_string(e.join("darling.calls")).unwrap();
+        assert!(calls.contains("shutdown"), "normal quit must shut down: {calls}");
     }
 }
