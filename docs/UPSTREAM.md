@@ -25,6 +25,7 @@ person who opens it must be able to explain every line and answers questions per
 | A thread with the smallest stack can set its name | xnu | `thread-name-minimum-stack.c` | candidate |
 | libdbus gets the real user ID outside of the user namespace, so that the session bus lets programs in | darling | **none yet** | candidate |
 | X11: the keyboard layout is read without `XkbGetKeyboard()`, which fails on a display without a keyboard | cocotron | **none yet** | candidate |
+| `KeyboardSetupAssistant.app` exists, as Qt 6 wizards expect (calibre) | darling | `appkit-keyboard-setup-assistant.m` | candidate |
 | A disposed AudioToolbox component fails instead of crashing | darling | `audiotoolbox_disposed_unit.c` | candidate |
 
 ## Surfaces and Metal

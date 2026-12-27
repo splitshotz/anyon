@@ -18400,6 +18400,34 @@ index 0000000000000000000000000000000000000000..4a8331f22a00d87df58e3975dfb7a26a
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-keyboard-setup-assistant.m b/tests/appkit-keyboard-setup-assistant.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..102d9cca0b60fe5710a2da58bd12f22e27546c76
+--- /dev/null
++++ b/tests/appkit-keyboard-setup-assistant.m
+@@ -0,0 +1,22 @@
++// Every Mac has KeyboardSetupAssistant.app, and Qt's QWizard takes its bundle without checking that it was found
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++int main(void)
++{
++	@autoreleasepool {
++		NSURL *url = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:@"com.apple.KeyboardSetupAssistant"];
++		if (url == nil) {
++			puts("FAIL: the application is not found");
++			return 1;
++		}
++		NSBundle *bundle = [NSBundle bundleWithURL:url];
++		if (![[bundle bundleIdentifier] isEqualToString:@"com.apple.KeyboardSetupAssistant"]) {
++			printf("FAIL: the bundle at %s is %s\n", url.path.UTF8String, bundle.bundleIdentifier.UTF8String);
++			return 1;
++		}
++		NSSize size = [bundle imageForResource:@"Background"].size;
++		printf("PASS: %s, background %gx%g\n", url.path.UTF8String, size.width, size.height);
++	}
++	return 0;
++}
 diff --git a/tests/appkit-launch-open-request.m b/tests/appkit-launch-open-request.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..22094b51d1b0cbcb8edd9c697835ac23a4cbbcdf

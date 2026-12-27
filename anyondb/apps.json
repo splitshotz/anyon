@@ -15,7 +15,8 @@
   {"name": "Bruno", "kind": "app", "made_with": "Electron", "site": "https://www.usebruno.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome question over the main window", "session": "X11"}]},
   {"name": "calibre", "kind": "app", "made_with": "Qt", "site": "https://calibre-ebook.com", "reports": [
-    {"date": "2026-12-26", "rating": "no", "seen": "ends at the start", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "first page of its welcome questions", "session": "X11"},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the same page", "session": "Wayland (Hyprland)"}]},
   {"name": "CC Switch", "kind": "app", "made_with": "", "site": "https://github.com/farion1231/cc-switch", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [

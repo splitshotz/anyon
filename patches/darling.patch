@@ -126,6 +126,18 @@ index fee61f942d66d5a5b2e339b5d4a36c64aa81b7a4..8df6f544de0b1b2948049832c6213493
  		add_test(NAME ppc_hostlib_layout_${_lib}
  			COMMAND "${DARLING_PPC_PYTHON3}" "${_darling_ppc_hostlib}/hostlib-ppc-check.py"
  				"${_darling_ppc_hostlib}/${_lib}.hostlib" "${_darling_ppc_hostlib}/gen/${_lib}.c" --
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 681509d524497935218527dfe0ce215ea5cedf48..520b35e69b268cbe35e173a6eed146d672b40530 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -609,6 +609,7 @@ if (COMPONENT_cli)
+ 	add_subdirectory(ArchiveUtility)
+ 	add_subdirectory(DiskImageMounter)
+ 	add_subdirectory(HostBrowser)
++	add_subdirectory(KeyboardSetupAssistant)
+ 	add_subdirectory(Finder)
+ 	darling_add_unit(bomutils external/bomutils)
+ 	darling_add_unit(libutil external/libutil)
 diff --git a/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m b/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m
 index 74eb054ab458e9cce90d3c5adcb4feec398cb5c0..a9a15d7d28c76c1c680f9e8710f792ddc7174267 100644
 --- a/src/CoreAudio/AudioToolbox/AUAudioUnitV2.m
@@ -1154,6 +1166,74 @@ index 0000000000000000000000000000000000000000..17dbe7c501bedd3635e70ce3914559f1
 +#endif
 +
 +#endif
+diff --git a/src/KeyboardSetupAssistant/CMakeLists.txt b/src/KeyboardSetupAssistant/CMakeLists.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e3690bb7c52b0cd72f6fbccd319d55fca118aff
+--- /dev/null
++++ b/src/KeyboardSetupAssistant/CMakeLists.txt
+@@ -0,0 +1,16 @@
++project(KeyboardSetupAssistant)
++
++# KeyboardSetupAssistant.app is on every Mac, and programs rely on that: a QWizard of Qt 6 passes the location that
++# LaunchServices has for it to -[NSBundle bundleWithURL:], to use its background picture when there is one. Without
++# the application the location is nil, which raises. There is no picture here, and Qt then draws none.
++if (NOT COMPONENT_gui)
++	return()
++endif()
++
++add_darling_executable(KeyboardSetupAssistant main.c)
++
++set(KeyboardSetupAssistant_contents "libexec/darling/System/Library/CoreServices/KeyboardSetupAssistant.app/Contents")
++file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/PkgInfo "APPL????")
++
++install(TARGETS KeyboardSetupAssistant DESTINATION ${KeyboardSetupAssistant_contents}/MacOS COMPONENT gui)
++install(FILES Info.plist ${CMAKE_CURRENT_BINARY_DIR}/PkgInfo DESTINATION ${KeyboardSetupAssistant_contents} COMPONENT gui)
+diff --git a/src/KeyboardSetupAssistant/Info.plist b/src/KeyboardSetupAssistant/Info.plist
+new file mode 100644
+index 0000000000000000000000000000000000000000..2397ff0319245e697f08ba2d84265fcd89e55736
+--- /dev/null
++++ b/src/KeyboardSetupAssistant/Info.plist
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>CFBundleDevelopmentRegion</key>
++	<string>en</string>
++	<key>CFBundleDisplayName</key>
++	<string>Keyboard Setup Assistant</string>
++	<key>CFBundleExecutable</key>
++	<string>KeyboardSetupAssistant</string>
++	<key>CFBundleIdentifier</key>
++	<string>com.apple.KeyboardSetupAssistant</string>
++	<key>CFBundleInfoDictionaryVersion</key>
++	<string>6.0</string>
++	<key>CFBundleName</key>
++	<string>KeyboardSetupAssistant</string>
++	<key>CFBundlePackageType</key>
++	<string>APPL</string>
++	<key>CFBundleShortVersionString</key>
++	<string>1.0</string>
++	<key>CFBundleVersion</key>
++	<string>1</string>
++	<key>LSUIElement</key>
++	<true/>
++</dict>
++</plist>
+diff --git a/src/KeyboardSetupAssistant/main.c b/src/KeyboardSetupAssistant/main.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d928185e020814291114e82f235d248ee6220235
+--- /dev/null
++++ b/src/KeyboardSetupAssistant/main.c
+@@ -0,0 +1,8 @@
++#include <stdio.h>
++
++// The host sets up its keyboards.
++int main(void)
++{
++	fprintf(stderr, "KeyboardSetupAssistant: keyboards are set up in the settings of the host\n");
++	return 0;
++}
 diff --git a/src/frameworks/AVFAudio/CMakeLists.txt b/src/frameworks/AVFAudio/CMakeLists.txt
 index e1d49dd25d0ab573613342d75bc3d3721db586e8..bfb78cb2296c21d35029e1d5b5363f8ab4702f3d 100644
 --- a/src/frameworks/AVFAudio/CMakeLists.txt

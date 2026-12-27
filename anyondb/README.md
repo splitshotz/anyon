@@ -7,9 +7,9 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 2 | Usable; what is missing or was not tried is named |
-| Opens | 48 | The first screen is right. Nobody has used it further |
+| Opens | 49 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
-| Does not start | 6 | No window, or it ends at once |
+| Does not start | 5 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
 
@@ -23,7 +23,8 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Blender | own toolkit, Metal | Wayland | Opens | first window draws |
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
 | Bruno | Electron | X11 | Opens | welcome question over the main window |
-| calibre | Qt | X11 | Does not start | ends at the start |
+| calibre | Qt | Wayland | Opens | the same page |
+| calibre | Qt | X11 | Opens | first page of its welcome questions |
 | CC Switch |  | X11 | Opens | first window draws |
 | Cemu | wxWidgets | X11 | Opens | its window, no game tried |
 | Chrome | Chromium | Wayland | Opens | the same |
