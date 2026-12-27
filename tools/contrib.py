@@ -7,7 +7,9 @@ HERE=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS=json.load(open(HERE+'/.github/ai-models.json'))
 MAX_LINES=800; SMALL=40; MAX_OPEN=2
 PROMISES=['clean room','understand','fails without']  # words of the boxes in the pull request form
-BINARY=re.compile(r'\.(dylib|so|a|o|dmg|pkg|app|ipa|metallib|car|nib|exe|dll|zip|7z|gz|xz|zst|bin)$',re.I)
+# also what files of macOS and its SDKs look like (docs/CLEAN-ROOM.md): none belongs here, whoever made it
+BINARY=re.compile(r'\.(dylib|so|a|o|dmg|pkg|app|ipa|metallib|air|car|nib|tbd|icns|ttf|ttc|otf|dfont|exe|dll|zip|7z|gz|xz|zst|bin)$',re.I)
+PICTURE=re.compile(r'\.(png|webp|jpe?g|gif|tiff?|ico)$',re.I)
 TEST=re.compile(r'(^|/)(tests?|testing)/|(^|/)test[^/]*$|_tests?\.',re.I)
 AI_TRAILER=re.compile(r'^(co-authored-by:.*(claude|anthropic|openai|gpt|codex|gemini|copilot|cursor|\bai\b)|.*generated (with|by) .*(claude|gpt|codex|gemini|copilot|cursor)|claude-session:)',re.I|re.M)
 APP_ID=re.compile(r'"(com|org|net|io|md|dev|app)\.(?!apple\b|darlinghq\b|example\b|anyon\b)[a-z0-9-]+\.[\w.-]+"',re.I)
@@ -38,6 +40,10 @@ def patch_files(text):
         elif inhunk and l.startswith('+') and cur is not None: cur.append(l[1:])
     return out
 
+def binary_files(text):
+    """What a patch adds as a binary, other than pictures"""
+    return [m[1] for m in re.finditer(r'^diff --git a/.* b/(.*)\n(?:(?!diff --git ).*\n)*?GIT binary patch$',text,re.M) if not PICTURE.search(m[1])]
+
 def check(body,changed,read,messages,labels=(),task=None,author=None,open_prs=0):
     """changed: {path: lines added}; read(path): the new text. Returns (errors, hints)."""
     body=re.sub(r'<!--.*?-->','',body or '',flags=re.S); err=[]; hint=[]; labels=set(labels)
@@ -49,10 +55,12 @@ def check(body,changed,read,messages,labels=(),task=None,author=None,open_prs=0)
             if t is None: continue
             queue.setdefault(m[1],[]).append(m[2])
             for f,a in patch_files(t).items(): engine[m[2]+'/'+f]=a
+            for f in binary_files(t):
+                if not BINARY.search(f): err.append(f'{m[2]}/{f}: no binaries in the engine')
         elif p.startswith('patches/') : err.append(f'{p}: only maintainers fold changes into it. Yours goes in patches/queue/ with "tools/engine.sh export"') if p!='patches/versions' else hint.append('patches/versions changed: a new engine part needs a maintainer\'s word first')
         elif fnmatch.fnmatch(p,'progress/*'): err.append(f'{p}: maintainers measure and write the progress. Say in "Evidence" what changed')
         elif not (p.endswith('.lock') or TEST.search(p) or p.endswith('.md')): other+=n
-        if BINARY.search(p): err.append(f'{p}: no binaries in the repository')
+        if BINARY.search(p) or not PICTURE.search(p) and '\0' in (read(p) or ''): err.append(f'{p}: no binaries in the repository')
     for f in engine:
         if BINARY.search(f): err.append(f'{f}: no binaries in the engine')
     lines=other+sum(len(a) for f,a in engine.items() if not TEST.search(f))
@@ -83,6 +91,7 @@ def check(body,changed,read,messages,labels=(),task=None,author=None,open_prs=0)
     for w in PROMISES:
         if not re.search(rf'^\s*[-*] \[x\].*{w}',body,re.I|re.M): err.append(f'the box with "{w}" is not ticked')
     if len(section(body,'Evidence'))<40: err.append('"Evidence" is empty: what did you run, and what came out?')
+    if len(section(body,'Sources'))<4: err.append('"Sources" is empty: where does the knowledge come from? Documentation, a standard, your own test, or "none needed" (docs/CLEAN-ROOM.md)')
     if len(section(body,'Not checked'))<4: err.append('"Not checked" is empty: say what you did not try, or "nothing"')
     if AI_TRAILER.search(messages): err.append('a commit message credits an AI tool. Take the line out: the form is the place for it')
     if open_prs>MAX_OPEN: err.append(f'you have {open_prs} pull requests open; {MAX_OPEN} is the limit. Finish one first')

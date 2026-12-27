@@ -11,6 +11,8 @@ Models: Claude Opus 5.6
 x
 ## Evidence
 tools/ctest.sh paste.m: FAIL before, PASS after. Zed, VS Code pasted.
+## Sources
+https://developer.apple.com/documentation/appkit/nspasteboard
 ## Not checked
 Wayland
 ## Promises
@@ -51,10 +53,10 @@ class T(unittest.TestCase):
     def test_ai_not_said(self): self.bad('AI used',body=BODY.replace('AI used: yes','AI used:'))
     def test_untouched_form(self):
         e,_=run(body=FORM)
-        for w in ('Task','AI used','clean room','Evidence','Not checked'): self.assertTrue(any(w in x for x in e),(w,e))
+        for w in ('Task','AI used','clean room','Evidence','Sources','Not checked'): self.assertTrue(any(w in x for x in e),(w,e))
     def test_template_can_be_filled(self):
         b=FORM.replace('Task: #','Task: #123').replace('AI used:','AI used: yes').replace('Models:','Models: Gemini Neon').replace('[ ]','[x]')
-        self.good(body=b.replace('## Evidence','## Evidence\n'+'ran it '*10).replace('## Not checked','## Not checked\nWayland'))
+        self.good(body=b.replace('## Evidence','## Evidence\n'+'ran it '*10).replace('## Sources','## Sources\nRFC 6455').replace('## Not checked','## Not checked\nWayland'))
     def test_tasks(self):
         self.bad('not an open task',task={**TASK,'state':'closed'}); self.bad('not marked "ready"',task={**TASK,'labels':[]}); self.bad('/claim',author='bob')
         self.bad('another task',files={Q.replace('0123','0124'):PATCH}); self.bad('Task: #',body=BODY.replace('#123',''))
@@ -68,6 +70,13 @@ class T(unittest.TestCase):
         p={Q:PATCH.split('diff --git a/tests')[0]}; self.bad('no test changed',files=p); self.good(files=p,labels=['no-test-needed'])
         self.bad('no test changed',files={'src/lib.rs':'x\n'}); self.good(files={'src/lib.rs':'#[cfg(test)]\n'})
     def test_binaries(self): self.bad('no binaries',files={'x/libfoo.dylib':''}); self.bad('no binaries',files={Q:PATCH.replace('AppKit/X.m','AppKit/x.metallib')})
+    def test_files_of_macos(self):
+        for n in ('Assets.car','default.metallib','AppKit.tbd','AppIcon.icns','SFNS.ttf','Menlo.ttc','Symbols.otf','libz.dylib'):
+            self.bad('no binaries',files={Q:PATCH.replace('AppKit/X.m','AppKit/'+n)}); self.bad('no binaries',files={'ui/'+n:'x\n'})
+        self.bad('no binaries',files={'tools/helper':'\ufffd\ufffd\ufffd\ufffd\7\0\0\1'})  # a program without an ending, as git show gives it
+        blob='diff --git a/AppKit/%s b/AppKit/%s\nnew file mode 100755\nindex 0000000..1111111\nGIT binary patch\nliteral 9\nabc\n'
+        self.bad('no binaries',files={Q:PATCH+blob%('helper','helper')}); self.good(files={Q:PATCH+blob%('arrow.png','arrow.png')}); self.good(files={Q:PATCH,'docs/a.png':'\ufffdPNG\0'})
+    def test_sources(self): self.bad('Sources',body=BODY.replace('https://developer.apple.com/documentation/appkit/nspasteboard',''))
     def test_trailers(self):
         for m in ('Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>','🤖 Generated with [Claude Code](x)'): self.bad('credits an AI',msg='Fix\n\n'+m)
         self.good(msg='Fix\n\nCo-Authored-By: Ann Aida <ann@example.org>')
