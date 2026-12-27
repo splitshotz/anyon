@@ -40,11 +40,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | DuckStation | Qt | X11 | Opens | its window, no game tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
-| Firefox | Gecko | X11 | Opens | welcome page |
+| Firefox | Gecko | X11 | Opens | relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried |
 | Ghostty | SwiftUI, AppIntents | Wayland | Mostly works | the same |
 | Ghostty | SwiftUI, AppIntents | X11 | Mostly works | the shell starts, typing and commands work; tabs, splits and settings not tried |
 | Godot | own engine, Metal | Wayland | Opens | first window draws |
-| Godot | own engine, Metal | X11 | Opens | project manager draws |
+| Godot | own engine, Metal | X11 | Mostly works | opens a project in the 4.8 editor (scene tree, filesystem, 3D viewport) and runs a minimal 2D scene; exporting, GDScript editing and sound not tried |
 | GravityMark | own engine, Metal | X11 | Faulty | draws its start screen; needs draw commands written by the GPU |
 | Grok Build |  | X11 | Opens | first window draws |
 | GZDoom | SDL | X11 | Faulty | start screen draws |
@@ -57,18 +57,18 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
 | KeePassXC | Qt | Wayland | Opens | first-start question |
-| KeePassXC | Qt | X11 | Opens | first-start question |
+| KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
 | LibreOffice | own toolkit | Wayland | Opens | start screen draws |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
 | LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
 | LÖVE | SDL | Wayland | Opens | "no game" screen draws |
-| LÖVE | SDL | X11 | Opens | "no game" screen draws |
+| LÖVE | SDL | X11 | Mostly works | runs a .love game passed on the command line, renders and handles keyboard input; opening .love via Finder/open event still shows no-game screen; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
 | OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
 | Obsidian | Electron | Wayland | Opens | start screen draws |
-| Obsidian | Electron | X11 | Opens | start screen draws |
+| Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk; Graph view fails to compile WebGL shader in mslc (ANGLE_TextureEnv pointer member) |
 | Ollama |  | X11 | Opens | welcome page draws |
 | OpenCode |  | X11 | Opens | first window draws |
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
@@ -91,13 +91,13 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Telegram | Qt | X11 | Opens | welcome page |
 | Thrive | Godot, .NET | X11 | Faulty | main menu and setup of a new game, then it stays at loading shaders |
 | Transmission | AppKit | Wayland | Opens | welcome question draws |
-| Transmission | AppKit | X11 | Opens | welcome question draws |
+| Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
 | Visual Studio Code | Electron | Wayland | Opens | welcome page draws |
-| Visual Studio Code | Electron | X11 | Opens | welcome page draws |
+| Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
 | YARG | Unity 6 | X11 | Opens | main menu |
 | Zed | GPUI, Metal | Wayland | Opens | empty editor draws |
-| Zed | GPUI, Metal | X11 | Opens | empty editor draws |
+| Zed | GPUI, Metal | X11 | Mostly works | opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried |
 
 The data is `apps.json`. `tools/anyondb.py site <folder>` makes a website of it that can be searched; maintainers take over a report with `tools/anyondb.py add <issue>`.
