@@ -3,9 +3,10 @@
 
     tools/hollow.py [part ...]        everything our changes add, compared with patches/versions
     tools/hollow.py --all dir ...     every function in these directories, whoever wrote it
+    tools/hollow.py --stubs [engine]  compiled stub functions and stub-only ObjC classes in an engine
 
 A hit is a question, not a verdict: "no flash" is the right answer for a webcam. See CONTRIBUTING.md on made-up results."""
-import pathlib, re, subprocess, sys
+import os, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
@@ -118,8 +119,101 @@ def added_lines(diff):
     return files
 
 
+_MACHO_MAGIC = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+_BIN_STUB_PATTERNS = (
+    re.compile(rb"STUB:\s*([A-Za-z_][A-Za-z0-9_]*)\s+called\x00"),
+    re.compile(rb"Stub called:\s*([A-Za-z_][A-Za-z0-9_]*)\x00"),
+    re.compile(rb"Accelerate:\s*([A-Za-z_][A-Za-z0-9_]*)\s+is not implemented\n\x00"),
+)
+_OBJC_IMPL_RE = re.compile(r"@implementation\s+(\w+)(?:\s*\([^)]*\))?(.*?)@end", re.S)
+_OBJC_SEL_RE = re.compile(r"^\s*[-+]\s*\([^)]+\)\s*(\w+:?)", re.M)
+_OBJC_FWD_SELS = {"methodSignatureForSelector:", "forwardInvocation:"}
+
+
+def engine_stubs(engine_dir=None):
+    """Return (dylib_stubs, objc_stub_classes) for the given engine directory.
+
+    dylib_stubs maps realpath(macho) -> set of Mach-O symbol names ('_<name>') whose
+    compiled binary contains a generated stub or Accelerate 'not implemented' string.
+    objc_stub_classes is the set of public ObjC classes whose only implemented methods
+    are methodSignatureForSelector:/forwardInvocation: logging a stub call.
+    """
+    eng = pathlib.Path(engine_dir or os.environ.get("ANYON_ENGINE") or (pathlib.Path.home() / ".local/share/anyon/engines/dev"))
+    root = eng / "libexec/darling"
+    dylib_stubs = {}
+    for sub in ("usr/lib", "System/Library"):
+        top = root / sub
+        if not top.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(top):
+            if "PrivateFrameworks" in dirnames:
+                dirnames.remove("PrivateFrameworks")
+            if "/PrivateFrameworks/" in dirpath or dirpath.endswith("/PrivateFrameworks"):
+                continue
+            for fn in filenames:
+                p = os.path.join(dirpath, fn)
+                if os.path.islink(p) or not os.path.isfile(p):
+                    continue
+                try:
+                    with open(p, "rb") as h:
+                        head = h.read(8)
+                        if head[:4] not in _MACHO_MAGIC or (head[0] == 0xca and head[4:8] >= b"\0\0\0\x20"):
+                            continue
+                        data = head + h.read()
+                except OSError:
+                    continue
+                found = set()
+                for pat in _BIN_STUB_PATTERNS:
+                    for m in pat.finditer(data):
+                        found.add("_" + m.group(1).decode("ascii", "ignore"))
+                if found:
+                    dylib_stubs[os.path.realpath(p)] = found
+
+    objc_stub_classes = set()
+    non_stub_classes = set()
+    src_root = ENGINE / "src"
+    if src_root.is_dir():
+        for dirpath, dirnames, filenames in os.walk(src_root):
+            dirnames[:] = [d for d in dirnames if d not in ("private-frameworks", "tests", "test", "Tests", "dev-stubs")]
+            for fn in filenames:
+                if not fn.endswith((".m", ".mm")):
+                    continue
+                p = os.path.join(dirpath, fn)
+                try:
+                    txt = pathlib.Path(p).read_text(errors="replace")
+                except OSError:
+                    continue
+                if "@implementation" not in txt:
+                    continue
+                for m in _OBJC_IMPL_RE.finditer(txt):
+                    cls, body = m.group(1), m.group(2)
+                    sels = _OBJC_SEL_RE.findall(body)
+                    if not sels:
+                        continue
+                    if set(sels) <= _OBJC_FWD_SELS and ("Stub called" in body or "STUB" in body):
+                        objc_stub_classes.add(cls)
+                    else:
+                        non_stub_classes.add(cls)
+    objc_stub_classes -= non_stub_classes
+    return dylib_stubs, objc_stub_classes
+
+
 def main(args):
     count = 0
+    if args[:1] == ["--stubs"]:
+        eng = args[1] if len(args) > 1 else None
+        dylib_stubs, objc_stub_classes = engine_stubs(eng)
+        rows = set()
+        for path, syms in dylib_stubs.items():
+            base = os.path.basename(path)
+            for sym in syms:
+                rows.add(f"func\t{base}\t{sym.lstrip('_')}")
+        for cls in objc_stub_classes:
+            rows.add(f"class\t\t{cls}")
+        for row in sorted(rows):
+            print(row)
+        print(f"{len(dylib_stubs)} stub-bearing binaries, {len(rows) - len(objc_stub_classes)} func entries, {len(objc_stub_classes)} stub-only classes", file=sys.stderr)
+        return
     if args[:1] == ["--all"]:
         for top in args[1:]:
             for file in sorted(pathlib.Path(top).rglob("*")):

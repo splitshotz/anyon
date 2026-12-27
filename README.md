@@ -14,14 +14,14 @@ Anyon is to Darling what Proton is to Wine: we take over its progress, and [what
 
 <!-- progress: written by tools/progress.py from progress/status.json -->
 ## Progress
-[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that open](progress/badge-apps.svg)](anyondb/README.md) ![macOS functions provided](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)
+[![roadmap](progress/badge-roadmap.svg)](#roadmap) [![tested apps that open](progress/badge-apps.svg)](anyondb/README.md) ![macOS symbols (non-stub)](progress/badge-functions.svg) ![game shaders that compile](progress/badge-shaders.svg)
 
 [![progress map](progress/progress.svg)](progress/progress.svg)
 
-Measured 2026-12-26. What the numbers mean:
+Measured 2026-12-27. What the numbers mean:
 - **Roadmap**: steps finished, all counted the same. The remaining ones are larger than the finished ones.
 - **Apps that open**: the app showed the right picture, on X11 and on Wayland where both were tried. Most were not used at length. [AnyonDB](anyondb/README.md) says for each app what was seen.
-- **macOS functions**: of the public system functions and classes that 44 real Mac programs link to, those the engine has. Having one does not prove it is complete, and Objective-C methods are not counted.
+- **macOS symbols**: of the public system functions and classes that 44 real Mac programs link to, those the engine exports outside of generated stubs (117 stub exports excluded). Exporting a name still does not prove it is complete, and Objective-C methods are not counted.
 - **Game shaders**: of 638 Metal shaders recorded from real programs, those our compiler accepts whole. A few are fragments that no compiler would accept.
 
 ### Roadmap
