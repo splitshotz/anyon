@@ -4,9 +4,16 @@ import QtQuick.Controls.Basic
 MenuItem {
     id: root
     property bool danger: false
-    implicitHeight: 34
-    leftPadding: 12; rightPadding: 12
+    property string glyph
+    readonly property color ink: highlighted && enabled ? Theme.accentInk : danger ? Theme.dangerText : Theme.text
+    implicitHeight: 28
+    leftPadding: 10; rightPadding: 10
+    opacity: enabled ? 1 : 0.4
+    font.family: Theme.family
     font.pixelSize: Theme.body
-    contentItem: Text { text: root.text; font: root.font; color: root.danger ? Theme.danger : Theme.text; verticalAlignment: Text.AlignVCenter }
-    background: Rectangle { x: 4; width: root.width - 8; height: root.height; radius: 6; color: root.highlighted ? Theme.hover : "transparent" }
+    contentItem: Item {
+        Glyph { width: 15; height: 15; anchors.verticalCenter: parent.verticalCenter; path: root.glyph; color: root.ink }
+        Words { x: 24; anchors.verticalCenter: parent.verticalCenter; text: root.text; color: root.ink }
+    }
+    background: Rectangle { radius: 8; color: root.highlighted && root.enabled ? Theme.accent : "transparent" }
 }

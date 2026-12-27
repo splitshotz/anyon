@@ -5,35 +5,28 @@ Button {
     id: root
     property bool primary: false
     property bool danger: false
-    property string glyph
-    readonly property color ink: primary ? Theme.accentInk : danger ? Theme.danger : Theme.text
+    property bool large: false
+    readonly property color ink: primary ? Theme.accentInk : danger ? Theme.dangerText : Theme.text
+    readonly property color plain: primary ? (danger ? Theme.danger : Theme.accent) : Theme.button
+    font.family: Theme.family
     font.pixelSize: Theme.body
-    font.weight: primary ? Font.DemiBold : Font.Medium
     padding: 0
-    leftPadding: glyph ? 12 : 16
-    rightPadding: 16
-    implicitHeight: 36
+    leftPadding: large ? 20 : 14
+    rightPadding: leftPadding
+    implicitHeight: large ? 36 : 28
     opacity: enabled ? 1 : 0.5
     Accessible.name: text
     Keys.onReturnPressed: click()
     Keys.onEnterPressed: click()
-    contentItem: Row {
-        spacing: 7
-        Glyph { visible: root.glyph; path: root.glyph; color: root.ink; anchors.verticalCenter: parent.verticalCenter }
-        Text { text: root.text; font: root.font; color: root.ink; anchors.verticalCenter: parent.verticalCenter }
-    }
+    contentItem: Words { text: root.text; weight: Font.Medium; color: root.ink; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
     background: Rectangle {
-        radius: Theme.radius
-        color: root.primary && root.danger ? (root.hovered || root.down ? Qt.darker(Theme.danger, 1.12) : Theme.danger)
-            : root.primary ? (root.hovered || root.down ? Theme.accentHover : Theme.accent)
-            : root.down ? Theme.pressed : root.hovered ? Theme.hover : Theme.surface
-        border.width: root.primary ? 0 : 1
-        border.color: Theme.line
+        radius: height / 2
+        color: !root.down ? root.plain : root.primary ? Qt.tint(root.plain, Theme.ink(0.2)) : Theme.buttonPressed
         Rectangle {
             anchors.fill: parent; anchors.margins: -3
-            radius: parent.radius + 3
+            radius: height / 2
             color: "transparent"
-            border.width: 2; border.color: Theme.accent
+            border.width: 3; border.color: Theme.accent; opacity: 0.6
             visible: root.visualFocus
         }
     }

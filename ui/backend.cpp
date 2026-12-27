@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QStandardPaths>
 #include <QTimer>
+#include <algorithm>
 #include <utility>
 
 static QString program()
@@ -39,18 +40,39 @@ void AppModel::setFilter(const QString &text)
     emit filterChanged();
 }
 
+void AppModel::setScope(const QString &scope)
+{
+    if (scope == m_scope) return;
+    m_scope = scope;
+    sync();
+    emit filterChanged();
+}
+
+static bool isIn(const QString &scope, const QJsonObject &app)
+{
+    if (scope == "open") return app["phase"].toString() != "stopped";
+    if (scope == "trouble") return !app["problem"].toString().isEmpty() || app["failure"].isObject() || !app["missing"].toArray().isEmpty();
+    return true;
+}
+
+int AppModel::inScope(const QString &scope) const
+{
+    return int(std::count_if(m_all.begin(), m_all.end(), [&](const QJsonValue &a) { return isIn(scope, a.toObject()); }));
+}
+
 void AppModel::setApps(const QJsonArray &apps)
 {
     m_all = apps;
     sync();
     emit countChanged();
+    emit stateChanged();
 }
 
 void AppModel::sync()
 {
     QList<QJsonObject> want;
     for (const auto &a : std::as_const(m_all))
-        if (const auto o = a.toObject(); o["name"].toString().contains(m_filter.trimmed(), Qt::CaseInsensitive)) want << o;
+        if (const auto o = a.toObject(); isIn(m_scope, o) && o["name"].toString().contains(m_filter.trimmed(), Qt::CaseInsensitive)) want << o;
     const auto has = [](const QList<QJsonObject> &l, const QJsonValue &id, qsizetype from) {
         for (qsizetype i = from; i < l.size(); ++i) if (l[i]["id"] == id) return i;
         return qsizetype(-1);

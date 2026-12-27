@@ -3,7 +3,7 @@ import QtQuick.Shapes
 
 Item {
     id: root
-    property color color: Theme.accent
+    property color color: Theme.faint
     property real thickness: 2
     implicitWidth: 16
     implicitHeight: 16

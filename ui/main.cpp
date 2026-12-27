@@ -8,6 +8,7 @@
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QQuickWindow>
 
 int main(int argc, char **argv)
 {
@@ -16,6 +17,7 @@ int main(int argc, char **argv)
     app.setDesktopFileName("anyon");
     app.setWindowIcon(QIcon(":/qt/qml/Anyon/anyon.svg"));
     QQuickStyle::setStyle("Basic");
+    QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering); // sharp at the small sizes of a Mac window
 
     // One window per library: starting Anyon again brings it forward and hands over what it was asked to do
     QStringList args = app.arguments().mid(1);

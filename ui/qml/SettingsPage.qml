@@ -2,11 +2,12 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-FocusScope {
+// The settings of one app, in groups as in System Settings. The way back is in the tool bar.
+Item {
     id: root
     property string appId
     property var app: ({})
-    signal back()
+    signal gone()
     signal removeWanted()
     signal logWanted()
     Accessible.role: Accessible.Pane
@@ -15,111 +16,102 @@ FocusScope {
     function refresh() {
         const now = Backend.apps.byId(appId)
         if (now.id) app = now
-        else if (appId) back()
+        else if (appId) gone()
     }
     function show(id) {
         appId = id
         refresh()
         args.text = app.args
         hide.checked = app.hide_nvidia
-        backButton.forceActiveFocus()
+        scroll.contentY = -scroll.topMargin
     }
     function save() {
         if (appId && (args.text !== app.args || hide.checked !== app.hide_nvidia)) Backend.save(appId, args.text, hide.checked)
     }
     Connections { target: Backend; function onStateChanged() { if (root.visible) root.refresh() } }
-    Keys.onEscapePressed: { save(); back() }
 
-    RowLayout {
-        id: bar
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
-        height: 36
-        GlyphButton {
-            id: backButton
-            text: "Back"
-            implicitWidth: 36; implicitHeight: 36
-            glyph: "M10 3L5 8l5 5"
-            onClicked: { root.save(); root.back() }
-        }
-    }
     Flickable {
-        anchors { top: bar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom; topMargin: 8 }
-        contentHeight: page.height + 48
-        clip: true
-        ScrollBar.vertical: ScrollBar {}
+        id: scroll
+        anchors.fill: parent
+        topMargin: 64; bottomMargin: 24
+        contentHeight: page.height
+        ScrollBar.vertical: Scroller { topPadding: 60; bottomPadding: 12 }
         ColumnLayout {
             id: page
-            width: Math.min(560, parent.width - 48)
+            width: Math.min(520, parent.width - 48)
             x: (parent.width - width) / 2
             spacing: 0
-            RowLayout {
-                spacing: 18
-                AppIcon { app: root.app; implicitWidth: 80; implicitHeight: 80 }
-                ColumnLayout {
-                    spacing: 3
-                    Text { text: root.app.name ?? ""; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: 24; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.fillWidth: true }
-                    Text { text: root.app.version ? "Version " + root.app.version : ""; textFormat: Text.PlainText; color: Theme.faint; font.pixelSize: 13 }
+            AppIcon { app: root.app; implicitWidth: 72; implicitHeight: 72; Layout.alignment: Qt.AlignHCenter }
+            Words { Layout.fillWidth: true; Layout.topMargin: 6; text: root.app.name ?? ""; font.pixelSize: 17; weight: Font.Bold; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+            Words { Layout.fillWidth: true; Layout.topMargin: 2; text: root.app.version ? "Version " + root.app.version : ""; color: Theme.faint; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignHCenter }
+            Group {
+                visible: !!root.app.problem
+                Layout.topMargin: 16
+                Words { Layout.fillWidth: true; text: root.app.problem ?? ""; lineHeight: 1.2; wrapMode: Text.Wrap }
+            }
+            Group {
+                Layout.topMargin: 16
+                RowLayout {
+                    spacing: 12
+                    Words { text: "Launch Options" }
+                    TextField {
+                        id: args
+                        Layout.fillWidth: true
+                        implicitHeight: 24
+                        leftPadding: 7; rightPadding: 7; topPadding: 0; bottomPadding: 0
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Theme.text
+                        placeholderText: "None"
+                        placeholderTextColor: Theme.faint
+                        font.pixelSize: 12
+                        font.family: "monospace"
+                        selectByMouse: true
+                        selectionColor: Theme.accent
+                        selectedTextColor: Theme.accentInk
+                        Accessible.name: "Launch Options"
+                        background: Rectangle {
+                            radius: 6; color: Theme.field
+                            border.width: 1; border.color: Theme.line
+                            Rectangle { anchors { fill: parent; margins: -3 } radius: 9; color: "transparent"; border.width: 3; border.color: Theme.accent; opacity: 0.6; visible: args.activeFocus }
+                        }
+                        onEditingFinished: root.save()
+                    }
+                }
+                Line {}
+                ToggleRow {
+                    id: hide
+                    Layout.fillWidth: true
+                    enabled: Backend.nvidia
+                    text: "Hide the NVIDIA Card"
+                    note: Backend.nvidia
+                        ? "Tells the app this PC has an AMD card. Macs have had no NVIDIA cards for years, so many apps switch off graphics speed-ups when they see one. Try turning this off if the picture looks wrong."
+                        : "This PC has no NVIDIA card, so there is nothing to hide."
+                    onToggled: root.save()
                 }
             }
-            Text {
-                visible: !!root.app.problem
-                Layout.fillWidth: true
-                Layout.topMargin: 16
-                text: root.app.problem ?? ""
-                textFormat: Text.PlainText
-                color: Theme.text
-                font.pixelSize: Theme.body
-                lineHeight: 1.25
-                wrapMode: Text.Wrap
-            }
-            Line { Layout.topMargin: 24 }
-            Text { Layout.topMargin: 20; text: "Launch options"; color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.Medium }
-            TextField {
-                id: args
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                implicitHeight: 36
-                leftPadding: 10; rightPadding: 10
-                color: Theme.text
-                font.pixelSize: Theme.body
-                font.family: "monospace"
-                selectByMouse: true
-                selectionColor: Theme.accent
-                selectedTextColor: Theme.accentInk
-                Accessible.name: "Launch options"
-                background: Rectangle { radius: Theme.radius; color: Theme.field; border.width: args.activeFocus ? 2 : 1; border.color: args.activeFocus ? Theme.accent : Theme.outline }
-                onEditingFinished: root.save()
-            }
-            Note { text: "Extra words given to the app when it opens. Leave this empty unless a guide tells you what to put here." }
-            Line { Layout.topMargin: 20 }
-            ToggleRow {
-                id: hide
-                Layout.fillWidth: true
-                Layout.topMargin: 20
-                enabled: Backend.nvidia
-                text: "Hide the NVIDIA card"
-                note: Backend.nvidia
-                    ? "Tells the app this PC has an AMD card. Macs have had no NVIDIA cards for years, so many apps switch off graphics speed-ups when they see one. Try turning this off if the picture looks wrong."
-                    : "This PC has no NVIDIA card, so there is nothing to hide."
-                onToggled: root.save()
-            }
-            Text {
+            Note { text: "Launch options are extra words given to the app when it opens. Leave them empty unless a guide tells you what to put there." }
+            Note {
                 visible: !["stopped", undefined].includes(root.app.phase)
-                Layout.topMargin: 20
                 text: "Changes count from the next time you open " + (root.app.name ?? "") + "."
-                textFormat: Text.PlainText
-                color: Theme.text; font.pixelSize: 13
+                color: Theme.text
             }
-            Line { Layout.topMargin: 20 }
             RowLayout {
-                Layout.topMargin: 20
-                spacing: 10
-                PushButton { text: "Show log"; onClicked: root.logWanted() }
+                Layout.topMargin: 16
+                spacing: 8
+                PushButton { text: "Show Log"; onClicked: root.logWanted() }
                 Item { Layout.fillWidth: true }
-                PushButton { text: "Remove app…"; danger: true; onClicked: root.removeWanted() }
+                PushButton { text: "Remove App…"; danger: true; onClicked: root.removeWanted() }
             }
         }
     }
+    component Group: Rectangle {
+        default property alias rows: column.data
+        Layout.fillWidth: true
+        implicitHeight: column.implicitHeight + 22
+        radius: Theme.corners
+        color: Theme.card
+        ColumnLayout { id: column; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 11; leftMargin: 14; rightMargin: 14 } spacing: 10 }
+    }
     component Line: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
-    component Note: Text { Layout.fillWidth: true; Layout.topMargin: 8; color: Theme.faint; font.pixelSize: 13; lineHeight: 1.25; wrapMode: Text.Wrap }
+    component Note: Words { Layout.fillWidth: true; Layout.topMargin: 8; Layout.leftMargin: 14; Layout.rightMargin: 14; color: Theme.faint; font.pixelSize: Theme.small; lineHeight: 1.2; wrapMode: Text.Wrap }
 }

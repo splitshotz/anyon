@@ -17,6 +17,10 @@ class AppModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int total READ total NOTIFY countChanged)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
+    // Which apps are listed: "" for all, "open", or "trouble" for those that have a problem, failed or lack parts of macOS
+    Q_PROPERTY(QString scope READ scope WRITE setScope NOTIFY filterChanged)
+    Q_PROPERTY(int open READ open NOTIFY stateChanged)
+    Q_PROPERTY(int trouble READ trouble NOTIFY stateChanged)
 public:
     using QAbstractListModel::QAbstractListModel;
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_rows.size()); }
@@ -26,17 +30,23 @@ public:
     int total() const { return int(m_all.size()); }
     QString filter() const { return m_filter; }
     void setFilter(const QString &text);
+    QString scope() const { return m_scope; }
+    void setScope(const QString &scope);
+    int open() const { return inScope(QStringLiteral("open")); }
+    int trouble() const { return inScope(QStringLiteral("trouble")); }
     void setApps(const QJsonArray &apps);
     Q_INVOKABLE QVariantMap byId(const QString &id) const;
     Q_INVOKABLE int rowOf(const QString &id) const;
 signals:
     void countChanged();
     void filterChanged();
+    void stateChanged();
 private:
     void sync();
+    int inScope(const QString &scope) const;
     QJsonArray m_all;
     QList<QJsonObject> m_rows;
-    QString m_filter;
+    QString m_filter, m_scope;
 };
 
 class Backend : public QObject {
@@ -48,6 +58,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool engine READ engine NOTIFY stateChanged)
     // ANYON_THEME=light or dark, else empty: the desktop decides.
     Q_PROPERTY(QString theme READ theme CONSTANT)
+    // The font of the Mac apps, from the engine
+    Q_PROPERTY(QUrl font READ font NOTIFY stateChanged)
     Q_PROPERTY(bool nvidia READ nvidia NOTIFY stateChanged)
     Q_PROPERTY(QString installing READ installing NOTIFY installChanged)
     Q_PROPERTY(QString step READ step NOTIFY installChanged)
@@ -61,6 +73,7 @@ public:
     static QString theme() { return qEnvironmentVariable("ANYON_THEME"); }
     bool ready() const { return m_ready; }
     bool engine() const { return m_state["engine"].toBool(true); }
+    QUrl font() const { const QString f = m_state["font"].toString(); return f.isEmpty() ? QUrl() : QUrl::fromLocalFile(f); }
     bool nvidia() const { return m_state["nvidia"].toBool(); }
     QString installing() const { return m_install ? m_current.fileName() : QString(); }
     QString step() const { return m_step; }

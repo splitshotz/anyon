@@ -11,18 +11,17 @@ Item {
         spacing: 0
         Image {
             source: "anyon.svg"
-            sourceSize: Qt.size(72 * Screen.devicePixelRatio, 72 * Screen.devicePixelRatio)
-            Layout.preferredWidth: 72; Layout.preferredHeight: 72
+            sourceSize: Qt.size(88 * Screen.devicePixelRatio, 88 * Screen.devicePixelRatio)
+            Layout.preferredWidth: 88; Layout.preferredHeight: 88
             Layout.alignment: Qt.AlignHCenter
             Accessible.ignored: true
         }
-        Text {
+        Words {
             Layout.fillWidth: true
-            Layout.topMargin: 18
-            text: "Add your first Mac app"
-            color: Theme.text
-            font.pixelSize: 24
-            font.weight: Font.DemiBold
+            Layout.topMargin: 14
+            text: "Add Your First Mac App"
+            font.pixelSize: 22
+            weight: Font.Bold
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
         }
@@ -33,27 +32,28 @@ Item {
             columnSpacing: 12
             rowSpacing: 12
             Step { text: "1" }
-            Words { text: "Download the Mac version of an app from its website. If it asks, pick Intel or Universal." }
+            Line { text: "Download the Mac version of an app from its website. If it asks, pick Intel or Universal." }
             Step { text: "2" }
-            Words { text: "Drag the downloaded file into this window, or choose it below." }
+            Line { text: "Drag the downloaded file into this window, or choose it below." }
             Step { text: "3" }
-            Words { text: "Click the app to open it." }
+            Line { text: "Click the app to open it." }
         }
         PushButton {
             Layout.topMargin: 26
             Layout.alignment: Qt.AlignHCenter
-            text: "Choose a file"
+            text: "Choose a File…"
             primary: true
+            large: true
             focus: true
             onClicked: root.chooseFile()
         }
-        Text {
+        Words {
             Layout.fillWidth: true
-            Layout.topMargin: 14
+            Layout.topMargin: 12
             text: "Works with .dmg and .zip files, and <a href='folder'>.app folders</a>."
             textFormat: Text.StyledText
             color: Theme.faint
-            linkColor: Theme.accent
+            linkColor: Theme.accentText
             font.pixelSize: Theme.small
             horizontalAlignment: Text.AlignHCenter
             onLinkActivated: root.chooseFolder()
@@ -62,17 +62,15 @@ Item {
     }
     component Step: Rectangle {
         property alias text: number.text
-        implicitWidth: 24; implicitHeight: 24; radius: 12
-        color: "transparent"
-        border.width: 1; border.color: Theme.outline
+        implicitWidth: 22; implicitHeight: 22; radius: 11
+        color: Theme.accent
         Layout.alignment: Qt.AlignTop
-        Text { id: number; anchors.centerIn: parent; color: Theme.text; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
+        Words { id: number; anchors.centerIn: parent; color: Theme.accentInk; font.pixelSize: 12; weight: Font.DemiBold }
     }
-    component Words: Text {
-        Layout.preferredWidth: Math.min(360, root.width - 90)
-        color: Theme.text
-        font.pixelSize: 15
-        lineHeight: 1.25
+    component Line: Words {
+        Layout.preferredWidth: Math.min(340, root.width - 90)
+        Layout.topMargin: 3
+        lineHeight: 1.2
         wrapMode: Text.Wrap
     }
 }

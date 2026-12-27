@@ -39,7 +39,7 @@ private slots:
             QVERIFY(item);
             QTest::mouseClick(window, button, {}, item->mapToScene(item->boundingRect().center()).toPoint());
         };
-        QTRY_VERIFY(visible("Add your first Mac app"));
+        QTRY_VERIFY(visible("Add Your First Mac App"));
 
         const QString bundle = QDir::home().filePath("Test App.app");
         QVERIFY(QDir().mkdir(bundle));
@@ -62,33 +62,73 @@ private slots:
         click(visible("Test App"));
         QTRY_VERIFY(visible("Running"));
 
+        // The side bar lists what is open and what has a problem
+        QTRY_VERIFY(visible("Open Now"));
+        click(visible("Needs Attention"));
+        QTRY_VERIFY(visible("Nothing needs your attention."));
+        QVERIFY(!visible("Test App"));
+        click(visible("Open Now"));
+        QTRY_VERIFY(visible("Test App"));
+
         // The user is told what the engine lacks for this app, from the tile and from the menu
         QVERIFY(!visible("Limits"));
         QVERIFY(QDir().mkdir(QDir::home().filePath("limited")));
         QTRY_VERIFY(visible("Limits"));
         if (const QByteArray to = qgetenv("ANYON_TEST_PICTURE"); !to.isEmpty()) QVERIFY(window->grabWindow().save(to));
         click(visible("Limits"));
-        QTRY_VERIFY(visible("Test App runs with limits"));
+        QTRY_VERIFY(visible("Test App Runs with Limits"));
         QTRY_VERIFY(visible("OK"));
         click(visible("OK"));
-        QTRY_VERIFY(!visible("Test App runs with limits"));
+        QTRY_VERIFY(!visible("Test App Runs with Limits"));
         QTest::qWait(400); // the sheet takes the clicks until it has faded
         click(visible("Test App"), Qt::RightButton);
-        QTRY_VERIFY(visible("What doesn't work"));
+        QTRY_VERIFY(visible("What Doesn't Work"));
         QTest::qWait(100); // the entry is new in this menu, which lays its entries out again
-        click(visible("What doesn't work"));
-        QTRY_VERIFY(visible("Test App runs with limits"));
+        click(visible("What Doesn't Work"));
+        QTRY_VERIFY(visible("Test App Runs with Limits"));
         click(visible("OK"));
-        QTRY_VERIFY(!visible("Test App runs with limits"));
+        QTRY_VERIFY(!visible("Test App Runs with Limits"));
+        QTest::qWait(400);
+        click(visible("Needs Attention"));
+        QTRY_VERIFY(!visible("Nothing needs your attention."));
+        QTRY_VERIFY(visible("Test App"));
+
+        // Settings are saved on the way back, which Escape is too
+        click(visible("Test App"), Qt::RightButton);
+        QTRY_VERIFY(visible("Settings…"));
+        click(visible("Settings…"));
+        QTRY_VERIFY(visible("Launch Options"));
+        QVERIFY(!visible("Search"));
+        QTest::qWait(400);
+        click(visible("Launch Options"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTest::keyClick(window, 'v', Qt::NoModifier);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!visible("Launch Options"));
+        QTRY_COMPARE(QFileInfo(QDir::home().filePath("args")).size(), 1);
+        QTRY_VERIFY(visible("Test App"));
+
+        // In a narrow window the side bar lies over the apps, and goes once a list is chosen
+        window->resize(480, 640);
+        QTRY_VERIFY(visible("Show Sidebar"));
+        QTRY_VERIFY(!visible("Open Now"));
+        click(visible("Show Sidebar"));
+        QTRY_VERIFY(visible("Open Now"));
+        QTest::qWait(400); // it slides in
+        click(visible("All Apps"));
+        QTRY_VERIFY(!visible("Open Now"));
+        QTRY_VERIFY(visible("Test App"));
+        window->resize(940, 640);
+        QTRY_VERIFY(visible("Open Now"));
         QTest::qWait(400);
 
         click(visible("Test App"), Qt::RightButton);
         QTRY_VERIFY(visible("Remove…"));
         click(visible("Remove…"));
         QTRY_VERIFY(visible("Remove Test App?"));
-        QTRY_VERIFY(visible("Remove app"));
-        click(visible("Remove app"));
-        QTRY_VERIFY(visible("Add your first Mac app"));
+        QTRY_VERIFY(visible("Remove App"));
+        click(visible("Remove App"));
+        QTRY_VERIFY(visible("Add Your First Mac App"));
         QVERIFY(!visible("Test App"));
     }
 };

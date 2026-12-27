@@ -58,7 +58,7 @@ What you can build today:
 | Part | Needs | Tests |
 |---|---|---|
 | Manager, `src/` | Rust | `cargo test` |
-| Window, `ui/` | Qt 6.8 or newer, Python 3 | `cmake -S ui -B ui/build -DBUILD_TESTING=ON && cmake --build ui/build && ctest --test-dir ui/build --no-tests=error --output-on-failure` |
+| Window, `ui/` | Qt 6.8 or newer with Shader Tools, Python 3 | `cmake -S ui -B ui/build -DBUILD_TESTING=ON && cmake --build ui/build && ctest --test-dir ui/build --no-tests=error --output-on-failure` |
 | Shader compiler, `mslc` | CMake, a C++ compiler, SPIRV-Tools | `ctest`, `tests/msl/run.sh` |
 | The rest of the engine | `tools/setup.sh` gets the compiler, libraries and source and configures the build: 45 GB of disk, best with 16 GB of memory and 8 cores or more. Written for Arch and its relatives; elsewhere use the `Containerfile` | `tools/ctest.sh <test>`, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 

@@ -90,6 +90,8 @@ pub struct AppState {
 pub struct State {
     pub apps: Vec<AppState>,
     pub engine: bool,
+    /// The file with the font that Mac apps get as the system font, for the window
+    pub font: Option<PathBuf>,
     pub nvidia: bool,
 }
 
@@ -184,7 +186,9 @@ impl Anyon {
                 args: join_args(&p.args), hide_nvidia: p.hide_nvidia, app,
             }
         }).collect();
-        Ok(State { apps, engine: self.engine().is_ok_and(|e| e.join("bin/darling").exists()), nvidia: has_nvidia() })
+        let engine = self.engine().ok().filter(|e| e.join("bin/darling").exists());
+        let font = engine.as_ref().map(|e| e.join("libexec/darling/usr/share/darling/fonts/Inter/InterVariable.ttf")).filter(|f| f.exists());
+        Ok(State { apps, engine: engine.is_some(), font, nvidia: has_nvidia() })
     }
 
     /// The app's icon as a PNG, taken out of the bundle once. An empty file remembers that there is none.

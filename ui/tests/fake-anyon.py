@@ -7,7 +7,7 @@ from select import select
 import sys
 
 home = Path(os.environ["ANYON_HOME"])
-app = {"id": "org.example.test", "name": "Test App"}
+app = {"id": "org.example.test", "name": "Test App", "args": "", "hide_nvidia": True}
 args = sys.argv[1:]
 
 
@@ -38,6 +38,9 @@ elif args == ["--json", "install", str(home / "Test App.app")] and not phase():
     say(installed=app)
 elif args == ["run", "--log", app["id"]] and phase() == "stopped":
     (home / "running").touch()
+elif args[:3] == ["--json", "set", app["id"]] and "--args" in args:
+    (home / "args").write_text(args[args.index("--args") + 1])
+    say(set=app["id"])
 elif args == ["--json", "log", app["id"]]:
     say(log="dyld: warning")
 elif args == ["--json", "remove", app["id"]] and phase() == "running":

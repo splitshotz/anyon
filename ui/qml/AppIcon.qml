@@ -32,11 +32,11 @@ Item {
             return h / 360
         }
         color: Theme.dark ? Qt.hsla(hue, 0.22, 0.32, 1) : Qt.hsla(hue, 0.30, 0.84, 1)
-        Text {
+        Words {
             anchors.centerIn: parent
             text: Array.from(root.app?.name ?? "?")[0]?.toUpperCase() ?? "?"
             font.pixelSize: parent.width * 0.48
-            font.weight: Font.DemiBold
+            weight: Font.DemiBold
             color: Theme.dark ? Qt.hsla(parent.hue, 0.35, 0.86, 1) : Qt.hsla(parent.hue, 0.45, 0.26, 1)
         }
     }
