@@ -191,8 +191,8 @@ impl Anyon {
         Ok(())
     }
 
-    /// Whether the app has shown something. The engine loads the mouse pointer's pictures together with its first window, on X11 and
-    /// on Wayland alike, and no desktop offers a common way to ask about other programs' windows.
+    /// Estimate whether the app has shown a window from the resources its processes have mapped.
+    /// Desktops offer no common way to ask about other programs' windows.
     fn has_window(&self, id: &str) -> bool {
         let Some(server) = fs::read_to_string(self.prefix(id).join(".init.pid")).ok().and_then(|t| t.trim().parse::<u32>().ok()) else { return false };
         let mut parents = std::collections::HashMap::<u32, Vec<u32>>::new();
@@ -204,7 +204,7 @@ impl Anyon {
         }
         let mut todo = vec![server];
         while let Some(p) = todo.pop() {
-            if fs::read(format!("/proc/{p}/maps")).is_ok_and(|m| shows_pointer(&m)) { return true }
+            if fs::read(format!("/proc/{p}/maps")).is_ok_and(|m| shows_window(&m)) { return true }
             todo.extend(parents.remove(&p).into_iter().flatten());
         }
         false
@@ -241,8 +241,13 @@ fn unescape(s: &str) -> Option<PathBuf> {
     Some(PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(out)))
 }
 
-fn shows_pointer(maps: &[u8]) -> bool {
-    [&b"/libXcursor.so"[..], b"memfd:wayland-cursor"].iter().any(|n| maps.windows(n.len()).any(|w| w == *n))
+fn shows_window(maps: &[u8]) -> bool {
+    // With wp_cursor_shape_device the compositor supplies the pointer. Look for the
+    // engine's shared drawing buffer too. The Wayland libraries alone load before any window.
+    maps.split(|&b| b == b'\n').any(|line| {
+        line.ends_with(b"/memfd:darling-wayland-shm (deleted)") ||
+        [&b"/libXcursor.so"[..], b"memfd:wayland-cursor"].iter().any(|n| line.windows(n.len()).any(|w| w == *n))
+    })
 }
 
 /// The end of a file, from the start of a line.
@@ -310,6 +315,17 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     const LONG: Duration = Duration::from_secs(60);
+    #[test]
+    fn wayland_window_without_a_cursor_theme() {
+        // A compositor can supply cursor shapes. The first window then maps a drawing
+        // buffer without ever mapping the cursor images.
+        assert!(!shows_window(b"/usr/lib/libwayland-cursor.so.0.26.0\n/usr/lib/libwayland-client.so.0\n"));
+        assert!(shows_window(b"7f000000-7f200000 rw-s 00000000 00:01 43 /memfd:darling-wayland-shm (deleted)\n"));
+        assert!(!shows_window(b"/memfd:darling-wayland-shm-other (deleted)\n"));
+        assert!(shows_window(b"/memfd:wayland-cursor (deleted)\n"));
+        assert!(shows_window(b"/usr/lib/libXcursor.so.1.0.2\n"));
+    }
+
     #[test]
     fn explains_failures_plainly() {
         let e = |code, win, t, log| explain("Demo", code, win, t, log, &missing_parts(log)).map(|f| (f.title, f.message));
