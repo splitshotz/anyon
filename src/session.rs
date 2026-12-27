@@ -151,7 +151,11 @@ impl Anyon {
         stopped |= SIGNALLED.load(Ordering::Relaxed);
         let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
         if !stopped {
-            let text = log.map(|l| tail(l, 256 << 10)).unwrap_or_default();
+            let mut text = log.map(|l| tail(l, 256 << 10)).unwrap_or_default();
+            if let (Some(log), true) = (log, text.trim().is_empty()) {
+                text = format!("{} ended after {:.1} seconds with code {code} and printed nothing.\n", app.name, started.elapsed().as_secs_f32());
+                let _ = fs::write(log, &text);
+            }
             s.failure = explain(&app.name, code, windowed, started.elapsed(), &text);
             s.phase = Phase::Stopping;
             self.save(&app.id, s)?;

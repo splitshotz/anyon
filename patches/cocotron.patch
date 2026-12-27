@@ -1,8 +1,16 @@
 diff --git a/AppKit/CMakeLists.txt b/AppKit/CMakeLists.txt
-index 831670edd70f0c3444878473698a925d2db6db78..13bc957e61ef9ec284c2bb90bc846822173bee76 100644
+index 831670edd70f0c3444878473698a925d2db6db78..674c5492952db7d4dec02770518634a753587e3d 100644
 --- a/AppKit/CMakeLists.txt
 +++ b/AppKit/CMakeLists.txt
-@@ -611,6 +611,49 @@ set(AppKit_resources
+@@ -507,6 +507,7 @@ set(AppKit_sources
+ 	NSCollectionViewCompositionalLayout.m
+ 
+ 	NSSharingCollaborationModeRestriction.m
++	NSServicesMenuUpdater.m
+ 	NSSharingService.m
+ 	NSUserInterfaceCompressionOptions.m
+ 	NSPrivateFunctions.m
+@@ -611,6 +612,49 @@ set(AppKit_resources
  	SystemSymbols/system-search-symbolic.svg SystemSymbols/system-search-symbolic.svg
  	SystemSymbols/zoom-in-symbolic.svg SystemSymbols/zoom-in-symbolic.svg
  	SystemSymbols/zoom-out-symbolic.svg SystemSymbols/zoom-out-symbolic.svg
@@ -52,7 +60,7 @@ index 831670edd70f0c3444878473698a925d2db6db78..13bc957e61ef9ec284c2bb90bc846822
  	SystemSymbols/document-send-symbolic.svg SystemSymbols/document-send-symbolic.svg
  	SystemSymbols/document-edit-symbolic.svg SystemSymbols/document-edit-symbolic.svg
  	SystemSymbols/document-new-symbolic.svg SystemSymbols/document-new-symbolic.svg
-@@ -692,6 +735,8 @@ set(AppKit_resources
+@@ -692,6 +736,8 @@ set(AppKit_resources
  	SystemSymbols/COPYING.Adwaita SystemSymbols/COPYING.Adwaita
  
  	SystemSymbols/LICENSE.Tabler SystemSymbols/LICENSE.Tabler
@@ -390,7 +398,7 @@ index 43022895f15d705dc22bde03afe9def02b2c6535..b0be3a4e0601c4e35e96fe078bb53540
  {
      CFURLRef url;
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d78715b8af 100644
+index e90a3f663c1644a3b96bde5d7be3225358448571..ebe33797020b6860b50e775830b32ba5f22d697a 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
 @@ -212,6 +212,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
@@ -442,7 +450,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
                  }
              }
          }
-@@ -1907,6 +1920,70 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1907,6 +1920,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  - (void) markAppLaunchComplete {
  }
  
@@ -510,10 +518,27 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
 +    [self _openPending];
 +}
 +
++// The application object watches for VoiceOver itself on macOS, so that a change that nobody else handles ends here. Chromium has it
++// watch -[NSWorkspace voiceOverEnabled] and handles that in its own subclass, which programs with an embedded Chromium do not use.
++// Test: tests/appkit-application-observes-voiceover.m
++- (void) observeValueForKeyPath: (NSString *) keyPath
++                       ofObject: (id) object
++                         change: (NSDictionary *) change
++                        context: (void *) context
++{
++    if ([keyPath isEqualToString: @"voiceOverEnabled"] &&
++        [object isKindOfClass: [NSWorkspace class]])
++        return;
++    [super observeValueForKeyPath: keyPath
++                         ofObject: object
++                           change: change
++                          context: context];
++}
++
  - (void) finishLaunching {
      // The launch notifications are delivered once. Applications may call
      // this themselves before -run, which calls it as well.
-@@ -1939,9 +2016,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1939,9 +2033,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  
      // Documents named on the command line are opened first; an initial open-application event then
      // creates no untitled document.
@@ -535,7 +560,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
  
      if (!initialEventHandled) {
          if (initialEventKind != InitialEventNone) {
-@@ -1969,6 +2055,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1969,6 +2072,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
          finishLaunchingDeferred = NO;
          [self _finishLaunchingIsDefault: NO];
      }
@@ -544,7 +569,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
  
      [pool release];
  }
-@@ -2052,6 +2140,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -2052,6 +2157,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
      NS_ENDHANDLER
  
      launchComplete = YES;
@@ -556,7 +581,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
      if ([pendingOpenFiles count] > 0) {
          NSArray *paths = [pendingOpenFiles autorelease];
  
-@@ -2116,6 +2209,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2116,6 +2226,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      return YES;
  }
  
@@ -571,7 +596,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
  - (void) _scheduleTerminateCheck {
      // After the close or order-out has completed, on the next run-loop pass.
      [self performSelector: @selector(_checkForTerminate)
-@@ -2129,11 +2230,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2129,11 +2247,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      if (!windowCountsAsApplicationWindow(window))
          return;
      NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
@@ -584,7 +609,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
          NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
      [self _scheduleTerminateCheck];
  }
-@@ -2147,15 +2244,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2147,15 +2261,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
  // also for the last of several windows ordered out one by one.
  // Test: tests/appkit-terminate-after-last-window.sh, "delegate YES: quits when
  // the last window is ordered out". It only concerns the delegate; the
@@ -605,7 +630,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
  // The application's own value wins; otherwise the user's org.darlinghq.AppKit
  // domain decides, so that it can be set for all applications.
  static BOOL terminateAfterLastWindowClosedSetting(void) {
-@@ -2167,7 +2267,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2167,7 +2284,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (!valid)
          flag = CFPreferencesGetAppBooleanValue(
                  key, CFSTR("org.darlinghq.AppKit"), &valid);
@@ -621,7 +646,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
  }
  
  // Terminates the application once its last window has been closed, if the
-@@ -2180,10 +2287,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2180,10 +2304,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
  // deactivation and ordinary windows of any style still count as open.
  //
  // Darling has no Dock, so an application that stays running without a window
@@ -638,7 +663,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
  - (void) _checkForTerminate {
      BOOL closed = NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck;
      BOOL closedByUser = NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck;
-@@ -2196,22 +2305,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2196,22 +2322,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (NS_EXTRA(NSApplication, self)->_terminateInProgress)
          return;
  
@@ -666,7 +691,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
      }
  
      // (A program outside an application bundle is prohibited until it sets a policy, but has always
-@@ -2221,6 +2323,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2221,6 +2340,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
           (!NS_EXTRA(NSApplication, self)->_activationPolicySet &&
            [[NSRunningApplication currentApplication] _isOutsideApplicationBundle])) &&
          ![NSStatusBar _hasStatusItems])
@@ -679,7 +704,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
          [self terminate: self];
  }
  
-@@ -2654,6 +2762,9 @@ static BOOL responderChainContains(id start, id obj) {
+@@ -2654,6 +2779,9 @@ static BOOL responderChainContains(id start, id obj) {
  
      target = [self targetForAction: action to: target from: sender];
      if (target != nil) {
@@ -689,7 +714,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
          [target performSelector: action withObject: sender];
          return YES;
      }
-@@ -3272,6 +3383,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -3272,6 +3400,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -700,7 +725,7 @@ index e90a3f663c1644a3b96bde5d7be3225358448571..2b9583be0c4c780d7cb3e8359887c3d7
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
-@@ -3720,7 +3835,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3720,7 +3852,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
      Class class = [bundle principalClass];
      NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
  
@@ -3591,6 +3616,78 @@ index a5026f0a5955b2266e62f966027f3b80f2185d35..3eb5d16c73af69e2cc94194c86a40b89
  // Segmented controls are flipped views on macOS 10.14.4 and 26.7.3.
  - (BOOL) isFlipped {
      return YES;
+diff --git a/AppKit/NSServicesMenuUpdater.m b/AppKit/NSServicesMenuUpdater.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..4cfc40c2f0b6f4923d0c663187e7d92f3b4778d5
+--- /dev/null
++++ b/AppKit/NSServicesMenuUpdater.m
+@@ -0,0 +1,66 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 Lubos Dolezel
++
++#import <AppKit/NSMenu.h>
++#import <AppKit/NSMenuItem.h>
++
++// Services are menu items one application offers to others. There are none here yet, so AppKit makes no entries. The classes that would
++// put them into the Services menu and into context menus are not public, but Chromium replaces two methods of the second to
++// leave entries out, and ends the program when it does not find them.
++// Evidence: chrome/browser/ui/cocoa/renderer_context_menu/chrome_swizzle_services_menu_updater.mm in the source of Chromium.
++// Test: tests/appkit-services-menu-updater.m
++
++@interface _NSServiceEntry : NSObject {
++    NSString *_bundleIdentifier;
++    NSString *_message;
++    NSString *_title;
++}
++@property(nonatomic, copy) NSString *bundleIdentifier;
++@property(nonatomic, copy) NSString *message;
++@property(nonatomic, copy) NSString *title;
++@end
++
++@implementation _NSServiceEntry
++@synthesize bundleIdentifier = _bundleIdentifier;
++@synthesize message = _message;
++@synthesize title = _title;
++
++- (void) dealloc {
++    [_bundleIdentifier release];
++    [_message release];
++    [_title release];
++    [super dealloc];
++}
++@end
++
++@interface _NSServicesMenuUpdater : NSObject
++@end
++
++@implementation _NSServicesMenuUpdater
++
++- (void) populateMenu: (NSMenu *) menu
++    withServiceEntries: (NSArray *) entries
++            forDisplay: (BOOL) display
++{
++    [menu removeAllItems];
++    for (_NSServiceEntry *entry in entries) {
++        NSMenuItem *item = [menu addItemWithTitle: [entry title] ?: @""
++                                           action: NULL
++                                    keyEquivalent: @""];
++        [item setRepresentedObject: entry];
++    }
++}
++
++// Shows the services at the end of a context menu.
++- (void) plugMenu: (NSMenu *) menu intoMenu: (NSMenu *) parentMenu {
++    if ([menu numberOfItems] == 0)
++        return;
++    if ([parentMenu numberOfItems] > 0)
++        [parentMenu addItem: [NSMenuItem separatorItem]];
++    NSMenuItem *item = [parentMenu addItemWithTitle: [menu title]
++                                             action: NULL
++                                      keyEquivalent: @""];
++    [parentMenu setSubmenu: menu forItem: item];
++}
++
++@end
 diff --git a/AppKit/NSSlider.m b/AppKit/NSSlider.m
 index e0a1f7a465ff7c7f4e457dd55d244efefa0df1b6..c47314891afc98f106166cc4796afef13d04a331 100644
 --- a/AppKit/NSSlider.m
@@ -13824,6 +13921,32 @@ index f0d5f0bd8f4714febd38a179de8d9ced406b5597..e39762ac9ca4c7ad1a2bb56ef49513ba
      __atomic_load(&gLocalEventsSuppressionInterval, &seconds, __ATOMIC_RELAXED);
      return seconds;
  }
+diff --git a/CoreGraphics/CGS.m b/CoreGraphics/CGS.m
+index 81bb057efce5035175cc85d3a4b64d5a4f613086..94670e76653391058e24eb8ae96c3549ba17ef7b 100644
+--- a/CoreGraphics/CGS.m
++++ b/CoreGraphics/CGS.m
+@@ -1488,6 +1488,21 @@ CGError CGSReleaseConnection(CGSConnectionID connId)
+ 	return kCGSErrorSuccess;
+ }
+ 
++// Events come from the X server or the Wayland compositor to AppKit's run loop, not through a Mach port that a program could wait
++// on. Chromium, which asks in order to time its frames by the window server, uses CVDisplayLink when told so.
++CGError CGSGetEventPort(CGSConnectionID connId, mach_port_t* port)
++{
++	if (port)
++		*port = MACH_PORT_NULL;
++	return _CGSConnectionForID(connId) ? kCGErrorNotImplemented : kCGErrorInvalidConnection;
++}
++
++// The next event that waits at the port above, or one of the type kCGEventNull when none does, which is always so here.
++CGEventRef CGEventCreateNextEvent(CGSConnectionID connId)
++{
++	return CGEventCreate(NULL);
++}
++
+ CGSConnectionID _CGSDefaultConnection(void)
+ {
+ 	return CGSMainConnectionID();
 diff --git a/CoreGraphics/CGSSpaceSPI.c b/CoreGraphics/CGSSpaceSPI.c
 index 2ed7c4c2680a9bb9c3c1af8715676a13357ac49d..c708929026e335916f9dc080eaad7e92643c2c6c 100644
 --- a/CoreGraphics/CGSSpaceSPI.c
@@ -14117,6 +14240,50 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..5b3b23bfc7dccdcf334295af3cc229fe
          NSData *bytes = [host dataUsingEncoding: NSUTF8StringEncoding];
          if ([result length] + 9 + 3 * [bytes length] > DarlingURITransferLimit) return nil;
          [result appendBytes: "file://" length: 7];
+diff --git a/CoreGraphics/WaylandSupport/WaylandRender.m b/CoreGraphics/WaylandSupport/WaylandRender.m
+index cba505e7e08ab66a7d79afe3974f66779118fe1e..f31d00ba4700254122efa9d4159037bb31825052 100644
+--- a/CoreGraphics/WaylandSupport/WaylandRender.m
++++ b/CoreGraphics/WaylandSupport/WaylandRender.m
+@@ -529,6 +529,9 @@ static BOOL CreateTimeline(int *deviceFD, int *timelineFD, uint32_t *handle) {
+     return feedback != nil && feedback->_done ? feedback : nil;
+ }
+ 
++// WP_DRM_FORMAT_MOD_INVALID in a list stands for a layout that only the driver knows, not for any layout: a compositor that has
++// just that for a format answers an explicit one, linear too, with a protocol error, which ends the connection.
++// Test: tests/appkit-wayland-release-after-done.sh with "implicit-dmabuf"
+ - (BOOL) supportsFormat: (uint32_t) format modifier: (uint64_t) modifier
+               forSurface: (struct wl_proxy *) surface
+ {
+@@ -546,8 +549,7 @@ static BOOL CreateTimeline(int *deviceFD, int *timelineFD, uint32_t *handle) {
+                 formatKnown = YES;
+         BOOL modifierKnown = [_legacyModifiers count] == 0;
+         for (NSNumber *value in _legacyModifiers) {
+-            uint64_t reported = [value unsignedLongLongValue];
+-            if (reported == modifier || reported == WP_DRM_FORMAT_MOD_INVALID)
++            if ([value unsignedLongLongValue] == modifier)
+                 modifierKnown = YES;
+         }
+         return formatKnown && modifierKnown;
+@@ -556,8 +558,7 @@ static BOOL CreateTimeline(int *deviceFD, int *timelineFD, uint32_t *handle) {
+     for (NSArray *tranche in feedback->_tranches) {
+         for (NSNumber *index in tranche) {
+             WaylandRenderFormat pair = [feedback entryAtIndex: [index unsignedShortValue]];
+-            if (pair.format == format &&
+-                (pair.modifier == modifier || pair.modifier == WP_DRM_FORMAT_MOD_INVALID))
++            if (pair.format == format && pair.modifier == modifier)
+                 return YES;
+         }
+     }
+@@ -575,8 +576,7 @@ static BOOL CreateTimeline(int *deviceFD, int *timelineFD, uint32_t *handle) {
+             for (NSNumber *index in tranche) {
+                 WaylandRenderFormat pair = [feedback entryAtIndex: [index unsignedShortValue]];
+                 if (WaylandRenderFormatUsable(pair.format, needsAlpha, pixelFormat) &&
+-                    (pair.modifier == WP_DRM_FORMAT_MOD_LINEAR ||
+-                     pair.modifier == WP_DRM_FORMAT_MOD_INVALID)) {
++                    pair.modifier == WP_DRM_FORMAT_MOD_LINEAR) {
+                     *format = pair.format;
+                     *modifier = WP_DRM_FORMAT_MOD_LINEAR;
+                     return YES;
 diff --git a/CoreGraphics/X11.backend/CGSConnectionX11.m b/CoreGraphics/X11.backend/CGSConnectionX11.m
 index 567de5de059047386fdc5dac794cb560be836076..a6149896e63f246570dc17b07cc81c11ebe13dc2 100644
 --- a/CoreGraphics/X11.backend/CGSConnectionX11.m
@@ -14267,6 +14434,19 @@ index 2441e87f04f5ea1449b7f1fd533ab1ba11c49f7a..f71735d8b5fb94cbf5b7d3f3f733ae48
  		fontconfig
  		xkbfile
  )
+diff --git a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
+index 01af1bf8a5ac2d7063eb9a581d4e280f5bd83a6b..daf9ac565062fe49db365a1ec8eadfa0bc587daa 100644
+--- a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
++++ b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
+@@ -42,6 +42,8 @@ extern void CGSInitialize(void);
+ extern CGError CGSNewConnection(_Nullable CGSDictionaryObj attribs, CGSConnectionID* connId);
+ extern CGError CGSReleaseConnection(CGSConnectionID connId);
+ extern CGSConnectionID _CGSDefaultConnection(void);
++extern CGError CGSGetEventPort(CGSConnectionID connId, mach_port_t* port);
++extern _Nullable CGEventRef CGEventCreateNextEvent(CGSConnectionID connId);
+ extern CGError CGSSetDenyWindowServerConnections(Boolean deny);
+ // Sets no window server debugging options (there are none here) and succeeds.
+ extern CGError CGSSetDebugOptions(uint32_t options);
 diff --git a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
 index 0f3f3408164febbee72a123f1e19c9126dbc32e9..e80b6b25fb9dac5f1becf9e70538a8efad7c03db 100644
 --- a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
@@ -16892,6 +17072,39 @@ index 766a69349e62653985a9d66f5f94dcb690cf45e3..db458707f05996d01e264b100ea6c5ca
              [NSApp runModalSession: session];
              expect("after runModalSession:", isRunningModal(selector), YES);
              [NSApp endModalSession: session];
+diff --git a/tests/appkit-application-observes-voiceover.m b/tests/appkit-application-observes-voiceover.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..542a51cc278560c2b2684f4004a7a69048228166
+--- /dev/null
++++ b/tests/appkit-application-observes-voiceover.m
+@@ -0,0 +1,27 @@
++// The application object may be made to watch whether VoiceOver runs, without handling it; other keys still raise.
++// Build: clang appkit-application-observes-voiceover.m -framework AppKit. Prints PASS or FAIL lines; exit status 0 when all pass.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int raises(id object, NSString *key)
++{
++	int context = 0, raised = 0;
++	@try {
++		[object addObserver:[NSApplication sharedApplication] forKeyPath:key
++			options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew context:&context];
++	} @catch (NSException *e) {
++		raised = 1;
++	}
++	return raised;
++}
++
++int main(void)
++{
++	@autoreleasepool {
++		int voiceOver = raises([NSWorkspace sharedWorkspace], @"voiceOverEnabled");
++		int other = raises([NSMutableDictionary dictionaryWithObject:@1 forKey:@"something"], @"something");
++		printf("%s: VoiceOver's state is taken\n", voiceOver ? "FAIL" : "PASS");
++		printf("%s: an unknown key raises\n", other ? "PASS" : "FAIL");
++		return voiceOver || !other;
++	}
++}
 diff --git a/tests/appkit-button-accelerator-level.m b/tests/appkit-button-accelerator-level.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..ec8d0f1bb5081785bf16fed600a1a750120a8e23
@@ -18367,6 +18580,66 @@ index 0000000000000000000000000000000000000000..4fda024ed95f5e86630cc0a14801e5e4
 +    }
 +    return 1;
 +}
+diff --git a/tests/appkit-services-menu-updater.m b/tests/appkit-services-menu-updater.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..d5e52f1ce7c88340f68b3d7d4f71ea3ce4209543
+--- /dev/null
++++ b/tests/appkit-services-menu-updater.m
+@@ -0,0 +1,54 @@
++// The classes behind the Services menu, as Chromium looks them up and replaces a method of theirs.
++// Build: clang appkit-services-menu-updater.m -framework AppKit. Prints PASS or FAIL lines; exit status 0 when all pass.
++#import <AppKit/AppKit.h>
++#import <objc/runtime.h>
++#include <stdio.h>
++#include <string.h>
++
++@interface NSObject (Updater)
++- (void)populateMenu:(NSMenu *)menu withServiceEntries:(NSArray *)entries forDisplay:(BOOL)display;
++- (void)plugMenu:(NSMenu *)menu intoMenu:(NSMenu *)parent;
++@end
++@interface Replacement : NSObject
++@end
++@implementation Replacement
++- (void)populateMenu:(NSMenu *)menu withServiceEntries:(NSArray *)entries forDisplay:(BOOL)display {}
++- (void)plugMenu:(NSMenu *)menu intoMenu:(NSMenu *)parent {}
++@end
++
++static int failures;
++static void expect(int ok, const char *what)
++{
++	printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
++	failures += !ok;
++}
++static int sameTypes(Class a, SEL s)
++{
++	Method m = class_getInstanceMethod(a, s), n = class_getInstanceMethod([Replacement class], s);
++	return m && n && !strcmp(method_getTypeEncoding(m), method_getTypeEncoding(n));
++}
++
++int main(void)
++{
++	@autoreleasepool {
++		Class entryClass = NSClassFromString(@"_NSServiceEntry"), updaterClass = NSClassFromString(@"_NSServicesMenuUpdater");
++		expect([entryClass instancesRespondToSelector:@selector(bundleIdentifier)], "an entry has a bundle identifier");
++		expect(sameTypes(updaterClass, @selector(populateMenu:withServiceEntries:forDisplay:)), "types of populateMenu");
++		expect(sameTypes(updaterClass, @selector(plugMenu:intoMenu:)), "types of plugMenu");
++
++		id entry = [[entryClass alloc] init], updater = [[updaterClass alloc] init];
++		[entry setValue:@"Look Up" forKey:@"title"];
++		[entry setValue:@"lookUp" forKey:@"message"];
++		expect([[entry valueForKey:@"message"] isEqual:@"lookUp"], "the message of an entry");
++		NSMenu *services = [[NSMenu alloc] initWithTitle:@"Services"], *context = [[NSMenu alloc] initWithTitle:@""];
++		[context addItemWithTitle:@"Copy" action:NULL keyEquivalent:@""];
++		[updater populateMenu:services withServiceEntries:@[] forDisplay:YES];
++		[updater plugMenu:services intoMenu:context];
++		expect(context.numberOfItems == 1, "no services leave a menu as it is");
++		[updater populateMenu:services withServiceEntries:@[ entry ] forDisplay:YES];
++		expect(services.numberOfItems == 1 && [[services itemAtIndex:0].title isEqual:@"Look Up"], "an entry becomes an item");
++		[updater plugMenu:services intoMenu:context];
++		expect(context.numberOfItems == 3 && [context itemAtIndex:2].submenu == services, "services go to the end of a menu");
++	}
++	return failures != 0;
++}
 diff --git a/tests/appkit-slider-neutral-value.m b/tests/appkit-slider-neutral-value.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..9c9dede904435f7b1b4e0baaa7983736ac761c0e
@@ -19292,6 +19565,33 @@ index 0000000000000000000000000000000000000000..caf4803795709629a78cfcb3bc476f18
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-wayland-release-after-done.sh b/tests/appkit-wayland-release-after-done.sh
+index 8f2cf5d49933c967f7688f2ce0d3dc3358570903..ff8df6007e628d6be56411160c089152a55a0bd2 100755
+--- a/tests/appkit-wayland-release-after-done.sh
++++ b/tests/appkit-wayland-release-after-done.sh
+@@ -15,7 +15,8 @@
+ # Both print SKIP when the host has no render node. "syncobj-never" accepts the points and signals none (the window must not
+ # crash, it only stops showing new frames). "reject-dmabuf" refuses every dma-buf import as Hyprland does (a rejected
+ # create_immed also deletes the wl_buffer): the window has to present with wl_shm buffers and stay connected; it prints SKIP
+-# when the window never tried a dma-buf, i.e. the host cannot export them.
++# when the window never tried a dma-buf, i.e. the host cannot export them. "implicit-dmabuf" advertises only the implicit modifier
++# (DRM_FORMAT_MOD_INVALID) and ends the connection over an explicit one: the window must not offer its linear memory.
+ set -euo pipefail
+ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+ test_binary=$1
+@@ -76,6 +77,12 @@ if [ "$mode" = reject-dmabuf ]; then
+         exit 1
+     fi
+     echo "PASS: $rejected dma-buf imports were rejected and the window presented with wl_shm buffers"
++elif [ "$mode" = implicit-dmabuf ]; then
++    if ! grep -q '^REJECTED 0 ' "$work/server.out" || ! grep -q '^BUFFER [0-9]* [0-9]* shm ' "$work/server.out"; then
++        echo "FAIL: the window offered a dma-buf with a modifier that the compositor does not have, or presented nothing"
++        exit 1
++    fi
++    echo "PASS: the window presented with wl_shm buffers and offered no dma-buf"
+ elif ! grep -q '^BUFFER [0-9]* [0-9]* dmabuf ' "$work/server.out"; then
+     echo "SKIP: the window shared no dma-bufs, so the window never took the path under test"
+     exit 0
 diff --git a/tests/appkit-window-buttons-over-nested-layer.m b/tests/appkit-window-buttons-over-nested-layer.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..c783d0a8a85380f36d775fe6c03caec9dd2c8b78
@@ -20039,6 +20339,41 @@ index 0000000000000000000000000000000000000000..f9a1751ce0b79f49b15881d3cb8f257c
 +    }
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures ? 1 : 0;
++}
+diff --git a/tests/coregraphics-event-port.m b/tests/coregraphics-event-port.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..f632a4641c43f1a76e0a01d49c40b2b1e5ff109d
+--- /dev/null
++++ b/tests/coregraphics-event-port.m
+@@ -0,0 +1,29 @@
++// The event port of a window server connection: there is none here, and what is asked says so, so that a program does not wait at it.
++// Build: clang coregraphics-event-port.m -framework CoreGraphics. Prints PASS or FAIL lines; exit status 0 when all pass.
++#include <CoreGraphics/CoreGraphics.h>
++#include <mach/mach.h>
++#include <stdio.h>
++
++extern uint32_t CGSMainConnectionID(void);
++extern CGError CGSGetEventPort(uint32_t connection, mach_port_t *port);
++extern CGEventRef CGEventCreateNextEvent(uint32_t connection);
++
++static int failures;
++static void check(int ok, const char *what)
++{
++	printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
++	failures += !ok;
++}
++
++int main(void)
++{
++	mach_port_t port = 1234;
++	CGError error = CGSGetEventPort(CGSMainConnectionID(), &port);
++	check((error == kCGErrorSuccess) == (port != MACH_PORT_NULL), "a port if and only if the call succeeds");
++	check(CGSGetEventPort(0x7fffffff, &port) != kCGErrorSuccess, "no port of a connection that does not exist");
++	CGEventRef event = CGEventCreateNextEvent(CGSMainConnectionID());
++	check(event && CGEventGetType(event) == kCGEventNull, "a null event when none waits");
++	if (event)
++		CFRelease(event);
++	return failures != 0;
 +}
 diff --git a/tests/coregraphics-legacy-process-events.m b/tests/coregraphics-legacy-process-events.m
 new file mode 100644
@@ -21297,3 +21632,74 @@ index 0000000000000000000000000000000000000000..1292120d3b2447883da402f5574be47b
 +    }
 +    return 0;
 +}
+diff --git a/tests/wayland-release-after-done-server.c b/tests/wayland-release-after-done-server.c
+index de0af8cee5eb516ac89de4e6936268752c2a44b9..f99512f6bbbcb6d26898699d09c13bbb95394620 100644
+--- a/tests/wayland-release-after-done-server.c
++++ b/tests/wayland-release-after-done-server.c
+@@ -16,6 +16,8 @@
+ // With "reject-dmabuf" the compositor refuses every dma-buf import the way Hyprland does: params.create answers failed, and
+ // params.create_immed creates the wl_buffer, sends failed and destroys the wl_buffer, so a client that attaches it anyway is
+ // disconnected ("invalid arguments"). It prints "REJECTED <imports refused> <format pairs it advertises>" at the end.
++// With "implicit-dmabuf" the only modifier it advertises is DRM_FORMAT_MOD_INVALID, as Hyprland does for NVIDIA beside the tiled
++// ones: a buffer with any other modifier, linear too, is a protocol error, which ends the connection. It prints REJECTED too.
+ // It prints "BUFFER <width> <height> <dmabuf|shm> <time in ms>" for every buffer a client commits and, when the client is gone,
+ // "END <dmabuf buffers>" and, with syncobj, "SYNCOBJ <commits with points> <release points signalled> <acquire points
+ // unsignalled>". Usage: wayland-release-after-done-server <socket name> [syncobj|syncobj-sway|syncobj-never|reject-dmabuf]
+@@ -48,7 +50,7 @@ static struct wl_display *display;
+ static struct wl_resource *toplevel_surface, *toplevel;
+ static struct wl_event_source *done_timer, *release_timer, *late_timer;
+ static int dmabuf_buffers;
+-static int reject_dmabuf, rejected;
++static int reject_dmabuf, rejected, implicit_only;
+ 
+ struct buffer {
+     int width, height;
+@@ -383,6 +385,10 @@ static void params_add(struct wl_client *c, struct wl_resource *r, int fd, uint3
+                        uint32_t stride, uint32_t hi, uint32_t lo) {
+     if (fd >= 0)
+         close(fd);
++    if (implicit_only && (hi != 0x00ffffff || lo != 0xffffffff)) {
++        rejected++;
++        wl_resource_post_error(r, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INVALID_FORMAT, "format + modifier pair is not supported");
++    }
+ }
+ static struct wl_resource *new_dmabuf_buffer(struct wl_client *c, uint32_t id, int32_t width, int32_t height) {
+     struct buffer *buffer = calloc(1, sizeof(*buffer));
+@@ -427,7 +433,12 @@ static const struct zwp_linux_dmabuf_feedback_v1_interface feedback_impl = {.des
+ static const uint8_t format_table[][16] = {{'A', 'R', '2', '4'}, {'X', 'R', '2', '4'}};
+ static void send_feedback(struct wl_resource *feedback) {
+     int fd = memfd_create("dmabuf-feedback", MFD_CLOEXEC);
+-    if (fd >= 0 && write(fd, format_table, sizeof(format_table)) == (ssize_t) sizeof(format_table)) {
++    uint8_t table[sizeof(format_table) / sizeof(format_table[0])][16];
++    memcpy(table, format_table, sizeof(table));
++    const uint64_t implicit = 0x00ffffffffffffffULL;  // DRM_FORMAT_MOD_INVALID
++    for (size_t i = 0; implicit_only && i < sizeof(table) / sizeof(table[0]); i++)
++        memcpy(table[i] + 8, &implicit, sizeof(implicit));
++    if (fd >= 0 && write(fd, table, sizeof(table)) == (ssize_t) sizeof(format_table)) {
+         zwp_linux_dmabuf_feedback_v1_send_format_table(feedback, fd, sizeof(format_table));
+         struct wl_array indices;
+         wl_array_init(&indices);
+@@ -529,7 +540,7 @@ static void bind_syncobj(struct wl_client *c, void *data, uint32_t version, uint
+ static struct wl_listener client_destroyed;
+ static void client_gone(struct wl_listener *listener, void *data) {
+     printf("END %d\n", dmabuf_buffers);
+-    if (reject_dmabuf)
++    if (reject_dmabuf || implicit_only)
+         printf("REJECTED %d %d\n", rejected, (int) (sizeof(format_table) / sizeof(format_table[0])));
+     if (sync_mode)
+         printf("SYNCOBJ %d %d %d\n", sync_commits, sync_signals, sync_acquire_unsignalled);
+@@ -543,11 +554,13 @@ static void client_created(struct wl_listener *listener, void *data) {
+ 
+ int main(int argc, char **argv) {
+     if (argc < 2) {
+-        fprintf(stderr, "usage: %s <socket name> [syncobj|syncobj-sway|syncobj-never|reject-dmabuf]\n", argv[0]);
++        fprintf(stderr, "usage: %s <socket name> [syncobj|syncobj-sway|syncobj-never|reject-dmabuf|implicit-dmabuf]\n", argv[0]);
+         return 2;
+     }
+     if (argc > 2 && strcmp(argv[2], "reject-dmabuf") == 0)
+         reject_dmabuf = 1;
++    else if (argc > 2 && strcmp(argv[2], "implicit-dmabuf") == 0)
++        implicit_only = 1;
+     else if (argc > 2) {
+         if (strcmp(argv[2], "syncobj") == 0)
+             sync_mode = 1;

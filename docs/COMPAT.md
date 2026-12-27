@@ -35,6 +35,28 @@ unless the table says so, sound was not checked except for IINA, and nobody sign
 | Blender | own toolkit (Metal) | opens; the interface and viewport draw; rotating, edit mode, extruding, wireframe and flat shading work; so do the default Studio lighting, Material Preview and rendering a picture to a file with EEVEE (shadows and reflections looked right); Cycles, saving and sculpting were not tried |
 | Maccy | SwiftUI, SwiftData | stops at start |
 
+## As native Wayland programs
+
+The table above was made through X11. On a desktop with Wayland Anyon talks to it directly, and `tools/hyprshot.sh` tries that on a hidden Hyprland.
+Until 26 December every app that drew a window of its own ended there on an NVIDIA card ("format + modifier pair is not supported"). Since that is fixed:
+
+- Draw: Zed, Visual Studio Code, Obsidian, Audacity, Godot, IINA, LÖVE, Transmission, Telegram, Firefox, osu!, KeePassXC, Sublime Text, Signal, Blender,
+  Inkscape. The Electron apps ran without `--no-sandbox`.
+- Do not work yet: LocalSend (menu bar, and a black window under it) and iTerm2 (ends at its first drawing).
+- Rectangle and Stats run and have no window, as intended; their tray icon was not looked at.
+
+## Popular apps, first start
+
+Apps nobody had tried with Anyon before, downloaded and started once with no settings, through X11, 26 December.
+
+| App | Made with | Seen |
+|---|---|---|
+| Claude, Postman, CC Switch, Grok Build, OpenCode, Discord | mostly Electron | the first window draws; nobody signed in. Postman asks to be moved to the Applications folder |
+| Spotify | Chromium (CEF) | login page draws, after three fixes this test led to |
+| Chrome | Chromium | stays open, its first window is black |
+| LibreOffice | own toolkit | ends with "Unspecified Application Error" |
+| Ghostty | SwiftUI, AppIntents | does not start: 51 symbols are missing |
+
 ## What stops them, by cause
 
 - **Launch order.** Inkscape stops when it is started with a file: AppKit hands over the file inside `finishLaunching`, before

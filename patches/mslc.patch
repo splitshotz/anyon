@@ -79,10 +79,10 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee1a40ad300641d9357483fd7df1ac62
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/sources.cmake b/sources.cmake
-index cf2359b9dd13250798fe396aacefdca7b6d38827..3f8d6a33f2f48920cd6ee104df7d1315fcd1d2ae 100644
+index cf2359b9dd13250798fe396aacefdca7b6d38827..7f39dbaa05e197043049513719ea446278657aa7 100644
 --- a/sources.cmake
 +++ b/sources.cmake
-@@ -25,8 +25,13 @@ set(MSLC_LIBRARY_SOURCES
+@@ -25,8 +25,14 @@ set(MSLC_LIBRARY_SOURCES
  	${CMAKE_CURRENT_LIST_DIR}/src/preprocessor/expr.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/preprocessor/files.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/ast.cpp
@@ -93,10 +93,11 @@ index cf2359b9dd13250798fe396aacefdca7b6d38827..3f8d6a33f2f48920cd6ee104df7d1315
  	${CMAKE_CURRENT_LIST_DIR}/src/pixel_types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/simdgroup_matrix.cpp
 +	${CMAKE_CURRENT_LIST_DIR}/src/argument_types.cpp
++	${CMAKE_CURRENT_LIST_DIR}/src/array_pointers.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_calls.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_expr.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/constexpr_fold.cpp
-@@ -54,7 +59,9 @@ set(MSLC_LIBRARY_SOURCES
+@@ -54,7 +60,9 @@ set(MSLC_LIBRARY_SOURCES
  	${CMAKE_CURRENT_LIST_DIR}/src/parser/types.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/layout.cpp
  	${CMAKE_CURRENT_LIST_DIR}/src/sema/argument_buffers.cpp
@@ -250,6 +251,189 @@ index 0000000000000000000000000000000000000000..7523e5eed6e4bc3dd62db34389ae185f
 +// a local or an alias.
 +void addSampleOptions(PreprocessedSource& source);
 +bool isSampleOption(std::string_view name);
++
++} // namespace mslc
+diff --git a/src/array_pointers.cpp b/src/array_pointers.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..8eeb5b78b24a83417d85ba2ed3df72ef17568ad0
+--- /dev/null
++++ b/src/array_pointers.cpp
+@@ -0,0 +1,159 @@
++#include "array_pointers.h"
++
++#include <optional>
++#include <set>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace mslc {
++
++namespace {
++
++constexpr std::string_view kArrayStruct = "mslc_array";
++
++constexpr const char* kArrayStructSource = R"(
++template <typename T, size_t N> struct mslc_array {
++	T elements[N];
++	device T& operator[](size_t i) device { return elements[i]; }
++	const device T& operator[](size_t i) const device { return elements[i]; }
++	const constant T& operator[](size_t i) const constant { return elements[i]; }
++	thread T& operator[](size_t i) thread { return elements[i]; }
++	const thread T& operator[](size_t i) const thread { return elements[i]; }
++	threadgroup T& operator[](size_t i) threadgroup { return elements[i]; }
++	const threadgroup T& operator[](size_t i) const threadgroup { return elements[i]; }
++};
++)";
++
++// The arguments of a template-id: the token after its last ">", and whether they name a texture or a sampler.
++struct TemplateArguments {
++	size_t end = 0;
++	bool resources = false;
++};
++
++std::optional<TemplateArguments> templateArguments(const std::vector<Token>& tokens, size_t less) {
++	TemplateArguments result;
++	size_t angles = 0;
++	size_t parentheses = 0;
++	for (size_t i = less; i < tokens.size(); ++i) {
++		const Token& token = tokens[i];
++		switch (token.kind) {
++			case TokenKind::LParen: ++parentheses; break;
++			case TokenKind::RParen:
++				if (parentheses == 0) return std::nullopt;
++				--parentheses;
++				break;
++			case TokenKind::Less: angles += parentheses == 0; break;
++			case TokenKind::Greater:
++				if (parentheses == 0 && --angles == 0) {
++					result.end = i + 1;
++					return result;
++				}
++				break;
++			// ">>" that closes more than this list belongs to an outer one: "vec<array<T, 2>>" is no type.
++			case TokenKind::ShiftRight:
++				if (parentheses == 0) {
++					if (angles < 2) return std::nullopt;
++					angles -= 2;
++					if (angles == 0) {
++						result.end = i + 1;
++						return result;
++					}
++				}
++				break;
++			case TokenKind::Identifier:
++				result.resources = result.resources || token.text == "sampler" || token.text.compare(0, 7, "texture") == 0
++					|| token.text.compare(0, 5, "depth") == 0;
++				break;
++			case TokenKind::Semicolon:
++			case TokenKind::LBrace:
++			case TokenKind::EndOfFile:
++				return std::nullopt;
++			default: break;
++		}
++	}
++	return std::nullopt;
++}
++
++// Whether a "*" follows a type, after the qualifiers that may be written behind it.
++bool pointerFollows(const std::vector<Token>& tokens, size_t at) {
++	while (tokens[at].kind == TokenKind::Identifier && (tokens[at].text == "const" || tokens[at].text == "device"
++		|| tokens[at].text == "constant" || tokens[at].text == "thread" || tokens[at].text == "threadgroup")) {
++		++at;
++	}
++	return tokens[at].kind == TokenKind::Star;
++}
++
++} // namespace
++
++void addArrayStruct(PreprocessedSource& source) {
++	std::vector<Token>& tokens = source.tokens;
++	std::vector<size_t> arrays;
++	std::set<std::string_view> aliases;
++	bool pointers = false;
++	for (size_t i = 1; i + 1 < tokens.size(); ++i) {
++		if (tokens[i].kind != TokenKind::Identifier) {
++			continue;
++		}
++		const std::string_view before = tokens[i - 1].text;
++		if (tokens[i].text != "array") {
++			// "constant A* p" with "using A = array<T, N>;"; behind an operand the "*" would be a product.
++			pointers = pointers || (aliases.count(tokens[i].text) && tokens[i - 1].kind == TokenKind::Identifier
++				&& pointerFollows(tokens, i + 1));
++			continue;
++		}
++		if (before == "struct" || before == "class") {
++			return;  // the source's own
++		}
++		if (tokens[i + 1].kind != TokenKind::Less || tokens[i - 1].kind == TokenKind::Dot || tokens[i - 1].kind == TokenKind::Arrow) {
++			continue;
++		}
++		const std::optional<TemplateArguments> arguments = templateArguments(tokens, i + 1);
++		if (!arguments || arguments->resources) {
++			continue;
++		}
++		arrays.push_back(i);
++		pointers = pointers || pointerFollows(tokens, arguments->end);
++
++		const size_t first = i >= 3 && tokens[i - 1].kind == TokenKind::ColonColon ? i - 2 : i;
++		if (first >= 3 && tokens[first - 1].kind == TokenKind::Assign && tokens[first - 3].text == "using") {
++			aliases.insert(tokens[first - 2].text);
++		} else if (tokens[first - 1].text == "typedef" && tokens[arguments->end].kind == TokenKind::Identifier) {
++			aliases.insert(tokens[arguments->end].text);
++		}
++	}
++	if (!pointers) {
++		return;
++	}
++	// A using directive below a class template is refused, since it may change what the template names: the struct
++	// goes below those that come before the first array, where Metal's header would have been read.
++	size_t place = 0;
++	size_t depth = 0;
++	for (size_t i = 0; i < arrays.front(); ++i) {
++		depth += tokens[i].kind == TokenKind::LBrace;
++		depth -= tokens[i].kind == TokenKind::RBrace && depth > 0;
++		if (depth == 0 && tokens[i].text == "using" && tokens[i + 1].text == "namespace") {
++			while (i < arrays.front() && tokens[i].kind != TokenKind::Semicolon) {
++				++i;
++			}
++			place = i + 1;
++		}
++	}
++	// From the last, so that the places before it stay where they are.
++	for (auto at = arrays.rbegin(); at != arrays.rend(); ++at) {
++		tokens[*at].text = kArrayStruct;
++		if (tokens[*at - 1].kind == TokenKind::ColonColon) {  // "metal::array", "::metal::array"
++			size_t first = *at - 1;
++			while (first > 0 && (tokens[first - 1].kind == TokenKind::ColonColon || tokens[first - 1].text == "metal")) {
++				--first;
++			}
++			tokens.erase(tokens.begin() + first, tokens.begin() + *at);
++			source.origins.erase(source.origins.begin() + first, source.origins.begin() + *at);
++		}
++	}
++	PreprocessOptions options;
++	options.sourcePath = "<metal_array>";
++	prependLibrary(source, preprocess(kArrayStructSource, options), place);
++}
++
++} // namespace mslc
+diff --git a/src/array_pointers.h b/src/array_pointers.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..469215ae03214b3b2c408e3307294bed96ca8f98
+--- /dev/null
++++ b/src/array_pointers.h
+@@ -0,0 +1,12 @@
++#pragma once
++
++#include "preprocessor.h"
++
++namespace mslc {
++
++// Pointers to array<T, N>, as tint (WebGPU in Chromium) writes for the buffers of a shader. The parser reads
++// array<T, N> as T[N], and a pointer to that is not lowered; one to a struct that holds T[N] is. So in a source that
++// has such a pointer, array<T, N> becomes that struct, as Metal's own is. Arrays of textures and samplers stay.
++void addArrayStruct(PreprocessedSource& source);
 +
 +} // namespace mslc
 diff --git a/src/ast.cpp b/src/ast.cpp
@@ -802,10 +986,10 @@ index 010dfb12df16379a1198cadaf585c30db3a4c73d..7e41105181ec2881b1cd729521d3fa44
  			options.storageMipCounts = 1;
  		} else if (argument == "--compile-library") {
 diff --git a/src/mslc.cpp b/src/mslc.cpp
-index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc888a1890 100644
+index fca2d5714742b3e2485f53977c0b12edbf85c437..a4d0f5129e636b3fc6c655d227197ec95b2f3ff3 100644
 --- a/src/mslc.cpp
 +++ b/src/mslc.cpp
-@@ -2,8 +2,12 @@
+@@ -2,8 +2,13 @@
  
  #include "lexer.h"
  #include "parser.h"
@@ -815,10 +999,11 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  #include "preprocessor.h"
  #include "sema.h"
 +#include "argument_types.h"
++#include "array_pointers.h"
  #include "simdgroup_matrix.h"
  #include "spirv.h"
  
-@@ -11,7 +15,9 @@
+@@ -11,7 +16,9 @@
  #include <cstdlib>
  #include <cstring>
  #include <exception>
@@ -828,7 +1013,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  #include <string>
  #include <vector>
  
-@@ -44,9 +50,20 @@ namespace {
+@@ -44,9 +51,20 @@ namespace {
  
  	enum class ArtifactKind { VulkanExecutable, LinkageObject };
  
@@ -850,10 +1035,11 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  		mslc::PreprocessOptions preprocessOptions;
  		if (effective.sourcePath) {
  			preprocessOptions.sourcePath = effective.sourcePath;
-@@ -75,8 +92,20 @@ namespace {
+@@ -75,8 +93,21 @@ namespace {
  		mslc::PreprocessedSource preprocessed = mslc::preprocess(
  			std::string_view(source, sourceLength), preprocessOptions);
  		mslc::addSimdgroupMatrixLibrary(preprocessed);
++		mslc::addArrayStruct(preprocessed);
 +		mslc::addArgumentTypes(preprocessed);
 +		mslc::addSampleOptions(preprocessed);
  		mslc::Parser parser(preprocessed.tokens);
@@ -871,7 +1057,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  		// Not const: the emitter adds the closure types of lambdas to it.
  		mslc::TranslationUnit unit = [&]() {
  			try {
-@@ -86,7 +115,22 @@ namespace {
+@@ -86,7 +117,22 @@ namespace {
  					+ error.what());
  			}
  		}();
@@ -894,7 +1080,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  
  		mslc::spirv::Builder builder;
  		const bool declaresFunctions = !unit.functions.empty() || !unit.helpers.empty();
-@@ -144,8 +188,19 @@ namespace {
+@@ -144,8 +190,19 @@ namespace {
  			module.clear();
  			return;
  		}
@@ -915,7 +1101,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  		mslc::ModuleOptions moduleOptions;
  		moduleOptions.localSizeX = effective.localSizeX ? effective.localSizeX : 1;
  		moduleOptions.localSizeY = effective.localSizeY ? effective.localSizeY : 1;
-@@ -167,14 +222,20 @@ namespace {
+@@ -167,14 +224,20 @@ namespace {
  	// A function template's instance can name an instance of a class template that nothing made before (see
  	// NeedClassInstance): the file is compiled again with that instance made up front. Each round adds one,
  	// and a repeat is an error, so the rounds end; one asked for again by an earlier function template is made earlier.
@@ -939,7 +1125,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  			} catch (const mslc::NeedClassInstance& need) {
  				if (seeds.size() >= kMaxSeedRounds) {
  					throw mslc::CompileError("function templates name more than " + std::to_string(kMaxSeedRounds)
-@@ -196,6 +257,77 @@ namespace {
+@@ -196,6 +259,77 @@ namespace {
  		}
  	}
  
@@ -1017,7 +1203,7 @@ index fca2d5714742b3e2485f53977c0b12edbf85c437..2cd767264942142eeacc8226e4ec5ebc
  #ifdef MSLC_LIBRARY_ALLOCATION_TEST
  	thread_local int libraryFailAllocation = 0;
  #endif
-@@ -291,6 +423,11 @@ void mslc_default_options(MslcOptions* options) {
+@@ -291,6 +425,11 @@ void mslc_default_options(MslcOptions* options) {
  	options->macroCount = 0;
  	options->maskGridSize = 0;
  	options->storageMipCounts = 0;
@@ -3720,15 +3906,15 @@ index 1faec5c4273c24cbd7d07b400d8edcde6935ca42..986aeba5164f96b48addd994663410b7
  			"sampler, and takes access::read, access::write or access::read_write");
  	}
 diff --git a/src/preprocessor.h b/src/preprocessor.h
-index abc21090816d3e9e662b0bbdff9efa125039f4fa..972375be4e4c35c7105c8eae973a1cdcd5e5a55c 100644
+index abc21090816d3e9e662b0bbdff9efa125039f4fa..59397f903fe174bc208990c72a4c4988320f7f8a 100644
 --- a/src/preprocessor.h
 +++ b/src/preprocessor.h
 @@ -53,6 +53,9 @@ struct PreprocessedSource {
  // names the construct and its file:line:col, never a directive that is dropped.
  PreprocessedSource preprocess(std::string_view source, const PreprocessOptions& options);
  
-+// Puts a library's own MSL source in front of the source that uses it.
-+void prependLibrary(PreprocessedSource& source, PreprocessedSource library);
++// Puts a library's own MSL source in front of the source that uses it, or before its token \p at.
++void prependLibrary(PreprocessedSource& source, PreprocessedSource library, size_t at = 0);
 +
  // "file:line:col" of a token of a preprocessed source.
  std::string describeOrigin(const PreprocessedSource& source, size_t tokenIndex);
@@ -9616,14 +9802,14 @@ index 0eb1a2927ba0a73260f714d29af16cef4e7d0e84..7fb8c36e3fa12a14566948e97e744c3d
  	if (cached != _structs.end()) {
  		return cached->second;
 diff --git a/src/simdgroup_matrix.cpp b/src/simdgroup_matrix.cpp
-index 33be3c20291d74d7c689d8418ea280d1d65686d0..fc9a04bc0da0bb4142129c95dbfa77d2d8ca1b03 100644
+index 33be3c20291d74d7c689d8418ea280d1d65686d0..1b66093610cdddd24f3922646212e827ebdf7c2f 100644
 --- a/src/simdgroup_matrix.cpp
 +++ b/src/simdgroup_matrix.cpp
 @@ -266,6 +266,22 @@ bool isOwnName(const std::vector<Token>& tokens, std::string_view name) {
  	return false;
  }
  
-+void prependLibrary(PreprocessedSource& source, PreprocessedSource library) {
++void prependLibrary(PreprocessedSource& source, PreprocessedSource library, size_t at) {
 +	library.tokens.pop_back();
 +	library.origins.resize(library.tokens.size());
 +
@@ -9632,8 +9818,8 @@ index 33be3c20291d74d7c689d8418ea280d1d65686d0..fc9a04bc0da0bb4142129c95dbfa77d2
 +		origin.file += firstFile;
 +	}
 +	source.fileNames.insert(source.fileNames.end(), library.fileNames.begin(), library.fileNames.end());
-+	source.tokens.insert(source.tokens.begin(), library.tokens.begin(), library.tokens.end());
-+	source.origins.insert(source.origins.begin(), library.origins.begin(), library.origins.end());
++	source.tokens.insert(source.tokens.begin() + at, library.tokens.begin(), library.tokens.end());
++	source.origins.insert(source.origins.begin() + at, library.origins.begin(), library.origins.end());
 +	// Both texts stay alive: the tokens are views into them.
 +	source.storage = std::make_shared<std::pair<std::shared_ptr<void>, std::shared_ptr<void>>>(
 +		source.storage, library.storage);
@@ -11070,6 +11256,99 @@ index 0000000000000000000000000000000000000000..23647e93765133a1bbaf71ccbe85d620
 +void separateHandles(TranslationUnit& unit);
 +
 +}
+diff --git a/tests/array_pointers_expected_test.py b/tests/array_pointers_expected_test.py
+new file mode 100755
+index 0000000000000000000000000000000000000000..cacb9e97dccc80f7595100e591f1d6adbdeaaaf1
+--- /dev/null
++++ b/tests/array_pointers_expected_test.py
+@@ -0,0 +1,87 @@
++#!/usr/bin/env python3
++"""The values that shaders read and write through pointers to array<T, N>: in device, constant, thread and threadgroup
++memory, in structs, behind an alias, nested, and past the length that a buffer of any size is declared with.
++
++Exits 77 (ctest SKIP) when no matching Vulkan ICD is available.
++
++usage: array_pointers_expected_test.py <mslc> <vkhost> [--any-icd]
++"""
++
++import os
++import struct
++import subprocess
++import sys
++import tempfile
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "diffcheck"))
++import hostenv  # noqa: E402
++
++mslc, vkhost = sys.argv[1:3]
++env = hostenv.vulkan_env()
++if env is None:
++    if "--any-icd" not in sys.argv[3:]:
++        print("SKIPPED: no lavapipe ICD found")
++        sys.exit(hostenv.SKIP)
++    env = dict(os.environ)
++
++SOURCE = """#include <metal_stdlib>
++using namespace metal;
++struct Pair { float2 a; float b; };
++using Weights = array<float, 4>;
++struct Uniforms { float4 scale; array<float4, 2> rows; };
++struct Memory {
++    device array<float, 1>* out;
++    const device array<uint, 1>* any;
++    const constant Uniforms* uniforms;
++    thread array<float2, 3>* corners;
++    threadgroup array<uint, 4>* shared;
++};
++float sum(thread Weights* w) { (*w)[3] += 1.0f; return (*w)[0] + (*w)[1] + (*w)[2] + (*w)[3]; }
++array<float, 2> swapped(array<float, 2> v) { return array<float, 2>{v[1], v[0]}; }
++void fill(Memory m, uint i) {
++    (*m.out)[0] = float((*m.any)[i + 5u]);
++    (*m.out)[1] = (*m.uniforms).rows[1].y * (*m.uniforms).scale.x;
++    (*m.corners)[1] = float2(3.0f, 4.0f);
++    (*m.out)[2] = (*m.corners)[i + 1u].x * 10.0f + (*m.corners)[1].y;
++    (*m.shared)[2] = 7u;
++    (*m.out)[3] = float((*m.shared)[2] + (*m.any)[1]);
++}
++kernel void k(device array<float, 1>* out [[buffer(0)]], const device metal::array<uint, 1>* any [[buffer(1)]],
++    const constant Uniforms* uniforms [[buffer(2)]], uint t [[thread_index_in_threadgroup]]) {
++    threadgroup array<uint, 4> shared;
++    array<float2, 3> corners = {};
++    fill(Memory{.out=out, .any=any, .uniforms=uniforms, .corners=(&corners), .shared=(&shared)}, t);
++    (*out)[4] = corners[1].x;
++    Weights weights = {1.0f, 2.0f, 3.0f, 4.0f};
++    (*out)[5] = sum(&weights);
++    (*out)[6] = weights[3];
++    array<float, 2> const s = swapped(array<float, 2>{8.0f, 9.0f});
++    (*out)[7] = s[0] * 10.0f + s[1];
++    array<array<int, 3>, 2> nested = {};
++    nested[1][t + 2u] = 6;
++    array<array<int, 3>, 2> const copy = nested;
++    (*out)[8] = float(copy[1][2] * 10 + copy[0][2]);
++    array<Pair, 2> pairs = {};
++    pairs[1].a.y = 2.5f;
++    (*out)[9] = pairs[1].a.y;
++}
++"""
++WANTED = [105, 12, 34, 108, 3, 11, 5, 98, 60, 2.5]
++
++with tempfile.TemporaryDirectory() as d:
++    path = lambda name: os.path.join(d, name)
++    open(path("k.metal"), "w").write(SOURCE)
++    subprocess.run([mslc, "-V", "-o", path("k.spv"), path("k.metal")], check=True, stdout=subprocess.DEVNULL)
++    open(path("out.in"), "wb").write(bytes(64))
++    open(path("any"), "wb").write(struct.pack("<16I", *range(100, 116)))
++    open(path("uniforms"), "wb").write(struct.pack("<12f", 2, 0, 0, 0, 1, 1, 1, 1, 5, 6, 7, 8))
++    open(path("m.txt"), "w").write(f"spv {path('k.spv')}\nentry k\nset 0\nlocal 1 1 1\ngroups 1 1 1\n"
++        f"buffer 0 64 {path('out.in')} {path('out')}\nbuffer 1 64 {path('any')} {path('any.out')}\n"
++        f"buffer 2 48 {path('uniforms')} {path('uniforms.out')}\n")
++    subprocess.run([vkhost, path("m.txt")], env=env, check=True, stdout=subprocess.DEVNULL)
++    got = struct.unpack("<10f", open(path("out"), "rb").read()[:40])
++for i, (value, wanted) in enumerate(zip(got, WANTED)):
++    if abs(value - wanted) > 1e-3:
++        print(f"FAIL out[{i}] is {value}, not {wanted}")
++print("got", got)
++sys.exit(any(abs(value - wanted) > 1e-3 for value, wanted in zip(got, WANTED)))
 diff --git a/tests/class_shaders_expected_test.py b/tests/class_shaders_expected_test.py
 new file mode 100755
 index 0000000000000000000000000000000000000000..0d10d88cf4c7a92ccbf67475f2acf0b64169a08f
@@ -11161,6 +11440,18 @@ index 0000000000000000000000000000000000000000..0d10d88cf4c7a92ccbf67475f2acf0b6
 +        print(f"FAIL out[{i}] is {value}, not {wanted}")
 +print("got", got)
 +sys.exit(any(abs(value - wanted) > 1e-3 for value, wanted in zip(got, WANTED)))
+diff --git a/tests/diffcheck_corpus_test.py b/tests/diffcheck_corpus_test.py
+index 45a5826131ae078cd6dabd2c6dcf320d98d9afe9..5eeaa2c0fc9f6f4894039cc7dd163d55226c9cb4 100644
+--- a/tests/diffcheck_corpus_test.py
++++ b/tests/diffcheck_corpus_test.py
+@@ -67,6 +67,7 @@ class CorpusFiles(unittest.TestCase):
+             self.assertIn("std=", r["reason"], line)
+             self.assertIn("more than once", r["reason"], line)
+ 
++    @unittest.skipUnless(sys.platform == "darwin", "elsewhere main() skips before it reads the list")
+     def test_error_takes_precedence_over_too_few_compared(self):
+         with tempfile.TemporaryDirectory() as d:
+             lst = os.path.join(d, "l.txt")
 diff --git a/tests/library_api.c b/tests/library_api.c
 index c3174b4125e10920c680505f71475cd1b5c7e718..2d33f6d824d084cfaf6288e3c8245c229e99b401 100644
 --- a/tests/library_api.c
@@ -12031,6 +12322,37 @@ index 0000000000000000000000000000000000000000..83bcd963819dc6ea12dfd698c86d4ea4
 +fragment float4 f(float4 p [[position]]) {
 +	Box<float> b{p.x};
 +	return float4(make(p.x).v, make(int(p.y)).w.y, load(b, 3).z, load(b, p.xy).y + make(make(int(p.z)).v).v);
++}
+diff --git a/tests/probes/parser/array_std_entry_parameter_rejected.metal b/tests/probes/parser/array_std_entry_parameter_rejected.metal
+index c55bc1333909a2963b39327b9f8cc5664fc85b7f..eee3c795d36e684ed447623d42530e965bff14e0 100644
+--- a/tests/probes/parser/array_std_entry_parameter_rejected.metal
++++ b/tests/probes/parser/array_std_entry_parameter_rejected.metal
+@@ -1,8 +1,8 @@
+ // EXPECT: error array<T, N> of an entry point
+-// A buffer of arrays (device array<float, 4>*) is not lowered: the pointee would be read as the element.
++// A reference to an array as a buffer is not lowered; a pointer to one is (array_std_entry_pointer.metal).
+ #include <metal_stdlib>
+ using namespace metal;
+-kernel void k(device array<float, 4>* b [[buffer(0)]], uint i [[thread_position_in_grid]])
++kernel void k(device array<float, 4>& b [[buffer(0)]], uint i [[thread_position_in_grid]])
+ {
+-    b[i][0] = 1.0f;
++    b[i] = 1.0f;
+ }
+diff --git a/tests/probes/parser/array_std_entry_pointer.metal b/tests/probes/parser/array_std_entry_pointer.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..a59d382e07abd1848296362e906e59dfee8a205f
+--- /dev/null
++++ b/tests/probes/parser/array_std_entry_pointer.metal
+@@ -0,0 +1,9 @@
++// EXPECT: valid
++// A buffer of arrays: b[i] is a whole array, so a step of the pointer is 16 bytes.
++// DISASM: ArrayStride 16
++#include <metal_stdlib>
++using namespace metal;
++kernel void k(device array<float, 4>* b [[buffer(0)]], uint i [[thread_position_in_grid]])
++{
++    b[i][0] = 1.0f;
 +}
 diff --git a/tests/probes/parser/enum_anonymous_fixed.metal b/tests/probes/parser/enum_anonymous_fixed.metal
 new file mode 100644
@@ -14815,10 +15137,10 @@ index 0000000000000000000000000000000000000000..0e19b4618b391ad0e1078cbbb2c48ccc
 +print("got", got)
 +sys.exit(wrong != 0)
 diff --git a/tools/diffcheck/CMakeLists.txt b/tools/diffcheck/CMakeLists.txt
-index 61c4dd4c2f1bb6d1f886e2e26c585e67c8a5af18..263c1dd82b41b44cf8d8664dc01721ecb82822eb 100644
+index 61c4dd4c2f1bb6d1f886e2e26c585e67c8a5af18..d69850275241345e1066841289737a6c0e7d36f3 100644
 --- a/tools/diffcheck/CMakeLists.txt
 +++ b/tools/diffcheck/CMakeLists.txt
-@@ -24,6 +24,21 @@ if(DIFFCHECK_VULKAN_LIB AND DIFFCHECK_VULKAN_INCLUDE)
+@@ -24,6 +24,24 @@ if(DIFFCHECK_VULKAN_LIB AND DIFFCHECK_VULKAN_INCLUDE)
  	add_test(NAME diffcheck/half-fwidth-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/half_fwidth_expected_test.py
  		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
  	set_tests_properties(diffcheck/half-fwidth-expected PROPERTIES SKIP_RETURN_CODE 77)
@@ -14837,6 +15159,9 @@ index 61c4dd4c2f1bb6d1f886e2e26c585e67c8a5af18..263c1dd82b41b44cf8d8664dc01721ec
 +	add_test(NAME diffcheck/union-values-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/union_values_expected_test.py
 +		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
 +	set_tests_properties(diffcheck/union-values-expected PROPERTIES SKIP_RETURN_CODE 77)
++	add_test(NAME diffcheck/array-pointers-expected COMMAND ${PYTHON3} ${DIFFCHECK_TESTS}/array_pointers_expected_test.py
++		$<TARGET_FILE:mslc-cli> $<TARGET_FILE:diffcheck-vkhost>)
++	set_tests_properties(diffcheck/array-pointers-expected PROPERTIES SKIP_RETURN_CODE 77)
  else()
  	message(STATUS "diffcheck: no Vulkan loader or headers, the Vulkan host is not built")
  endif()

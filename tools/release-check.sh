@@ -1,5 +1,5 @@
 #!/bin/bash
-# release-check.sh [folder]: everything the development engine must pass before promote.sh, about 5 minutes. Writes the apps' pictures to apps.png in
+# release-check.sh [folder]: everything the development engine must pass before promote.sh, about 9 minutes. Writes the apps' pictures to apps.png in
 #                            the folder: look at it, "draws" here only means that there is a picture with content and the app still runs.
 cd "$(dirname "$0")/.."; . tools/testenv.sh; A=~/.local/share/anyon; O=$(realpath -m "${1:-$A/shots/release}"); mkdir -p "$O"; rm -f "$O"/*.{png,txt,log} "$O/again"
 export ANYON_ENGINE=$A/engines/dev ANYON_HOME=$A/testhome; X=$A/testhome/prefixes; C=engine/src/external/cocotron/tests; G=engine/src/external/metal/test/guest
@@ -37,9 +37,20 @@ clipboard() {
   local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-pasteboard-own-then-host.m -framework AppKit 2>&1 | tail -1)
   DPREFIX=$X/rcc HT=60 tools/hid.sh bash $C/appkit-pasteboard-own-then-host-x11.sh tools/run.sh "$b" 2>&1 | grep -oE '^(PASS|FAIL)' | sed 's/$/ clipboard/'
 }
+wayland() { # as a native Wayland client: against a compositor that has no linear buffers, and on Hyprland, both as on a desktop with an NVIDIA card
+  local b m n r; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-wayland-release-after-done.m -framework AppKit 2>&1 | tail -1)
+  for m in implicit-dmabuf reject-dmabuf; do
+    DPREFIX=$X/rcw T=80 timeout 100 bash $C/appkit-wayland-release-after-done.sh "$b" "$PWD/tools/waylandrun.sh" "$O/wayland-$m-guest.log" $m >"$O/wayland-$m.txt" 2>&1 && echo "PASS wayland $m" || echo "FAIL wayland $m: see wayland-$m.txt"
+  done
+  for n in dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox; do
+    r=$(tools/hyprshot.sh 28 "$O/hyprland-$n.png" target/release/anyon run $n 2>/dev/null | tr '\n' ' ')
+    [[ $r = *window*still\ running* ]] && echo "PASS hyprland $n" || echo "FAIL hyprland $n: $r"
+  done
+}
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
-    $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m \
+    $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/{appkit-services-menu-updater,appkit-application-observes-voiceover,coregraphics-event-port}.m \
+    engine/tests/src/{mach_calendar_clock.c,localauthenticationembeddedui_view.m} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"; } >"$O/3-desktop.txt" 2>&1 &
 quits >"$O/4-quit.txt" &
@@ -47,6 +58,7 @@ cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.tx
 wait
 # these type and wait for answers, so not while the apps start
 { shortcuts; clipboard; } >"$O/6-keys.txt"
+wayland >"$O/7-wayland.txt" # alone: these use the test apps' own data, which the first group had open
 montage -label '%t' "$O"/*.png -tile 5x -geometry 380x240+4+4 -background gray80 "$O/apps.png" 2>/dev/null
-grep -hE '^(FAIL|not ok)' "$O"/[1-6]-*.txt; echo "$(cat "$O"/[1-6]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-6]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
-! grep -qE '^(FAIL|not ok)' "$O"/[1-6]-*.txt
+grep -hE '^(FAIL|not ok)' "$O"/[1-7]-*.txt; echo "$(cat "$O"/[1-7]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-7]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
+! grep -qE '^(FAIL|not ok)' "$O"/[1-7]-*.txt

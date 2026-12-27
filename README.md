@@ -94,8 +94,8 @@ Measured 2026-12-26. What the numbers mean:
 | App | State | Notes |
 |---|---|---|
 | LÖVE | Draws |  |
-| Obsidian | Draws | Chromium sandbox off |
-| VS Code | Draws | Chromium sandbox off |
+| Obsidian | Draws |  |
+| VS Code | Draws |  |
 | Zed | Draws |  |
 | Godot | Draws |  |
 | Transmission | Draws |  |

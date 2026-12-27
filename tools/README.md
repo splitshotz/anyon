@@ -33,6 +33,9 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 |---|---|
 | `batch.sh` | <seconds> <app[:arg]>...: shot.sh for several installed test apps, five at a time, with the first load error of each |
 | `games.sh` | <folder for pictures> <app id>...: start apps from the test home, three at a time, and say what stopped each one |
+| `firstrun.sh` | <seconds> <folder> <app>...: install downloaded apps and start each for the first time, as a person would, with no arguments or settings |
+| `hyprshot.sh` | <seconds> <out.png> <command...>: like `shot.sh`, as a native Wayland client of a hidden Hyprland |
+| `waylandrun.sh` | <mac program>: `run.sh` for the `*-wayland.sh` tests, which bring a compositor of their own |
 | `runapps.py` | Launch each app in its own prefix on a hidden gamescope display; record windows, first error and a screenshot. |
 
 ## Finding what is missing or wrong

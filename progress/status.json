@@ -1,6 +1,6 @@
 {
  "apps": [
-  ["LÖVE", "draws", ""], ["Obsidian", "draws", "Chromium sandbox off"], ["VS Code", "draws", "Chromium sandbox off"], ["Zed", "draws", ""],
+  ["LÖVE", "draws", ""], ["Obsidian", "draws", ""], ["VS Code", "draws", ""], ["Zed", "draws", ""],
   ["Godot", "draws", ""], ["Transmission", "draws", ""], ["Rectangle", "partly", "starts into the tray, moving windows not tried"], ["Audacity", "draws", "up to its plugin dialog"],
   ["osu! lazer", "draws", "first-run screen"], ["Taisei", "draws", "story scene"], ["Ruffle", "draws", "no Flash file tried"],
   ["Factorio demo", "draws", "first three objectives of the tutorial played"],

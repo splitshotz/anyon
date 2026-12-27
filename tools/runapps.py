@@ -2,12 +2,15 @@
 import subprocess as sp,os,sys,time,plistlib,re,glob,concurrent.futures as cf
 A=os.path.expanduser('~/.local/share/anyon'); ENG=os.environ.get('ANYON_ENGINE',sorted(glob.glob(A+'/engines/*'))[-1]); D=ENG+'/bin/darling'
 OUT=os.environ.get('ANYON_OUT',A+'/runs'); os.makedirs(OUT,exist_ok=True); WAIT=int(os.environ.get('ANYON_WAIT',30)); EXTRA=os.environ.get('ANYON_ENV','').split()
+# as in testenv.sh: no message bus, or a link the app opens goes to the person's own browser, which may sign the app in to their account
+SAFE=dict(x.split('=',1) for x in sp.run(['bash','-c','. "$0" && env -0',os.path.dirname(os.path.realpath(__file__))+'/testenv.sh'],capture_output=True,text=True,check=True).stdout.split('\0') if '=' in x)
+assert '/run/user' not in SAFE['DBUS_SESSION_BUS_ADDRESS'],'the test environment would reach the desktop'
 def out(*a,**k): return sp.run(a,capture_output=True,text=True,errors='replace',**k).stdout
 def run(t):
     a=[p for p in out('find',f'{A}/testapps/{t}/x','-maxdepth','5','-name','*.app','-not','-path','*.app/*').split('\n') if p][0]
     pl=plistlib.load(open(a+'/Contents/Info.plist','rb')); ex=f"{a}/Contents/MacOS/{pl['CFBundleExecutable']}"; sp.run(['chmod','-R','u+rwX',a]); os.chmod(ex,0o755)
-    env={k:os.environ[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH') if k in os.environ}
-    env.update(DPREFIX=f'{A}/testhome/prefixes/t-{t}',DARLING_ROOTLESS='1',PULSE_SERVER='unix:/nonexistent'); env.update(e.split('=',1) for e in EXTRA)
+    env={k:SAFE[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH','XDG_CONFIG_HOME','PULSE_SERVER','DBUS_SESSION_BUS_ADDRESS') if k in SAFE}
+    env.update(DPREFIX=f'{A}/testhome/prefixes/t-{t}',DARLING_ROOTLESS='1'); env.update(e.split('=',1) for e in EXTRA)
     log=f'{OUT}/{t}.log'; dn=f'{OUT}/{t}.display'
     for f in [dn,log,*glob.glob(f'{OUT}/{t}-*.png')]:  # never judge a run by the last one's leftovers
         if os.path.exists(f): os.remove(f)
