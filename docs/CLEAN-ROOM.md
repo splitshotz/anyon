@@ -16,7 +16,8 @@ whose sections 3 to 7 also bind every change to the engine. This page is a worki
 4. What public functions do from outside: a small test program of your own, run on a Mac you may use, with inputs, results and the version of macOS written down.
    Where a test can answer the question, prefer it to any Apple document, and keep it as a test of ours. A test asks what a function does; it does not print
    out Apple's internal tables or walk through its private data.
-5. What a program that is not Apple's asks for: the names it imports, the calls it makes, the errors it gets. That shows what is missing, not how Apple built it.
+5. What a program asks of Anyon when it runs: the names it imports, the calls it makes to our code, the errors it gets. That shows what is missing, not how
+   Apple built it.
 
 In doubt, leave it out and ask first. Avoid a risk that is not needed, even if it might be allowed.
 
@@ -41,7 +42,7 @@ looking at the screen, never from Apple's files or design kits. Fonts and symbol
 Say "runs Mac apps". Never suggest that Anyon is made, tested or approved by Apple. No Apple logos, app icons or marketing pictures.
 
 ## Running software
-Use a program only as its licence allows. Some licences bind a program to its maker's computers; such a program is not used for testing here.
+You answer yourself for the licences of the programs you run. They are used to find gaps and stay on your own computer.
 Never share a program, its files, or shaders and crash dumps recorded from it.
 
 ## AI tools
