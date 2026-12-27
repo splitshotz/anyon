@@ -72,10 +72,10 @@ index 1264c6661af4f4050d935af2ec4e4f433bf30f42..59cf182bc735eecdb41b530674256f81
  
  static void
 diff --git a/src/darlingserver.cpp b/src/darlingserver.cpp
-index 42cf54b41efc3efcde10015407f26f0fed312912..cb8e1b3004ee147e47256cada87e06ebb9213621 100644
+index 113a7d053e89efa3409361f97bf69c7ec7e7d047..25245cc4487033930bd730d8fc309c5b503ba93b 100644
 --- a/src/darlingserver.cpp
 +++ b/src/darlingserver.cpp
-@@ -160,7 +160,26 @@ void setupUserHome(const char* prefix, uid_t originalUID)
+@@ -162,7 +162,26 @@ void setupUserHome(const char* prefix, uid_t originalUID)
  	// mkdir /Users/$LOGIN
  	mkdir(buf, 0755);
  
@@ -103,7 +103,7 @@ index 42cf54b41efc3efcde10015407f26f0fed312912..cb8e1b3004ee147e47256cada87e06eb
  
  	strcat(buf, "/LinuxHome");
  	unlink(buf);
-@@ -187,7 +206,7 @@ void setupUserHome(const char* prefix, uid_t originalUID)
+@@ -189,7 +208,7 @@ void setupUserHome(const char* prefix, uid_t originalUID)
  		if (!xdgDirectory(userDirsConfig, xdgmap[i][0], home, dir))
  			continue;
  
@@ -112,7 +112,7 @@ index 42cf54b41efc3efcde10015407f26f0fed312912..cb8e1b3004ee147e47256cada87e06eb
  		snprintf(buf, sizeof(buf), "%s/Users/%s/%s", prefix, login, xdgmap[i][1]);
  
  		unlink(buf);
-@@ -947,6 +966,40 @@ static int moveOntoPrefix(const std::string& mountPoint, int prefixFd) {
+@@ -949,6 +968,40 @@ static int moveOntoPrefix(const std::string& mountPoint, int prefixFd) {
  	return mergedFd;
  };
  
@@ -153,7 +153,7 @@ index 42cf54b41efc3efcde10015407f26f0fed312912..cb8e1b3004ee147e47256cada87e06eb
  // How the prefix is assembled on top of the read-only system image.
  enum class FsMode {
  	Overlayfs,
-@@ -1544,6 +1597,10 @@ int main(int argc, char** argv) {
+@@ -1546,6 +1599,10 @@ int main(int argc, char** argv) {
  		}
  	}
  

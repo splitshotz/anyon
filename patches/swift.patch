@@ -534,18 +534,6 @@ index 0000000000000000000000000000000000000000..2231a622e23dc8fec68151a89c4f410a
 +		set { __proxyConfigurations = ProxyConfiguration._objects(newValue) }
 +	}
 +}
-diff --git a/overlays/OpenSwiftUI/core-link-sources.txt b/overlays/OpenSwiftUI/core-link-sources.txt
-index 7460b559cf27373b1248db80b23866c643fe6173..c4675fb7ce5fcf4e8d19ff98c8f5a7dd4fc10a16 100644
---- a/overlays/OpenSwiftUI/core-link-sources.txt
-+++ b/overlays/OpenSwiftUI/core-link-sources.txt
-@@ -86,6 +86,7 @@ View/LazyView.swift
- View/List/HeaderProminence.swift
- View/Modifier/PhaseAnimator.swift
- View/Text/TextSelection.swift
-+App/Window/MenuBarExtraConfiguration.swift
- App/Window/PresentedWindowContent.swift
- App/Window/Window.swift
- App/Window/WindowBehaviors.swift
 diff --git a/overlays/OpenSwiftUI/extension-aliases.txt b/overlays/OpenSwiftUI/extension-aliases.txt
 new file mode 100644
 index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985dd0cf96f0
@@ -1812,6 +1800,99 @@ index 0000000000000000000000000000000000000000..7b037346450de7c7019d75c435044b18
 +    exit(failures == 0 ? 0 : 1)
 +}
 +application.run()
+diff --git a/overlays/tests/swiftui_gui_menu_bar_extra.swift b/overlays/tests/swiftui_gui_menu_bar_extra.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..2248efbf2d7ff9f48dcf0372a3e32311a908c6f7
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_menu_bar_extra.swift
+@@ -0,0 +1,87 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Menu bar extras: one with a menu and an image in its label, one with a window, and the binding that removes it. The
++// values of the scroll indicators in the environment are looked at in the window. Needs a window server; run by
++// run_swiftui_gui.sh.
++import AppKit
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++setvbuf(stdout, nil, _IONBF, 0)
++
++final class Model: ObservableObject {
++    @Published var isInserted = true
++    @Published var text = "first"
++}
++let model = Model()
++var events: [String] = []
++
++struct Content: View {
++    @ObservedObject var model: Model
++    @Environment(\.verticalScrollIndicatorVisibility) private var vertical
++    @Environment(\.horizontalScrollIndicatorVisibility) private var horizontal
++    var body: some View {
++        let _ = events.append("\(model.text) \(vertical == .never) \(horizontal == .automatic)")
++        Color.red.frame(width: 200, height: 100)
++    }
++}
++
++struct ExtrasApp: App {
++    @ObservedObject var shared = model
++    var body: some Scene {
++        MenuBarExtra("Menu", systemImage: "star") { Button("Go") { events.append("go") } }
++        MenuBarExtra("Window", isInserted: $shared.isInserted) {
++            Content(model: shared).scrollIndicators(.never, axes: .vertical)
++        }
++        .menuBarExtraStyle(.window)
++    }
++}
++
++func spin(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
++// The status bar has no public list of its items.
++func items() -> [NSStatusItem] { NSStatusBar.system().value(forKey: "_statusItems") as? [NSStatusItem] ?? [] }
++func panels() -> [NSWindow] { NSApp.windows.filter { $0 is NSPanel && $0.isVisible } }
++
++func run() {
++    check(items().count == 2, "two extras: \(items().count)")
++    guard items().count == 2 else { return }
++    let menu = items()[0], window = items()[1]
++    check(menu.button()?.image != nil, "the image of a label is shown")
++    menu.menu?.delegate?.menuNeedsUpdate?(menu.menu!)
++    check(menu.menu?.items.map(\.title) == ["Go"], "the menu has the content: \(menu.menu?.items.map(\.title) ?? [])")
++    if let item = menu.menu?.items.first { _ = item.target?.perform(item.action, with: item) }
++    check(events.contains("go"), "its button runs")
++
++    check(window.button()?.title == "Window", "the text of a label is shown")
++    check(window.menu == nil, "the window style has no menu")
++    check(panels().isEmpty, "the window is closed at first")
++    guard let button = window.button(), button.action != nil else { return check(false, "a click does something") }
++    func click() { _ = button.target?.perform(button.action, with: button); spin(0.5) }
++    click()
++    check(panels().map(\.frame.size) == [CGSize(width: 200, height: 100)], "a click shows it, as large as the content: \(panels().map(\.frame.size))")
++    check(events.last == "first true true", "the scroll indicators' values: \(events.last ?? "")")
++    model.text = "second"
++    spin(0.5)
++    check(events.last == "second true true", "the content follows the model")
++    click()
++    check(panels().isEmpty, "a second click closes it")
++    click()
++    model.isInserted = false
++    spin(1)
++    check(items().count == 1 && panels().isEmpty, "the binding removes the extra and its window")
++    model.isInserted = true
++    spin(1)
++    check(items().count == 2, "and brings it back")
++}
++
++// Not on the main queue, which would hold back what the actions put there until run() is over.
++Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in
++    run()
++    print(failures == 0 ? "PASS: swiftui_gui_menu_bar_extra" : "FAIL")
++    exit(failures == 0 ? 0 : 1)
++}
++ExtrasApp.main()
 diff --git a/overlays/tests/swiftui_gui_navigation_columns.swift b/overlays/tests/swiftui_gui_navigation_columns.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..e4ea216b0d6276adef266f6c2ab98d28922a4d20

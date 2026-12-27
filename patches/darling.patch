@@ -159,7 +159,7 @@ index 0000000000000000000000000000000000000000..c8520df6c7af77b1f9529b751e62dfd0
 +../Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
 \ No newline at end of file
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index 681509d524497935218527dfe0ce215ea5cedf48..520b35e69b268cbe35e173a6eed146d672b40530 100644
+index 78d48b06ec4fca0f797b33a7cd5018db8da90853..c6e8708e43363421a6504ddefefbfb5f0ef2c49e 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
 @@ -609,6 +609,7 @@ if (COMPONENT_cli)
@@ -741,7 +741,7 @@ index 0000000000000000000000000000000000000000..c29fadd2e6b8193ff4eb853a8e1fd833
 +	return noErr;
 +}
 diff --git a/src/CoreAudio/CoreAudio/AudioHardware.cpp b/src/CoreAudio/CoreAudio/AudioHardware.cpp
-index b58f1e68cb230205bbb2028a77bf5796431cd900..71675d174d69f307384c9bcb63fe400649c1da79 100644
+index bdd2af156d812a5b3123119d78df6be3c2e65c69..1ec509ed29466b471523c19b8328386fcd1d0c50 100644
 --- a/src/CoreAudio/CoreAudio/AudioHardware.cpp
 +++ b/src/CoreAudio/CoreAudio/AudioHardware.cpp
 @@ -498,6 +498,84 @@ OSStatus AudioHardwareRemovePropertyListener(AudioHardwarePropertyID inPropertyI
@@ -1591,7 +1591,7 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index 77f5d7f66665e19b87d3465ddb9e8825fe45ce89..0e65c6aad796d4ea81fd42fbc3d781b14aa0caf8 100644
+index 21fb070a34991091a813326ba0c29ee484f7d0cd..0d7a2724ee20d09fd2f79d3084714a275f119e88 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
 @@ -14,6 +14,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
@@ -2789,7 +2789,7 @@ index c6137c37dd162d878805de371bc071006e9564cf..917c0100a4440d63462d42fcbd36ec4a
  
  #endif
 diff --git a/src/frameworks/ImageIO/src/CGImageSource.m b/src/frameworks/ImageIO/src/CGImageSource.m
-index 09f3a4773133c433579fce8414f6bcf61dc18846..6e5e29255281788431a1beaf2c5665de7e80bf96 100644
+index 55fb594a16d586872120dccb656dbe8a51a1956b..7c914e3266c3589adeffa52cb56ff790fb91353d 100644
 --- a/src/frameworks/ImageIO/src/CGImageSource.m
 +++ b/src/frameworks/ImageIO/src/CGImageSource.m
 @@ -9,6 +9,7 @@
@@ -2800,7 +2800,7 @@ index 09f3a4773133c433579fce8414f6bcf61dc18846..6e5e29255281788431a1beaf2c5665de
  #include <pthread.h>
  #include <CarbonCore/MacErrors.h>
  #include <string.h>
-@@ -214,7 +215,12 @@ size_t CGImageSourceGetCount(CGImageSourceRef self) {
+@@ -222,7 +223,12 @@ size_t CGImageSourceGetCount(CGImageSourceRef self) {
  }
  
  CGImageRef CGImageSourceCreateImageAtIndex(CGImageSourceRef self,size_t index,CFDictionaryRef options) {
@@ -4608,23 +4608,6 @@ index 0000000000000000000000000000000000000000..4589100f09d6636fb1e0bb707d23cf65
 +}
 +
 +@end
-diff --git a/src/private-frameworks/UIFoundation/src/NSTypesetter.m b/src/private-frameworks/UIFoundation/src/NSTypesetter.m
-index f62457106f03c53047db85081c7969b230e9c399..4729e11d4d48ba1bfbf4465c44fa84f71e2db7b7 100644
---- a/src/private-frameworks/UIFoundation/src/NSTypesetter.m
-+++ b/src/private-frameworks/UIFoundation/src/NSTypesetter.m
-@@ -399,8 +399,10 @@
- - (CGFloat) baselineOffsetInLayoutManager: (NSLayoutManager *) layoutManager
-                                glyphIndex: (NSUInteger) glyphIndex
- {
--    NSInvalidAbstractInvocation();
--    return 0;
-+    // From the bottom of the line fragment up to the baseline. This layout manager gives locations in the container, not in
-+    // the line fragment as macOS does.
-+    NSRect fragment = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
-+    return NSMaxY(fragment) - [layoutManager locationForGlyphAtIndex: glyphIndex].y;
- }
- 
- - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location
 diff --git a/src/startup/darling.c b/src/startup/darling.c
 index 9a6963a1a465f77a23d9d073c45455743efd1812..5c19decc6f781789a1966e43e4d70f43a2b2a75e 100644
 --- a/src/startup/darling.c
@@ -4710,7 +4693,7 @@ index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d4
 +
  #endif
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index 697b36d7e90790e690da00d1cc07d5d061f70ae4..16ad73cb76bed5bb4977dded8be053458e8ffa92 100644
+index ada6dd9452d948feb034d685beee2ae4fb60b7b0..76ba2a402f2d435f724b7a2d0244b5b1a26bf938 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
 @@ -33,6 +33,7 @@ set(mldr_sources
@@ -4806,7 +4789,7 @@ index 0000000000000000000000000000000000000000..25ee5b38fd40e8c11a5796eec80cc5ad
 +	return id_for((uid_t) syscall(SYS_geteuid), __builtin_return_address(0));
 +}
 diff --git a/src/startup/mldr/loader.h b/src/startup/mldr/loader.h
-index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95e64473a1 100644
+index 5a770ce314282ed213b5c97d6bdd88c267a480d3..e2085351382f00f7b9d8615e17862a3d932140f8 100644
 --- a/src/startup/mldr/loader.h
 +++ b/src/startup/mldr/loader.h
 @@ -328,6 +328,8 @@ struct load_results {
@@ -4819,10 +4802,10 @@ index 5be69ecc13b75526f6c38d40c35202db31b4d352..c9cbb454947c468ea3e2ab2ed78b1b95
  	unsigned long stack_map_size;
  	char* socket_path;
 diff --git a/src/startup/mldr/mldr.c b/src/startup/mldr/mldr.c
-index 291186db05aa16e177570fd6ae8bccfc2db3b377..6a069635ac3cad09ffd62b7d60a2c920c5ec1a83 100644
+index f326452d3a4afb9511f1abad72473fd9dac312d5..5fc4930440e89d39b96e0c0a6c22490d0db6bdb8 100644
 --- a/src/startup/mldr/mldr.c
 +++ b/src/startup/mldr/mldr.c
-@@ -421,7 +421,8 @@ int main(int argc, char** argv, char** envp)
+@@ -428,7 +428,8 @@ int main(int argc, char** argv, char** envp)
  		exit(1);
  	}
  
@@ -4832,7 +4815,7 @@ index 291186db05aa16e177570fd6ae8bccfc2db3b377..6a069635ac3cad09ffd62b7d60a2c920
  
  	start_thread(&mldr_load_results);
  
-@@ -1214,11 +1215,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
+@@ -1221,11 +1222,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
  static void setup_space(struct load_results* lr, bool is_64_bit) {
  	struct rlimit limit;
  	getrlimit(RLIMIT_STACK, &limit);
@@ -4852,7 +4835,7 @@ index 291186db05aa16e177570fd6ae8bccfc2db3b377..6a069635ac3cad09ffd62b7d60a2c920
  
  #if DARLING_EMU_GUEST_ARM64
  	if (lr->emulated_arm64) {
-@@ -1266,7 +1272,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1273,7 +1279,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	mldr_apply_exec_policy(lr, false, 0);
  
  	lr->stack_map_size = size;
@@ -4861,7 +4844,7 @@ index 291186db05aa16e177570fd6ae8bccfc2db3b377..6a069635ac3cad09ffd62b7d60a2c920
  		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
  		exit(1);
  	}
-@@ -1278,6 +1284,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1285,6 +1291,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	}
  #endif
  
@@ -6474,7 +6457,7 @@ index 0000000000000000000000000000000000000000..2ff897193562f0c6a3c3c11d15579647
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
-index 80c8dfccc48dd8fcf300beecc5d7fe0e40f65a6e..06a3b427f8c8793da1248a75476db864c2dd838e 100644
+index 2b36fa372ca76a6a3ee2b9281de05d541b14b834..886cda94b5a71f79fc225d6cd57c977e3c5aa083 100644
 --- a/tools/ci/frameworks.json
 +++ b/tools/ci/frameworks.json
 @@ -125,6 +125,7 @@

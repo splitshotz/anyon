@@ -42,4 +42,8 @@ theirs kit/kit.txt 30 darling-same-line; pinned "a clash"; cp -r B/patches befor
 ok "a clash stops it and leaves patches/ alone" 'e B adopt | grep -q "^kit.txt" && diff -r before B/patches && e B adopt | grep -q "NOT FINISHED"'
 sed -i '/^<<<<<<<\|^=======\|^>>>>>>>/d' B/engine/src/kit/kit.txt; git -C B/engine/src/kit commit -qam resolved
 ok "and it goes on once that is resolved" 'e B adopt >/dev/null && grep -q darling-same-line B/engine/src/kit/kit.txt && grep -q "^+bob" B/patches/kit.patch && ! grep -q "^+darling" B/patches/kit.patch && e B check >/dev/null'
+theirs kit/kit.txt 25 darling-newer; newer=$(git -C kit rev-parse HEAD); K=B/engine/src/kit # a maintainer takes a part before Darling has recorded it
+git -C $K fetch -q "$PWD/kit" HEAD; git -C $K merge -q --no-edit FETCH_HEAD >/dev/null; sed -i "s/^\(src\/kit\) [0-9a-f]*/\1 $newer/" B/patches/versions; e B save >/dev/null
+sed -i 's/^7$/darling-top-again/' darling/top.txt; git -C darling commit -qm again top.txt # still with the older version of the part
+ok "a part that is ahead of what Darling has recorded stays there" 'e B adopt >/dev/null && grep -q darling-top-again B/engine/top.txt && grep -q "^src/kit $newer" B/patches/versions && ! grep -q "^+darling" B/patches/kit.patch && e B check >/dev/null'
 exit $bad

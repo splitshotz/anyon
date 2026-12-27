@@ -35,19 +35,10 @@ index 18c3c4c380de2d0949066ecc7ac3f2195514faa8..b3ce7733969d314bdd6de54ba71f4c2a
      nonisolated public func accessibilityAction<S: StringProtocol>(
          named name: S,
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
-index 8e8cfa5f7eb00635ea49514bcc0b00ecc84ad5d4..14953d37f050abb2b404054afcfe3a751a025cf5 100644
+index af15f309cb682cdb15cf3d1fab9d4c2264ea4528..3210be4214b9031ac7d5d8c79442147a500a57a8 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
-@@ -16,7 +16,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
-     private var sceneListVersion: DisplayList.Version = .init()
-     private var commandsListVersion: DisplayList.Version = .init()
-     private var appDelegate: NSApplicationDelegate? = nil
--//    private var menuBarExtrasController: AppMenuBarExtrasController = .init()
-+    private lazy var menuBarExtrasController = AppMenuBarExtrasController()
- //    private var dialogController: AppModalDialogsController = .init()
- //    private var badgeSeed: VersionSeedTracker<BadgePreferenceKey> = .init(.invalid)
-     var isFinishedLaunching: Bool = false
-@@ -60,6 +60,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
+@@ -59,6 +59,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
      }
  
      func applicationWillFinishLaunching(_ notification: Notification) {
@@ -55,20 +46,7 @@ index 8e8cfa5f7eb00635ea49514bcc0b00ecc84ad5d4..14953d37f050abb2b404054afcfe3a75
          Update.begin()
          defer { Update.end() }
          AppWindowsController.shared = windowsController
-@@ -68,9 +69,10 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
-         graph.addObserver(self)
-         // Before any window, so that each one is sized with the menu in place.
-         updateMainMenu()
-+        menuBarExtrasController.show(sceneList?.items ?? [])
-         guard let item = sceneList?.primaryItem else {
--            // An app with only a Settings scene launches without a window.
--            if sceneList?.settingsItem == nil {
-+            // An app with only a Settings scene or menu bar extras launches without a window.
-+            if sceneList?.items.isEmpty ?? true {
-                 Log.runtimeIssues("The app declares no scene to show")
-             }
-             return
-@@ -87,32 +89,32 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
+@@ -87,32 +88,32 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
  
      /// Installs the main menu once there is something for it, and brings its
      /// command menus up to date.
@@ -376,6 +354,40 @@ index 681ed1a0b55cdc3693cb32ddc522e7c2ab806fb1..b1b83eadddf800707f9adc56b0ded1da
      guard case let .item(title, shortcut, isEnabled, entryAction) = entry else {
          return .separator()
      }
+diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitMenuBarExtras.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitMenuBarExtras.swift
+index ef171bcc32a25414a51c34dee3e5b8bff17c4a01..d788eeb8ebfdb004fa71972336baf5215989da9d 100644
+--- a/Sources/OpenSwiftUI/App/App/AppKit/AppKitMenuBarExtras.swift
++++ b/Sources/OpenSwiftUI/App/App/AppKit/AppKitMenuBarExtras.swift
+@@ -59,6 +59,7 @@ private final class AppKitMenuBarExtra {
+     private let menu: AppKitEntriesMenu
+     private let labelHost = NSHostingView(rootView: AnyView(EmptyView()))
+     private var insertion: Binding<Bool>?
++    private let panel = MenuBarExtraPanel()
+     private var visibility: NSKeyValueObservation?
+ 
+     init(id: SceneID, menuWillOpen: @escaping @MainActor () -> Void) {
+@@ -80,7 +81,12 @@ private final class AppKitMenuBarExtra {
+ 
+     func show(_ configuration: MenuBarExtraConfiguration, environment: EnvironmentValues) {
+         insertion = configuration.insertion
+-        menu.reader.setContent(configuration.content, environment: environment)
++        if configuration.showsWindow {
++            statusItem.menu = nil
++            panel.show(configuration.content, environment: environment, from: statusItem.labelButton)
++        } else {
++            menu.reader.setContent(configuration.content, environment: environment)
++        }
+         labelHost.inheritedEnvironment = environment
+         labelHost.rootView = AnyView(Color.clear.modifier(StatusLabelReader(label: configuration.label)))
+         let label = Update.ensure {
+@@ -102,6 +108,7 @@ private final class AppKitMenuBarExtra {
+     func remove() {
+         visibility = nil
+         menu.detach()
++        panel.close()
+         systemStatusBar.removeStatusItem(statusItem)
+     }
+ }
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitStandardMenus.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitStandardMenus.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..c39269799c04395857cac5c791f16cd7b0722dc4
@@ -589,182 +601,8 @@ index 0000000000000000000000000000000000000000..c39269799c04395857cac5c791f16cd7
 +    }
 +}
 +#endif
-diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppMenuBarExtrasController.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppMenuBarExtrasController.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..b69856d87f084d78519e958b0f1c9a5ce87b061f
---- /dev/null
-+++ b/Sources/OpenSwiftUI/App/App/AppKit/AppMenuBarExtrasController.swift
-@@ -0,0 +1,168 @@
-+//
-+//  AppMenuBarExtrasController.swift
-+//  OpenSwiftUI
-+//
-+//  Shows the app's MenuBarExtra scenes as status items.
-+
-+#if os(macOS)
-+import AppKit
-+import OpenAttributeGraphShims
-+@_spi(ForOpenSwiftUIOnly)
-+@_spi(Private)
-+import OpenSwiftUICore
-+
-+@preconcurrency
-+@MainActor
-+final class AppMenuBarExtrasController {
-+    private var extras: [MenuBarExtraController] = []
-+
-+    func show(_ items: [SceneList.Item]) {
-+        extras = items.compactMap { item in
-+            guard case let .menuBarExtra(configuration) = item.value else {
-+                return nil
-+            }
-+            return MenuBarExtraController(configuration, environment: item.environment)
-+        }
-+    }
-+}
-+
-+// MARK: - MenuBarExtraLabel
-+
-+private struct PlatformItemsKey: HostPreferenceKey {
-+    static var defaultValue: PlatformItemList { PlatformItemList(items: []) }
-+
-+    static func reduce(value: inout PlatformItemList, nextValue: () -> PlatformItemList) {
-+        value.items.append(contentsOf: nextValue().items)
-+    }
-+}
-+
-+/// Reports the text and images of its content to the host.
-+private struct PlatformItemsReader<Content: View>: PrimitiveView, UnaryView {
-+    var content: Content
-+
-+    nonisolated static func _makeView(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
-+        var outputs = _ViewOutputs()
-+        outputs.preferences.makePreferenceWriter(
-+            inputs: inputs.preferences,
-+            key: PlatformItemsKey.self,
-+            value: Attribute(PlatformItemListGenerator(
-+                content: view[\.content].value, inputs: inputs, inputsIncludeGeometry: true
-+            ))
-+        )
-+        return outputs
-+    }
-+}
-+
-+/// What a status item shows of a label: its image, or without one its text.
-+@MainActor
-+private struct MenuBarExtraLabel {
-+    var text: String?
-+    var image: NSImage?
-+
-+    init(_ label: AnyView, environment: EnvironmentValues) {
-+        let host = NSHostingView(rootView: AnyView(PlatformItemsReader(content: label)))
-+        host.inheritedEnvironment = environment
-+        host.viewGraph.addPreference(PlatformItemsKey.self)
-+        let items = Update.ensure {
-+            host.updateGraph()
-+            return host.viewGraph.preferenceValue(PlatformItemsKey.self).items
-+        }
-+        let texts = items.compactMap { $0.text?.string }
-+        text = texts.isEmpty ? nil : texts.joined(separator: " ")
-+        guard items.contains(where: { $0.resolvedImage != nil }) else {
-+            return
-+        }
-+        let renderer = ImageRenderer(content: label.labelStyle(.iconOnly))
-+        renderer.scale = 2
-+        guard let rendered = renderer.cgImage else {
-+            return
-+        }
-+        let icon = NSImage(cgImage: rendered, size: NSSize(width: rendered.width / 2, height: rendered.height / 2))
-+        icon.isTemplate = true
-+        image = icon
-+    }
-+}
-+
-+// MARK: - MenuBarExtraController
-+
-+@MainActor
-+private final class MenuBarExtraController: NSObject {
-+    private let configuration: MenuBarExtraConfiguration
-+    private let environment: EnvironmentValues
-+    private var menu: AppKitEntriesMenu?
-+    private var statusItem: NSStatusItem?
-+    private var panel: NSPanel?
-+
-+
-+    init(_ configuration: MenuBarExtraConfiguration, environment: EnvironmentValues) {
-+        self.configuration = configuration
-+        self.environment = environment
-+        super.init()
-+        update()
-+    }
-+
-+    private func update() {
-+        guard configuration.isInserted?.wrappedValue ?? true else {
-+            if let statusItem { NSStatusBar.system().removeStatusItem(statusItem) }
-+            statusItem = nil
-+            return
-+        }
-+        guard statusItem == nil else { return }
-+        let item = NSStatusBar.system().statusItem(withLength: -1 /* NSVariableStatusItemLength */)
-+        statusItem = item
-+        #if OPENSWIFTUI_DARLING
-+        // Darling's header declares it as a method.
-+        let button = item.button()
-+        #else
-+        let button = item.button
-+        #endif
-+        let label = MenuBarExtraLabel(configuration.label, environment: environment)
-+        if let image = label.image {
-+            button?.image = image
-+            button?.toolTip = label.text
-+        } else {
-+            button?.title = label.text ?? currentAppName()
-+        }
-+        if !configuration.showsWindow {
-+            let configuration = configuration
-+            let environment = environment
-+            let menu = AppKitEntriesMenu { reader in
-+                reader.setContent(configuration.content, environment: environment)
-+            }
-+            menu.reader.setContent(configuration.content, environment: environment)
-+            menu.rebuild()
-+            self.menu = menu
-+            item.menu = menu.menu
-+        } else {
-+            button?.target = self
-+            button?.action = #selector(togglePanel(_:))
-+        }
-+    }
-+
-+    @objc private func togglePanel(_ sender: NSStatusBarButton) {
-+        if let panel, panel.isVisible {
-+            panel.orderOut(nil)
-+            return
-+        }
-+        let panel = panel ?? makePanel()
-+        self.panel = panel
-+        if let screen = NSScreen.main {
-+            // GUESS: the position of the control in a Linux panel is not known, so the window goes to the corner that
-+            // menu bar extras have on macOS.
-+            let visible = screen.visibleFrame
-+            panel.setFrameOrigin(NSPoint(x: visible.maxX - panel.frame.width - 8, y: visible.maxY - panel.frame.height - 4))
-+        }
-+        panel.makeKeyAndOrderFront(nil)
-+    }
-+
-+    private func makePanel() -> NSPanel {
-+        let hosting = NSHostingController(rootView: configuration.content.rootEnvironment(scenePhase: .active))
-+        hosting.host.inheritedEnvironment = environment
-+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: hosting.host.idealSize()),
-+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-+        panel.level = .popUpMenu
-+        panel.contentViewController = hosting
-+        return panel
-+    }
-+}
-+#endif
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
-index 470abb98446dd4654170376a9449732fe319d33c..a54929f9a80105662bdff0803500b976f1ce82ef 100644
+index cbbcbd2473711eec596baa977148366eaa3f186a..a54929f9a80105662bdff0803500b976f1ce82ef 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
 @@ -76,10 +76,10 @@ final class AppWindowsController {
@@ -835,15 +673,6 @@ index 470abb98446dd4654170376a9449732fe319d33c..a54929f9a80105662bdff0803500b976
      private static func afterUpdate(_ body: @escaping @MainActor (AppWindowsController) -> Void) {
          // Calls arrive from view bodies and under the update lock, where building another view graph is re-entrant.
          DispatchQueue.main.async {
-@@ -162,7 +210,7 @@ final class AppWindowsController {
-             }
-         case .settings:
-             window.title = "\(currentAppName()) Settings"
--        case .windowGroup:
-+        case .windowGroup, .menuBarExtra:
-             break
-         }
-         // The window controller owns the window.
 @@ -372,14 +420,22 @@ final class WindowController<Content>: NSWindowController where Content: View {
              window.titlebarAppearsTransparent = true
              window.titleVisibility = .hidden
@@ -888,6 +717,76 @@ index 470abb98446dd4654170376a9449732fe319d33c..a54929f9a80105662bdff0803500b976
          window.setContentSize(hostingVC.host.sizeThatFits(proposal))
          placeWindow(window)
      }
+diff --git a/Sources/OpenSwiftUI/App/App/AppKit/MenuBarExtraPanel.swift b/Sources/OpenSwiftUI/App/App/AppKit/MenuBarExtraPanel.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d396251a71cbdfbc9cdc19168ae558e0fe51f6f
+--- /dev/null
++++ b/Sources/OpenSwiftUI/App/App/AppKit/MenuBarExtraPanel.swift
+@@ -0,0 +1,64 @@
++//
++//  MenuBarExtraPanel.swift
++//  OpenSwiftUI
++//
++//  Written for Darling from Apple's public SwiftUI documentation.
++
++#if os(macOS)
++import AppKit
++@_spi(ForOpenSwiftUIOnly)
++@_spi(Private)
++import OpenSwiftUICore
++
++/// The window of a menu bar extra with the window style. A click on the extra shows and hides it.
++@preconcurrency
++@MainActor
++final class MenuBarExtraPanel: NSObject {
++    private var content = AnyView(EmptyView())
++    private var environment = EnvironmentValues()
++    private var hosting: NSHostingController<AnyView>?
++    private var panel: NSPanel?
++
++    func show(_ content: AnyView, environment: EnvironmentValues, from button: NSStatusBarButton?) {
++        self.content = AnyView(content.rootEnvironment(scenePhase: .active))
++        self.environment = environment
++        hosting?.host.inheritedEnvironment = environment
++        hosting?.rootView = self.content
++        button?.target = self
++        button?.action = #selector(toggle(_:))
++    }
++
++    func close() {
++        panel?.orderOut(nil)
++        panel = nil
++        hosting = nil
++    }
++
++    @objc private func toggle(_ sender: NSStatusBarButton) {
++        if let panel, panel.isVisible {
++            panel.orderOut(nil)
++            return
++        }
++        let panel = panel ?? makePanel()
++        self.panel = panel
++        if let screen = NSScreen.main {
++            // GUESS: the position of the control in a Linux panel is not known, so the window goes to the corner that
++            // menu bar extras have on macOS.
++            let visible = screen.visibleFrame
++            panel.setFrameOrigin(NSPoint(x: visible.maxX - panel.frame.width - 8, y: visible.maxY - panel.frame.height - 4))
++        }
++        panel.makeKeyAndOrderFront(nil)
++    }
++
++    private func makePanel() -> NSPanel {
++        let hosting = NSHostingController(rootView: content)
++        hosting.host.inheritedEnvironment = environment
++        self.hosting = hosting
++        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: hosting.host.idealSize()),
++                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
++        panel.level = .popUpMenu
++        panel.contentViewController = hosting
++        return panel
++    }
++}
++#endif
 diff --git a/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift b/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift
 index 0844b674582830433dc12a4c4d3a79d09f30acb9..2b60e1ad78034df9c5b1c5463bf60571675ac676 100644
 --- a/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift
@@ -1281,35 +1180,10 @@ index 49c34e014aeeb52b889601766563e57401728758..0df5134a82de315021d21cac1470ec89
 +@available(*, unavailable)
 +extension ToolbarCommands: Sendable {}
 diff --git a/Sources/OpenSwiftUI/App/Scene/SceneList.swift b/Sources/OpenSwiftUI/App/Scene/SceneList.swift
-index 40f1b274f956db453fbe5bf170e7bab12f561ab8..0fdc901af15eff8ff55cb2db8cdae0e471e44200 100644
+index d5a93df0f2cad3d1a1a36373c54b77e07598232a..ecb1df6279b889ecf3da0c414770fbb5d636c4af 100644
 --- a/Sources/OpenSwiftUI/App/Scene/SceneList.swift
 +++ b/Sources/OpenSwiftUI/App/Scene/SceneList.swift
-@@ -26,6 +26,10 @@ struct SceneList {
-                 item.id == .string(id)
-             case .settings:
-                 false
-+            #if os(macOS)
-+            case .menuBarExtra:
-+                false
-+            #endif
-             }
-         }
-     }
-@@ -33,10 +37,9 @@ struct SceneList {
-     /// The scene whose window the app shows at launch.
-     var primaryItem: SceneList.Item? {
-         items.first { item in
--            if case .settings = item.value {
--                false
--            } else {
--                true
-+            switch item.value {
-+            case .windowGroup, .singleWindow: true
-+            default: false
-             }
-         }
-     }
-@@ -87,6 +90,9 @@ extension SceneList {
+@@ -88,6 +88,9 @@ extension SceneList {
          var unifiedToolbarShowsTitle: Bool?
          var windowLevel: WindowLevelRole?
          var isMovableByBackground: Bool?
@@ -1319,105 +1193,31 @@ index 40f1b274f956db453fbe5bf170e7bab12f561ab8..0fdc901af15eff8ff55cb2db8cdae0e4
          // var restorationBehavior: SceneRestorationBehavior.Role
          // var windowManagerRole: WindowManagerRole
          #if os(iOS) || os(visionOS)
-@@ -113,7 +119,9 @@ extension SceneList {
- //            case stage(WindowSceneConfiguration<StageConfigurationAttributes>)
- //            case documentGroup(IdentifiedDocumentGroupConfiguration)
-             case settings(AnyView)
--//            case menuBarExtra(MenuBarExtraConfiguration)
-+            #if os(macOS)
-+            case menuBarExtra(MenuBarExtraConfiguration)
-+            #endif
- //            case customScene(UISceneAdaptorConfiguration)
-             case singleWindow(WindowSceneConfiguration<SingleWindowConfigurationAttributes>)
- //            case documentIntroduction(DocumentIntroductionConfiguration)
-@@ -128,6 +136,10 @@ extension SceneList {
-                     return view
-                 case let .singleWindow(config):
-                     return config.mainContent
-+                #if os(macOS)
-+                case let .menuBarExtra(config):
-+                    return config.content
-+                #endif
-                 }
-             }
-         }
-diff --git a/Sources/OpenSwiftUI/App/Window/MenuBarExtra.swift b/Sources/OpenSwiftUI/App/Window/MenuBarExtra.swift
+@@ -174,6 +177,8 @@ struct MenuBarExtraConfiguration: WindowSceneConfigurationAttributes {
+     /// What `insertion` said when the scene was evaluated.
+     var isInserted: Bool
+     var insertion: Binding<Bool>?
++    /// Whether the content is shown in a window instead of a menu.
++    var showsWindow = false
+ 
+     func sceneListValue(_ configuration: WindowSceneConfiguration<Self>) -> SceneList.Item.Value {
+         .menuBarExtra(self)
+diff --git a/Sources/OpenSwiftUI/App/Window/MenuBarExtraStyle.swift b/Sources/OpenSwiftUI/App/Window/MenuBarExtraStyle.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..af32905a848c7a9b9db4044329bca1ea5e139191
+index 0000000000000000000000000000000000000000..8c0e1ef9aa05a09e99f4fae59057926734af9fbe
 --- /dev/null
-+++ b/Sources/OpenSwiftUI/App/Window/MenuBarExtra.swift
-@@ -0,0 +1,195 @@
++++ b/Sources/OpenSwiftUI/App/Window/MenuBarExtraStyle.swift
+@@ -0,0 +1,103 @@
 +//
-+//  MenuBarExtra.swift
++//  MenuBarExtraStyle.swift
 +//  OpenSwiftUI
 +//
-+//  Written from Apple's public SwiftUI documentation.
++//  Written for Darling from Apple's public SwiftUI documentation.
++//
++//  What MenuBarExtra.swift leaves out: labels with an image, and the styles.
 +
 +#if os(macOS)
-+import OpenAttributeGraphShims
-+@_spi(ForOpenSwiftUIOnly)
 +public import OpenSwiftUICore
-+
-+// MARK: - MenuBarExtra
-+
-+/// A scene that renders itself as a persistent control in the system menu bar.
-+///
-+/// Its content is a native menu, or with the ``MenuBarExtraStyle/window`` style a window under the control.
-+@available(OpenSwiftUI_v4_0, *)
-+@available(iOS, unavailable)
-+@available(tvOS, unavailable)
-+@available(watchOS, unavailable)
-+public struct MenuBarExtra<Label, Content>: Scene where Label: View, Content: View {
-+    private let label: Label
-+    private let content: Content
-+    private var isInserted: Binding<Bool>?
-+
-+    /// Creates a menu bar extra. The app's process terminates when it is removed from the menu bar.
-+    nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
-+        self.label = label()
-+        self.content = content()
-+    }
-+
-+    /// Creates a menu bar extra that the binding shows and hides.
-+    nonisolated public init(isInserted: Binding<Bool>, @ViewBuilder content: () -> Content,
-+                            @ViewBuilder label: () -> Label) {
-+        self.init(content: content, label: label)
-+        self.isInserted = isInserted
-+    }
-+
-+    public var body: some Scene {
-+        MenuBarExtraSceneList(
-+            configuration: .init(label: AnyView(label), content: AnyView(content), isInserted: isInserted),
-+            contentType: Self.self
-+        )
-+    }
-+}
-+
-+@available(*, unavailable)
-+extension MenuBarExtra: Sendable {}
-+
-+@available(OpenSwiftUI_v4_0, *)
-+extension MenuBarExtra where Label == Text {
-+    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
-+        self.init(content: content) { Text(titleKey) }
-+    }
-+
-+    @_disfavoredOverload
-+    nonisolated public init<S>(_ title: S, @ViewBuilder content: () -> Content) where S: StringProtocol {
-+        self.init(content: content) { Text(title) }
-+    }
-+
-+    nonisolated public init(_ titleKey: LocalizedStringKey, isInserted: Binding<Bool>,
-+                            @ViewBuilder content: () -> Content) {
-+        self.init(isInserted: isInserted, content: content) { Text(titleKey) }
-+    }
-+
-+    @_disfavoredOverload
-+    nonisolated public init<S>(_ title: S, isInserted: Binding<Bool>,
-+                               @ViewBuilder content: () -> Content) where S: StringProtocol {
-+        self.init(isInserted: isInserted, content: content) { Text(title) }
-+    }
-+}
 +
 +@available(OpenSwiftUI_v4_0, *)
 +extension MenuBarExtra where Label == OpenSwiftUI.Label<Text, Image> {
@@ -1509,57 +1309,6 @@ index 0000000000000000000000000000000000000000..af32905a848c7a9b9db4044329bca1ea
 +    nonisolated public func menuBarExtraStyle<S>(_ style: S) -> some Scene where S: MenuBarExtraStyle {
 +        modifier(WindowDefaultsPropertyModifier(property: .menuBarExtraShowsWindow(S._showsWindow)))
 +    }
-+}
-+
-+// MARK: - MenuBarExtraSceneList
-+
-+private struct MenuBarExtraSceneList: PrimitiveScene {
-+    var configuration: MenuBarExtraConfiguration
-+    var contentType: Any.Type
-+
-+    nonisolated static func _makeScene(scene: _GraphValue<Self>, inputs: _SceneInputs) -> _SceneOutputs {
-+        var outputs = _SceneOutputs()
-+        outputs.preferences.makePreferenceWriter(
-+            inputs: inputs.preferences,
-+            key: SceneList.Key.self,
-+            value: Attribute(MakeList(scene: scene.value, environment: inputs.base.environment))
-+        )
-+        return outputs
-+    }
-+
-+    private struct MakeList: Rule {
-+        @Attribute var scene: MenuBarExtraSceneList
-+        @Attribute var environment: EnvironmentValues
-+
-+        var value: SceneList {
-+            SceneList(items: [.init(
-+                value: .menuBarExtra(scene.configuration),
-+                id: .type(scene.contentType, 0),
-+                version: .init(forUpdate: ()),
-+                environment: environment
-+            )])
-+        }
-+    }
-+}
-+#endif
-diff --git a/Sources/OpenSwiftUI/App/Window/MenuBarExtraConfiguration.swift b/Sources/OpenSwiftUI/App/Window/MenuBarExtraConfiguration.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..0cb7521e99efcc36baf51e954153e03acddcff6e
---- /dev/null
-+++ b/Sources/OpenSwiftUI/App/Window/MenuBarExtraConfiguration.swift
-@@ -0,0 +1,14 @@
-+//
-+//  MenuBarExtraConfiguration.swift
-+//  OpenSwiftUI
-+
-+#if os(macOS)
-+import OpenSwiftUICore
-+
-+struct MenuBarExtraConfiguration {
-+    var label: AnyView
-+    var content: AnyView
-+    var isInserted: Binding<Bool>?
-+    var showsWindow = false
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/App/Window/OpenWindowAction.swift b/Sources/OpenSwiftUI/App/Window/OpenWindowAction.swift
@@ -2211,51 +1960,17 @@ index 4e4dffd9a9e748f0db1790b7c338d204ddb9d223..007a68c66359fb441b2b5318ade620b6
          struct SecondaryNavigationBehavior {}
  
 diff --git a/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift b/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift
-index a892afb6d5e8c44975c3cd310dbfea1421b75b40..85d762200eab268e1b37993adc6e4f2e25bd8095 100644
+index 7585b2acef54a1dd5a8c1a47ff3e9953cadc77fa..85d762200eab268e1b37993adc6e4f2e25bd8095 100644
 --- a/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift
 +++ b/Sources/OpenSwiftUI/Modifier/ViewModifier/TaskModifier.swift
-@@ -163,7 +163,7 @@ public struct _TaskModifier: ViewModifier {
-     public var priority: TaskPriority
- 
-     @inlinable
--    public init(priority: TaskPriority, action: @escaping @Sendable () async -> Void) {
-+    nonisolated public init(priority: TaskPriority, action: @escaping @Sendable () async -> Void) {
-         self.priority = priority
-         self.action = action
-     }
-@@ -246,8 +246,9 @@ public struct _TaskValueModifier<Value>: ViewModifier where Value: Equatable {
+@@ -246,6 +246,7 @@ public struct _TaskValueModifier<Value>: ViewModifier where Value: Equatable {
  
      public var value: Value
  
 +    // Isolated by ViewModifier, which is @preconcurrency, it would be exported without the @Sendable of the action.
      @inlinable
--    public init(
-+    nonisolated public init(
+     nonisolated public init(
          value: Value,
-         priority: TaskPriority,
-         action: @escaping @Sendable () async -> Void
-diff --git a/Sources/OpenSwiftUI/Render/DisplayList/ImageRendererNSImage.swift b/Sources/OpenSwiftUI/Render/DisplayList/ImageRendererNSImage.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..d974819a6a2d818d5aa10fdd50f56fcf1648eb58
---- /dev/null
-+++ b/Sources/OpenSwiftUI/Render/DisplayList/ImageRendererNSImage.swift
-@@ -0,0 +1,16 @@
-+//  ImageRenderer.nsImage is in SwiftUI and not in SwiftUICore, where the rest of ImageRenderer is.
-+
-+#if os(macOS) && OPENSWIFTUI_DARLING
-+public import AppKit
-+public import OpenSwiftUICore
-+
-+@available(OpenSwiftUI_v4_0, *)
-+extension ImageRenderer {
-+    /// The current contents as an image, as large in points as the view is.
-+    @MainActor
-+    public var nsImage: NSImage? {
-+        guard let image = cgImage, scale > 0 else { return nil }
-+        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
-+    }
-+}
-+#endif
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
 index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830f0d487c1 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
@@ -2328,14 +2043,16 @@ index 337137ca1d428cc34110d95663a29797f692fee7..664c535e46bcc0a45e593274994f1396
  @available(OpenSwiftUI_v1_0, *)
  private struct PickerFooter: View {
 diff --git a/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift b/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
-index bfed536fc5a42ade159dbaf91aac0c02982633a3..8f8c288888efab95d9b3d6cb04418f4a03cfe1a0 100644
+index 32d9f9d9b037bc60dcc50fad54db65b23488daad..ea556fa324f9f62994e9d55d7c59bd491fad4458 100644
 --- a/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
 +++ b/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
-@@ -48,6 +48,8 @@ private struct AppKitTextEditor: NSViewRepresentable {
+@@ -47,8 +47,9 @@ private struct AppKitTextEditor: NSViewRepresentable {
+ 
      func updateNSView(_ scrollView: NSScrollView, context: Context) {
          context.coordinator.text = $text
+-        scrollView.hasVerticalScroller = context.environment.scrollIndicatorRoles.vertical.hasScroller(automatic: true)
          guard let textView = Self.textView(in: scrollView) as? FocusTextView else { return }
-+        let showsScroller = context.environment.verticalScrollIndicatorVisibility.showsScroller(default: true)
++        let showsScroller = context.environment.scrollIndicatorRoles.vertical.hasScroller(automatic: true)
 +        if scrollView.hasVerticalScroller != showsScroller { scrollView.hasVerticalScroller = showsScroller }
          let enabled = context.environment.isEnabled
          textView.isEditable = enabled
@@ -3351,55 +3068,15 @@ index 0000000000000000000000000000000000000000..dc64925822bae6733466a5340431372e
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..7e0d0832c1a26ad0fc63909f6b997c6a26322b48
+index 0000000000000000000000000000000000000000..d0fc92c128a00918e2ff2a18ae0a577c628a35e6
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,106 @@
 +// The glass of macOS 26: Glass, View.glassEffect(_:in:) and GlassEffectContainer. The glass itself is NSGlassEffectView's.
 +
 +#if os(macOS)
 +import AppKit
 +public import OpenSwiftUICore
-+
-+/// A configuration of the glass material.
-+@available(OpenSwiftUI_v7_0, *)
-+public struct Glass: Equatable, Sendable {
-+    enum Style: Sendable { case regular, clear, identity }
-+
-+    var style: Style
-+    var tint: Color?
-+    /// Kept only: the glass does not react to the pointer yet.
-+    var isInteractive = false
-+
-+    /// The usual glass.
-+    public static var regular: Glass { Glass(style: .regular) }
-+    /// Glass that lets more of what is behind it through.
-+    public static var clear: Glass { Glass(style: .clear) }
-+    /// No glass: the content stays as it is.
-+    public static var identity: Glass { Glass(style: .identity) }
-+
-+    /// The same glass in a color.
-+    public func tint(_ color: Color?) -> Glass {
-+        var copy = self
-+        copy.tint = color
-+        return copy
-+    }
-+
-+    /// The same glass, reacting to the pointer or not.
-+    public func interactive(_ isEnabled: Bool = true) -> Glass {
-+        var copy = self
-+        copy.isInteractive = isEnabled
-+        return copy
-+    }
-+}
-+
-+/// The shape a glass effect has when none is given: a capsule.
-+@available(OpenSwiftUI_v7_0, *)
-+public struct DefaultGlassEffectShape: Shape {
-+    nonisolated public init() {}
-+
-+    nonisolated public func path(in rect: CGRect) -> Path { Capsule().path(in: rect) }
-+}
 +
 +@available(OpenSwiftUI_v7_0, *)
 +extension View {
@@ -4036,94 +3713,34 @@ index 0000000000000000000000000000000000000000..cba5d306077581ae09720e7da0954950
 +    }
 +}
 +#endif
-diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicators.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicators.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..d093e1228b10677e4d3b7931f3fb4f4ba2a91d77
---- /dev/null
-+++ b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicators.swift
-@@ -0,0 +1,80 @@
-+//
-+//  ScrollIndicators.swift
-+//  OpenSwiftUI
-+//
-+
-+#if os(macOS)
-+public import OpenSwiftUICore
-+import AppKit
-+
-+/// The visibility of scroll indicators of a UI element.
-+@available(OpenSwiftUI_v4_0, *)
-+public struct ScrollIndicatorVisibility: Equatable, Sendable {
-+    private enum Role {
-+        case automatic, visible, hidden, never
-+    }
-+
-+    private let role: Role
-+
-+    /// The component that shows the indicators decides.
-+    public static var automatic: ScrollIndicatorVisibility { .init(role: .automatic) }
-+
-+    /// Show the indicators, as far as the conventions of the platform do.
-+    public static var visible: ScrollIndicatorVisibility { .init(role: .visible) }
-+
-+    /// Hide the indicators, except where scroll bars are always shown because a mouse is connected.
-+    public static var hidden: ScrollIndicatorVisibility { .init(role: .hidden) }
-+
-+    /// Never show the indicators.
-+    public static var never: ScrollIndicatorVisibility { .init(role: .never) }
-+
-+    /// Whether a scroll view has the scroller, given what it does by itself.
-+    func showsScroller(default shows: Bool) -> Bool {
-+        switch role {
-+        case .automatic: return shows
-+        case .visible: return true
-+        case .hidden: return shows && NSScroller.preferredScrollerStyle() == .legacy
-+        case .never: return false
-+        }
-+    }
-+}
-+
-+private struct HorizontalScrollIndicatorVisibilityKey: EnvironmentKey {
-+    static var defaultValue: ScrollIndicatorVisibility { .automatic }
-+}
-+
-+private struct VerticalScrollIndicatorVisibilityKey: EnvironmentKey {
-+    static var defaultValue: ScrollIndicatorVisibility { .automatic }
-+}
-+
+diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
+index 3254c326896e87a3a1fa4046281d29f7f1745327..1348603878e4ba24fecd16b3aed09a4ac9838d50 100644
+--- a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
++++ b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
+@@ -76,6 +76,21 @@ extension EnvironmentValues {
+     }
+ }
+ 
 +@available(OpenSwiftUI_v4_0, *)
 +extension EnvironmentValues {
-+    /// The visibility to apply to scroll indicators of any horizontally scrollable content.
++    /// The visibility of the horizontal scroll indicators of the scrollable views in the environment.
 +    public var horizontalScrollIndicatorVisibility: ScrollIndicatorVisibility {
-+        get { self[HorizontalScrollIndicatorVisibilityKey.self] }
-+        set { self[HorizontalScrollIndicatorVisibilityKey.self] = newValue }
++        get { .init(role: scrollIndicatorRoles.horizontal) }
++        set { scrollIndicatorRoles.horizontal = newValue.role }
 +    }
 +
-+    /// The visibility to apply to scroll indicators of any vertically scrollable content.
++    /// The visibility of the vertical scroll indicators of the scrollable views in the environment.
 +    public var verticalScrollIndicatorVisibility: ScrollIndicatorVisibility {
-+        get { self[VerticalScrollIndicatorVisibilityKey.self] }
-+        set { self[VerticalScrollIndicatorVisibilityKey.self] = newValue }
++        get { .init(role: scrollIndicatorRoles.vertical) }
++        set { scrollIndicatorRoles.vertical = newValue.role }
 +    }
 +}
 +
-+@available(OpenSwiftUI_v4_0, *)
-+extension View {
-+    /// Sets the visibility of scroll indicators within this view.
-+    ///
-+    /// A scroll view does not pass the visibility for the axes it scrolls along to the scroll views inside it.
-+    nonisolated public func scrollIndicators(
-+        _ visibility: ScrollIndicatorVisibility,
-+        axes: Axis.Set = [.vertical, .horizontal]
-+    ) -> some View {
-+        transformEnvironment(\.self) { environment in
-+            if axes.contains(.horizontal) { environment.horizontalScrollIndicatorVisibility = visibility }
-+            if axes.contains(.vertical) { environment.verticalScrollIndicatorVisibility = visibility }
-+        }
-+    }
-+}
-+#endif
+ extension View {
+     /// Sets the visibility of the scroll indicators of scrollable views in this hierarchy.
+     ///
 diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
-index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab6341d07c 100644
+index e5d49f3f7c45d81359eb93a3b0aef48f7b1b09ca..8a1a87d91e442c919bf6f44319d23c252769276a 100644
 --- a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 +++ b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 @@ -15,6 +15,54 @@ extension EnvironmentValues {
@@ -4181,7 +3798,7 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab
  /// Makes the context menu for a click that nothing inside a scroll view took.
  typealias ViewportMenuProvider = @MainActor (NSEvent, NSView, EnvironmentValues) -> NSMenu?
  
-@@ -113,21 +161,28 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
+@@ -113,6 +161,7 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
          contentEnvironment.enclosingScrollViewport = ScrollAnchorViewportReference(viewport)
          // GUESS: scroll views inside this one do not add the same margins again.
          contentEnvironment.contentMargins = ContentMargins()
@@ -4189,13 +3806,7 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab
          // A scroll view inside must not show this one's menu.
          contentEnvironment.viewportMenu = nil
          // Scroll views inside this one inherit the behavior only for the axes this one does not scroll.
-         if axes.contains(.horizontal) { contentEnvironment.scrollBounceBehavior.horizontal = .init() }
-         if axes.contains(.vertical) { contentEnvironment.scrollBounceBehavior.vertical = .init() }
-+        if axes.contains(.horizontal) { contentEnvironment.horizontalScrollIndicatorVisibility = .automatic }
-+        if axes.contains(.vertical) { contentEnvironment.verticalScrollIndicatorVisibility = .automatic }
-         viewport.host.environmentOverride = contentEnvironment
-         environment.scrollAnchorRegistry?.add(viewport)
-         viewport.menuProvider = environment.viewportMenu.map { menu in
+@@ -126,6 +175,8 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
              { event, view in menu(event, view, contentEnvironment) }
          }
          viewport.flashesIndicatorsOnAppear = environment.flashScrollIndicatorsOnAppear
@@ -4203,16 +3814,8 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab
 +        viewport.initialAnchor = environment.defaultScrollAnchor
          viewport.bounceBehavior = environment.scrollBounceBehavior
          viewport.axes = axes
--        viewport.hasHorizontalScroller = showsIndicators && axes.contains(.horizontal)
--        viewport.hasVerticalScroller = showsIndicators && axes.contains(.vertical)
-+        viewport.hasHorizontalScroller = axes.contains(.horizontal)
-+            && environment.horizontalScrollIndicatorVisibility.showsScroller(default: showsIndicators)
-+        viewport.hasVerticalScroller = axes.contains(.vertical)
-+            && environment.verticalScrollIndicatorVisibility.showsScroller(default: showsIndicators)
-         viewport.allowsScrolling = environment.scrollInputEnabled
-         let margins = environment.contentMargins
-         viewport.documentMargins = margins.contentInsets(layoutDirection: environment.layoutDirection)
-@@ -190,6 +245,13 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
+         let indicators = environment.scrollIndicatorRoles
+@@ -195,6 +246,13 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
      private let clip = ScrollClipView(frame: .zero)
      private let document = ScrollDocumentView(frame: .zero)
      private var didFlashIndicators = false
@@ -4226,7 +3829,7 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab
      private var isLayingOutDocument = false
      var menuProvider: (@MainActor (NSEvent, NSView) -> NSMenu?)?
      var flashesIndicatorsOnAppear = false {
-@@ -280,9 +342,20 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
+@@ -285,9 +343,20 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
                  _ = layoutDocument(in: tiled)
              }
          }
@@ -4247,245 +3850,6 @@ index 40a78acc4d4158e143455c67dc0b33ddaf6532a6..1cc09879bc6cfc7313a0599c0a4fa1ab
      override func viewDidMoveToWindow() {
          super.viewDidMoveToWindow()
          didFlashIndicators = false
-diff --git a/Sources/OpenSwiftUI/View/SplitView/VSplitView.swift b/Sources/OpenSwiftUI/View/SplitView/VSplitView.swift
-index 02ca3064e871fd50f61df5270890cec9af1de375..33d1bb80048a98421cc6902b5048bc960c210269 100644
---- a/Sources/OpenSwiftUI/View/SplitView/VSplitView.swift
-+++ b/Sources/OpenSwiftUI/View/SplitView/VSplitView.swift
-@@ -15,17 +15,52 @@ public nonisolated struct VSplitView<Content: View>: View {
- 
-     @MainActor
-     public var body: some View {
--        _VariadicView.Tree(SplitRoot()) { content }
-+        _VariadicView.Tree(SplitRoot(axis: .vertical)) { content }
-     }
- }
- 
- @available(*, unavailable)
- extension VSplitView: Sendable {}
- 
-+/// Arranges its children in a row, with dividers that the user can drag to resize them.
-+@available(OpenSwiftUI_v1_0, *)
-+public nonisolated struct HSplitView<Content: View>: View {
-+    private let content: Content
-+
-+    public init(@ViewBuilder content: () -> Content) {
-+        self.content = content()
-+    }
-+
-+    @MainActor
-+    public var body: some View {
-+        _VariadicView.Tree(SplitRoot(axis: .horizontal)) { content }
-+    }
-+}
-+
-+@available(*, unavailable)
-+extension HSplitView: Sendable {}
-+
-+/// A split view works along one axis. "Height" is the length along it: the width of the panes of an HSplitView.
-+extension Axis {
-+    fileprivate func height(of size: CGSize) -> CGFloat { self == .vertical ? size.height : size.width }
-+    fileprivate func width(of size: CGSize) -> CGFloat { self == .vertical ? size.width : size.height }
-+
-+    fileprivate func size(width: CGFloat, height: CGFloat) -> CGSize {
-+        self == .vertical ? CGSize(width: width, height: height) : CGSize(width: height, height: width)
-+    }
-+
-+    @available(OpenSwiftUI_v4_0, *)
-+    fileprivate func proposal(width: CGFloat?, height: CGFloat?) -> ProposedViewSize {
-+        self == .vertical ? .init(width: width, height: height) : .init(width: height, height: width)
-+    }
-+}
-+
- @available(OpenSwiftUI_v1_0, *)
- private struct SplitRoot: _VariadicView.UnaryViewRoot {
-+    let axis: Axis
-+
-     func body(children: _VariadicView.Children) -> some View {
--        SplitPanes(children: children)
-+        SplitPanes(axis: axis, children: children)
-     }
- }
- 
-@@ -40,9 +75,11 @@ private struct SplitPanes: View {
-     @State private var weights: [PaneKey: CGFloat] = [:]
-     @State private var tracker = SplitTracker()
-     @GestureState private var drag: SplitDrag?
-+    let axis: Axis
-     let children: _VariadicView.Children
- 
--    nonisolated init(children: _VariadicView.Children) {
-+    nonisolated init(axis: Axis, children: _VariadicView.Children) {
-+        self.axis = axis
-         self.children = children
-     }
- 
-@@ -57,14 +94,14 @@ private struct SplitPanes: View {
-         // A pane that was added after the drag gets the average height of active panes.
-         let activeWeights = keys.compactMap { weights[$0] }
-         let average = activeWeights.isEmpty ? 1 : activeWeights.reduce(0, +) / CGFloat(activeWeights.count)
--        let layout = SplitLayout(weights: keys.map { weights[$0] ?? average }, tracker: tracker)
-+        let layout = SplitLayout(axis: axis, weights: keys.map { weights[$0] ?? average }, tracker: tracker)
-         // Not `layout { }`: the opaque result type of callAsFunction lives in SwiftUICore, and Darling links this file
-         // into SwiftUI, where ld64 cannot refer to it relatively.
-         _VariadicView.Tree(_LayoutRoot(layout)) {
-             ForEach(Array(items.enumerated()), id: \.element.key) { offset, item in
-                 item.child
-                 if offset + 1 < items.count {
--                    SplitDivider().gesture(drag(below: offset, keys: keys))
-+                    SplitDivider(axis: axis).gesture(drag(below: offset, keys: keys))
-                 }
-             }
-         }
-@@ -77,16 +114,16 @@ private struct SplitPanes: View {
-                 if state == nil {
-                     state = SplitDrag(panes: tracker.panes, keys: keys)
-                 }
--                if value.translation.height != 0 {
-+                if axis.height(of: value.translation) != 0 {
-                     state?.moved = true
-                 }
-             }
-             .onChanged { value in
-                 // A click keeps the weights; a drag back to its start must still restore the heights.
--                guard let drag, drag.moved || value.translation.height != 0,
-+                guard let drag, drag.moved || axis.height(of: value.translation) != 0,
-                       drag.keys == keys, drag.panes.count == keys.count
-                 else { return }
--                let heights = drag.panes.movingDivider(below: index, by: value.translation.height)
-+                let heights = drag.panes.movingDivider(below: index, by: axis.height(of: value.translation))
-                 weights = Dictionary(zip(keys, heights), uniquingKeysWith: { first, _ in first })
-             }
-     }
-@@ -106,26 +143,44 @@ private struct SplitDrag {
- 
- @available(OpenSwiftUI_v1_0, *)
- private struct SplitDivider: View {
-+    let axis: Axis
-+
-     var body: some View {
--        // The stack makes the divider horizontal whatever contains the split view.
--        VStack(spacing: 0) { Divider() }
--            // The thickness is a guess: enough to grab a line of one point.
--            .frame(height: 7)
--            .contentShape(Rectangle())
--            .background { ResizeCursor() }
-+        // The stack sets the divider's direction whatever contains the split view.
-+        // The thickness is a guess: enough to grab a line of one point.
-+        if axis == .vertical {
-+            VStack(spacing: 0) { Divider() }
-+                .frame(height: 7)
-+                .contentShape(Rectangle())
-+                .background { ResizeCursor(axis: axis) }
-+        } else {
-+            HStack(spacing: 0) { Divider() }
-+                .frame(width: 7)
-+                .contentShape(Rectangle())
-+                .background { ResizeCursor(axis: axis) }
-+        }
-     }
- }
- 
- @available(OpenSwiftUI_v1_0, *)
- private struct ResizeCursor: NSViewRepresentable {
--    func makeNSView(context: Context) -> CursorView { CursorView() }
-+    let axis: Axis
-+
-+    func makeNSView(context: Context) -> CursorView {
-+        let view = CursorView()
-+        view.axis = axis
-+        return view
-+    }
-+
-     func updateNSView(_ view: CursorView, context: Context) {}
- 
-     final class CursorView: NSView {
-+        var axis = Axis.vertical
-+
-         override func hitTest(_ point: NSPoint) -> NSView? { nil }
- 
-         override func resetCursorRects() {
--            addCursorRect(bounds, cursor: .resizeUpDown)
-+            addCursorRect(bounds, cursor: axis == .vertical ? .resizeUpDown : .resizeLeftRight)
-         }
-     }
- }
-@@ -183,20 +238,21 @@ extension [SplitPane] {
- /// Lays out panes and the dividers between them: pane, divider, pane and so on.
- @available(OpenSwiftUI_v1_0, *)
- private struct SplitLayout: Layout {
-+    let axis: Axis
-     let weights: [CGFloat]
-     let tracker: SplitTracker
- 
-     private func panes(_ subviews: Subviews, width: CGFloat?) -> [SplitPane] {
-         stride(from: 0, to: subviews.count, by: 2).map {
--            let minimum = subviews[$0].sizeThatFits(.init(width: width, height: 0)).height
--            let maximum = subviews[$0].sizeThatFits(.init(width: width, height: .infinity)).height
-+            let minimum = axis.height(of: subviews[$0].sizeThatFits(axis.proposal(width: width, height: 0)))
-+            let maximum = axis.height(of: subviews[$0].sizeThatFits(axis.proposal(width: width, height: .infinity)))
-             return SplitPane(minimum: minimum, maximum: max(minimum, maximum))
-         }
-     }
- 
-     private func dividerHeights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
-         stride(from: 1, to: subviews.count, by: 2).map {
--            subviews[$0].sizeThatFits(.init(width: width, height: nil)).height
-+            axis.height(of: subviews[$0].sizeThatFits(axis.proposal(width: width, height: nil)))
-         }
-     }
- 
-@@ -206,35 +262,37 @@ private struct SplitLayout: Layout {
-     }
- 
-     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
--        let dividers = dividerHeights(subviews, width: proposal.width).reduce(0, +)
--        let heights: [CGFloat?] = if let height = proposal.height {
--            self.heights(panes(subviews, width: proposal.width), in: height - dividers)
-+        let width = axis == .vertical ? proposal.width : proposal.height
-+        let dividers = dividerHeights(subviews, width: width).reduce(0, +)
-+        let heights: [CGFloat?] = if let height = axis == .vertical ? proposal.height : proposal.width {
-+            self.heights(panes(subviews, width: width), in: height - dividers)
-         } else {
-             stride(from: 0, to: subviews.count, by: 2).map { _ in nil }
-         }
-         let sizes = heights.enumerated().map {
--            subviews[$0.offset * 2].sizeThatFits(.init(width: proposal.width, height: $0.element))
-+            subviews[$0.offset * 2].sizeThatFits(axis.proposal(width: width, height: $0.element))
-         }
--        return CGSize(
--            width: sizes.map(\.width).max() ?? 0,
--            height: sizes.map(\.height).reduce(dividers, +)
-+        return axis.size(
-+            width: sizes.map(axis.width(of:)).max() ?? 0,
-+            height: sizes.map(axis.height(of:)).reduce(dividers, +)
-         )
-     }
- 
-     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
--        let dividers = dividerHeights(subviews, width: bounds.width)
--        var panes = panes(subviews, width: bounds.width)
--        for (index, height) in heights(panes, in: bounds.height - dividers.reduce(0, +)).enumerated() {
-+        let width = axis.width(of: bounds.size)
-+        let dividers = dividerHeights(subviews, width: width)
-+        var panes = panes(subviews, width: width)
-+        for (index, height) in heights(panes, in: axis.height(of: bounds.size) - dividers.reduce(0, +)).enumerated() {
-             panes[index].height = height
-         }
-         tracker.panes = panes
--        var y = bounds.minY
-+        var y = axis == .vertical ? bounds.minY : bounds.minX
-         for (index, subview) in subviews.enumerated() {
-             let height = index.isMultiple(of: 2) ? panes[index / 2].height : dividers[index / 2]
-             subview.place(
--                at: CGPoint(x: bounds.midX, y: y),
--                anchor: .top,
--                proposal: .init(width: bounds.width, height: height)
-+                at: axis == .vertical ? CGPoint(x: bounds.midX, y: y) : CGPoint(x: y, y: bounds.midY),
-+                anchor: axis == .vertical ? .top : .leading,
-+                proposal: axis.proposal(width: width, height: height)
-             )
-             y += height
-         }
 diff --git a/Sources/OpenSwiftUI/View/Toggle/Toggle.swift b/Sources/OpenSwiftUI/View/Toggle/Toggle.swift
 index 96709f804db73a84ca82300b8f0138c2a80a1a38..c0c2fad98a529b095038439d402e2992700eb3a8 100644
 --- a/Sources/OpenSwiftUI/View/Toggle/Toggle.swift
@@ -4753,7 +4117,7 @@ index fc01f215138ec3a891083f4b9d721004a6544bda..5fb02a9ca1b8ac99db8819283cb4969a
  
  extension PreferenceKey where Value: ExpressibleByNilLiteral {
 diff --git a/Sources/OpenSwiftUICore/Data/State/AppStorage.swift b/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
-index ced22229a9882a72f00d685421b5b88683974a9f..3891a2b1b5f3185940999952d099a6a2a94f931e 100644
+index cd6b0e5e4705d1aa25da6d0844bced5ef5ca8c8e..a37f77cc1fd64f458c5947a015ffc0ee782ab51d 100644
 --- a/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
 +++ b/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
 @@ -81,6 +81,39 @@ extension AppStorage {
@@ -4824,155 +4188,6 @@ index ced22229a9882a72f00d685421b5b88683974a9f..3891a2b1b5f3185940999952d099a6a2
  }
  
  @usableFromInline
-diff --git a/Sources/OpenSwiftUICore/Graphic/Gradient/GraphicsGradient.swift b/Sources/OpenSwiftUICore/Graphic/Gradient/GraphicsGradient.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..3bfff97cc34427bfdee6bf545d68efb549db66bd
---- /dev/null
-+++ b/Sources/OpenSwiftUICore/Graphic/Gradient/GraphicsGradient.swift
-@@ -0,0 +1,143 @@
-+//
-+//  GraphicsGradient.swift
-+//  OpenSwiftUICore
-+//
-+//  A gradient of a GraphicsContext: its points are in the coordinates of the context, not relative to a shape.
-+
-+package import OpenCoreGraphicsShims
-+#if canImport(Darwin)
-+package import CoreGraphics
-+#endif
-+
-+package struct GraphicsGradient: Sendable {
-+    package enum Shape: Sendable {
-+        case linear(start: CGPoint, end: CGPoint)
-+        case radial(center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
-+        case conic(center: CGPoint, angle: Angle)
-+    }
-+
-+    package var gradient: Gradient
-+    package var shape: Shape
-+    package var options: GraphicsContext.GradientOptions
-+
-+    #if canImport(Darwin)
-+    package func fill(_ path: CGPath, in context: CGContext, style: FillStyle, environment: EnvironmentValues) {
-+        let bounds = path.boundingBox
-+        var stops = gradient.stops.map {
-+            ResolvedGradient.Stop(color: $0.color.provider.resolve(in: environment), location: $0.location)
-+        }
-+        guard !stops.isEmpty, !bounds.isNull, !bounds.isEmpty else { return }
-+        if options.contains(.linearColor) { stops = Self.linearized(stops) }
-+
-+        // With these bounds a unit point is a point of the context.
-+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
-+        switch shape {
-+        case let .linear(start, end):
-+            let dx = end.x - start.x, dy = end.y - start.y
-+            let length = dx * dx + dy * dy
-+            guard length > 0 else { return }
-+            let positions = Self.corners(of: bounds).map { (($0.x - start.x) * dx + ($0.y - start.y) * dy) / length }
-+            let (first, last) = repetitions(from: positions.min()!, to: positions.max()!)
-+            func point(_ position: Int) -> UnitPoint {
-+                UnitPoint(x: start.x + dx * CGFloat(position), y: start.y + dy * CGFloat(position))
-+            }
-+            paint(.linear, point(first), point(last), 0, 0, repeated(stops, first, last), unit, path, context, style)
-+        case let .radial(center, startRadius, endRadius):
-+            guard startRadius != endRadius else { return }
-+            var inner = startRadius, outer = endRadius
-+            if inner > outer {
-+                swap(&inner, &outer)
-+                stops = stops.reversed().map { ResolvedGradient.Stop(color: $0.color, location: 1 - $0.location) }
-+            }
-+            let farthest = Self.corners(of: bounds).map { hypot($0.x - center.x, $0.y - center.y) }.max()!
-+            let width = outer - inner
-+            let (first, last) = repetitions(from: -inner / width, to: (farthest - inner) / width)
-+            // A circle has no negative radius: the turn that would begin there is cut where the radius is 0.
-+            var all = repeated(stops, first, last)
-+            var from = inner + width * CGFloat(first)
-+            let to = inner + width * CGFloat(last)
-+            if from < 0 {
-+                let cut = -from / (to - from)
-+                all = Self.cut(all, below: cut)
-+                from = 0
-+            }
-+            let place = UnitPoint(x: center.x, y: center.y)
-+            paint(.radial, place, place, from, to, all, unit, path, context, style)
-+        case let .conic(center, angle):
-+            // One turn is the whole range, so there is nothing to repeat.
-+            let place = UnitPoint(x: (center.x - bounds.minX) / bounds.width, y: (center.y - bounds.minY) / bounds.height)
-+            paint(.angular(start: angle.radians, end: angle.radians + 2 * .pi), place, place, 0, 0, stops, bounds, path, context, style)
-+        }
-+    }
-+
-+    private func paint(
-+        _ kind: ResolvedGradient.Kind, _ start: UnitPoint, _ end: UnitPoint, _ startRadius: CGFloat, _ endRadius: CGFloat,
-+        _ stops: [ResolvedGradient.Stop], _ bounds: CGRect, _ path: CGPath, _ context: CGContext, _ style: FillStyle
-+    ) {
-+        GradientPaint(ResolvedGradient(
-+            kind: kind, startPoint: start, endPoint: end, startRadius: startRadius, endRadius: endRadius, stops: stops
-+        )).draw(in: context, path: path, bounds: bounds, style: style)
-+    }
-+
-+    /// The first and the last whole position of the gradient's range that cover the given positions.
-+    private func repetitions(from low: CGFloat, to high: CGFloat) -> (Int, Int) {
-+        guard !options.isDisjoint(with: [.repeat, .mirror]) else { return (0, 1) }
-+        // Finer repetitions than this cannot be seen; the ends then keep the last color.
-+        let limit: CGFloat = 512
-+        let first = Int(max(-limit, min(0, low.rounded(.down))))
-+        let last = Int(min(limit, max(1, high.rounded(.up))))
-+        return (first, last)
-+    }
-+
-+    private func repeated(_ stops: [ResolvedGradient.Stop], _ first: Int, _ last: Int) -> [ResolvedGradient.Stop] {
-+        guard last - first > 1 else { return stops }
-+        let reversed = stops.reversed().map { ResolvedGradient.Stop(color: $0.color, location: 1 - $0.location) }
-+        return (first ..< last).flatMap { turn -> [ResolvedGradient.Stop] in
-+            let source = options.contains(.mirror) && turn % 2 != 0 ? reversed : stops
-+            // The colors at the two ends reach to the ends of the turn.
-+            var whole = source
-+            if let end = source.first, end.location > 0 { whole.insert(.init(color: end.color, location: 0), at: 0) }
-+            if let end = source.last, end.location < 1 { whole.append(.init(color: end.color, location: 1)) }
-+            return whole.map { .init(color: $0.color, location: (CGFloat(turn - first) + $0.location) / CGFloat(last - first)) }
-+        }
-+    }
-+
-+    /// The part of the stops from a location on, spread over the whole range again.
-+    private static func cut(_ stops: [ResolvedGradient.Stop], below cut: CGFloat) -> [ResolvedGradient.Stop] {
-+        guard let next = stops.firstIndex(where: { $0.location > cut }) else { return Array(stops.suffix(1)) }
-+        var kept = Array(stops[next...])
-+        if next > 0 {
-+            let a = stops[next - 1], b = stops[next]
-+            let part = Float((cut - a.location) / (b.location - a.location))
-+            func mix(_ x: Float, _ y: Float) -> Float { x + (y - x) * part }
-+            kept.insert(.init(color: Color.Resolved(
-+                red: mix(a.color.red, b.color.red), green: mix(a.color.green, b.color.green),
-+                blue: mix(a.color.blue, b.color.blue), opacity: mix(a.color.opacity, b.color.opacity)
-+            ), location: cut), at: 0)
-+        }
-+        return kept.map { .init(color: $0.color, location: ($0.location - cut) / (1 - cut)) }
-+    }
-+
-+    /// Stops between the given ones, so that the steps between them are linear in light.
-+    private static func linearized(_ stops: [ResolvedGradient.Stop]) -> [ResolvedGradient.Stop] {
-+        let steps = 16
-+        var result = Array(stops.prefix(1))
-+        for (a, b) in zip(stops, stops.dropFirst()) {
-+            for step in 1 ... steps {
-+                let part = Float(step) / Float(steps)
-+                func mix(_ x: Float, _ y: Float) -> Float { x + (y - x) * part }
-+                result.append(.init(color: Color.Resolved(
-+                    linearRed: mix(a.color.linearRed, b.color.linearRed), linearGreen: mix(a.color.linearGreen, b.color.linearGreen),
-+                    linearBlue: mix(a.color.linearBlue, b.color.linearBlue), opacity: mix(a.color.opacity, b.color.opacity)
-+                ), location: a.location + (b.location - a.location) * CGFloat(part)))
-+            }
-+        }
-+        return result
-+    }
-+
-+    private static func corners(of rect: CGRect) -> [CGPoint] {
-+        [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
-+         CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
-+    }
-+    #endif
-+}
 diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf54c0fc2b
@@ -5093,28 +4308,14 @@ index 0000000000000000000000000000000000000000..82815919c864062ee87754e56a518bdf
 +    public static var foreground: GraphicsContext.Shading { .color(.primary) }
 +}
 +#endif
-diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
-index c8d5d3bc5900a51efab2ef09026a808e9fb121da..8577450135d18e56287cbbc4d9e89a5731e8e0a2 100644
---- a/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
-+++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContext.swift
-@@ -533,12 +533,78 @@ public struct GraphicsContext {
+diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContextShading.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContextShading.swift
+index 99af5acdef520918c175b2b45f2f4fb3b13593f9..8ca6ccf09ac56c0951f72921f43bc4e26f7d6380 100644
+--- a/Sources/OpenSwiftUICore/Graphic/GraphicsContextShading.swift
++++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContextShading.swift
+@@ -174,6 +174,27 @@ extension GraphicsContext {
+             )))
+         }
  
-     // FIXME
-     public struct Shading: Sendable {
--        package let color: Color
-+        package enum Storage: Sendable {
-+            case color(Color)
-+            case gradient(GraphicsGradient)
-+        }
-+
-+        package let storage: Storage
- 
-         /// Creates a shading that paints a solid color.
-         public static func color(_ color: Color) -> Shading {
--            Shading(color: color)
-+            Shading(storage: .color(color))
-+        }
-+
 +        /// Creates a shading that paints a color given by its components.
 +        public static func color(
 +            _ colorSpace: Color.RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1
@@ -5127,155 +4328,46 @@ index c8d5d3bc5900a51efab2ef09026a808e9fb121da..8577450135d18e56287cbbc4d9e89a57
 +            .color(Color(colorSpace, white: white, opacity: opacity))
 +        }
 +
-+        /// Creates a shading that paints a gradient along the line between two points.
-+        public static func linearGradient(
-+            _ gradient: Gradient, startPoint: CGPoint, endPoint: CGPoint, options: GradientOptions = GradientOptions()
-+        ) -> Shading {
-+            Shading(storage: .gradient(GraphicsGradient(
-+                gradient: gradient, shape: .linear(start: startPoint, end: endPoint), options: options)))
-+        }
-+
-+        /// Creates a shading that paints a gradient outwards from a circle around the center.
-+        public static func radialGradient(
-+            _ gradient: Gradient, center: CGPoint, startRadius: CGFloat, endRadius: CGFloat,
-+            options: GradientOptions = GradientOptions()
-+        ) -> Shading {
-+            Shading(storage: .gradient(GraphicsGradient(
-+                gradient: gradient, shape: .radial(center: center, startRadius: startRadius, endRadius: endRadius), options: options)))
-+        }
-+
 +        /// Creates a shading that paints a gradient around the center, clockwise from the angle.
 +        public static func conicGradient(
 +            _ gradient: Gradient, center: CGPoint, angle: Angle = Angle(), options: GradientOptions = GradientOptions()
 +        ) -> Shading {
-+            Shading(storage: .gradient(GraphicsGradient(
-+                gradient: gradient, shape: .conic(center: center, angle: angle), options: options)))
++            Shading(storage: .gradient(GradientShading(
++                gradient: gradient, geometry: .conic(center: center, angle: angle), options: options
++            )))
 +        }
-+    }
 +
-+    /// Options that affect the rendering of color gradients.
-+    @frozen
-+    public struct GradientOptions: OptionSet, Sendable {
-+        public let rawValue: UInt32
-+
-+        @inlinable
-+        public init(rawValue: UInt32) {
-+            self.rawValue = rawValue
+         #if canImport(CoreGraphics)
+         /// Fills a path of the current user space. The caller restores the graphics state.
+         func fill(_ path: CGPath, style: FillStyle, in context: CGContext, environment: EnvironmentValues) {
+@@ -199,6 +220,7 @@ extension GraphicsContext {
+         package enum Geometry: Sendable {
+             case linear(start: CGPoint, end: CGPoint)
+             case radial(center: CGPoint, startRadius: CGFloat, endRadius: CGFloat)
++            case conic(center: CGPoint, angle: Angle)
          }
-+
-+        /// Repeats the gradient outside its range.
-+        // GUESS: the values of the options, in the order of the documentation of the structure.
-+        @inlinable
-+        public static var `repeat`: GradientOptions { Self(rawValue: 1 << 0) }
-+
-+        /// Repeats the gradient outside its range, every other time in reverse. Goes before `repeat`.
-+        @inlinable
-+        public static var mirror: GradientOptions { Self(rawValue: 1 << 1) }
-+
-+        /// Interpolates between the colors in a linear color space.
-+        @inlinable
-+        public static var linearColor: GradientOptions { Self(rawValue: 1 << 2) }
-     }
  
-     // FIXME
-@@ -556,7 +622,14 @@ extension GraphicsContext {
-     /// Fills a path with the given shading and fill rule.
-     public func fill(_ path: Path, with shading: Shading, style: FillStyle = FillStyle()) {
-         withCGContext { context in
--            let color = shading.color.provider.resolve(in: storage.environment).cgColor
-+            let color: CGColor
-+            switch shading.storage {
-+            case let .color(value):
-+                color = value.provider.resolve(in: storage.environment).cgColor
-+            case let .gradient(gradient):
-+                gradient.fill(path.cgPath, in: context, style: style, environment: storage.environment)
+         package var gradient: Gradient
+@@ -219,6 +241,19 @@ extension GraphicsContext {
+             // The shading covers the whole clip, and the ramp decides what is painted beyond the ends of the gradient.
+             let shading: CGShading?
+             switch geometry {
++            case let .conic(center, angle):
++                // One turn is the whole range, so there is nothing to repeat.
++                let steps = 64
++                let stops = !options.contains(.linearColor) ? ramp.stops : (0 ... steps).map {
++                    let location = CGFloat($0) / CGFloat(steps)
++                    return .init(color: ramp.color(at: location), location: location)
++                }
++                let place = UnitPoint(x: (center.x - bounds.minX) / bounds.width, y: (center.y - bounds.minY) / bounds.height)
++                _ = GradientPaint(ResolvedGradient(
++                    kind: .angular(start: angle.radians, end: angle.radians + 2 * .pi),
++                    startPoint: place, endPoint: place, startRadius: 0, endRadius: 0, stops: stops
++                )).draw(in: context, path: CGPath(rect: bounds, transform: nil), bounds: bounds, style: FillStyle())
 +                return
-+            }
-             #if OPENSWIFTUI_DARLING
-             CGContextSetShouldAntialias(context, style.isAntialiased)
-             CGContextSetFillColorWithColor(context, color)
-@@ -579,7 +652,12 @@ extension GraphicsContext {
-     /// Strokes a path using the supplied line characteristics.
-     public func stroke(_ path: Path, with shading: Shading, style: StrokeStyle) {
-         withCGContext { context in
--            let color = shading.color.provider.resolve(in: storage.environment).cgColor
-+            var color = CGColor.clear
-+            var gradient: GraphicsGradient?
-+            switch shading.storage {
-+            case let .color(value): color = value.provider.resolve(in: storage.environment).cgColor
-+            case let .gradient(value): gradient = value
-+            }
-             #if OPENSWIFTUI_DARLING
-             CGContextSetStrokeColorWithColor(context, color)
-             CGContextSetLineWidth(context, style.lineWidth)
-@@ -597,7 +675,23 @@ extension GraphicsContext {
-             #endif
-             context.setLineDash(phase: style.dashPhase, lengths: style.dash)
-             context.addPath(path.cgPath)
--            context.drawPath(using: .stroke)
-+            guard let gradient else {
-+                context.drawPath(using: .stroke)
-+                return
-+            }
-+            // The outline of the line is what the gradient fills.
-+            #if OPENSWIFTUI_DARLING
-+            CGContextReplacePathWithStrokedPath(context)
-+            let outline = CGContextCopyPath(context)
-+            CGContextBeginPath(context)
-+            #else
-+            context.replacePathWithStrokedPath()
-+            let outline = context.path
-+            context.beginPath()
-+            #endif
-+            if let outline {
-+                gradient.fill(outline, in: context, style: FillStyle(), environment: storage.environment)
-+            }
-         }
-     }
-     #endif
-diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift
-index 9de740db5741a70ca0c40170425958a0e01f6cf6..e165f8f38b60a3336e0aa31cda0604db59789f02 100644
---- a/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift
-+++ b/Sources/OpenSwiftUICore/Graphic/GraphicsContextImage.swift
-@@ -43,8 +43,13 @@ extension GraphicsContext {
-     /// have no bitmap form are not, and the image's orientation is ignored.
-     public func draw(_ image: ResolvedImage, in rect: CGRect, style: FillStyle = FillStyle()) {
-         let graphicsImage = image.image
--        let tint = image.shading?.color.provider.resolve(in: storage.environment)
--            ?? graphicsImage.maskColor
-+        var tint = graphicsImage.maskColor
-+        var gradient: GraphicsGradient?
-+        switch image.shading?.storage {
-+        case let .color(color)?: tint = color.provider.resolve(in: storage.environment)
-+        case let .gradient(value)?: gradient = value
-+        case nil: break
-+        }
-         withCGContext { context in
-             context.setShouldAntialias(style.isAntialiased)
-             switch graphicsImage.contents {
-@@ -52,12 +57,19 @@ extension GraphicsContext {
-                 context.translateBy(x: rect.minX, y: rect.maxY)
-                 context.scaleBy(x: 1, y: -1)
-                 let target = CGRect(origin: .zero, size: rect.size)
--                if graphicsImage.isTemplate, let tint {
-+                if graphicsImage.isTemplate, tint != nil || gradient != nil {
-                     context.beginTransparencyLayer(auxiliaryInfo: nil)
-                     context.draw(cgImage, in: target)
-                     context.setBlendMode(.sourceIn)
--                    context.setFillColor(tint.cgColor)
--                    context.fill(target)
-+                    if let gradient {
-+                        // The points of a gradient are in the coordinates of this context, not in the flipped ones of the image.
-+                        context.scaleBy(x: 1, y: -1)
-+                        context.translateBy(x: -rect.minX, y: -rect.maxY)
-+                        gradient.fill(CGPath(rect: rect, transform: nil), in: context, style: style, environment: storage.environment)
-+                    } else if let tint {
-+                        context.setFillColor(tint.cgColor)
-+                        context.fill(target)
-+                    }
-                     context.endTransparencyLayer()
-                 } else {
-                     context.draw(cgImage, in: target)
+             case let .linear(start, end):
+                 let dx = end.x - start.x, dy = end.y - start.y
+                 let lengthSquared = dx * dx + dy * dy
 diff --git a/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift b/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
 index 32e2bb7b3ffe669be2381efe06299641364b29bc..ef933096be18d4f0c1e0416feff073aeacb230fb 100644
 --- a/Sources/OpenSwiftUICore/Render/DisplayList/DisplayList.Offscreen.swift
@@ -5482,6 +4574,61 @@ index 0000000000000000000000000000000000000000..f2d0f820a6ccb69e38a3c6f1396e36e4
 +        ).path(in: rect)
 +    }
 +}
+diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
+index 1751b00ea6585c5b50831851d2aa8a31796eb01d..b78dde6872fab99da3a889fbe743658078f93d47 100644
+--- a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
++++ b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
+@@ -8,10 +8,34 @@ public import Foundation
+ @available(OpenSwiftUI_v7_0, *)
+ @available(visionOS, unavailable)
+ public struct Glass: Equatable, Sendable {
+-    /// The regular variant, the only one there is so far.
+-    public static var regular: Glass { Glass() }
++    package enum Style: Sendable { case regular, clear, identity }
+ 
+-    private init() {}
++    package var style: Style
++    package var tint: Color?
++    package var isInteractive = false
++
++    /// The regular variant of glass.
++    public static var regular: Glass { Glass(style: .regular) }
++
++    /// The clear variant of glass.
++    public static var clear: Glass { Glass(style: .clear) }
++
++    /// Glass that leaves the content as it is, as if no glass was applied.
++    public static var identity: Glass { Glass(style: .identity) }
++
++    /// Returns a copy of the glass with the tint color.
++    public func tint(_ color: Color?) -> Glass {
++        var copy = self
++        copy.tint = color
++        return copy
++    }
++
++    /// Returns a copy of the glass that reacts to touch and pointer interactions.
++    public func interactive(_ isEnabled: Bool = true) -> Glass {
++        var copy = self
++        copy.isInteractive = isEnabled
++        return copy
++    }
+ }
+ 
+ /// The shape of a glass effect that is given none: a capsule.
+@@ -27,6 +51,7 @@ public struct DefaultGlassEffectShape: Shape {
+     }
+ }
+ 
++#if !os(macOS) // there GlassEffect.swift draws it with AppKit's glass
+ @available(OpenSwiftUI_v7_0, *)
+ @available(visionOS, unavailable)
+ extension View {
+@@ -51,3 +76,4 @@ extension View {
+         background(Material.regular, in: shape)
+     }
+ }
++#endif
 diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..ca91ab87bdd551c93f148ffccd007168762962fb
@@ -5532,6 +4679,24 @@ index 0000000000000000000000000000000000000000..ca91ab87bdd551c93f148ffccd007168
 +    @_alwaysEmitIntoClient
 +    public static var link: LinkShapeStyle { .init() }
 +}
+diff --git a/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift b/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift
+index 7fb9058665cc9fb11c8cd33f5c8a48ccab025eaf..14437177d5d79969d8197d088510e078d53d920b 100644
+--- a/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift
++++ b/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift
+@@ -24,6 +24,7 @@ struct GlassTests {
+         #expect(DefaultGlassEffectShape().path(in: rect) == Path(roundedRect: rect, cornerRadius: radius))
+     }
+ 
++    #if !os(macOS)
+     @Test
+     func theEffectPutsTheRegularMaterialInTheShapeBehindTheView() throws {
+         let view: Any = Color.red.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
+@@ -40,4 +41,5 @@ struct GlassTests {
+         let view: Any = Color.red.glassEffect()
+         #expect(view is ModifiedContent<Color, _BackgroundShapeModifier<Material, DefaultGlassEffectShape>>)
+     }
++    #endif
+ }
 diff --git a/Tests/OpenSwiftUITests/App/MainMenuTests.swift b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 index 65ea706efe5e6cdcbf5bc5988d2f3d76fe3352b5..4f579265d3492fcc09ec6ed4b922dced5606281d 100644
 --- a/Tests/OpenSwiftUITests/App/MainMenuTests.swift

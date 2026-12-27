@@ -3,6 +3,7 @@
 A=~/.local/share/anyon; P=$(cd "$(dirname "$0")/.."; pwd); B=$P/build; R=${ANYON_ENGINE:-$A/engines/dev}/libexec/darling; F=$R/System/Library/Frameworks
 SDK=$P/engine/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk; n=$(basename "$1" .swift); o=$A/tests/$n; s=$1; shift; mkdir -p $A/tests
 flags="-Xcc -fmodule-map-file=$P/engine/src/external/swift/overlays/shims/overlay-shims.modulemap"; grep -qE '^(@testable |@_spi\([A-Za-z]+\) )?import (SwiftUI|WidgetKit|Charts)' "$s" && flags="$flags @$B/src/external/swift/openswiftui-test-flags.rsp"
+grep -q '^@main' "$s" && flags="$flags -parse-as-library"
 grep -q '^import WebKit' "$s" && flags="$flags -I $B/swift-overlay-modules/webkit/x86_64 -Xcc -fmodule-map-file=$P/engine/src/external/swift/overlays/WebKit/shims/module.modulemap"
 $A/buildtools/swift/usr/bin/swiftc -c -target x86_64-apple-macosx26.0 -sdk $SDK -resource-dir $B/swift-resource -I $P/engine/src/external/swift/stdlib-modules -I $B/swift-overlay-modules/x86_64 \
  -module-cache-path $A/cache/swiftmods -Xcc -iframework -Xcc $SDK/System/Library/Frameworks/CoreServices.framework/Frameworks -swift-version 5 $flags -o $o.o "$s" 2>$o.log || { grep -a error: $o.log | head -20; exit 1; }

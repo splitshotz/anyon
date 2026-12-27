@@ -334,7 +334,7 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..43c89edb7dfe40c97a512e120be9559b
          return [NSColor darkGrayColor];
      if ([colorName isEqual: @"controlLightHighlightColor"])
 diff --git a/AppKit/DarlingPortalFileChooser.m b/AppKit/DarlingPortalFileChooser.m
-index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..0d8c493adb9a97d92213f4d9d4eec2768266669d 100644
+index 52e52511dba6edaa39668b4e553fcd5972f2b26c..b7f6227261d33990439283b8e5791cea2e126e0c 100644
 --- a/AppKit/DarlingPortalFileChooser.m
 +++ b/AppKit/DarlingPortalFileChooser.m
 @@ -52,8 +52,6 @@
@@ -362,7 +362,7 @@ index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..0d8c493adb9a97d92213f4d9d4eec276
  BOOL DarlingPortalFileChooserEnabled(void) {
      pthread_once(&DarlingPortalFileChooserEnabledOnce, DarlingPortalFileChooserEnabledInit);
      return portalFileChooserEnabled;
-@@ -511,10 +510,9 @@ static void applyChoices(NSArray *choices, NSDictionary *answers) {
+@@ -515,10 +514,9 @@ static void applyChoices(NSArray *choices, NSDictionary *answers) {
  #pragma mark - Paths
  
  NSString *DarlingPortalHostPathForGuestPath(NSString *path) {
@@ -374,9 +374,9 @@ index 7b25eb0647b8d75bd58345e3d5e5d647507c8659..0d8c493adb9a97d92213f4d9d4eec276
 -    NSString *host = [path substringFromIndex: [HostRoot length]];
      if ([host length] > 1 && [host hasSuffix: @"/"])
          host = [host substringToIndex: [host length] - 1];
-     if ([host rangeOfString: @"\0"].location != NSNotFound ||
+     // Path checks search literally.
 diff --git a/AppKit/NSApplication.m b/AppKit/NSApplication.m
-index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe69ea4047c 100644
+index 15c682f17fc8c45d69c760f99a8f0184bd7f4d2b..3a3d523b3f38a0d6df7b9db2e4c97e72cbb2fdca 100644
 --- a/AppKit/NSApplication.m
 +++ b/AppKit/NSApplication.m
 @@ -213,6 +213,7 @@ static NSArray *NSApplicationDocumentsInArguments(NSArray *arguments) {
@@ -408,7 +408,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
      if (initialEventHandled || (initialEventKind != InitialEventNone && !waitingForInitialEvent)) {
          if (kind == InitialEventOpenDocuments && [paths count] > 0) {
              if (pendingOpenFiles == nil)
-@@ -1336,12 +1346,15 @@ static void invalidateSystemAppearance(void) {
+@@ -1337,12 +1347,15 @@ static void invalidateSystemAppearance(void) {
                  [window willChangeValueForKey: @"effectiveAppearance"];
                  [window didChangeValueForKey: @"effectiveAppearance"];
              }
@@ -428,7 +428,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
                  }
              }
          }
-@@ -1906,6 +1919,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1907,6 +1920,87 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  - (void) markAppLaunchComplete {
  }
  
@@ -516,7 +516,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  - (void) finishLaunching {
      // The launch notifications are delivered once. Applications may call
      // this themselves before -run, which calls it as well.
-@@ -1938,9 +2032,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1939,9 +2033,18 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
  
      // Documents named on the command line are opened first; an initial open-application event then
      // creates no untitled document.
@@ -538,7 +538,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  
      if (!initialEventHandled) {
          if (initialEventKind != InitialEventNone) {
-@@ -1968,6 +2071,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -1969,6 +2072,8 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
          finishLaunchingDeferred = NO;
          [self _finishLaunchingIsDefault: NO];
      }
@@ -547,7 +547,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  
      [pool release];
  }
-@@ -2051,6 +2156,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
+@@ -2052,6 +2157,11 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
      NS_ENDHANDLER
  
      launchComplete = YES;
@@ -559,7 +559,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
      if ([pendingOpenFiles count] > 0) {
          NSArray *paths = [pendingOpenFiles autorelease];
  
-@@ -2115,6 +2225,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2116,6 +2226,14 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      return YES;
  }
  
@@ -574,7 +574,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  - (void) _scheduleTerminateCheck {
      // After the close or order-out has completed, on the next run-loop pass.
      [self performSelector: @selector(_checkForTerminate)
-@@ -2128,11 +2246,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2129,11 +2247,7 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
      if (!windowCountsAsApplicationWindow(window))
          return;
      NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck = YES;
@@ -587,7 +587,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
          NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck = YES;
      [self _scheduleTerminateCheck];
  }
-@@ -2146,15 +2260,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
+@@ -2147,15 +2261,18 @@ static BOOL windowCountsAsApplicationWindow(NSWindow *window) {
  // also for the last of several windows ordered out one by one.
  // Test: tests/appkit-terminate-after-last-window.sh, "delegate YES: quits when
  // the last window is ordered out". It only concerns the delegate; the
@@ -608,7 +608,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  // The application's own value wins; otherwise the user's org.darlinghq.AppKit
  // domain decides, so that it can be set for all applications.
  static BOOL terminateAfterLastWindowClosedSetting(void) {
-@@ -2166,7 +2283,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2167,7 +2284,14 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (!valid)
          flag = CFPreferencesGetAppBooleanValue(
                  key, CFSTR("org.darlinghq.AppKit"), &valid);
@@ -624,7 +624,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  }
  
  // Terminates the application once its last window has been closed, if the
-@@ -2179,10 +2303,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2180,10 +2304,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
  // deactivation and ordinary windows of any style still count as open.
  //
  // Darling has no Dock, so an application that stays running without a window
@@ -641,7 +641,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
  - (void) _checkForTerminate {
      BOOL closed = NS_EXTRA(NSApplication, self)->_windowClosedSinceTerminateCheck;
      BOOL closedByUser = NS_EXTRA(NSApplication, self)->_windowClosedByUserSinceTerminateCheck;
-@@ -2195,22 +2321,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2196,22 +2322,15 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
      if (NS_EXTRA(NSApplication, self)->_terminateInProgress)
          return;
  
@@ -669,7 +669,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
      }
  
      // (A program outside an application bundle is prohibited until it sets a policy, but has always
-@@ -2220,6 +2339,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
+@@ -2221,6 +2340,12 @@ static BOOL terminateAfterLastWindowClosedSetting(void) {
           (!NS_EXTRA(NSApplication, self)->_activationPolicySet &&
            [[NSRunningApplication currentApplication] _isOutsideApplicationBundle])) &&
          ![NSStatusBar _hasStatusItems])
@@ -682,7 +682,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
          [self terminate: self];
  }
  
-@@ -2653,6 +2778,10 @@ static BOOL responderChainContains(id start, id obj) {
+@@ -2654,6 +2779,10 @@ static BOOL responderChainContains(id start, id obj) {
  
      target = [self targetForAction: action to: target from: sender];
      if (target != nil) {
@@ -693,7 +693,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
          [target performSelector: action withObject: sender];
          return YES;
      }
-@@ -3283,6 +3412,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
+@@ -3285,6 +3414,10 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
  }
  
  - (void) setServicesMenu: (NSMenu *) menu {
@@ -704,7 +704,7 @@ index 410811296e993458370f754f06424122bfde30d3..d22b4faef9ab7dd6c185b36dd3dadfe6
      [NS_EXTRA(NSApplication, self)->_servicesMenu autorelease];
  
      if ([menu _name] == nil) {
-@@ -3731,7 +3864,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
+@@ -3735,7 +3868,8 @@ int NSApplicationMain(int argc, const char *argv[]) {
      Class class = [bundle principalClass];
      NSString *nibFile = [[bundle infoDictionary] objectForKey: @"NSMainNibFile"];
  
@@ -798,7 +798,7 @@ index 9ffe4576190e446dfb5f1e40172499d9bb04e41d..198c7b9a8ec2c41b4b581534e95f7c26
      } else if ([_colorSpaceName isEqualToString: NSDeviceWhiteColorSpace]) {
          CGFloat white = components[0];
 diff --git a/AppKit/NSControl.m b/AppKit/NSControl.m
-index f3d8dc2913ee7d8ed6232a95dcaa775b7a5b64dd..13bb152167095ad16ed5bf5ba4d341a7c4ce6440 100644
+index 96dfd33688a9aca1b092312b0d14d06e5482b3fd..693931bb418ddc61495be729e46b3fda5d60f341 100644
 --- a/AppKit/NSControl.m
 +++ b/AppKit/NSControl.m
 @@ -286,6 +286,10 @@ static NSMutableDictionary *cellClassDictionary = nil;
@@ -971,10 +971,10 @@ index 618d8f211e25ffeac5cde86a35eac4ab0bfb21c2..9f92dd3479099cb002f390621f223345
          NSWindow *window = windowNumber != 0 ? [NSApp windowWithWindowNumber: windowNumber] : nil;
          NSPoint location = screenLocation(cgEvent);
 diff --git a/AppKit/NSFont.m b/AppKit/NSFont.m
-index c970da1a11ca0a0974449a3943d52f8ebdc93c3e..96abc3383124d8dbb23173179470dfd485b2e2b9 100644
+index 225dd0c0d50a216451ac1f74add0cf447409b47c..c5261c038d010ef5522f0c820dc9a41227e54858 100644
 --- a/AppKit/NSFont.m
 +++ b/AppKit/NSFont.m
-@@ -746,8 +746,25 @@ static NSFont *fontInFamilyWithWeight(NSString *family, CGFloat size, NSFontWeig
+@@ -761,8 +761,25 @@ static NSFont *userFontFromDefaults(CGFloat size, NSString *nameKey, NSString *s
                             size: (CGFloat) size
                    textTransform: (NSAffineTransform *) transform
  {
@@ -3509,6 +3509,48 @@ index 287d69d5edb08625dffe50122a88cd3a73d08885..b95354f3cc01f0509d87b3bce685feca
 +}
 +
 +@end
+diff --git a/AppKit/NSPrivateClassPlaceholders.m b/AppKit/NSPrivateClassPlaceholders.m
+index 41d52589be4f24d852559a670f7e895b06eb8236..3a4b1b0b7657cc1ae74a71520cd40a73d78280e9 100644
+--- a/AppKit/NSPrivateClassPlaceholders.m
++++ b/AppKit/NSPrivateClassPlaceholders.m
+@@ -192,37 +192,3 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+ @implementation _NSThemeWidget
+ @end
+-
+-// Two private classes behind the Services menu. Applications look them up by name, check that they implement the methods below and
+-// exchange the implementation of -populateMenu:withServiceEntries:forDisplay: to filter the entries; some do not start when the
+-// check fails. Observed on macOS 26.7.3 through the Objective-C runtime and on instances: both are subclasses of NSObject, the
+-// methods have these types, a new entry has no bundle identifier, and populating a menu with an empty array removes the items it had.
+-//
+-// Darling has no Services registry (see NSUpdateDynamicServices), so there are no entries to put into a menu, nothing here creates an
+-// instance, and an exchanged implementation is never called. The other macOS methods are absent and raise "unrecognized selector".
+-// Test: tests/appkit-services-menu-updater.m
+-@interface _NSServiceEntry : NSObject
+-- (NSString *) bundleIdentifier;
+-@end
+-
+-@implementation _NSServiceEntry
+-
+-// An entry that stands for no service, the only kind there is here.
+-- (NSString *) bundleIdentifier {
+-    return nil;
+-}
+-
+-@end
+-
+-@interface _NSServicesMenuUpdater : NSObject
+-- (void) populateMenu: (NSMenu *) menu withServiceEntries: (NSArray *) entries forDisplay: (BOOL) forDisplay;
+-@end
+-
+-@implementation _NSServicesMenuUpdater
+-
+-// STUB: adds no items, whatever the entries are, as none of them can stand for a service.
+-- (void) populateMenu: (NSMenu *) menu withServiceEntries: (NSArray *) entries forDisplay: (BOOL) forDisplay {
+-    [menu removeAllItems];
+-}
+-
+-@end
 diff --git a/AppKit/NSResponder.m b/AppKit/NSResponder.m
 index 8e8c1b25aae73456c62256ad22aaf0c1594a5390..485f21d7125b71dbaa0fe3d01f608100f38f35a9 100644
 --- a/AppKit/NSResponder.m
@@ -3930,7 +3972,7 @@ index edb6e8271f48a7b4312c1df881ca540ee07ae5c6..0b4d23943085d06f50669041fce139f9
  
      [self _applyArrangementMode: active];
 diff --git a/AppKit/NSStateRestoration.m b/AppKit/NSStateRestoration.m
-index af918dfe96552a435bbea17e441160d6e5f06d98..a47eb60cb3929483bdbaf2d4628374504cd1db21 100644
+index c32faf88b1eb05af7004d4613930e7fc17f476f2..05563a3bd3769f0ae76c4d17ba4ec86d3e1c5862 100644
 --- a/AppKit/NSStateRestoration.m
 +++ b/AppKit/NSStateRestoration.m
 @@ -247,6 +247,12 @@ static BOOL WindowIsSaved(NSWindow *window) {
@@ -4148,10 +4190,10 @@ index 7511742c9c7b6d2502160b251772c0c2d99c0242..ed23e14e45e369fc4f10e04dd48da53a
  
      if (selectorNames != nil) {
 diff --git a/AppKit/NSTextView.subproj/NSTextView.m b/AppKit/NSTextView.subproj/NSTextView.m
-index f14e96d30fa62244f6525eb50a59706673e92824..cbd178e2cbb8358039e3b98fb126623ab340102d 100644
+index 1ebf907daad574e956578ea13783fff5f16b44e3..12dffd1e62f0fb41891d207184a1da1272bd73ac 100644
 --- a/AppKit/NSTextView.subproj/NSTextView.m
 +++ b/AppKit/NSTextView.subproj/NSTextView.m
-@@ -748,7 +748,16 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+@@ -750,7 +750,16 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
  }
  
  - (NSDictionary *) linkTextAttributes {
@@ -4169,7 +4211,7 @@ index f14e96d30fa62244f6525eb50a59706673e92824..cbd178e2cbb8358039e3b98fb126623a
  }
  
  - (NSDictionary *) markedTextAttributes {
-@@ -2219,84 +2228,59 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
+@@ -2289,84 +2298,59 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
      [self deleteBackward: sender];
  }
  
@@ -4757,7 +4799,7 @@ index d25a502d502901f56667085eab6f2752a61e91ab..81c5c4937045403936f0c58024f7df1e
  
  - (void) drawRect: (NSRect) rect {
 diff --git a/AppKit/NSWindow-Private.h b/AppKit/NSWindow-Private.h
-index 3f348b1002d9834e70ae1016f8ec602be6e05220..69a6cabd8a1ddb50b0d8a6b3a24c3189ab5d06f0 100644
+index 9dd2bd5e4c2f56841f601ed699ac42f7e8bde35e..5f68a08f6b4925b0a76f7cfacadd5e6fd7ffe912 100644
 --- a/AppKit/NSWindow-Private.h
 +++ b/AppKit/NSWindow-Private.h
 @@ -44,6 +44,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -4770,8 +4812,8 @@ index 3f348b1002d9834e70ae1016f8ec602be6e05220..69a6cabd8a1ddb50b0d8a6b3a24c3189
  // Whether a window with this style mask has a title bar at all: a titled
  // window, or a resizable one in a program built against an SDK older than
  // 10.7 (see the QUIRK in NSWindow.m).
-@@ -67,6 +70,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
- - (BOOL) _isHiddenForDeactivation;
+@@ -70,6 +73,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ - (void) _updateLevelForActivation;
  // Whether the window is being closed on behalf of the user (see
  // -_closeOnBehalfOfUser) at this moment.
 +- (void) _userAsksToClose;
@@ -4779,7 +4821,7 @@ index 3f348b1002d9834e70ae1016f8ec602be6e05220..69a6cabd8a1ddb50b0d8a6b3a24c3189
  - (void) _closeOnBehalfOfUser;
  // What -performClose: and -_close: do
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a50030353dc79 100644
+index 7e76038183c8e6233a3ff57f3c5dab2fae5e0b5f..7fa5c6d6417dd5b8b068c40173b39febb9ad19ae 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -4981,7 +5023,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
          [NS_EXTRA(NSWindow, self)->_menuView setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
          [_backgroundView addSubview: NS_EXTRA(NSWindow, self)->_menuView];
          // The strip is there for a menu set later, and takes no room until there are items to show.
-@@ -1738,7 +1808,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -1740,7 +1810,7 @@ static NSArray *onScreenWindowDescriptions(void) {
  }
  
  - (NSWindowDepth) depthLimit {
@@ -4990,7 +5032,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
  }
  
  - (NSSize) resizeIncrements {
-@@ -2513,8 +2583,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2532,8 +2602,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      NS_EXTRA(NSWindow, self)->_contentResizeIncrements = value;
  }
  
@@ -5001,7 +5043,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
  }
  
  - (void) setDisplaysWhenScreenProfileChanges: (BOOL) value {
-@@ -2669,6 +2740,9 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -2688,6 +2759,9 @@ static NSArray *onScreenWindowDescriptions(void) {
      if (NS_EXTRA(NSWindow, self)->_standardWindowButtons[value] == nil) {
          NSButton *button = [[[self class] standardWindowButton: value
                                                   forStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] retain];
@@ -5011,7 +5053,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
          // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
          // their target is the window).
          [button setTarget: self];
-@@ -3020,25 +3094,25 @@ static NSArray *onScreenWindowDescriptions(void) {
+@@ -3039,25 +3113,25 @@ static NSArray *onScreenWindowDescriptions(void) {
  
  // A titled window shows nothing of a title bar of its own when the title bar
  // is transparent and either the content view extends under it or there is
@@ -5049,7 +5091,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
              return NO;
      }
      return YES;
-@@ -4332,13 +4406,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4351,13 +4425,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      BOOL wasVisible = NS_EXTRA(NSWindow, self)->_isVisible;
      NSArray *appearance = nil;
  
@@ -5063,7 +5105,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
      switch (place) {
      case NSWindowAbove:
          [self _willOrderOnScreen: YES];
-@@ -4409,10 +4476,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4428,10 +4495,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
          }
          if ([self isKeyWindow])
              [self _passKeyToFrontmostWindow];
@@ -5078,7 +5120,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
  
      [self _updateOcclusionState];
      [NSViewController _didPerformAppearanceTransitions: appearance];
-@@ -5255,8 +5324,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -5274,8 +5343,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -5095,7 +5137,7 @@ index 045adc875db9e3afae508afb14e7d9fc216ed276..64ba9c4873bc35732ee33832368a5003
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -6278,6 +6354,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6297,6 +6373,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -13342,7 +13384,7 @@ index 5ad0359a7191818c76a8a14ceb5fec4c7645c145..1e690853c3cf0f44cd710715cba65349
      uint32_t _renderScale120;
      BOOL _scaleUpdatePending, _subwindowRedrawPending, _subwindowRedrawNeeded;
 diff --git a/AppKit/Wayland.backend/WaylandWindow.m b/AppKit/Wayland.backend/WaylandWindow.m
-index 40efa98197cd5f5b5c2140298602b92aadfed652..e56dbfa40fafdabca7610ff48e62f80e6d028f30 100644
+index 864f7d79de4781aa4fe1dadd2134925829a2825e..fe050c67b3263836185fdbd41b9577a8ab3a3b61 100644
 --- a/AppKit/Wayland.backend/WaylandWindow.m
 +++ b/AppKit/Wayland.backend/WaylandWindow.m
 @@ -688,11 +688,10 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
@@ -13378,7 +13420,7 @@ index 40efa98197cd5f5b5c2140298602b92aadfed652..e56dbfa40fafdabca7610ff48e62f80e
  
      _mapped = NO;
      [self updateIdleInhibitor];
-@@ -1394,7 +1394,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -1403,7 +1403,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
  }
  
  - (void) updateTitle {
@@ -13387,7 +13429,7 @@ index 40efa98197cd5f5b5c2140298602b92aadfed652..e56dbfa40fafdabca7610ff48e62f80e
      if (_toplevel == NULL)
          return;
      [self updateToplevelTags];
-@@ -1930,6 +1930,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
+@@ -1939,6 +1939,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
      case WaylandObjectSurface:
          if (opcode == WP_SURFACE_EV_ENTER) {
              [_surfaceOutputs addObject: [NSValue valueWithPointer: args[0].o]];
@@ -13398,7 +13440,7 @@ index 40efa98197cd5f5b5c2140298602b92aadfed652..e56dbfa40fafdabca7610ff48e62f80e
              [self scheduleScaleUpdate];
          } else if (opcode == WP_SURFACE_EV_LEAVE) {
              [self outputRemoved: (struct wl_proxy *) args[0].o];
-@@ -2228,12 +2232,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
+@@ -2237,12 +2241,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
      }
      BOOL firstConfigure = !_configured;
      _configured = YES;
@@ -14142,7 +14184,7 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
  
  
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
-index ef6b9c085ab7535d0f5f6e2c73f31582b24cbc4a..22329537059855c2aacd74f4ab7a84c6a54ddf63 100644
+index 14d1a3104dc95bf45b9d0a841b891d8bef4259bc..0784b9f1a9c1ce11e0382db421fa2f61de7092d3 100644
 --- a/AppKit/include/AppKit/NSWindow.h
 +++ b/AppKit/include/AppKit/NSWindow.h
 @@ -329,6 +329,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
@@ -14162,7 +14204,7 @@ index ef6b9c085ab7535d0f5f6e2c73f31582b24cbc4a..22329537059855c2aacd74f4ab7a84c6
 +        BOOL _userAskedToClose;
          BOOL _hidesOnDeactivate;
          BOOL _hiddenForDeactivate;
-         BOOL _isActive;
+         // An alert's window, which has the normal level while the application is inactive, and whether it has that now
 diff --git a/AppKit/include/AppKit/NSWorkspace.h b/AppKit/include/AppKit/NSWorkspace.h
 index 22fca7fab873a7d9340fc163d335e62a71f406e7..fb139b59453a083d91bed57a0247ca4c4b779cec 100644
 --- a/AppKit/include/AppKit/NSWorkspace.h
@@ -14274,32 +14316,6 @@ index f0d5f0bd8f4714febd38a179de8d9ced406b5597..e39762ac9ca4c7ad1a2bb56ef49513ba
      __atomic_load(&gLocalEventsSuppressionInterval, &seconds, __ATOMIC_RELAXED);
      return seconds;
  }
-diff --git a/CoreGraphics/CGS.m b/CoreGraphics/CGS.m
-index e12661ff024d8a2cc084925d6b0a25d783d1fdf3..2836691875128cb3865a79a96796710ba9674406 100644
---- a/CoreGraphics/CGS.m
-+++ b/CoreGraphics/CGS.m
-@@ -1494,6 +1494,21 @@ CGError CGSReleaseConnection(CGSConnectionID connId)
- 	return kCGSErrorSuccess;
- }
- 
-+// Events come from the X server or the Wayland compositor to AppKit's run loop, not through a Mach port that a program could wait
-+// on. Chromium, which asks in order to time its frames by the window server, uses CVDisplayLink when told so.
-+CGError CGSGetEventPort(CGSConnectionID connId, mach_port_t* port)
-+{
-+	if (port)
-+		*port = MACH_PORT_NULL;
-+	return _CGSConnectionForID(connId) ? kCGErrorNotImplemented : kCGErrorInvalidConnection;
-+}
-+
-+// The next event that waits at the port above, or one of the type kCGEventNull when none does, which is always so here.
-+CGEventRef CGEventCreateNextEvent(CGSConnectionID connId)
-+{
-+	return CGEventCreate(NULL);
-+}
-+
- CGSConnectionID _CGSDefaultConnection(void)
- {
- 	return CGSMainConnectionID();
 diff --git a/CoreGraphics/CGSSpaceSPI.c b/CoreGraphics/CGSSpaceSPI.c
 index 2ed7c4c2680a9bb9c3c1af8715676a13357ac49d..c708929026e335916f9dc080eaad7e92643c2c6c 100644
 --- a/CoreGraphics/CGSSpaceSPI.c
@@ -14501,7 +14517,7 @@ index 94bfb1f3fafaa48a8bc3bafbe328dfe7fc3be2e5..0e8a6145fa317b062c3ec7962781ff7d
  @implementation CGWindow
  
 diff --git a/CoreGraphics/DarlingFileURIList.m b/CoreGraphics/DarlingFileURIList.m
-index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..fde6693c03ad925169db84e59e3000e5866686bb 100644
+index eb61edc28c0324638322d487ddb19b02aadf23dd..98e4c24406eac23d716d74508d892aa409643faf 100644
 --- a/CoreGraphics/DarlingFileURIList.m
 +++ b/CoreGraphics/DarlingFileURIList.m
 @@ -19,7 +19,11 @@
@@ -14604,7 +14620,7 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..fde6693c03ad925169db84e59e3000e5
  static BOOL DarlingURILiteralByte(unsigned char c) {
      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
             (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' ||
-@@ -121,7 +206,7 @@ NSArray *DarlingFilenamesFromURIList(NSData *data) {
+@@ -123,7 +208,7 @@ NSArray *DarlingFilenamesFromURIList(NSData *data) {
          if (![line length] || [line hasPrefix: @"#"]) continue;
          NSString *host = DarlingURIHostPathFromLine(line);
          if (!host) return nil; // All or nothing: a partial list would drop files.
@@ -14613,7 +14629,7 @@ index 6c24a3bef592b0cf4697e40d29cf8f573f3c71bb..fde6693c03ad925169db84e59e3000e5
      }
      return [files count] ? files : nil;
  }
-@@ -131,13 +216,12 @@ NSData *DarlingURIListFromFilenames(NSArray *filenames) {
+@@ -133,13 +218,12 @@ NSData *DarlingURIListFromFilenames(NSArray *filenames) {
          [filenames count] > DarlingURIRecordLimit)
          return nil;
      NSMutableData *result = [NSMutableData data];
@@ -14981,10 +14997,10 @@ index cba505e7e08ab66a7d79afe3974f66779118fe1e..f31d00ba4700254122efa9d4159037bb
                      *modifier = WP_DRM_FORMAT_MOD_LINEAR;
                      return YES;
 diff --git a/CoreGraphics/X11.backend/CGSConnectionX11.m b/CoreGraphics/X11.backend/CGSConnectionX11.m
-index b7e1b44793df54401850c490c6f28798d3be13c5..06fd6520006424d013412e0e06379d4018a8da26 100644
+index d9d04bfe24ae4bc9e39e96cb0fc5a60a2b7c9e51..e1819e0b02743bec7fdac25d01f71473173570a4 100644
 --- a/CoreGraphics/X11.backend/CGSConnectionX11.m
 +++ b/CoreGraphics/X11.backend/CGSConnectionX11.m
-@@ -539,13 +539,6 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+@@ -544,13 +544,6 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
  	if (!map)
  		return;
  
@@ -14998,7 +15014,7 @@ index b7e1b44793df54401850c490c6f28798d3be13c5..06fd6520006424d013412e0e06379d40
  	memset(&state, 0, sizeof(state));
  	XkbGetState(_display, XkbUseCoreKbd, &state);
  
-@@ -559,18 +552,19 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+@@ -564,18 +557,19 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
  	};
  	uint32_t layoutLength = 0;
  	UCKeyboardLayout* layout = DarlingCreateUnicodeKeyLayout(&source, &layoutLength);
@@ -15022,7 +15038,7 @@ index b7e1b44793df54401850c490c6f28798d3be13c5..06fd6520006424d013412e0e06379d40
  
  		if (group != NULL)
  		{
-@@ -607,7 +601,7 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+@@ -612,7 +606,7 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
  
  	_keyboardLayout = cgsLayout;
  	_keyboardLayoutGroup = state.group;
@@ -15239,10 +15255,10 @@ index 153383c90cad57ef33f02009b73ca67e81c93b80..f6345bfc5749d93a056bda24df8ea5ab
  // while this endpoint believes it owns the selection: the X server's SelectionClear tells it first.
  - (void) pollHostOwner {
 diff --git a/CoreGraphics/X11.backend/CMakeLists.txt b/CoreGraphics/X11.backend/CMakeLists.txt
-index 9a503ea69ad404fd1964ad50895101d117cc5011..521ab0876e3095d0615b5173ae2dfd36fb8f9482 100644
+index 9834d7fd4971ad987e87ba8de64c055d4a499b39..e1325d10da0d0018b82483fa11efcc3053d2af1b 100644
 --- a/CoreGraphics/X11.backend/CMakeLists.txt
 +++ b/CoreGraphics/X11.backend/CMakeLists.txt
-@@ -35,6 +35,7 @@ add_backend(X11
+@@ -37,6 +37,7 @@ add_backend(X11
  		Xi
  		XRandR
  		Xcursor
@@ -15263,19 +15279,6 @@ index f6183981eb6200f0f20c800d0ae899bf71c488a2..f2a333d30e3737b042b6bb6b3008b8f2
  COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericRGB(CGFloat r, CGFloat g,
                                                         CGFloat b, CGFloat a);
  COREGRAPHICS_EXPORT CGColorRef CGColorCreateSRGB(CGFloat red, CGFloat green,
-diff --git a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
-index f9874f30e402c5ea5d7d88aa51b795fda64abf46..f7b1bf068b5e8702aa9e4a3ed4183dc8375ffa7a 100644
---- a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
-+++ b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
-@@ -42,6 +42,8 @@ extern void CGSInitialize(void);
- extern CGError CGSNewConnection(_Nullable CGSDictionaryObj attribs, CGSConnectionID* connId);
- extern CGError CGSReleaseConnection(CGSConnectionID connId);
- extern CGSConnectionID _CGSDefaultConnection(void);
-+extern CGError CGSGetEventPort(CGSConnectionID connId, mach_port_t* port);
-+extern _Nullable CGEventRef CGEventCreateNextEvent(CGSConnectionID connId);
- extern CGError CGSSetDenyWindowServerConnections(Boolean deny);
- // Sets no window server debugging options (there are none here) and succeeds.
- extern CGError CGSSetDebugOptions(uint32_t options);
 diff --git a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
 index 0f3f3408164febbee72a123f1e19c9126dbc32e9..1e1ffd4e0d3e32373cb1a21c6d22599f184aff25 100644
 --- a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
@@ -15346,10 +15349,10 @@ index ff51d385df01ced3e033c6ddede0c7ce765a6a16..8684cda6a297727c7e1194b79373df29
 +	return kCGErrorSuccess;
 +}
 diff --git a/CoreText/CTFont.m b/CoreText/CTFont.m
-index acf13b36bcbbc25149a31ddeb53424f74c2df147..92e6db1468791ed14f03abf355f697f34bb4e04c 100644
+index aa72dcb50e2e08af70da3254d29e276e82d17282..fdfc7e9a1ec4aea3c6f8f0a0837e478902ae9dc0 100644
 --- a/CoreText/CTFont.m
 +++ b/CoreText/CTFont.m
-@@ -373,7 +373,7 @@ static CTFontRef copyFontInFamilyWithStyleName(CFStringRef family, CFStringRef s
+@@ -383,7 +383,7 @@ static CTFontRef copyFontInFamilyWithStyleName(CFStringRef family, CFStringRef s
  
  static BOOL descriptorRequestsBold(CTFontDescriptorRef descriptor)
  {
@@ -15358,7 +15361,7 @@ index acf13b36bcbbc25149a31ddeb53424f74c2df147..92e6db1468791ed14f03abf355f697f3
      if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
          CFRelease(traits);
          traits = NULL;
-@@ -486,7 +486,7 @@ static CTFontRef copyFontMatchingDescriptorTraits(CTFontRef base, CTFontDescript
+@@ -496,7 +496,7 @@ static CTFontRef copyFontMatchingDescriptorTraits(CTFontRef base, CTFontDescript
      if (base == NULL || descriptor == NULL)
          return base != NULL ? (CTFontRef) CFRetain(base) : NULL;
  
@@ -15367,7 +15370,7 @@ index acf13b36bcbbc25149a31ddeb53424f74c2df147..92e6db1468791ed14f03abf355f697f3
      if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
          CFRelease(traits);
          traits = NULL;
-@@ -735,7 +735,7 @@ static CFStringRef copyUIFontDesign(CFDictionaryRef traits)
+@@ -745,7 +745,7 @@ static CFStringRef copyUIFontDesign(CFDictionaryRef traits)
  static CTFontRef fontOfNamelessDescriptor(CTFontDescriptorRef descriptor, CGFloat size,
                                            const CGAffineTransform *matrix, BOOL regularUsage)
  {
@@ -15376,7 +15379,7 @@ index acf13b36bcbbc25149a31ddeb53424f74c2df147..92e6db1468791ed14f03abf355f697f3
      if (traits != NULL && CFGetTypeID(traits) != CFDictionaryGetTypeID()) {
          CFRelease(traits);
          traits = NULL;
-@@ -1818,8 +1818,10 @@ CFStringEncoding CTFontGetStringEncoding(CTFontRef font)
+@@ -1842,8 +1842,10 @@ CFStringEncoding CTFontGetStringEncoding(CTFontRef font)
  
  CFArrayRef CTFontCopySupportedLanguages(CTFontRef font)
  {
@@ -15389,49 +15392,11 @@ index acf13b36bcbbc25149a31ddeb53424f74c2df147..92e6db1468791ed14f03abf355f697f3
  }
  
  CGFloat CTFontGetAscent(CTFontRef self) {
-@@ -2007,7 +2009,7 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
-     printf("STUB %s\n", __PRETTY_FUNCTION__);
- }
- 
--CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
-+static CFArrayRef copyVariationAxes(CTFontRef font, BOOL withNames)
- {
-     O2Font_freetype *freeType = copyFreeTypeFont(font);
-     NSArray *axes = [freeType copyVariationAxes];
-@@ -2026,7 +2028,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
-                  forKey: (NSString *) kCTFontVariationAxisMaximumValueKey];
-         [info setObject: [axis objectForKey: @"default"]
-                  forKey: (NSString *) kCTFontVariationAxisDefaultValueKey];
--        NSString *name = [axis objectForKey: @"name"];
-+        NSString *name = withNames ? [axis objectForKey: @"name"] : nil;
-         if (name != nil)
-             [info setObject: name forKey: (NSString *) kCTFontVariationAxisNameKey];
-         // Only the hidden axes carry the key.
-@@ -2039,6 +2041,19 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
-     return (CFArrayRef) result;
- }
- 
-+CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
-+{
-+    return copyVariationAxes(font, YES);
-+}
-+
-+// CTFontCopyVariationAxes() without the (localized) axis names. The declaration is WebKit's
-+// PAL/pal/spi/cf/CoreTextSPI.h; Blink's font_matcher_mac.mm calls it on macOS 13 and newer because
-+// it has no use for the names.
-+CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font)
-+{
-+    return copyVariationAxes(font, NO);
-+}
-+
- CFDictionaryRef CTFontCopyVariation(CTFontRef font)
- {
-     O2Font_freetype *freeType = copyFreeTypeFont(font);
 diff --git a/CoreText/CTFontDescriptor.m b/CoreText/CTFontDescriptor.m
-index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217dec75abee 100644
+index ded36cc671727bb67d40a2bfbaa4e4e51164fc66..a4a4cf6a2ce88eb8b5ff39a8eed31d7a60c87d1a 100644
 --- a/CoreText/CTFontDescriptor.m
 +++ b/CoreText/CTFontDescriptor.m
-@@ -326,6 +326,34 @@ static id attributeOrAlias(NSDictionary *attributes, CFStringRef attribute)
+@@ -337,6 +337,34 @@ static id attributeOrAlias(NSDictionary *attributes, CFStringRef attribute)
      return value;
  }
  
@@ -15466,7 +15431,7 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217d
  static NSString *familyOfFont(KTFontDescriptor *descriptor);
  
  // The value of kCTFontPriorityAttribute: where the font that the descriptor stands for comes from; nil if there is none.
-@@ -360,6 +388,73 @@ static NSNumber *priorityOfFont(KTFontDescriptor *descriptor)
+@@ -371,6 +399,73 @@ static NSNumber *priorityOfFont(KTFontDescriptor *descriptor)
      return [NSNumber numberWithLongLong: scope == kCTFontManagerScopeNone ? kCTFontPrioritySystem : kCTFontPriorityDynamic];
  }
  
@@ -15540,7 +15505,7 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217d
  CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFStringRef attribute)
  {
      if (descriptor == NULL || attribute == NULL)
-@@ -368,6 +463,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
+@@ -379,6 +474,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
      id value = attributeOrAlias([object attributes], attribute);
      if (value == nil)
          value = installedFaceAttribute(object, attribute);
@@ -15549,7 +15514,7 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217d
      CFStringRef alias = aliasOfAttribute(attribute);
      if (value == nil && alias != NULL)
          value = installedFaceAttribute(object, alias);
-@@ -381,6 +478,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
+@@ -392,6 +489,8 @@ CFTypeRef CTFontDescriptorCopyAttribute(CTFontDescriptorRef descriptor, CFString
          value = [NSNumber numberWithInt: 0];
      if (value == nil && CFEqual(attribute, kCTFontPriorityAttribute))
          value = priorityOfFont(object);
@@ -15558,7 +15523,7 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217d
      return (CFTypeRef) [value retain];
  }
  
-@@ -876,7 +975,7 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
+@@ -889,7 +988,7 @@ CTFontDescriptorRef CTFontDescriptorCreateWithTextStyle(CFStringRef style, CFStr
      if (descriptor == NULL)
          return NULL;
      if (weight != kCTFontWeightRegular) {
@@ -15567,20 +15532,8 @@ index dc59bd9de1657605585f0beaf578bd7d9b7b5d31..ffdb03be2d37a0abfbe44c549085217d
          NSMutableDictionary *traits = oldTraits != nil ? [oldTraits mutableCopy] : [[NSMutableDictionary alloc] init];
          [oldTraits release];
          [traits setObject: [NSNumber numberWithDouble: weight] forKey: (NSString *) kCTFontWeightTrait];
-diff --git a/CoreText/CTNotImplemented.c b/CoreText/CTNotImplemented.c
-index 849d954393961d18974bf12751c257dc9c174ec5..b04f4dab68b380329b2483de1f1fb2ed747f6695 100644
---- a/CoreText/CTNotImplemented.c
-+++ b/CoreText/CTNotImplemented.c
-@@ -27,7 +27,6 @@ NOT_IMPLEMENTED(CTFontCopyOTFontFeatureTable)
- NOT_IMPLEMENTED(CTFontCopyOTName)
- NOT_IMPLEMENTED(CTFontCopyPhysicalFont)
- NOT_IMPLEMENTED(CTFontCopyQuickdrawInstances)
--NOT_IMPLEMENTED(CTFontCopyVariationAxesInternal)
- NOT_IMPLEMENTED(CTFontCreateCopyForKnownUrduSequences)
- NOT_IMPLEMENTED(CTFontCreateEmojiFontForFont)
- NOT_IMPLEMENTED(CTFontCreateForCharacterRange)
 diff --git a/CoreText/KTFontDescriptor.h b/CoreText/KTFontDescriptor.h
-index dcde5a1dd736e2d59d62d62b04979ccbf91a139d..90e8c63f34dfbd37593e957f5ff4eb23a64fd2f4 100644
+index 91e4aa5f1e92b4d91aaa0241dc4b475f19b0881a..d8886ccb32f459465f1d0461fce5a6d1921795eb 100644
 --- a/CoreText/KTFontDescriptor.h
 +++ b/CoreText/KTFontDescriptor.h
 @@ -69,6 +69,11 @@ int KTFontDescriptorGetFaceIndex(CTFontDescriptorRef descriptor);
@@ -15843,10 +15796,10 @@ index e11d0ad0facd110ca0f5d3064e64a83d341f2779..8016b0ae597e008ccf6de88b21b3750b
                                                     height: size.height];
          O2BitmapContext *context =
 diff --git a/Onyx2D/O2Font_freetype.m b/Onyx2D/O2Font_freetype.m
-index 984c21c3e83075569484bcf179c028a037e4230c..59de085cf7643508ae28e3407e5d9082e1db79c0 100644
+index eefee8b1b637b7e2f8aa16ef3eb6485a3cb7bc7e..e7dedf6f4ff9d999789975f92986766c3f8c15a5 100644
 --- a/Onyx2D/O2Font_freetype.m
 +++ b/Onyx2D/O2Font_freetype.m
-@@ -1020,6 +1020,39 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
+@@ -1046,6 +1046,39 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
      return copyInstalledFaces(family, postScriptName, style, fullName, languages);
  }
  
@@ -15902,10 +15855,10 @@ index 0445207da984f3dbd82dfa468b61ed13901bc645..7f5885282180a9e759f2780acb71e451
          self->_read_a8u = O2ImageRead_G8_to_A8;
          self->_read_argb8u = O2ImageRead_A8_to_argb8u;
 diff --git a/Onyx2D/include/Onyx2D/O2Font_freetype.h b/Onyx2D/include/Onyx2D/O2Font_freetype.h
-index dcbbdf9bee75cb32685c6d32124299047e0d1733..3e9ae6c5e1e65d4920267e8753d4a40f1e0ce8e4 100644
+index 8cd0340c57509953585ff056e49c6e6ef6eef030..e27c5680ee65398f0efad9185c4052286a661b6e 100644
 --- a/Onyx2D/include/Onyx2D/O2Font_freetype.h
 +++ b/Onyx2D/include/Onyx2D/O2Font_freetype.h
-@@ -176,6 +176,10 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
+@@ -196,6 +196,10 @@ NSArray *O2FontCopyInstalledFacesSupportingLanguages(NSArray *languages, NSStrin
                                                       NSString *postScriptName, NSString *style,
                                                       NSString *fullName);
  
@@ -18761,7 +18714,7 @@ index 0000000000000000000000000000000000000000..7655d68e409fdd022e8237bf2bfdefb9
 +    return failures ? 1 : 0;
 +}
 diff --git a/tests/appkit-file-uri-list.m b/tests/appkit-file-uri-list.m
-index bfb662e7ff91a7d1632110915a76f17a489b487f..5e2132b87d9b2940ad77a81d0f07b1fba4965749 100644
+index 47803913c29b5d0d7de474511fc85b4c075ff3be..94f3d873f20e3f8dbc34d1c3eee39fd31030e535 100644
 --- a/tests/appkit-file-uri-list.m
 +++ b/tests/appkit-file-uri-list.m
 @@ -47,6 +47,27 @@ int main(void) {
@@ -19808,18 +19761,18 @@ index 0000000000000000000000000000000000000000..31cb5cce3740b8b351a06fa63572e46e
 +  for (int i = 0; i < 20; i++) [NSTimer scheduledTimerWithTimeInterval: 2 + i * .2 target: v selector: @selector(paint) userInfo: nil repeats: NO];
 +  [NSApp run]; } }
 diff --git a/tests/appkit-portal-file-chooser-mapping.m b/tests/appkit-portal-file-chooser-mapping.m
-index dc97d15966bad1a164a4239c75c718714a474a5a..c598396f41dd5da48b7982b827a4a39e6590ae56 100644
+index 3ab078568740db6b7b2411c89e3b4dbc542b2c04..b3f085bcc68c3c641e4fbd3b50099ae5fd7aad2c 100644
 --- a/tests/appkit-portal-file-chooser-mapping.m
 +++ b/tests/appkit-portal-file-chooser-mapping.m
-@@ -101,6 +101,7 @@ int main(void) {
-         CHECK([DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/home/x/") isEqual: @"/home/x"]);
-         CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot/a/../b") == nil);
+@@ -104,6 +104,7 @@ int main(void) {
+         CHECK(DarlingPortalHostPathForGuestPath(
+                       [@"/Volumes/SystemRoot/a" stringByAppendingFormat: @"%C\u0301", (unichar) 0]) == nil);
          CHECK(DarlingPortalHostPathForGuestPath(@"/Volumes/SystemRoot") == nil);
 +        CHECK([DarlingPortalHostPathForGuestPath(@"/home/x/") isEqual: @"/home/x"]);
  
          // Save panel.
          NSSavePanel *save = [NSSavePanel savePanel];
-@@ -254,7 +255,7 @@ int main(void) {
+@@ -259,7 +260,7 @@ int main(void) {
  
          // Response URIs.
          NSArray *paths = DarlingPortalPathsFromURIs(@[ @"file:///tmp/a%20b.txt", @"file:///home/x/%E6%97%A5" ]);
@@ -19958,14 +19911,15 @@ index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f
 +    [pool release];
 +    return failures ? 1 : 0;
 +}
-diff --git a/tests/appkit-services-menu-updater.m b/tests/appkit-services-menu-updater.m
+diff --git a/tests/appkit-services-menu-plug.m b/tests/appkit-services-menu-plug.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..d5e52f1ce7c88340f68b3d7d4f71ea3ce4209543
+index 0000000000000000000000000000000000000000..821fe8b3988e6c11799a77333204dc4cb5302468
 --- /dev/null
-+++ b/tests/appkit-services-menu-updater.m
-@@ -0,0 +1,54 @@
-+// The classes behind the Services menu, as Chromium looks them up and replaces a method of theirs.
-+// Build: clang appkit-services-menu-updater.m -framework AppKit. Prints PASS or FAIL lines; exit status 0 when all pass.
++++ b/tests/appkit-services-menu-plug.m
+@@ -0,0 +1,55 @@
++// What Chromium needs of the classes behind the Services menu beyond appkit-services-menu-updater.m: the second method that it replaces,
++// -plugMenu:intoMenu:, and entries that become items.
++// Build: clang appkit-services-menu-plug.m -framework AppKit. Prints PASS or FAIL lines; exit status 0 when all pass.
 +#import <AppKit/AppKit.h>
 +#import <objc/runtime.h>
 +#include <stdio.h>
@@ -21908,41 +21862,6 @@ index 0000000000000000000000000000000000000000..e8624ce9a231dc9ecc396a503335d5ef
 +
 +    printf(failures ? "FAILED: %d\n" : "PASS: coregraphics-context-stroked-path\n", failures);
 +    return failures != 0;
-+}
-diff --git a/tests/coregraphics-event-port.m b/tests/coregraphics-event-port.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..f632a4641c43f1a76e0a01d49c40b2b1e5ff109d
---- /dev/null
-+++ b/tests/coregraphics-event-port.m
-@@ -0,0 +1,29 @@
-+// The event port of a window server connection: there is none here, and what is asked says so, so that a program does not wait at it.
-+// Build: clang coregraphics-event-port.m -framework CoreGraphics. Prints PASS or FAIL lines; exit status 0 when all pass.
-+#include <CoreGraphics/CoreGraphics.h>
-+#include <mach/mach.h>
-+#include <stdio.h>
-+
-+extern uint32_t CGSMainConnectionID(void);
-+extern CGError CGSGetEventPort(uint32_t connection, mach_port_t *port);
-+extern CGEventRef CGEventCreateNextEvent(uint32_t connection);
-+
-+static int failures;
-+static void check(int ok, const char *what)
-+{
-+	printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
-+	failures += !ok;
-+}
-+
-+int main(void)
-+{
-+	mach_port_t port = 1234;
-+	CGError error = CGSGetEventPort(CGSMainConnectionID(), &port);
-+	check((error == kCGErrorSuccess) == (port != MACH_PORT_NULL), "a port if and only if the call succeeds");
-+	check(CGSGetEventPort(0x7fffffff, &port) != kCGErrorSuccess, "no port of a connection that does not exist");
-+	CGEventRef event = CGEventCreateNextEvent(CGSMainConnectionID());
-+	check(event && CGEventGetType(event) == kCGEventNull, "a null event when none waits");
-+	if (event)
-+		CFRelease(event);
-+	return failures != 0;
 +}
 diff --git a/tests/coregraphics-gray-gamma22-color.m b/tests/coregraphics-gray-gamma22-color.m
 new file mode 100644

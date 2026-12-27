@@ -95,7 +95,10 @@ pin() {
   c=$(g rev-parse -q --verify "$at:${want#"$parent"/}") || die "Darling has no $want any more"; echo "$c"
 }
 adopt_part() {
-  local to c p f; to=$(pin "$path" "$target"); echo "$path $to $url" >>"$E/.anyon-versions"; fetch "$to"
+  local to c p f; to=$(pin "$path" "$target")
+  # taken before Darling recorded it: do not go back
+  if has "$to" && has "$base" && g merge-base --is-ancestor "$to" "$base"; then to=$base; fi
+  echo "$path $to $url" >>"$E/.anyon-versions"; fetch "$to"
   if g rev-parse -q --verify MERGE_HEAD >/dev/null; then echo "NOT FINISHED: engine/$path: commit the merge"; bad=1; return 0; fi
   if ! g merge-base --is-ancestor "$to" HEAD; then
     g update-ref refs/anyon/before-adopt HEAD

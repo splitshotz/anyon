@@ -55,7 +55,7 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
-| Chromium: `_NSServicesMenuUpdater`, `CGSGetEventPort()`, VoiceOver's state observed by the application object | cocotron | `appkit-application-observes-voiceover.m`, `appkit-services-menu-updater.m` and 1 more | candidate |
+| Chromium: `-[_NSServicesMenuUpdater plugMenu:intoMenu:]` and entries that become items (it ends the program without the first); VoiceOver's state observed by the application object | cocotron | `appkit-services-menu-plug.m`, `appkit-application-observes-voiceover.m` | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
 | Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | candidate |
@@ -69,9 +69,9 @@ person who opens it must be able to explain every line and answers questions per
 | In-window menu: a dialog has it only while no other window can | cocotron | `appkit-window-menu-strip-main.m` | candidate |
 | NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
 | QuartzCore: value functions, additive transforms, order of animations; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
-| SwiftUI: `focusedValue`, `saturation`, `ImageRenderer.nsImage`; color effects in rendered images; the names of the task modifiers' initializers | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
+| SwiftUI: `focusedValue`, `saturation`; color effects in rendered images | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
 | SwiftUI: `Path.contains()` for paths of more than one simple shape; it always answered no, so custom content shapes got no clicks | OpenRenderBox | `swiftui_gui_path_contains.swift` | candidate |
-| SwiftUI of macOS 15 and 26: pointer styles, `glassEffect`, `ConcentricRectangle`, a text field's selection; the cursors for columns and rows | OpenSwiftUI, swift | `swiftui_gui_glass_pointer.swift` | split |
+| SwiftUI of macOS 15 and 26: pointer styles, glass drawn by `NSGlassEffectView` with its variants and tint, `GlassEffectContainer`, `ConcentricRectangle`, a text field's selection; the cursors for columns and rows | OpenSwiftUI, swift | `swiftui_gui_glass_pointer.swift` | split |
 | `-[NSEvent charactersByApplyingModifiers:]`; without it terminals get no keys | cocotron | `appkit-event-characters-by-applying-modifiers.m` | candidate |
 | Scrollers created after the scroller style was set have that style | cocotron | `appkit-scroller-created-after-style.m` | candidate |
 | `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | candidate |
@@ -89,14 +89,14 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)`, which show the view without the effect | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift` | candidate |
 | SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |
-| SwiftUI: `scrollIndicators(_:axes:)`; gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data. `CVPixelBufferGetExtendedPixels()` | OpenSwiftUI, swift, darling | `swiftui_gui_{scroll_indicators,canvas_gradient,app_storage_optional}.swift`, `corevideo-extended-pixels.c` | candidate |
+| SwiftUI: the scroll indicators' visibility in the environment; conic gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data. `CVPixelBufferGetExtendedPixels()` | OpenSwiftUI, swift, darling | `swiftui_gui_{menu_bar_extra,canvas_gradient,app_storage_optional}.swift`, `corevideo-extended-pixels.c` | candidate |
 | HIServices: accessibility elements, observers and values with the documented answers | darling | `hiservices_ax_elements.c` | candidate |
 | Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
 | CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
 | Network: protocol stacks, WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
 | SwiftUI: the standard menus with `CommandGroup`, pickers and toggles in menus | OpenSwiftUI | `MainMenuTests.swift` | candidate |
-| SwiftUI: MenuBarExtra, HSplitView, window and toolbar styles, dismissWindow, openSettings, fileImporter, link style, images in GraphicsContext, one change for each | OpenSwiftUI | **none yet** | split |
+| SwiftUI: MenuBarExtra with the window style and with images in its label, window and toolbar styles, dismissWindow, openSettings, fileImporter, link style, images in GraphicsContext, one change for each | OpenSwiftUI | `swiftui_gui_menu_bar_extra.swift` for the first, **none yet** for the others | split |
 | AppIntents: donations, migrated custom intents, transient entities | darling, swift | `appintents_values.swift` | candidate |
 | `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
