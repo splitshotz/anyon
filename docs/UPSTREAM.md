@@ -107,6 +107,7 @@ person who opens it must be able to explain every line and answers questions per
 | CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
 | Network: protocol stacks, WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
+| Network: RFC 6455 client WebSocket over TCP/TLS, URL endpoints, `nw_ws_response`, pong handler, server response headers and subprotocol (listener/server-side `setClientRequestHandler` and permessage-deflate not implemented yet) | libnetwork, swift | `nw-websocket.m`, `network_websocket.swift` | candidate |
 | SwiftUI: the standard menus with `CommandGroup`, pickers and toggles in menus | OpenSwiftUI | `MainMenuTests.swift` | candidate |
 | SwiftUI: MenuBarExtra with the window style and with images in its label, window and toolbar styles, dismissWindow, openSettings, fileImporter, link style, images in GraphicsContext, one change for each | OpenSwiftUI | `swiftui_gui_menu_bar_extra.swift` for the first, **none yet** for the others | split |
 | AppIntents: donations, migrated custom intents, transient entities | darling, swift | `appintents_values.swift` | candidate |
