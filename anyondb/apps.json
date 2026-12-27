@@ -144,4 +144,5 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"}]},
   {"name": "Zed", "kind": "app", "made_with": "GPUI, Metal", "site": "https://zed.dev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"}]}]}
+    {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"}]}
+ ]}
