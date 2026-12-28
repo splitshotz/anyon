@@ -67,13 +67,16 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "question about updates draws", "session": "X11"}]},
   {"name": "IINA", "kind": "app", "made_with": "AppKit, mpv", "site": "https://iina.io", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "plays video at its proper speed with sound, opens files; pause, seeking and the controls work", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Played a local H.264 clip, paused on the same frame for three seconds, sought forward and resumed. The clip had no audio.", "session": "Wayland (Hyprland)", "version": "1.5.2"}]},
   {"name": "Inkscape", "kind": "app", "made_with": "GTK", "site": "https://inkscape.org", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "opens files, drawing with the mouse works; its first window is very low", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "welcome window draws, very low", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "welcome window draws, very low", "session": "Wayland (Hyprland)"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Opened an SVG, drew a rectangle with the mouse, moved both shapes with the keyboard and saved. Both shapes were present on reopening. The document initially appeared at 6.2% zoom.", "session": "Wayland (Hyprland)", "version": "1.4.4"}]},
   {"name": "iTerm2", "kind": "app", "made_with": "AppKit, Metal", "site": "https://iterm2.com", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "typed commands run in the shell", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "the prompt and the question about updates draw, no command typed", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the prompt and the question about updates draw, no command typed", "session": "Wayland (Hyprland)"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested.", "session": "Wayland (Hyprland)", "version": "3.7.10"}]},
   {"name": "Jumpy", "kind": "game", "made_with": "Bevy, Metal", "site": "https://github.com/fishfolk/jumpy", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu, no game played; has to be started from its own folder", "session": "X11"}]},
   {"name": "KeePassXC", "kind": "app", "made_with": "Qt", "site": "https://keepassxc.org", "reports": [
@@ -89,7 +92,8 @@
   {"name": "LÖVE", "kind": "game", "made_with": "SDL", "site": "https://love2d.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "mostly", "seen": "runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried", "session": "X11"}]},
+    {"date": "2026-12-27", "rating": "mostly", "seen": "runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried", "session": "X11"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested.", "session": "Wayland (Hyprland)", "version": "11.5a"}]},
   {"name": "Maccy", "kind": "app", "made_with": "SwiftUI, SwiftData", "site": "https://maccy.app", "reports": [
     {"date": "2026-12-26", "rating": "no", "seen": "SwiftData is missing", "session": "X11"}]},
   {"name": "Notion", "kind": "app", "made_with": "Electron", "site": "https://www.notion.com", "reports": [
@@ -130,7 +134,8 @@
     {"date": "2026-12-26", "rating": "mostly", "seen": "gauges in the tray, network speeds missing", "session": "X11"}]},
   {"name": "Sublime Text", "kind": "app", "made_with": "own toolkit, OpenGL", "site": "https://www.sublimetext.com", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "opens, edits and saves files", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Opened a text file, edited it and saved with Ctrl+S. A fresh launch reopened a copy with the edits intact. Plugins were not tested.", "session": "Wayland (Hyprland)", "version": "Build 4215"}]},
   {"name": "Taisei", "kind": "game", "made_with": "SDL", "site": "https://taisei-project.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "story scene draws", "session": "X11"}]},
   {"name": "Telegram", "kind": "app", "made_with": "Qt", "site": "https://desktop.telegram.org", "reports": [
@@ -147,7 +152,8 @@
   {"name": "Visual Studio Code", "kind": "app", "made_with": "Electron", "site": "https://code.visualstudio.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "mostly", "seen": "opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried", "session": "X11"}]},
+    {"date": "2026-12-27", "rating": "mostly", "seen": "opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried", "session": "X11"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Edited and saved a file with Ctrl+S in Restricted Mode. A fresh launch reopened a copy with the edits intact. The GPU process exited three times with code 133. Extensions and the terminal were not tested.", "session": "Wayland (Hyprland)", "version": "1.151.1"}]},
   {"name": "Wireshark", "kind": "app", "made_with": "Qt", "site": "https://www.wireshark.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
@@ -155,5 +161,6 @@
   {"name": "Zed", "kind": "app", "made_with": "GPUI, Metal", "site": "https://zed.dev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "mostly", "seen": "opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried", "session": "X11"}]}
+    {"date": "2026-12-27", "rating": "mostly", "seen": "opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried", "session": "X11"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Opened, edited, saved and reopened a text file in Restricted Mode. On the first run, typing and Save reached the editor behind the project trust prompt. On a later run the prompt closed and editing worked with restrictions still on.", "session": "Wayland (Hyprland)", "version": "1.33.0"}]}
  ]}

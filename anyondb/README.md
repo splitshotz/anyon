@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 4 | Usable; what is missing or was not tried is named |
-| Opens | 48 | The first screen is right. Nobody has used it further |
+| Mostly works | 11 | Usable; what is missing or was not tried is named |
+| Opens | 41 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -49,11 +49,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Grok Build |  | X11 | Opens | first window draws |
 | GZDoom | SDL | X11 | Faulty | start screen draws |
 | Ice | SwiftUI | X11 | Opens | question about updates draws |
-| IINA | AppKit, mpv | Wayland | Opens | first window draws |
+| IINA | AppKit, mpv | Wayland | Mostly works | Played a local H.264 clip, paused on the same frame for three seconds, sought forward and resumed. The clip had no audio. |
 | IINA | AppKit, mpv | X11 | Mostly works | plays video at its proper speed with sound, opens files; pause, seeking and the controls work |
-| Inkscape | GTK | Wayland | Opens | welcome window draws, very low |
+| Inkscape | GTK | Wayland | Mostly works | Opened an SVG, drew a rectangle with the mouse, moved both shapes with the keyboard and saved. Both shapes were present on reopening. The document initially appeared at 6.2% zoom. |
 | Inkscape | GTK | X11 | Mostly works | opens files, drawing with the mouse works; its first window is very low |
-| iTerm2 | AppKit, Metal | Wayland | Opens | the prompt and the question about updates draw, no command typed |
+| iTerm2 | AppKit, Metal | Wayland | Mostly works | Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested. |
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
 | KeePassXC | Qt | Wayland | Opens | first-start question |
@@ -62,7 +62,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
 | LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
-| LÖVE | SDL | Wayland | Opens | "no game" screen draws |
+| LÖVE | SDL | Wayland | Mostly works | Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested. |
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
@@ -84,7 +84,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Slack | Electron | X11 | Opens | sign-in page draws, nobody signed in |
 | Spotify | Chromium (CEF) | X11 | Opens | login page draws |
 | Stats | AppKit | X11 | Mostly works | gauges in the tray, network speeds missing |
-| Sublime Text | own toolkit, OpenGL | Wayland | Opens | first window draws |
+| Sublime Text | own toolkit, OpenGL | Wayland | Mostly works | Opened a text file, edited it and saved with Ctrl+S. A fresh launch reopened a copy with the edits intact. Plugins were not tested. |
 | Sublime Text | own toolkit, OpenGL | X11 | Mostly works | opens, edits and saves files |
 | Taisei | SDL | X11 | Opens | story scene draws |
 | Telegram | Qt | Wayland | Opens | welcome page |
@@ -93,11 +93,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Transmission | AppKit | Wayland | Opens | welcome question draws |
 | Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
-| Visual Studio Code | Electron | Wayland | Opens | welcome page draws |
+| Visual Studio Code | Electron | Wayland | Mostly works | Edited and saved a file with Ctrl+S in Restricted Mode. A fresh launch reopened a copy with the edits intact. The GPU process exited three times with code 133. Extensions and the terminal were not tested. |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
 | YARG | Unity 6 | X11 | Opens | main menu |
-| Zed | GPUI, Metal | Wayland | Opens | empty editor draws |
+| Zed | GPUI, Metal | Wayland | Mostly works | Opened, edited, saved and reopened a text file in Restricted Mode. On the first run, typing and Save reached the editor behind the project trust prompt. On a later run the prompt closed and editing worked with restrictions still on. |
 | Zed | GPUI, Metal | X11 | Mostly works | opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried |
 
 The data is `apps.json`. `tools/anyondb.py site <folder>` makes a website of it that can be searched; maintainers take over a report with `tools/anyondb.py add <issue>`.
