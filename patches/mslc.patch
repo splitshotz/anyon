@@ -79,7 +79,7 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee1a40ad300641d9357483fd7df1ac62
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/known-issues.md b/known-issues.md
-index 8893956b71348898813f94b5db6bc997eb9c1fb6..fb450010fdc6171dbc2db9e74d34485c4c6654d8 100644
+index 8156dff357923330c5344c5d07a412ce3ea4865a..2d0dfcd196297aabf6514f5e2618ba98c48e6b03 100644
 --- a/known-issues.md
 +++ b/known-issues.md
 @@ -1925,9 +1925,11 @@ the embedded sampler it names, which Apple would not record.
@@ -5066,7 +5066,7 @@ index 4526cfac6241f053205671e71d05e29adc55e1a9..5a29307e8daf897f3bd6c76860f0ee02
  // Rewrites each by-value struct-of-resources parameter of an entry point or helper into one parameter per
  // member, and the arguments of calls passing one. Run once on the parsed unit, before emitModule.
 diff --git a/src/sema/argument_buffers.cpp b/src/sema/argument_buffers.cpp
-index 41fc4fb092832c5f735d514ecae10eb6e6c53cb2..2f3df8480fc79f4e135be0ac2c4b00606c158925 100644
+index 26547547ceae5cd20bb910490b4bea443864447f..4b043cc79b15ec16f7e3fed18792f03827325e8d 100644
 --- a/src/sema/argument_buffers.cpp
 +++ b/src/sema/argument_buffers.cpp
 @@ -1,4 +1,5 @@
@@ -7930,7 +7930,7 @@ index 887b087e303a0de2fa019b6f6edde8d3b9f44a07..758f10a1b29024c1b1e0d2668d395881
  		// A value struct holds a pointer in its own form, not as the pointee.
  		: current.isPointer && !current.arrayLength ? _types.pointerMember(current)
 diff --git a/src/sema/module.cpp b/src/sema/module.cpp
-index 40a645179a3a9a246f105d9fa8e1d07ea32ff75d..6afacb3826c89f7eff135ebac54f253740bad39c 100644
+index 258654136579ece55785804e0651491c0b776b17..7eeb43d28becc7eb877876ee22613b96bb0fde85 100644
 --- a/src/sema/module.cpp
 +++ b/src/sema/module.cpp
 @@ -205,6 +205,7 @@ void Emitter::emitEntryPoint(Id functionType) {
@@ -7941,7 +7941,7 @@ index 40a645179a3a9a246f105d9fa8e1d07ea32ff75d..6afacb3826c89f7eff135ebac54f2537
  }
  
  void Emitter::linkageAttributes(Id function, const std::string& name, uint32_t type) {
-@@ -506,6 +507,9 @@ std::string Emitter::run() {
+@@ -510,6 +511,9 @@ std::string Emitter::run() {
  		}
  		document += textureFlagsJson();
  		document += storageMipCountsJson();
@@ -7952,10 +7952,10 @@ index 40a645179a3a9a246f105d9fa8e1d07ea32ff75d..6afacb3826c89f7eff135ebac54f2537
  		document += _reflection;
  		document += "\t\t\t],\n";
 diff --git a/src/sema/opaque_members.cpp b/src/sema/opaque_members.cpp
-index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa7264bdb625 100644
+index b7b5e958d8aac9818feff3e5c5b483b64fac12ce..7e3da4f760bafa9995a00423c9d97c1762a0068e 100644
 --- a/src/sema/opaque_members.cpp
 +++ b/src/sema/opaque_members.cpp
-@@ -84,7 +84,7 @@ std::string describe(const Shape& shape) {
+@@ -85,7 +85,7 @@ std::string describe(const Shape& shape) {
  
  class Splitter {
  public:
@@ -7964,7 +7964,7 @@ index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa72
  
  	void run() {
  		for (FunctionDecl& helper: _unit.helpers) {
-@@ -105,6 +105,8 @@ public:
+@@ -106,6 +106,8 @@ public:
  
  private:
  	TranslationUnit& _unit;
@@ -7973,7 +7973,7 @@ index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa72
  	std::map<std::string, ShapePtr> _structs;
  	// Helpers that take or return a split struct, by name.
  	std::map<std::string, std::vector<Signature>> _signatures;
-@@ -139,7 +141,7 @@ private:
+@@ -140,7 +142,7 @@ private:
  			}
  			const StructDecl* nested = type.isPointer || type.namedType.empty() ? nullptr
  				: _unit.findStruct(type.namedType);
@@ -7982,7 +7982,7 @@ index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa72
  				survey(*nested, value, pointer, other, depth + 1);
  			} else {
  				other = true;
-@@ -148,7 +150,7 @@ private:
+@@ -149,7 +151,7 @@ private:
  	}
  
  	bool needsSplit(const StructDecl& decl) const {
@@ -7991,7 +7991,7 @@ index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa72
  			return false;
  		}
  		bool value = false;
-@@ -167,7 +169,7 @@ private:
+@@ -168,7 +170,7 @@ private:
  	// only. Passed to a function it is its members, each a parameter (expandResourceParameters), so its
  	// pointers are leaves too.
  	bool isResourceStruct(const StructDecl& decl, unsigned depth = 0) const {
@@ -8000,7 +8000,7 @@ index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa72
  			&& std::all_of(decl.fields.begin(), decl.fields.end(), [&](const StructField& field) {
  				const Type& type = field.type;
  				if (field.unionId || field.attributes.id || type.arrayLength) {
-@@ -1163,7 +1165,7 @@ private:
+@@ -1216,7 +1218,7 @@ private:
  
  }
  
@@ -8009,7 +8009,7 @@ index 918ea3e73cef23a8efff84c078b2f89b256718ef..9fcfe6fd152f75f7d83618ae48ddaa72
  	const bool any = std::any_of(unit.structs.begin(), unit.structs.end(), [&](const StructDecl& decl) {
  		return std::any_of(decl.fields.begin(), decl.fields.end(), [](const StructField& field) {
  			const Type& type = field.type;
-@@ -1172,7 +1174,7 @@ void splitOpaqueMembers(TranslationUnit& unit) {
+@@ -1225,7 +1227,7 @@ void splitOpaqueMembers(TranslationUnit& unit) {
  		});
  	});
  	if (any) {

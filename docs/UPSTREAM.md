@@ -17,7 +17,6 @@ person who opens it must be able to explain every line and answers questions per
 
 | Fix | Part | Test | State |
 |---|---|---|---|
-| `CGContextReplacePathWithStrokedPath()` did nothing, so a gradient along a line was not drawn; the path, its box and its current point were given in device space | cocotron | `coregraphics-context-stroked-path.c`: all 10 checks fail before and pass after | candidate |
 | OpenGL filled its copy of a surface from memory without flushing the processor's cache, then wrote the old picture back over the new one (NVIDIA; needs the cache flush of `dmabuf.c`) | darling | `quartzcore-layer-surface-gpu-redraw.m`: 3 of 10 before, 20 of 20 after | candidate |
 | Proxies: `connectionProxyDictionary` of a URL session was kept but not used, so the program connected directly without a word; `proxyConfigurations` of sessions and web views, `ProxyConfiguration` of Network | cfnetwork, libnetwork, foundation, WebKit, swift | `nsurlsession-proxy.m`, `webkit_proxy_configurations.m`, `network_proxy_configuration.swift` | split |
 | Swift `WKWebView` ran scripts in the main page even when asked for a different frame or content world. The overlay now forwards both to WebKit and uses its promise handling for `callAsyncJavaScript` | swift | `webkit_javascript.swift` | candidate |
@@ -26,8 +25,6 @@ person who opens it must be able to explain every line and answers questions per
 | Wayland on Hyprland: no drop worked inside a program or from another one (the action is told before the drag enters, and once); the source was told of no drop | cocotron | `appkit-drag-local-operations.sh` | candidate |
 | Drags: a program's own windows were offered what other programs may do (X11) or what both lists share (Wayland), so "move here, copy elsewhere" was refused | cocotron | `appkit-drag-local-operations.sh` | candidate |
 | SwiftUI: the last drop destination of a window never registered its types, so a window with one took no drops | OpenSwiftUI | `swiftui_gui_drop_destination.swift` | candidate |
-| Wayland: a surface's preferred colors that change while the last answer is on its way end the program (use after free; seen with Firefox) | cocotron | `wayland-color-session.sh preference` | candidate |
-| Weak symbols: tables that are not in name order, and pointers to an image's own definitions | dyld | `dyld_weak_coalescing.sh` | [darling-dyld#144](https://github.com/darlinghq/darling-dyld/pull/144) (draft) |
 | Missing system imports at launch produce warnings. Missing classes and data are empty, and calling a missing function ends the process with its name. This lets unused imports through but leaves the APIs unsupported | dyld | `dyld_missing_imports.sh` | ask first |
 | `NSTask` rejected a nil current directory URL instead of letting the child inherit the parent directory | foundation | `nstask-nil-current-directory.m` | candidate |
 | `CFArray` equality rejected pairs using `kCFTypeArrayCallBacks` (`CFEqual`) and `NSMutableArray`'s `sNSCFArrayCallBacks`, so JSON-parsed arrays did not equal `NSMutableArray` or its copy | corefoundation | `cfarray-nscfarray-equal.m` | candidate |
@@ -82,11 +79,9 @@ person who opens it must be able to explain every line and answers questions per
 | `-getRectsBeingDrawn:count:` covers all that `-display` draws, never more than the view, and counts right | cocotron | `appkit-rects-being-drawn.m` | candidate |
 | In-window menu: a dialog has it only while no other window can | cocotron | `appkit-window-menu-strip-main.m` | candidate |
 | NSGridView | cocotron | `appkit-grid-view-layout.m` | candidate |
-| QuartzCore: value functions, additive transforms, order of animations; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
+| QuartzCore: animations apply in the order of their begin time, not of being added; properties read safely while another thread changes them | cocotron | `quartzcore-keyframe-animation-render.m`, `quartzcore-layer-properties-offthread.m` and 2 more | candidate |
 | SwiftUI: `focusedValue`, `saturation`; color effects in rendered images | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
-| SwiftUI: `Path.contains()` for paths of more than one simple shape; it always answered no, so custom content shapes got no clicks | OpenRenderBox | `swiftui_gui_path_contains.swift` | candidate |
 | SwiftUI of macOS 15 and 26: pointer styles, glass drawn by `NSGlassEffectView` with its variants and tint, `GlassEffectContainer`, `ConcentricRectangle`, a text field's selection; the cursors for columns and rows | OpenSwiftUI, swift | `swiftui_gui_glass_pointer.swift` | split |
-| `-[NSEvent charactersByApplyingModifiers:]`; without it terminals get no keys | cocotron | `appkit-event-characters-by-applying-modifiers.m` | candidate |
 | Scrollers created after the scroller style was set have that style | cocotron | `appkit-scroller-created-after-style.m` | candidate |
 | `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | candidate |
 | CAOpenGLLayer: color space | cocotron | `appkit-view-extended-range-surface.m` and 1 more | candidate |
@@ -108,14 +103,13 @@ person who opens it must be able to explain every line and answers questions per
 | Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
 | CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
-| Network: protocol stacks, WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
+| Network: WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
 | Network: RFC 6455 client WebSocket over TCP/TLS, URL endpoints, `nw_ws_response`, pong handler, server response headers and subprotocol (listener/server-side `setClientRequestHandler` and permessage-deflate not implemented yet) | libnetwork, swift | `nw-websocket.m`, `network_websocket.swift` | candidate |
 | SwiftUI: the standard menus with `CommandGroup`, pickers and toggles in menus | OpenSwiftUI | `MainMenuTests.swift` | candidate |
 | SwiftUI: MenuBarExtra with the window style and with images in its label, window and toolbar styles, dismissWindow, openSettings, fileImporter, link style, images in GraphicsContext, one change for each | OpenSwiftUI | `swiftui_gui_menu_bar_extra.swift` for the first, **none yet** for the others | split |
 | AppIntents: donations, migrated custom intents, transient entities | darling, swift | `appintents_values.swift` | candidate |
 | `locale_charset()` from libiconv; `Publisher.encode` where its ABI name says | libiconv, OpenCombine | **none yet** | candidate |
 | Bundle identifiers for frameworks without an Info.plist | darling | `framework-bundle-identifiers.m` | candidate |
-| `-[NSPopUpButtonCell attachPopUpWithFrame:inView:]`, `performClickWithFrame:inView:` and `dismissPopUp` were missing: a click on a list in a web page ended the browser | cocotron | `appkit-popup-cell-perform-click.m`: no such methods before, passes after | candidate |
 | Documents a program is started with reached it one run loop pass after its first fetch of events, too late for one that looks after a fetch that does not wait (SDL) | cocotron | `appkit-launch-open-request.m`: 2 of 9 cases fail before, pass after | candidate |
 | Text was painted as in the normal mode in 18 of the 28 blend modes, and full coverage gave 254 of 255 | cocotron | `coregraphics-text-blend-modes.c`: 42 of 56 cases fail before, pass after | candidate |
 | `NSTreatUnknownArgumentsAsOpen` set to NO was ignored: a dialog said that the file is missing for an address on the command line | cocotron | `appkit-unknown-arguments-not-documents.m`: fails before, passes after | candidate |

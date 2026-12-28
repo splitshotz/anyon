@@ -132,19 +132,6 @@ index ae461d50e9448c16a157f1578c2eebc0948bb7af..f9ff6853a1d720558e6ac6041c09495a
  	struct sockaddr_storage address;
  }
  
-diff --git a/include/nw/internal/parameters.h b/include/nw/internal/parameters.h
-index ce606241a6e57e7d1f868e9358cceb20dd6921e8..af8644c1d65fc4bdeb87a1e62bf6106316ca3134 100644
---- a/include/nw/internal/parameters.h
-+++ b/include/nw/internal/parameters.h
-@@ -27,7 +27,7 @@
- @public
- 	int transport;
- 	nw_protocol_options_t transport_options;
--	nw_protocol_options_t tls;
-+	NSMutableArray *applications; // the application protocols' options, the one closest to the data first
- }
- 
- @end
 diff --git a/include/nw/internal/protocol_metadata.h b/include/nw/internal/protocol_metadata.h
 index a088a63886b39c12cc293a1aa40bb8742865d1ed..d0fb9f5cc69b490962a381f5bc468f4a4ef3c1e7 100644
 --- a/include/nw/internal/protocol_metadata.h
@@ -187,25 +174,6 @@ index 63077c20ba9819f3dc04754ff5f00627252e33b0..6e6e078fb214a7b32bf110ef3ccb9e12
  }
  
  @end
-diff --git a/include/nw/internal/protocol_stack.h b/include/nw/internal/protocol_stack.h
-index e7346fbe902a089f9e4d9a1281bf4c0b7bf9c1ed..01cd8fb5e53352a7f956079777a394f576b755f2 100644
---- a/include/nw/internal/protocol_stack.h
-+++ b/include/nw/internal/protocol_stack.h
-@@ -21,9 +21,13 @@
- #define _NW_INTERNAL_PROTOCOL_STACK_H_
- 
- #include <nw/base.h>
-+#include <nw/internal/parameters.h>
- #include <nw/protocol_stack.h>
- 
--@interface _NW_CONCRETE(nw_protocol_stack)
-+@interface _NW_CONCRETE(nw_protocol_stack) {
-+@public
-+	NWConcrete_nw_parameters *parameters;
-+}
- 
- @end
- 
 diff --git a/include/nw/internal/proxy_config.h b/include/nw/internal/proxy_config.h
 index 82bd12197a91eeb339d3c54f0297d45cca599581..dc9ca269ced94b4a3eeaa05554c0bdcefe99dab0 100644
 --- a/include/nw/internal/proxy_config.h
@@ -561,7 +529,7 @@ index 23ef2f374c65bc0e95f2ee40b51dbf81d07bc20a..b3329c054a0598ffb91f643b1e3a63c5
  
  #endif // _NW_WS_RESPONSE_H_
 diff --git a/src/nw/connection.m b/src/nw/connection.m
-index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99614e1ad7 100644
+index fea355cc3480d05971d18d6080f2740ba544d39f..c33fba9ed8c34a83982e781879155eb64fd35707 100644
 --- a/src/nw/connection.m
 +++ b/src/nw/connection.m
 @@ -32,6 +32,8 @@
@@ -699,7 +667,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  }
  
  - (void)failWithDomain:(nw_error_domain_t)domain code:(int)code {
-@@ -450,6 +523,19 @@ static int dns_code(int gai) {
+@@ -455,6 +528,19 @@ static int dns_code(int gai) {
  	preparingAt = monotonicMilliseconds();
  	establishmentMetrics.attempt_after_ms = preparingAt - startedAt;
  	[self moveTo:nw_connection_state_preparing errorDomain:nw_error_domain_posix code:0];
@@ -719,7 +687,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  	addresses = [NSMutableArray new];
  	if (nw_endpoint_get_type(endpoint) == nw_endpoint_type_address) {
  		const struct sockaddr *sa = nw_endpoint_get_address(endpoint);
-@@ -554,7 +640,7 @@ static int dns_code(int gai) {
+@@ -559,7 +645,7 @@ static int dns_code(int gai) {
  	}
  	nw_protocol_options_t tlsOptions = darling_nw_parameters_get_tls(parameters);
  	if (udp || tlsOptions == NULL) {
@@ -728,7 +696,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  		return;
  	}
  	const char *host = nw_endpoint_get_hostname(endpoint);
-@@ -593,7 +679,7 @@ static int dns_code(int gai) {
+@@ -598,7 +684,7 @@ static int dns_code(int gai) {
  				if (trusted) {
  					establishmentMetrics.connected_tls = true;
  					establishmentMetrics.tls_ms = monotonicMilliseconds() - tlsHandshakeAt;
@@ -737,7 +705,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  				} else
  					[self failWithDomain:nw_error_domain_tls code:errSSLXCertChainInvalid];
  			}
-@@ -602,6 +688,120 @@ static int dns_code(int gai) {
+@@ -607,6 +693,120 @@ static int dns_code(int gai) {
  	});
  }
  
@@ -858,7 +826,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  - (void)becomeReady {
  	establishmentMetrics.duration_ms = monotonicMilliseconds() - preparingAt;
  	nw_endpoint_t preferred = NULL, successful = NULL;
-@@ -672,8 +872,18 @@ static int dns_code(int gai) {
+@@ -677,8 +877,18 @@ static int dns_code(int gai) {
  		wantRead = tlsWant == TLS_WANT_POLLIN;
  		wantWrite = tlsWant == TLS_WANT_POLLOUT;
  		break;
@@ -878,7 +846,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  		wantWrite = sends.count > 0 && !udp;
  		break;
  	default:
-@@ -692,6 +902,8 @@ static int dns_code(int gai) {
+@@ -697,6 +907,8 @@ static int dns_code(int gai) {
  - (void)readReady {
  	if (phase == PhaseHandshaking)
  		[self handshakeStep];
@@ -887,7 +855,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  	else if (phase == PhaseReady)
  		[self pumpReads];
  }
-@@ -701,6 +913,8 @@ static int dns_code(int gai) {
+@@ -706,6 +918,8 @@ static int dns_code(int gai) {
  		[self connectDone];
  	else if (phase == PhaseHandshaking)
  		[self handshakeStep];
@@ -896,7 +864,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  	else if (phase == PhaseReady)
  		[self pumpWrites];
  }
-@@ -741,7 +955,178 @@ static int dns_code(int gai) {
+@@ -746,7 +960,178 @@ static int dns_code(int gai) {
  	return rxContext;
  }
  
@@ -1075,7 +1043,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  	if (scratch == NULL)
  		scratch = malloc(65536);
  	while (!cancelled && phase == PhaseReady && receives.count > 0) {
-@@ -894,6 +1279,54 @@ static int dns_code(int gai) {
+@@ -899,6 +1284,54 @@ static int dns_code(int gai) {
  		[udpPending release];
  		udpPending = nil;
  	}
@@ -1130,7 +1098,7 @@ index c2bd91982dd453037c387a48eeed2cd5aac207bf..450d9638bb3169ad297f47eba2552a99
  	tx->data = [(data != nil ? data : [NSData data]) retain];
  	// A complete send on a final context (the final message or the default stream context) closes the write
  	// side of a stream once its content is sent; later sends fail with EPIPE.
-@@ -925,6 +1358,18 @@ nw_endpoint_t nw_connection_copy_endpoint(nw_connection_t connection) {
+@@ -930,6 +1363,18 @@ nw_endpoint_t nw_connection_copy_endpoint(nw_connection_t connection) {
  	return (nw_endpoint_t)[(id)[conn(connection) endpoint] retain];
  }
  
@@ -1210,7 +1178,7 @@ index f4f4cc321b64a6c27f4255eec8eb7ffc86d40367..efab710e9de65f57ffffc61e9ecedea8
 +	[context->metadata addObject:(id)protocol_metadata];
 +}
 diff --git a/src/nw/darling_internal.h b/src/nw/darling_internal.h
-index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..da0f891b4964514826efd280ba260fa0f9294a66 100644
+index 07b5e5e39fa12b5265c5d1bc49c7b725efd97426..4382889ab1752ba9d76ab390870a641dd7ff0c12 100644
 --- a/src/nw/darling_internal.h
 +++ b/src/nw/darling_internal.h
 @@ -25,13 +25,19 @@
@@ -1233,7 +1201,7 @@ index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..da0f891b4964514826efd280ba260fa0
  };
  
  // A +1 error object.
-@@ -43,12 +49,35 @@ int darling_nw_protocol_options_protocol(nw_protocol_options_t options);
+@@ -44,12 +50,35 @@ bool darling_nw_protocol_options_is_tls(nw_protocol_options_t options);
  void darling_nw_protocol_options_set_no_delay(nw_protocol_options_t options, bool no_delay);
  bool darling_nw_tcp_options_get_no_delay(nw_protocol_options_t options);
  
@@ -1271,7 +1239,7 @@ index 8bfd99a70220d7fc8ebc44723b6697fd85f4a585..da0f891b4964514826efd280ba260fa0
 +
  #endif
 diff --git a/src/nw/darling_tls.m b/src/nw/darling_tls.m
-index 9050ccc92ad114d85bd2c5f2a2deef59966c7bf9..8919e5505b8832e41517e10326e5bcbe12efa937 100644
+index 1d3baf58c8d56fb170eab602b500395335c0de8a..c2452507e679ec437a40dd08ca60bbe2747d120b 100644
 --- a/src/nw/darling_tls.m
 +++ b/src/nw/darling_tls.m
 @@ -47,6 +47,9 @@
@@ -1284,7 +1252,7 @@ index 9050ccc92ad114d85bd2c5f2a2deef59966c7bf9..8919e5505b8832e41517e10326e5bcbe
  @interface DarlingNWTLSOptions : NSObject <OS_sec_protocol_options, OS_nw_protocol_options> {
  @public
  	struct sec_protocol_options_content content;
-@@ -447,3 +450,18 @@ NW_EXPORT void darling_nw_tls_free(darling_nw_tls_t t)
+@@ -452,3 +455,18 @@ NW_EXPORT void darling_nw_tls_free(darling_nw_tls_t t)
  	free(t->server_name);
  	free(t);
  }
@@ -1846,7 +1814,7 @@ index 558f182d74a88c8a6a7aed9ac9f0b10a8e4aaf5d..db31921513f4a205a3ac136ea15c8c04
  DARLING_NW_STUB(__nwlog_create_hash_from_private_string);
  DARLING_NW_STUB(__nwlog_disable_simulate_crash_block);
 diff --git a/src/nw/parameters.m b/src/nw/parameters.m
-index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..436e3296a984d13ee9a3648e74cfc9fc4f9cd494 100644
+index 0e7345d055846486b7bbfbd12fb3c9953807ee72..2516a947ab38bd0aeca532b2e6f9b4e8b3ffea90 100644
 --- a/src/nw/parameters.m
 +++ b/src/nw/parameters.m
 @@ -18,6 +18,7 @@
@@ -1857,25 +1825,7 @@ index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..436e3296a984d13ee9a3648e74cfc9fc
  #include <nw/internal/stubs.h>
  #include <nw/tcp.h>
  #include <nw/tls.h>
-@@ -31,10 +32,16 @@ nw_parameters_configure_protocol_block_t _nw_parameters_configure_protocol_disab
- 
- - (void)dealloc {
- 	[(id)transport_options release];
--	[(id)tls release];
-+	[applications release];
- 	[super dealloc];
- }
- 
-+- (instancetype)init {
-+	self = [super init];
-+	applications = [NSMutableArray new];
-+	return self;
-+}
-+
- DARLING_NW_CLASS_STUB;
- 
- @end
-@@ -48,13 +55,11 @@ DARLING_NW_STUB_VOID_FUNCTION(nw_parameters_clear_prohibited_interface_types, (n
+@@ -53,7 +54,6 @@ DARLING_NW_STUB_VOID_FUNCTION(nw_parameters_clear_prohibited_interface_types, (n
  DARLING_NW_STUB_VOID_FUNCTION(nw_parameters_clear_prohibited_interfaces, (nw_parameters_t NW_NON_NULL parameters));
  DARLING_NW_STUB(nw_parameters_clear_protocol_stack);
  DARLING_NW_STUB(nw_parameters_clear_proxy_options);
@@ -1883,47 +1833,19 @@ index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..436e3296a984d13ee9a3648e74cfc9fc
  DARLING_NW_STUB(nw_parameters_copy_avoided_netagent_domains);
  DARLING_NW_STUB(nw_parameters_copy_avoided_netagent_types);
  DARLING_NW_STUB(nw_parameters_copy_avoided_netagent_uuids);
- DARLING_NW_STUB(nw_parameters_copy_connected);
- DARLING_NW_STUB(nw_parameters_copy_context);
--DARLING_NW_STUB_FUNCTION(nw_protocol_stack_t NW_NON_NULL, nw_parameters_copy_default_protocol_stack, (nw_parameters_t NW_NON_NULL parameters));
- DARLING_NW_STUB(nw_parameters_copy_description);
- DARLING_NW_STUB(nw_parameters_copy_dictionary);
- DARLING_NW_STUB(nw_parameters_copy_effective_proxy_settings);
-@@ -342,8 +347,10 @@ static nw_parameters_t create_with_stack(int protocol, nw_parameters_configure_p
- 	if (transport != NULL && transport != _nw_parameters_configure_protocol_disable)
- 		transport(parameters->transport_options);
- 	if (secure != NULL && secure != _nw_parameters_configure_protocol_disable) {
--		parameters->tls = (nw_protocol_options_t)nw_tls_create_options();
--		secure(parameters->tls);
-+		nw_protocol_options_t tls = (nw_protocol_options_t)nw_tls_create_options();
-+		secure(tls);
-+		[parameters->applications addObject:(id)tls];
-+		[(id)tls release];
- 	}
- 	return (nw_parameters_t)parameters;
- }
-@@ -368,7 +375,45 @@ int darling_nw_parameters_get_transport(nw_parameters_t parameters) {
+@@ -383,6 +383,31 @@ nw_protocol_options_t darling_nw_parameters_get_tls(nw_parameters_t parameters)
+ 	return NULL;
  }
  
- nw_protocol_options_t darling_nw_parameters_get_tls(nw_parameters_t parameters) {
--	return ((NWConcrete_nw_parameters *)parameters)->tls;
-+	for (id options in ((NWConcrete_nw_parameters *)parameters)->applications) {
-+		if (darling_nw_options_kind((nw_protocol_options_t)options) == DARLING_NW_PROTOCOL_TLS)
-+			return (nw_protocol_options_t)options;
-+	}
-+	return NULL;
-+}
-+
 +nw_protocol_options_t darling_nw_parameters_get_ws(nw_parameters_t parameters) {
-+	for (id options in ((NWConcrete_nw_parameters *)parameters)->applications) {
++	for (id options in ((NWConcrete_nw_parameters *)parameters)->stack->application)
 +		if (darling_nw_options_kind((nw_protocol_options_t)options) == DARLING_NW_PROTOCOL_WS)
 +			return (nw_protocol_options_t)options;
-+	}
 +	return NULL;
 +}
 +
 +bool darling_nw_parameters_has_unsupported_protocol(nw_parameters_t parameters) {
-+	for (id options in ((NWConcrete_nw_parameters *)parameters)->applications) {
++	for (id options in ((NWConcrete_nw_parameters *)parameters)->stack->application) {
 +		int kind = darling_nw_options_kind((nw_protocol_options_t)options);
 +		if (kind != DARLING_NW_PROTOCOL_TLS && kind != DARLING_NW_PROTOCOL_WS)
 +			return true;
@@ -1933,27 +1855,21 @@ index a4085f5fc8d2b7f1bdf83f3884aeb6b9c3161c93..436e3296a984d13ee9a3648e74cfc9fc
 +
 +// The options objects are shared with the copy: nothing changes them once they are in a stack.
 +nw_parameters_t nw_parameters_copy(nw_parameters_t p) {
-+	NWConcrete_nw_parameters *from = (NWConcrete_nw_parameters *)p;
-+	NWConcrete_nw_parameters *to = [NWConcrete_nw_parameters new];
-+	to->transport = from->transport;
-+	to->transport_options = (nw_protocol_options_t)[(id)from->transport_options retain];
-+	[to->applications setArray:from->applications];
-+	return (nw_parameters_t)to;
++	NWConcrete_nw_protocol_stack *from = ((NWConcrete_nw_parameters *)p)->stack;
++	NWConcrete_nw_parameters *copy = [NWConcrete_nw_parameters new];
++	copy->stack->transport = (nw_protocol_options_t)[(id)from->transport retain];
++	[copy->stack->application setArray:from->application];
++	return (nw_parameters_t)copy;
 +}
 +
-+// The stack is a view of the parameters: what is changed through it changes them.
-+nw_protocol_stack_t nw_parameters_copy_default_protocol_stack(nw_parameters_t parameters) {
-+	NWConcrete_nw_protocol_stack *stack = [NWConcrete_nw_protocol_stack new];
-+	stack->parameters = (NWConcrete_nw_parameters *)[(id)parameters retain];
-+	return (nw_protocol_stack_t)stack;
- }
- 
  nw_protocol_options_t darling_nw_parameters_get_transport_options(nw_parameters_t parameters) {
+ 	return ((NWConcrete_nw_parameters *)parameters)->stack->transport;
+ }
 diff --git a/src/nw/protocol.m b/src/nw/protocol.m
-index fb96040c95a3d0d5642a75369637ea49a1be022f..58935c026a7f92120654ae043db8dbbbc1f1d63d 100644
+index e34e83350348c3086c24d432b49a8d8b247b1a63..58935c026a7f92120654ae043db8dbbbc1f1d63d 100644
 --- a/src/nw/protocol.m
 +++ b/src/nw/protocol.m
-@@ -21,28 +21,32 @@
+@@ -21,34 +21,32 @@
  #include <nw/protocol.h>
  #include <nw/internal/protocol_definition.h>
  #include <nw/internal/stubs.h>
@@ -1987,14 +1903,19 @@ index fb96040c95a3d0d5642a75369637ea49a1be022f..58935c026a7f92120654ae043db8dbbb
 +	return (nw_protocol_definition_t)[(id)darling_nw_protocol_definition(protocol) retain];
  }
  
--DARLING_NW_STUB_FUNCTION(nw_protocol_definition_t NW_NON_NULL, nw_protocol_copy_udp_definition, (void));
--DARLING_NW_STUB(nw_protocol_copy_ws_definition);
+-nw_protocol_definition_t nw_protocol_copy_udp_definition(void) {
+-	static dispatch_once_t once;
+-	static NWConcrete_nw_protocol_definition *definition;
+-	dispatch_once(&once, ^{ definition = [NWConcrete_nw_protocol_definition new]; });
+-	return (nw_protocol_definition_t)[definition retain];
+-}
 +nw_protocol_definition_t nw_protocol_copy_tcp_definition(void) { return copy_definition(DARLING_NW_PROTOCOL_TCP); }
 +nw_protocol_definition_t nw_protocol_copy_udp_definition(void) { return copy_definition(DARLING_NW_PROTOCOL_UDP); }
 +nw_protocol_definition_t nw_protocol_copy_ip_definition(void) { return copy_definition(DARLING_NW_PROTOCOL_IP); }
 +nw_protocol_definition_t nw_protocol_copy_tls_definition(void) { return copy_definition(DARLING_NW_PROTOCOL_TLS); }
 +nw_protocol_definition_t nw_protocol_copy_ws_definition(void) { return copy_definition(DARLING_NW_PROTOCOL_WS); }
-+
+ 
+-DARLING_NW_STUB(nw_protocol_copy_ws_definition);
  DARLING_NW_STUB(nw_protocol_create);
  DARLING_NW_STUB(nw_protocol_create_inbound_data);
  DARLING_NW_STUB(nw_protocol_create_options);
@@ -2063,10 +1984,10 @@ index 4591e2556665e42992114b2cadf120df65776660..a9dc42712367c35cffed56fefeb94ade
 +bool nw_protocol_metadata_is_tls(nw_protocol_metadata_t metadata) { return darling_nw_metadata_kind(metadata) == DARLING_NW_PROTOCOL_TLS; }
 +bool nw_protocol_metadata_is_ws(nw_protocol_metadata_t metadata) { return darling_nw_metadata_kind(metadata) == DARLING_NW_PROTOCOL_WS; }
 diff --git a/src/nw/protocol_options.m b/src/nw/protocol_options.m
-index 84e8136bbaf92f1a10e8edae588685912ff2184d..680b3c05b6c77194c64b570a72d6a3028230f8d9 100644
+index c0742a60351669362f4c561e15ee243cf235a604..ad8673476f1eafb6a3fd85b1eac94b983f873c4e 100644
 --- a/src/nw/protocol_options.m
 +++ b/src/nw/protocol_options.m
-@@ -25,11 +25,20 @@
+@@ -26,8 +26,18 @@
  
  DARLING_NW_CLASS_STUB;
  
@@ -2084,15 +2005,25 @@ index 84e8136bbaf92f1a10e8edae588685912ff2184d..680b3c05b6c77194c64b570a72d6a302
 +
  // nw_protocol_options_access_handle is in darling_tls.m.
  DARLING_NW_STUB(nw_protocol_options_copy);
--DARLING_NW_STUB_FUNCTION(nw_protocol_definition_t NW_NON_NULL, nw_protocol_options_copy_definition, (nw_protocol_options_t NW_NON_NULL options));
  DARLING_NW_STUB(nw_protocol_options_get_hash);
- DARLING_NW_STUB(nw_protocol_options_get_log_id_num);
- DARLING_NW_STUB(nw_protocol_options_get_log_id_str);
+@@ -50,12 +60,6 @@ int darling_nw_protocol_options_protocol(nw_protocol_options_t options) {
+ 	return ((NWConcrete_nw_protocol_options *)options)->protocol;
+ }
+ 
+-nw_protocol_definition_t nw_protocol_options_copy_definition(nw_protocol_options_t options) {
+-	if (darling_nw_protocol_options_is_tls(options))
+-		return nw_protocol_copy_tls_definition();
+-	return darling_nw_protocol_options_protocol(options) == DARLING_NW_PROTOCOL_UDP ? nw_protocol_copy_udp_definition() : nw_protocol_copy_tcp_definition();
+-}
+-
+ bool darling_nw_tcp_options_get_no_delay(nw_protocol_options_t options) {
+ 	return darling_nw_protocol_options_protocol(options) == DARLING_NW_PROTOCOL_TCP && ((NWConcrete_nw_protocol_options *)options)->no_delay;
+ }
 diff --git a/src/nw/protocol_stack.m b/src/nw/protocol_stack.m
-index c6ad24c1a4cdd123322a1269bf10de870f31847d..402841880da65c9f2bf28a7eda90e0bcb24b2904 100644
+index c05977370322cc7a956bed8571e9668281b67629..c44bb73297ffb0308a6efde3013b6aad137e01e0 100644
 --- a/src/nw/protocol_stack.m
 +++ b/src/nw/protocol_stack.m
-@@ -19,23 +19,59 @@
+@@ -19,6 +19,7 @@
  
  #include <nw/internal/protocol_stack.h>
  #include <nw/internal/stubs.h>
@@ -2100,59 +2031,44 @@ index c6ad24c1a4cdd123322a1269bf10de870f31847d..402841880da65c9f2bf28a7eda90e0bc
  
  @implementation _NW_CONCRETE_IMPL(nw_protocol_stack)
  
- DARLING_NW_CLASS_STUB;
- 
-+- (void)dealloc {
-+	[parameters release];
-+	[super dealloc];
-+}
-+
- @end
+@@ -40,7 +41,6 @@ DARLING_NW_CLASS_STUB;
  
  DARLING_NW_STUB(nw_protocol_stack_append_application_protocol);
--DARLING_NW_STUB_VOID_FUNCTION(nw_protocol_stack_clear_application_protocols, (nw_protocol_stack_t NW_NON_NULL stack));
  DARLING_NW_STUB(nw_protocol_stack_copy_application_protocols);
 -DARLING_NW_STUB_FUNCTION(nw_protocol_options_t NW_NULLABLE, nw_protocol_stack_copy_internet_protocol, (nw_protocol_stack_t NW_NON_NULL stack));
--DARLING_NW_STUB_FUNCTION(nw_protocol_options_t NW_NULLABLE, nw_protocol_stack_copy_transport_protocol, (nw_protocol_stack_t NW_NON_NULL stack));
  DARLING_NW_STUB(nw_protocol_stack_create_empty);
  DARLING_NW_STUB(nw_protocol_stack_includes_protocol);
--DARLING_NW_STUB_VOID_FUNCTION(nw_protocol_stack_iterate_application_protocols, (nw_protocol_stack_t NW_NON_NULL stack, NW_NOESCAPE nw_protocol_stack_iterate_protocols_block_t NW_NON_NULL iterate_block));
--DARLING_NW_STUB_VOID_FUNCTION(nw_protocol_stack_prepend_application_protocol, (nw_protocol_stack_t NW_NON_NULL stack, nw_protocol_options_t NW_NON_NULL protocol));
  DARLING_NW_STUB(nw_protocol_stack_remove_protocol);
- DARLING_NW_STUB(nw_protocol_stack_set_application_protocols);
- DARLING_NW_STUB(nw_protocol_stack_set_internet_protocol);
--DARLING_NW_STUB_VOID_FUNCTION(nw_protocol_stack_set_transport_protocol, (nw_protocol_stack_t NW_NON_NULL stack, nw_protocol_options_t NW_NON_NULL protocol));
-+
-+void nw_protocol_stack_clear_application_protocols(nw_protocol_stack_t stack) {
-+	[((NWConcrete_nw_protocol_stack *)stack)->parameters->applications removeAllObjects];
-+}
-+
-+void nw_protocol_stack_prepend_application_protocol(nw_protocol_stack_t stack, nw_protocol_options_t protocol) {
+@@ -54,12 +54,16 @@ void nw_protocol_stack_clear_application_protocols(nw_protocol_stack_t stack) {
+ }
+ 
+ void nw_protocol_stack_prepend_application_protocol(nw_protocol_stack_t stack, nw_protocol_options_t protocol) {
+-	[concrete(stack)->application insertObject:(id)protocol atIndex:0];
 +	if (protocol != NULL)
-+		[((NWConcrete_nw_protocol_stack *)stack)->parameters->applications insertObject:(id)protocol atIndex:0];
-+}
-+
-+void nw_protocol_stack_iterate_application_protocols(nw_protocol_stack_t stack, nw_protocol_stack_iterate_protocols_block_t iterate_block) {
-+	NSArray *protocols = [((NWConcrete_nw_protocol_stack *)stack)->parameters->applications copy];
++		[concrete(stack)->application insertObject:(id)protocol atIndex:0];
+ }
+ 
+ void nw_protocol_stack_iterate_application_protocols(nw_protocol_stack_t stack, nw_protocol_stack_iterate_protocols_block_t iterate_block) {
+-	for (id protocol in concrete(stack)->application)
++	// a copy: the block may change the stack
++	NSArray *protocols = [concrete(stack)->application copy];
 +	for (id protocol in protocols)
-+		iterate_block((nw_protocol_options_t)protocol);
+ 		iterate_block((nw_protocol_options_t)protocol);
 +	[protocols release];
-+}
-+
-+nw_protocol_options_t nw_protocol_stack_copy_transport_protocol(nw_protocol_stack_t stack) {
-+	return (nw_protocol_options_t)[(id)((NWConcrete_nw_protocol_stack *)stack)->parameters->transport_options retain];
-+}
-+
-+void nw_protocol_stack_set_transport_protocol(nw_protocol_stack_t stack, nw_protocol_options_t protocol) {
-+	NWConcrete_nw_parameters *parameters = ((NWConcrete_nw_protocol_stack *)stack)->parameters;
+ }
+ 
+ nw_protocol_options_t nw_protocol_stack_copy_transport_protocol(nw_protocol_stack_t stack) {
+@@ -67,7 +71,15 @@ nw_protocol_options_t nw_protocol_stack_copy_transport_protocol(nw_protocol_stac
+ }
+ 
+ void nw_protocol_stack_set_transport_protocol(nw_protocol_stack_t stack, nw_protocol_options_t protocol) {
 +	int kind = darling_nw_options_kind(protocol);
 +	if (kind != DARLING_NW_PROTOCOL_TCP && kind != DARLING_NW_PROTOCOL_UDP)
 +		return;
-+	[(id)protocol retain];
-+	[(id)parameters->transport_options release];
-+	parameters->transport_options = protocol;
-+	parameters->transport = kind;
-+}
+ 	[(id)protocol retain];
+ 	[(id)concrete(stack)->transport release];
+ 	concrete(stack)->transport = protocol;
+ }
 +
 +// Fresh options: the nw_ip_options functions that would change them do nothing.
 +nw_protocol_options_t nw_protocol_stack_copy_internet_protocol(nw_protocol_stack_t stack) {

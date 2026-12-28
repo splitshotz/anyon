@@ -1,8 +1,8 @@
 diff --git a/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp b/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp
-index 4c49d745496341433810f579731245207b75effb..94b25d0f25532f7db6a5f1cc03bc274732958d8e 100644
+index 78c01bbfa4859b4cd8e53e9845fe5634d1f5e310..e61e098f5d76ee455d9ce83bcca6d2574dc8849f 100644
 --- a/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp
 +++ b/Sources/OpenRenderBoxCxx/Path/ORBPath.cpp
-@@ -266,8 +266,42 @@ bool ORBPathContainsPoint(ORBPath path, CGPoint point, bool eoFill) {
+@@ -272,8 +272,42 @@ bool ORBPathContainsPoint(ORBPath path, CGPoint point, bool eoFill) {
  }
  
  bool ORBPathContainsPoints(ORBPath path, uint64_t count, const CGPoint *points, bool eoFill, const CGAffineTransform *transform) {

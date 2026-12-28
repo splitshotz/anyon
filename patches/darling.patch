@@ -1456,7 +1456,7 @@ index e025141b660a1655c1b950490a8d7ea2c7bea260..bebe65204c596dfbca83b57dc4099fa3
 +
  @end
 diff --git a/src/frameworks/AVFoundation/CMakeLists.txt b/src/frameworks/AVFoundation/CMakeLists.txt
-index a0b7f98608cf81af3f57c86e58ee581295c66029..c32599d6e320713cf6641229d7d5791756025761 100644
+index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da86504440 100644
 --- a/src/frameworks/AVFoundation/CMakeLists.txt
 +++ b/src/frameworks/AVFoundation/CMakeLists.txt
 @@ -1,5 +1,6 @@
@@ -1476,7 +1476,7 @@ index a0b7f98608cf81af3f57c86e58ee581295c66029..c32599d6e320713cf6641229d7d57917
          src/AVPlayerItemMetadataCollectorInternal.m
          src/AVPlayerItemMetadataCollector.m
          src/AVPlayerItemAccessLogInternal.m
-@@ -534,6 +537,7 @@ add_framework(AVFoundation
+@@ -535,6 +538,7 @@ add_framework(AVFoundation
          CoreVideo
          CoreGraphics
          IOSurface
@@ -1484,7 +1484,7 @@ index a0b7f98608cf81af3f57c86e58ee581295c66029..c32599d6e320713cf6641229d7d57917
          AudioToolbox
          VideoToolbox
          avformat
-@@ -546,11 +550,12 @@ add_framework(AVFoundation
+@@ -547,11 +551,12 @@ add_framework(AVFoundation
  set_source_files_properties(
      src/camera/DarlingCameraBackend.m
      src/camera/DarlingCameraFrame.c
@@ -1901,7 +1901,7 @@ index 53cd3816cb0d006e141071ce824a003bff6add49..7f5a660091852342ce92e9a6e5343838
  
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h b/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h
-index bf031f0e3878d23a80edca61df4c3e6b3637d7af..049ac1d44ec7224c6cdb95a73aceb5eaed1d2c94 100644
+index ebcb7470ebda6f695bcbb89936a6fc330ae4d0f0..654e3da9c002171d443760b57b159b6462bfff1b 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h
 @@ -372,6 +372,7 @@
@@ -4574,7 +4574,7 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index 21fb070a34991091a813326ba0c29ee484f7d0cd..0d7a2724ee20d09fd2f79d3084714a275f119e88 100644
+index 1dbefae61405ff609b4cf21f1d73ed3f11257c4f..556e17ea1c61212a4032c595d4dc35f3ab43e498 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
 @@ -14,6 +14,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
@@ -4722,27 +4722,27 @@ index fade32a3453cf05db95507c695ef078eec2a253d..af9c94a370c98cf979f0f7408312dd1a
      public var name: LocalizedStringResource
  
 diff --git a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
-index 10ff0a720c14b062122f81322749b163c79dc654..c0f27d2524d9e97fe0738362ca4011b323b243c8 100644
+index d4f62a4093b605e497d6bc7b6a746671520d721d..f48d46fb3e2beb1fb405b18bca08858b41ffd270 100644
 --- a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
 +++ b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
-@@ -23,6 +23,7 @@ add_framework(HIServices
-         src/Processes.cpp
-         src/UniversalAccess.c
-         src/AXTextMarker.c
-+        src/AXUIElement.c
+@@ -26,6 +26,7 @@ add_framework(HIServices
          src/AXTextAttributes.c
+         src/AXUIElement.c
+         src/AXValue.c
++        src/AXObserver.c
          src/Icons.c
          src/IconRefs.c
-@@ -40,7 +41,7 @@ add_framework(HIServices
  
+@@ -43,7 +44,7 @@ add_framework(HIServices
  if (DARLING_PPC)
  	set(hiservices_ppc_sources "")
--	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c Icons.c
-+	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c AXUIElement.c Icons.c
- 			IconRefs.c AXTextAttributes.c)
+ 	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c Icons.c
+-			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c)
++			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c AXObserver.c)
  		list(APPEND hiservices_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
  	endforeach ()
-@@ -64,3 +65,6 @@ if (DARLING_PPC)
+ 	set_source_files_properties(src/Processes.cpp PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
+@@ -66,3 +67,6 @@ if (DARLING_PPC)
  	add_dependencies(HIServices_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
  	darling_ppc_merge(HIServices HIServices)
  endif ()
@@ -4772,89 +4772,44 @@ index 0000000000000000000000000000000000000000..70bdd2e3da8c8c9f02351bce50996c12
 +	<false/>
 +</dict>
 +</plist>
-diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
+diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXObserver.c b/src/frameworks/ApplicationServices/HIServices/src/AXObserver.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..d6c664ad4a89beedd0c31a81e07f0921ac0868ca
+index 0000000000000000000000000000000000000000..e5d17eff9d4daf011b81cfecff41ee4714506782
 --- /dev/null
-+++ b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
-@@ -0,0 +1,187 @@
++++ b/src/frameworks/ApplicationServices/HIServices/src/AXObserver.c
+@@ -0,0 +1,87 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
-+// The accessibility API by which a program reads and controls the user interface of others (Apple's Accessibility Programming
-+// Guide and AXUIElement.h, AXValue.h). There is no way to other programs here: each runs in an environment of its own, and the
++// Whether a program may read and control the user interface of others, and what it hears from them (Apple's Accessibility
++// Programming Guide and AXUIElement.h). There is no way to other programs here: each runs in an environment of its own, and the
 +// Linux programs around it have another interface (AT-SPI). So no process is trusted with it, as on a Mac where the person has not
-+// allowed the control in System Settings, and what is asked of an element fails with the error documented for that,
-+// kAXErrorAPIDisabled. A program can then say what it needs instead of believing that it moves windows or reads their text.
++// allowed the control in System Settings, and what is asked of an element (AXUIElement.c) or observer fails with the error
++// documented for that, kAXErrorAPIDisabled. A program can then say what it needs instead of believing that it moves windows or
++// reads their text. Posting input is another right, CGPreflightPostEventAccess().
 +#include <CoreFoundation/CoreFoundation.h>
 +#include <CoreFoundation/CFRuntime.h>
 +#include <CoreGraphics/CoreGraphics.h>
 +#include <HIServices/AXUIElement.h>
 +#include <pthread.h>
 +#include <stdio.h>
-+#include <string.h>
-+#include <unistd.h>
 +
 +typedef struct __AXObserver* AXObserverRef;
-+typedef const struct __AXValue* AXValueRef;
-+typedef CF_ENUM(uint32_t, AXValueType) {
-+	kAXValueTypeIllegal = 0, kAXValueTypeCGPoint = 1, kAXValueTypeCGSize = 2, kAXValueTypeCGRect = 3, kAXValueTypeCFRange = 4, kAXValueTypeAXError = 5,
-+};
-+
-+struct __AXUIElement { CFRuntimeBase base; pid_t pid; }; // pid 0: the system-wide element
 +struct __AXObserver { CFRuntimeBase base; CFRunLoopSourceRef source; };
-+struct __AXValue { CFRuntimeBase base; AXValueType type; union { CGPoint point; CGSize size; CGRect rect; CFRange range; AXError error; } u; };
 +
-+static Boolean elementEqual(CFTypeRef a, CFTypeRef b) { return ((AXUIElementRef) a)->pid == ((AXUIElementRef) b)->pid; }
-+static CFHashCode elementHash(CFTypeRef e) { return ((AXUIElementRef) e)->pid; }
-+static CFStringRef elementDescription(CFTypeRef e)
-+{
-+	pid_t pid = ((AXUIElementRef) e)->pid;
-+	return pid == 0 ? CFStringCreateCopy(NULL, CFSTR("<AXUIElement System Wide>"))
-+		: CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement Application %p> {pid=%d}"), e, pid);
-+}
 +static void observerFinalize(CFTypeRef o)
 +{
 +	CFRunLoopSourceInvalidate(((AXObserverRef) o)->source);
 +	CFRelease(((AXObserverRef) o)->source);
 +}
-+static size_t valueSize(AXValueType type)
-+{
-+	switch (type) {
-+	case kAXValueTypeCGPoint: return sizeof(CGPoint);
-+	case kAXValueTypeCGSize: return sizeof(CGSize);
-+	case kAXValueTypeCGRect: return sizeof(CGRect);
-+	case kAXValueTypeCFRange: return sizeof(CFRange);
-+	case kAXValueTypeAXError: return sizeof(AXError);
-+	default: return 0;
-+	}
-+}
-+static Boolean valueEqual(CFTypeRef a, CFTypeRef b)
-+{
-+	AXValueRef x = a, y = b;
-+	return x->type == y->type && memcmp(&x->u, &y->u, valueSize(x->type)) == 0;
-+}
-+static CFHashCode valueHash(CFTypeRef v) { return ((AXValueRef) v)->type; }
 +
-+static const CFRuntimeClass elementClass = { 0, "AXUIElement", NULL, NULL, NULL, elementEqual, elementHash, NULL, elementDescription };
 +static const CFRuntimeClass observerClass = { 0, "AXObserver", NULL, NULL, observerFinalize, NULL, NULL, NULL, NULL };
-+static const CFRuntimeClass valueClass = { 0, "AXValue", NULL, NULL, NULL, valueEqual, valueHash, NULL, NULL };
-+static CFTypeID elementType, observerType, valueType;
-+
-+static void registerClasses(void)
-+{
-+	elementType = _CFRuntimeRegisterClass(&elementClass);
-+	observerType = _CFRuntimeRegisterClass(&observerClass);
-+	valueType = _CFRuntimeRegisterClass(&valueClass);
-+}
-+static void registerOnce(void)
++static CFTypeID observerType;
++static void registerClass(void) { observerType = _CFRuntimeRegisterClass(&observerClass); }
++CFTypeID AXObserverGetTypeID(void)
 +{
 +	static pthread_once_t once = PTHREAD_ONCE_INIT;
-+	pthread_once(&once, registerClasses);
++	pthread_once(&once, registerClass);
++	return observerType;
 +}
-+CFTypeID AXUIElementGetTypeID(void) { registerOnce(); return elementType; }
-+CFTypeID AXObserverGetTypeID(void) { registerOnce(); return observerType; }
-+CFTypeID AXValueGetTypeID(void) { registerOnce(); return valueType; }
-+
-+#define CREATE(type, id) ((type) _CFRuntimeCreateInstance(kCFAllocatorDefault, id, sizeof(*(type) 0) - sizeof(CFRuntimeBase), NULL))
 +
 +static void sayUnavailable(void) { fputs("HIServices: control of other programs (accessibility) is not available here\n", stderr); }
 +Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
@@ -4868,52 +4823,19 @@ index 0000000000000000000000000000000000000000..d6c664ad4a89beedd0c31a81e07f0921
 +Boolean AXAPIEnabled(void) { return AXIsProcessTrustedWithOptions(NULL); }
 +AXError AXMakeProcessTrusted(CFStringRef path) { return path == NULL ? kAXErrorIllegalArgument : kAXErrorFailure; }
 +
-+AXUIElementRef AXUIElementCreateApplication(pid_t pid)
-+{
-+	struct __AXUIElement* element = CREATE(struct __AXUIElement*, AXUIElementGetTypeID());
-+	if (element != NULL)
-+		element->pid = pid;
-+	return element;
-+}
-+AXUIElementRef AXUIElementCreateSystemWide(void) { return AXUIElementCreateApplication(0); }
-+
 +static AXError check(AXUIElementRef element)
 +{
-+	return element == NULL ? kAXErrorIllegalArgument : CFGetTypeID(element) != AXUIElementGetTypeID() ? kAXErrorInvalidUIElement : kAXErrorSuccess;
++	return element == NULL ? kAXErrorIllegalArgument : CFGetTypeID(element) != AXUIElementGetTypeID() ? kAXErrorInvalidUIElement : kAXErrorAPIDisabled;
 +}
-+AXError AXUIElementGetPid(AXUIElementRef element, pid_t* pid)
-+{
-+	AXError error = pid == NULL ? kAXErrorIllegalArgument : check(element);
-+	if (error == kAXErrorSuccess)
-+		*pid = element->pid;
-+	return error;
-+}
-+AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float seconds) { return seconds < 0 ? kAXErrorIllegalArgument : check(element); }
-+
-+// What is asked of an element
-+static AXError ask(AXUIElementRef element, const void* what)
-+{
-+	AXError error = what == NULL ? kAXErrorIllegalArgument : check(element);
-+	return error != kAXErrorSuccess ? error : kAXErrorAPIDisabled;
-+}
-+#define ASK(element, what, out) do { if ((out) == NULL) return kAXErrorIllegalArgument; *(out) = 0; return ask(element, what); } while (0)
-+
-+AXError AXUIElementCopyAttributeNames(AXUIElementRef e, CFArrayRef* names) { ASK(e, names, names); }
-+AXError AXUIElementCopyAttributeValue(AXUIElementRef e, CFStringRef name, CFTypeRef* value) { ASK(e, name, value); }
-+AXError AXUIElementCopyAttributeValues(AXUIElementRef e, CFStringRef name, CFIndex from, CFIndex most, CFArrayRef* values) { ASK(e, name, values); }
-+AXError AXUIElementCopyMultipleAttributeValues(AXUIElementRef e, CFArrayRef names, uint32_t options, CFArrayRef* values) { ASK(e, names, values); }
-+AXError AXUIElementGetAttributeValueCount(AXUIElementRef e, CFStringRef name, CFIndex* count) { ASK(e, name, count); }
-+AXError AXUIElementIsAttributeSettable(AXUIElementRef e, CFStringRef name, Boolean* settable) { ASK(e, name, settable); }
-+AXError AXUIElementSetAttributeValue(AXUIElementRef e, CFStringRef name, CFTypeRef value) { return value == NULL ? kAXErrorIllegalArgument : ask(e, name); }
-+AXError AXUIElementCopyParameterizedAttributeNames(AXUIElementRef e, CFArrayRef* names) { ASK(e, names, names); }
-+AXError AXUIElementCopyParameterizedAttributeValue(AXUIElementRef e, CFStringRef name, CFTypeRef parameter, CFTypeRef* value) { ASK(e, name, value); }
-+AXError AXUIElementCopyActionNames(AXUIElementRef e, CFArrayRef* names) { ASK(e, names, names); }
-+AXError AXUIElementCopyActionDescription(AXUIElementRef e, CFStringRef action, CFStringRef* text) { ASK(e, action, text); }
-+AXError AXUIElementPerformAction(AXUIElementRef e, CFStringRef action) { return ask(e, action); }
-+AXError AXUIElementCopyElementAtPosition(AXUIElementRef e, float x, float y, AXUIElementRef* found) { ASK(e, found, found); }
-+AXError AXUIElementPostKeyboardEvent(AXUIElementRef e, CGCharCode character, CGKeyCode key, Boolean down) { return ask(e, ""); }
++AXError AXUIElementPostKeyboardEvent(AXUIElementRef e, CGCharCode character, CGKeyCode key, Boolean down) { return check(e); }
 +// Not in a public header; window managers use it. GUESS: the same errors as the documented functions.
-+AXError _AXUIElementGetWindow(AXUIElementRef e, uint32_t* window) { ASK(e, window, window); }
++AXError _AXUIElementGetWindow(AXUIElementRef e, uint32_t* window)
++{
++	if (window == NULL)
++		return kAXErrorIllegalArgument;
++	*window = 0;
++	return check(e);
++}
 +
 +static void nothing(void* info) {}
 +
@@ -4922,7 +4844,8 @@ index 0000000000000000000000000000000000000000..d6c664ad4a89beedd0c31a81e07f0921
 +	if (callback == NULL || out == NULL)
 +		return kAXErrorIllegalArgument;
 +	CFRunLoopSourceContext context = { .perform = nothing };
-+	AXObserverRef observer = CREATE(AXObserverRef, AXObserverGetTypeID());
++	AXObserverRef observer = (AXObserverRef) _CFRuntimeCreateInstance(kCFAllocatorDefault, AXObserverGetTypeID(),
++		sizeof(struct __AXObserver) - sizeof(CFRuntimeBase), NULL);
 +	*out = observer;
 +	if (observer == NULL)
 +		return kAXErrorFailure;
@@ -4935,46 +4858,47 @@ index 0000000000000000000000000000000000000000..d6c664ad4a89beedd0c31a81e07f0921
 +AXError AXObserverAddNotification(AXObserverRef observer, AXUIElementRef e, CFStringRef name, void* info)
 +{
 +	AXError error = observer == NULL || name == NULL ? kAXErrorIllegalArgument : check(e);
-+	return error != kAXErrorSuccess ? error : kAXErrorAPIDisabled;
++	return error;
 +}
 +AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef e, CFStringRef name)
 +{
 +	AXError error = observer == NULL || name == NULL ? kAXErrorIllegalArgument : check(e);
-+	return error != kAXErrorSuccess ? error : kAXErrorNotificationNotRegistered;
++	return error != kAXErrorAPIDisabled ? error : kAXErrorNotificationNotRegistered;
 +}
-+
-+AXValueRef AXValueCreate(AXValueType type, const void* data)
-+{
-+	size_t size = valueSize(type);
-+	struct __AXValue* value = size != 0 && data != NULL ? CREATE(struct __AXValue*, AXValueGetTypeID()) : NULL;
-+	if (value != NULL) {
-+		memset(&value->u, 0, sizeof(value->u));
-+		value->type = type;
-+		memcpy(&value->u, data, size);
-+	}
-+	return value;
-+}
-+AXValueType AXValueGetType(AXValueRef value)
-+{
-+	return value != NULL && CFGetTypeID(value) == AXValueGetTypeID() ? value->type : kAXValueTypeIllegal;
-+}
-+Boolean AXValueGetValue(AXValueRef value, AXValueType type, void* data)
-+{
-+	if (data == NULL || type == kAXValueTypeIllegal || AXValueGetType(value) != type)
-+		return false;
-+	memcpy(data, &value->u, valueSize(type));
-+	return true;
-+}
+diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
+index 1e6eab4b2336ec8d55683d39f014b74d2cb7acf8..06ddbc546aff62303848a49822f896395b30e573 100644
+--- a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
++++ b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
+@@ -18,7 +18,9 @@
+ */
+ #include <HIServices/AXUIElement.h>
+ #include <CoreFoundation/CFRuntime.h>
++#include <errno.h>
+ #include <pthread.h>
++#include <signal.h>
+ #include <unistd.h>
+ 
+ struct __AXUIElement {
+@@ -130,6 +132,9 @@ static AXError sendRequest(AXUIElementRef element)
+ 		return kAXErrorInvalidUIElement;
+ 	if (!element->systemWide && element->pid == getpid())
+ 		return kAXErrorNotImplemented;
++	// the elements of others are for trusted processes only
++	if (!AXIsProcessTrusted() && (element->systemWide || kill(element->pid, 0) == 0 || errno == EPERM))
++		return kAXErrorAPIDisabled;
+ 	return kAXErrorCannotComplete;
+ }
+ 
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
-index 85b02358f4f546be073a959487693d142a027c58..455ac6f0cf9afd866d44ca0fc00255922da03d76 100644
+index 263b38e5668e3cd205d4e41c061fdc38cccb9237..455ac6f0cf9afd866d44ca0fc00255922da03d76 100644
 --- a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
 +++ b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
 @@ -68,75 +68,12 @@ Boolean GetApplicationIsDaemon(void)
      return g_isDaemon;
  }
  
--// The accessibility client functions are stubs: there is no accessibility server, so no element or
--// observer can be created. The public ones that return an AXError return a documented error.
+-// These accessibility client functions are stubs: there is no accessibility server, so no observer can
+-// be created. The public ones that return an AXError return a documented error.
 -void* AXAPIEnabled(void)
 -{
 -    if (verbose) puts("STUB: AXAPIEnabled called");
@@ -5045,171 +4969,27 @@ index 85b02358f4f546be073a959487693d142a027c58..455ac6f0cf9afd866d44ca0fc0025592
  void* AXObserverRemoveNotificationAsync(void)
  {
      if (verbose) puts("STUB: AXObserverRemoveNotificationAsync called");
-@@ -155,156 +92,18 @@ void* AXTextMarkerRangeCreateWithBytes(void)
+@@ -161,12 +98,6 @@ void* AXUIElementCopyHierarchy(void)
      return NULL;
  }
  
--AXError AXUIElementCopyActionDescription(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyActionNames(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyActionNames called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyAttributeNames(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyAttributeValue(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyAttributeValues(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyElementAtPosition(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
--    return kAXErrorNotImplemented;
--}
--
- void* AXUIElementCopyHierarchy(void)
- {
-     if (verbose) puts("STUB: AXUIElementCopyHierarchy called");
-     return NULL;
- }
- 
--AXError AXUIElementCopyMultipleAttributeValues(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyParameterizedAttributeNames(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementCopyParameterizedAttributeValue(void)
--{
--    if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
--    return kAXErrorNotImplemented;
--}
--
--void* AXUIElementCreateApplication(void)
--{
--    if (verbose) puts("STUB: AXUIElementCreateApplication called");
--    return NULL;
--}
--
--void* AXUIElementCreateSystemWide(void)
--{
--    if (verbose) puts("STUB: AXUIElementCreateSystemWide called");
--    return NULL;
--}
--
--AXError AXUIElementGetAttributeValueCount(void)
--{
--    if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementGetPid(void)
--{
--    if (verbose) puts("STUB: AXUIElementGetPid called");
--    return kAXErrorInvalidUIElement;
--}
--
--void* AXUIElementGetTypeID(void)
--{
--    if (verbose) puts("STUB: AXUIElementGetTypeID called");
--    return NULL;
--}
--
--AXError AXUIElementIsAttributeSettable(void)
--{
--    if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementPerformAction(void)
--{
--    if (verbose) puts("STUB: AXUIElementPerformAction called");
--    return kAXErrorNotImplemented;
--}
--
 -AXError AXUIElementPostKeyboardEvent(void)
 -{
 -    if (verbose) puts("STUB: AXUIElementPostKeyboardEvent called");
 -    return kAXErrorNotImplemented;
 -}
 -
--AXError AXUIElementSetAttributeValue(void)
--{
--    if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
--    return kAXErrorNotImplemented;
--}
--
--AXError AXUIElementSetMessagingTimeout(void)
--{
--    if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
--    return kAXErrorInvalidUIElement;
--}
--
  void* AXUnserializeCFType(void)
  {
      if (verbose) puts("STUB: AXUnserializeCFType called");
+@@ -2081,12 +2012,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
      return NULL;
  }
  
--void* AXValueCreate(void)
--{
--    if (verbose) puts("STUB: AXValueCreate called");
--    return NULL;
--}
--
--void* AXValueGetType(void)
--{
--    if (verbose) puts("STUB: AXValueGetType called");
--    return NULL;
--}
--
--void* AXValueGetTypeID(void)
--{
--    if (verbose) puts("STUB: AXValueGetTypeID called");
--    return NULL;
--}
--
--void* AXValueGetValue(void)
--{
--    if (verbose) puts("STUB: AXValueGetValue called");
--    return NULL;
--}
--
- void* ApplicationTypeGet(void)
- {
-     if (verbose) puts("STUB: ApplicationTypeGet called");
-@@ -2213,12 +2012,6 @@ void* _AXUIElementGetIsProcessSuspended(void)
-     return NULL;
- }
- 
--void* _AXUIElementGetWindow(void)
+-AXError _AXUIElementGetWindow(void)
 -{
 -    if (verbose) puts("STUB: _AXUIElementGetWindow called");
--    return NULL;
+-    return kAXErrorNotImplemented;
 -}
 -
  void* _AXUIElementNotifyProcessSuspendStatus(void)
@@ -5251,7 +5031,7 @@ index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb9
  
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
-index b9b6ac7911abb103a36285973ad4aeaa8ecd082c..17b5e7540d360cea522e90bf41829c4288b410ab 100644
+index 2bd03f2fea9c9be26dc15f53590a3c4124e57beb..6a564863ccc99b368973c390d978096b3f6e7a42 100644
 --- a/src/frameworks/CMakeLists.txt
 +++ b/src/frameworks/CMakeLists.txt
 @@ -97,6 +97,7 @@ if (COMPONENT_dev_gui_stubs_common)
@@ -5780,7 +5560,7 @@ index c6137c37dd162d878805de371bc071006e9564cf..917c0100a4440d63462d42fcbd36ec4a
  
  #endif
 diff --git a/src/frameworks/ImageIO/src/CGImageSource.m b/src/frameworks/ImageIO/src/CGImageSource.m
-index 55fb594a16d586872120dccb656dbe8a51a1956b..7c914e3266c3589adeffa52cb56ff790fb91353d 100644
+index e47d94593f2af3dadfba2c55b000ca48ac94555e..5a35af27664dade1741a4b3435be0fc0121525da 100644
 --- a/src/frameworks/ImageIO/src/CGImageSource.m
 +++ b/src/frameworks/ImageIO/src/CGImageSource.m
 @@ -9,6 +9,7 @@
@@ -8698,7 +8478,7 @@ index 0000000000000000000000000000000000000000..880c7d421f2fb835bb15a36401bc3a6d
 +	return status;
 +}
 diff --git a/src/frameworks/VideoToolbox/src/VTSessions.c b/src/frameworks/VideoToolbox/src/VTSessions.c
-index 8e8266295e35dd96842fddf8b5b3aab47af2f591..67b13ebb89215ab7ebe4b70ba6673cfe0f9b9e20 100644
+index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c938923473a14 100644
 --- a/src/frameworks/VideoToolbox/src/VTSessions.c
 +++ b/src/frameworks/VideoToolbox/src/VTSessions.c
 @@ -19,6 +19,7 @@
@@ -8709,7 +8489,7 @@ index 8e8266295e35dd96842fddf8b5b3aab47af2f591..67b13ebb89215ab7ebe4b70ba6673cfe
  #include <CoreFoundation/CoreFoundation.h>
  #include <CoreFoundation/CFRuntime.h>
  #include <CoreMedia/CoreMedia.h>
-@@ -1036,6 +1037,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
+@@ -1058,6 +1059,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
  		return VTDecompressionSessionSetProperty((VTDecompressionSessionRef)session, propertyKey, propertyValue);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionSetPropertyInternal(session, propertyKey, propertyValue);
@@ -8718,7 +8498,7 @@ index 8e8266295e35dd96842fddf8b5b3aab47af2f591..67b13ebb89215ab7ebe4b70ba6673cfe
  	return kVTInvalidSessionErr;
  }
  
-@@ -1047,6 +1050,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
+@@ -1069,6 +1072,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
  		return VTDecompressionSessionSetProperties((VTDecompressionSessionRef)session, propertyDictionary);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionSetPropertiesInternal(session, propertyDictionary);
@@ -8727,7 +8507,7 @@ index 8e8266295e35dd96842fddf8b5b3aab47af2f591..67b13ebb89215ab7ebe4b70ba6673cfe
  	return kVTInvalidSessionErr;
  }
  
-@@ -1061,6 +1066,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
+@@ -1083,6 +1088,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
  		return VTDecompressionSessionCopyProperty((VTDecompressionSessionRef)session, propertyKey, allocator, propertyValueOut);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
@@ -8736,7 +8516,7 @@ index 8e8266295e35dd96842fddf8b5b3aab47af2f591..67b13ebb89215ab7ebe4b70ba6673cfe
  	return kVTInvalidSessionErr;
  }
  
-@@ -1074,6 +1081,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
+@@ -1096,6 +1103,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
  		return VTDecompressionSessionCopySupportedPropertyDictionary((VTDecompressionSessionRef)session, supportedPropertyDictionaryOut);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
@@ -8745,7 +8525,7 @@ index 8e8266295e35dd96842fddf8b5b3aab47af2f591..67b13ebb89215ab7ebe4b70ba6673cfe
  	return kVTInvalidSessionErr;
  }
  
-@@ -1851,21 +1860,3 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
+@@ -1873,21 +1882,3 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
  void VTApplyRestrictions(int restrictions)
  {
  }
@@ -9203,7 +8983,7 @@ index 968f97f71323142e3b76a95f7c161f62f5abf344..55fa15d35bb868f49fe8ccec87611b46
 +	return v.__sinval / v.__cosval;
 +}
 diff --git a/src/libpipewire/include/pipe_client.h b/src/libpipewire/include/pipe_client.h
-index 1363d708a28f9eaaf924064e85d125883978d9da..7470714bcfacbdcc8fb66abb47afcc69360d326b 100644
+index fb461d1fbd6389824d150fb57c814774d22e316e..b34baf78ca7673b81a0cd9afd67f2fa34685a8b6 100644
 --- a/src/libpipewire/include/pipe_client.h
 +++ b/src/libpipewire/include/pipe_client.h
 @@ -49,6 +49,8 @@ enum darling_pw_video_format
@@ -9268,7 +9048,7 @@ index 1363d708a28f9eaaf924064e85d125883978d9da..7470714bcfacbdcc8fb66abb47afcc69
  int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint32_t max);
  
 diff --git a/src/libpipewire/pipe_client.c b/src/libpipewire/pipe_client.c
-index e8aaa142620eff70da2fdb9aa17b1d154ffb0419..f1936401be710759345a2827216d169ab2b0e8ac 100644
+index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd006b0d4d7 100644
 --- a/src/libpipewire/pipe_client.c
 +++ b/src/libpipewire/pipe_client.c
 @@ -223,10 +223,20 @@ int darling_pw_can_connect(void)
@@ -10679,7 +10459,7 @@ index ada6dd9452d948feb034d685beee2ae4fb60b7b0..76ba2a402f2d435f724b7a2d0244b5b1
  	elfcalls/threads.c
  	elfcalls/thread_stack.c
 diff --git a/src/startup/mldr/emu/hostlib/gen/pwclient.c b/src/startup/mldr/emu/hostlib/gen/pwclient.c
-index 4d38729c5d19e342b91f0f13965ad13bd19acd32..1828366729714a2ad33f1a15481698b1c9ec4128 100644
+index 17117a2b9d02aa86db338ce6e3900525ad26d33f..151442fc07ab39bf87a35f5e9a8c02354633feff 100644
 --- a/src/startup/mldr/emu/hostlib/gen/pwclient.c
 +++ b/src/startup/mldr/emu/hostlib/gen/pwclient.c
 @@ -23,6 +23,9 @@ static const char strings[] =
@@ -10726,7 +10506,7 @@ index 4d38729c5d19e342b91f0f13965ad13bd19acd32..1828366729714a2ad33f1a15481698b1
  	"transfer\0"
  	"primaries\0"
  	"hdr\0"
-@@ -187,142 +195,154 @@ static const struct emu_hl_type types[] = {
+@@ -188,142 +196,154 @@ static const struct emu_hl_type types[] = {
  	/* 14 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 378 /* char */ },
  	/* 15 */ { EMU_HL_FUNCTION, 0, 1, 5, 2, { 0, 0, 0 }, { 0, 0, 0 }, 383 /* int (struct darling_pw_video_source *, unsigned int) */ },
  	/* 16 */ { EMU_HL_POINTER, 0, 17, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 436 /* struct darling_pw_video_source * */ },
@@ -11011,7 +10791,7 @@ index 4d38729c5d19e342b91f0f13965ad13bd19acd32..1828366729714a2ad33f1a15481698b1
  };
  
  static const struct emu_hl_ann anns[] = {
-@@ -340,40 +360,40 @@ static const struct emu_hl_named named[] = {
+@@ -341,41 +361,41 @@ static const struct emu_hl_named named[] = {
  };
  
  static const struct emu_hl_func funcs[] = {
@@ -11042,13 +10822,14 @@ index 4d38729c5d19e342b91f0f13965ad13bd19acd32..1828366729714a2ad33f1a15481698b1
 -	{ 3670 /* darling_pw_stream_unlock */, 50, 7, 0 },
 -	{ 3695 /* darling_pw_stream_wait */, 69, 7, 0 },
 -	{ 3718 /* darling_pw_stream_wait_event */, 69, 7, 0 },
--	{ 3747 /* darling_pw_volume_close */, 70, 7, 0 },
--	{ 3771 /* darling_pw_volume_get */, 73, 7, 0 },
--	{ 3793 /* darling_pw_volume_open */, 77, 7, 0 },
--	{ 3816 /* darling_pw_volume_open_node */, 79, 7, 0 },
--	{ 3844 /* darling_pw_volume_set_linear */, 80, 7, 0 },
--	{ 3873 /* darling_pw_volume_set_mute */, 81, 7, 0 },
--	{ 3900 /* darling_pw_volume_wait */, 82, 7, 0 },
+-	{ 3747 /* darling_pw_stream_wake */, 50, 7, 0 },
+-	{ 3770 /* darling_pw_volume_close */, 70, 7, 0 },
+-	{ 3794 /* darling_pw_volume_get */, 73, 7, 0 },
+-	{ 3816 /* darling_pw_volume_open */, 77, 7, 0 },
+-	{ 3839 /* darling_pw_volume_open_node */, 79, 7, 0 },
+-	{ 3867 /* darling_pw_volume_set_linear */, 80, 7, 0 },
+-	{ 3896 /* darling_pw_volume_set_mute */, 81, 7, 0 },
+-	{ 3923 /* darling_pw_volume_wait */, 82, 7, 0 },
 +	{ 3116 /* darling_pw_audio_monitor_check */, 0, 0, 0 },
 +	{ 3147 /* darling_pw_audio_monitor_fd */, 0, 0, 0 },
 +	{ 3175 /* darling_pw_audio_monitor_start */, 4, 0, 0 },
@@ -11076,13 +10857,14 @@ index 4d38729c5d19e342b91f0f13965ad13bd19acd32..1828366729714a2ad33f1a15481698b1
 +	{ 3791 /* darling_pw_stream_unlock */, 53, 7, 0 },
 +	{ 3816 /* darling_pw_stream_wait */, 72, 7, 0 },
 +	{ 3839 /* darling_pw_stream_wait_event */, 72, 7, 0 },
-+	{ 3868 /* darling_pw_volume_close */, 73, 7, 0 },
-+	{ 3892 /* darling_pw_volume_get */, 76, 7, 0 },
-+	{ 3914 /* darling_pw_volume_open */, 80, 7, 0 },
-+	{ 3937 /* darling_pw_volume_open_node */, 82, 7, 0 },
-+	{ 3965 /* darling_pw_volume_set_linear */, 83, 7, 0 },
-+	{ 3994 /* darling_pw_volume_set_mute */, 84, 7, 0 },
-+	{ 4021 /* darling_pw_volume_wait */, 85, 7, 0 },
++	{ 3868 /* darling_pw_stream_wake */, 53, 7, 0 },
++	{ 3891 /* darling_pw_volume_close */, 73, 7, 0 },
++	{ 3915 /* darling_pw_volume_get */, 76, 7, 0 },
++	{ 3937 /* darling_pw_volume_open */, 80, 7, 0 },
++	{ 3960 /* darling_pw_volume_open_node */, 82, 7, 0 },
++	{ 3988 /* darling_pw_volume_set_linear */, 83, 7, 0 },
++	{ 4017 /* darling_pw_volume_set_mute */, 84, 7, 0 },
++	{ 4044 /* darling_pw_volume_wait */, 85, 7, 0 },
  };
  
  const struct emu_hl_library emu_hl_lib_pwclient = {
@@ -12234,15 +12016,16 @@ index 0000000000000000000000000000000000000000..f320b273bcc9a19dd718852576e5e657
 +exec "$MACRUN" "$program"
 diff --git a/tests/src/hiservices_ax_elements.c b/tests/src/hiservices_ax_elements.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..045e483915a8de3534e4e756a7febcf1f563f54d
+index 0000000000000000000000000000000000000000..147dc9a40c5795171920cd4daf15519553f87a6b
 --- /dev/null
 +++ b/tests/src/hiservices_ax_elements.c
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,43 @@
 +// The accessibility API can control no other program here, so it says that the process is not trusted and answers with the error
 +// documented for that, never with success and no value. Its values keep what is put in.
 +// cc hiservices_ax_elements.c -framework ApplicationServices
 +#include <ApplicationServices/ApplicationServices.h>
 +#include <stdio.h>
++#include <unistd.h>
 +typedef const struct __AXValue* Value;
 +extern AXUIElementRef AXUIElementCreateApplication(pid_t), AXUIElementCreateSystemWide(void);
 +extern AXError AXUIElementGetPid(AXUIElementRef, pid_t*), AXUIElementCopyAttributeValue(AXUIElementRef, CFStringRef, CFTypeRef*);
@@ -12256,16 +12039,17 @@ index 0000000000000000000000000000000000000000..045e483915a8de3534e4e756a7febcf1
 +#define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); bad = 1; } } while (0)
 +static void called(void) {}
 +int main(void) {
-+	AXUIElementRef app = AXUIElementCreateApplication(4242), again = AXUIElementCreateApplication(4242), all = AXUIElementCreateSystemWide();
++	pid_t running = getppid(); // another program, which exists
++	AXUIElementRef app = AXUIElementCreateApplication(running), again = AXUIElementCreateApplication(running), all = AXUIElementCreateSystemWide();
 +	pid_t pid = 0;
 +	CHECK(app && all && CFGetTypeID(app) == AXUIElementGetTypeID() && CFEqual(app, again) && CFHash(app) == CFHash(again) && !CFEqual(app, all));
-+	CHECK(AXUIElementGetPid(app, &pid) == kAXErrorSuccess && pid == 4242);
-+	CFTypeRef value = (CFTypeRef) 1;
++	CHECK(AXUIElementGetPid(app, &pid) == kAXErrorSuccess && pid == running);
++	CFTypeRef value = NULL;
 +	CHECK(AXUIElementCopyAttributeValue(app, CFSTR("AXWindows"), &value) == kAXErrorAPIDisabled && value == NULL);
 +	CHECK(AXUIElementCopyAttributeValue(all, CFSTR("AXFocusedApplication"), &value) == kAXErrorAPIDisabled && value == NULL);
 +	CHECK(AXUIElementCopyAttributeValue(all, NULL, &value) == kAXErrorIllegalArgument);
 +	CFTypeRef observer = NULL;
-+	CHECK(AXObserverCreate(4242, called, &observer) == kAXErrorSuccess && observer);
++	CHECK(AXObserverCreate(running, called, &observer) == kAXErrorSuccess && observer);
 +	CHECK(AXObserverGetRunLoopSource(observer) != NULL);
 +	CHECK(AXObserverAddNotification(observer, app, CFSTR("AXWindowCreated"), NULL) == kAXErrorAPIDisabled);
 +	CGRect in = CGRectMake(1, 2, 3, 4), out;
@@ -13329,10 +13113,10 @@ index 0000000000000000000000000000000000000000..f76cf9cbe15185c07ac3f85163571c3d
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
-index bfa89635a1324938e170224c182183e8be05e441..18268b50c83a7dfaf4d8285e014fd444c0aee0d4 100644
+index 0a824a6d854130af9c854597009fb7f6ecac53fd..819bd3e014da2d65e00ed07b595252e5e5028393 100644
 --- a/tools/ci/frameworks.json
 +++ b/tools/ci/frameworks.json
-@@ -125,6 +125,7 @@
+@@ -126,6 +126,7 @@
    "fw-SecurityFoundation": {"dirs": ["src/frameworks/SecurityFoundation"], "deps": []},
    "fw-SecurityInterface": {"dirs": ["src/frameworks/SecurityInterface"], "deps": []},
    "fw-ServiceManagement": {"dirs": ["src/frameworks/ServiceManagement"], "deps": ["fw-CoreServices"]},

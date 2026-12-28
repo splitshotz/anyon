@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."; . tools/testenv.sh; A=~/.local/share/anyon; O=$(realpat
 export ANYON_ENGINE=$A/engines/dev ANYON_HOME=$A/testhome; X=$A/testhome/prefixes; C=engine/src/external/cocotron/tests; G=engine/src/external/metal/test/guest
 
 TRAY=" com.knollsoft.Rectangle " # no window, by design
-SHADER="mslc could not|indium refused|Shader compilation error"
+export O SHADER="mslc could not|indium refused|Shader compilation error"
 app() { # <seconds> <id> [args]
   local t=$1 n=$2 r k; shift 2; r=$(tools/shot.sh "$t" "$O/$n.png" target/release/anyon run "$n" "$@" 2>/dev/null | tr '\n' ' ')
   # a picture can look alive without its text or icons
@@ -85,7 +85,7 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   DPREFIX=$X/rcw HT=5 tools/swifttest.sh $T/swiftui_drag_session_live.swift >/dev/null 2>&1
   DPREFIX=$X/rcw HT=110 tools/hid.sh bash $T/swiftui_drag_session_live.sh tools/run.sh ~/.local/share/anyon/tests/swiftui_drag_session_live 2>&1 | grep -aE '^(PASS|FAIL)' | grep . || echo "FAIL drag (SwiftUI)"
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $W/color-session-probe.m -framework AppKit 2>&1 | tail -1)
-  for m in color output preference; do
+  for m in color output preferred preferred-failed; do
     ANYON_ENV="MallocScribble=1" DPREFIX=$X/rcw T=70 timeout 100 bash $W/wayland-color-session.sh $m "$PWD/tools/waylandrun.sh" "$b" >"$O/wayland-color-$m.txt" 2>&1 && echo "PASS wayland color $m" || echo "FAIL wayland color $m: see wayland-color-$m.txt"
   done
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-empty-layer-above-layer.m -framework AppKit -framework QuartzCore 2>&1 | tail -1)
@@ -99,15 +99,15 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-menu-glass.m -framework AppKit -framework QuartzCore 2>&1 | tail -1)
   DPREFIX=$X/rcw HYPR_FLOAT=1 tools/hyprshot.sh 14 "$O/hyprland-menus.png" tools/waylandrun.sh "$b" >/dev/null 2>&1
   grep -aq '^PASS' "$O/hyprland-menus.log" && echo "PASS hyprland menus" || echo "FAIL hyprland menus: $(grep -a FAIL "$O/hyprland-menus.log" | head -1)"
-  for n in dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox org.localsend.localsendApp com.googlecode.iterm2; do
-    r=$(tools/hyprshot.sh 28 "$O/hyprland-$n.png" target/release/anyon run $n 2>/dev/null | tr '\n' ' ')
-    grep -aqE "$SHADER" "$O/hyprland-$n.log" && r="a shader does not compile"
-    [[ $r = *window*still\ running* ]] && echo "PASS hyprland $n" || echo "FAIL hyprland $n: $r"
-  done
+  # each app has a prefix and a hidden desktop of its own
+  printf '%s\n' dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox org.localsend.localsendApp com.googlecode.iterm2 |
+    xargs -P 3 -I{} bash -c 'n=$1; r=$(tools/hyprshot.sh 28 "$O/hyprland-$n.png" target/release/anyon run "$n" 2>/dev/null | tr "\n" " ")
+      grep -aqE "$SHADER" "$O/hyprland-$n.log" && r="a shader does not compile"
+      [[ $r = *window*still\ running* ]] && echo "PASS hyprland $n" || echo "FAIL hyprland $n: $r"' _ {}
 }
 apps >"$O/1-apps.txt" & 
 { guest $C/appkit-{window-desktop-titlebar,rects-being-drawn,display-rect-in-context,borderless-frame-content-size,window-menu-strip-main,window-buttons-over-nested-layer,glass-effect-look,glass-effect-geometry,menuitem-separator-title,launch-open-request,command-line-documents,launch-url-event,window-saved-frame-menu-strip,appearance-frame-view,portal-file-chooser-mapping}.m \
-    $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
+    $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/coregraphics-context-stroke-outline.c $C/quartzcore-animation-{frame-rate,transforms,values,timing-function}.m $C/quartzcore-{layer-mask,layer-shadow,shadow-reuse,keyframe-animation-render}.m $C/appkit-glass-content-layout.m $C/appkit-view-extended-range-gl-surface.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
     engine/src/external/foundation/tests/nstask-nil-current-directory.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/tests/src/{metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"

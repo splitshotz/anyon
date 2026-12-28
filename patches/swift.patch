@@ -587,7 +587,7 @@ index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985d
 +_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
 +_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
 diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
-index 7408c7591671f9ea6307556fb41b6ccee601a76d..d43499d6e39f4ab09d4607693b35371dc6007e8e 100644
+index f186de5fb05654112d051401c88c872e8b561d57..8c1df87c7b7bd328ed9d858047995af47da3b6ce 100644
 --- a/overlays/OpenSwiftUI/openswiftui.cmake
 +++ b/overlays/OpenSwiftUI/openswiftui.cmake
 @@ -599,7 +599,7 @@ add_darling_swift_library(SwiftUICore
@@ -1516,7 +1516,7 @@ index 0000000000000000000000000000000000000000..2876c9e2abe1356ff58156822edee529
 +DispatchQueue.main.asyncAfter(deadline: .now() + 25) { exit(0) }
 +app.run()
 diff --git a/overlays/tests/swiftui_frozen_types.txt b/overlays/tests/swiftui_frozen_types.txt
-index 49dca7fe318ac978c139aa3b3683e8e6d4bb000d..12f88dd0b4ead783169692f19a2472efe041c520 100644
+index 94536817c0027de876fd02244a47c733288b54bf..122c2ccd3f84ddefbacbd8ba8921a881a17656c9 100644
 --- a/overlays/tests/swiftui_frozen_types.txt
 +++ b/overlays/tests/swiftui_frozen_types.txt
 @@ -167,6 +167,7 @@ _PushPopTransactionModifier
@@ -1872,9 +1872,49 @@ index 0000000000000000000000000000000000000000..9794096ec4b865115d6e914572e9608b
 +
 +print(failures == 0 ? "PASS: swiftui_gui_canvas_gradient" : "FAILED: \(failures)")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_command_groups.swift b/overlays/tests/swiftui_gui_command_groups.swift
+index e14466d1ca756452d1ee000824ad6b2ff5ce8ba5..925142fb1a0188594395284a8a8af8e21796314b 100644
+--- a/overlays/tests/swiftui_gui_command_groups.swift
++++ b/overlays/tests/swiftui_gui_command_groups.swift
+@@ -1,7 +1,7 @@
+ // Copyright (C) 2026 Darling contributors
+ //
+ // Where the menu bar has the groups of the app's commands: at the end or the beginning of a standard group or instead of
+-// it, with the CommandMenus between the View and the Window menu. Not compared with macOS. Needs a window server (X11 or
++// it, among the items the groups have by default, with the CommandMenus between the View and the Window menu. Not compared with macOS. Needs a window server (X11 or
+ // Wayland); run by run_swiftui_gui.sh.
+ import AppKit
+ import SwiftUI
+@@ -55,12 +55,12 @@ struct MenuApp: App {
+ @MainActor func run() {
+     let bar = NSApp.mainMenu?.items.map { $0.submenu?.title ?? "" } ?? []
+     let name = bar.first ?? ""
+-    check(Array(bar.dropFirst()) == ["File", "Tools", "Help"], "the menus and their order")
+-    check(titles(0) == ["Custom About", "Count 0", "-", "Lock", "Quit \(name)"], "the app menu")
+-    check(titles(1) == ["Export"] && menu(1)?.item(at: 0)?.isEnabled == false, "a disabled button in File")
+-    check(titles(3) == ["Guide"], "the Help menu")
++    check(Array(bar.dropFirst()) == ["File", "Edit", "View", "Tools", "Window", "Help"], "the menus and their order")
++    check(titles(0) == ["Custom About", "Count 0", "-", "Services", "-", "Hide \(name)", "Hide Others", "Show All", "-", "Lock", "Quit \(name)"], "the app menu")
++    check(titles(1) == ["New Window", "-", "Close", "Export"] && menu(1)?.item(at: 3)?.isEnabled == false, "a disabled button in File")
++    check(titles(6) == ["Guide"], "the Help menu")
+     perform(0, "Custom About")
+-    perform(3, "Guide")
++    perform(6, "Guide")
+     perform(0, "Count 0")
+     check(fired == ["about", "guide"], "the actions of the buttons")
+     check(titles(0).contains("Count 1"), "a view in a group keeps its state")
+@@ -68,7 +68,7 @@ struct MenuApp: App {
+                                  context: nil, characters: "l", charactersIgnoringModifiers: "l", isARepeat: false, keyCode: 0)!
+     check(NSApp.mainMenu!.performKeyEquivalent(with: event) && fired.last == "lock", "the shortcut of a button")
+     showsNew?.wrappedValue = true
+-    check(titles(1) == ["New Tool", "-", "Export"], "a change of the app's state")
++    check(titles(1) == ["New Window", "New Tool", "-", "Close", "Export"], "a change of the app's state")
+     print(failures == 0 ? "PASS: swiftui_gui_command_groups" : "FAILED")
+     exit(failures == 0 ? 0 : 1)
+ }
 diff --git a/overlays/tests/swiftui_gui_concentric_rectangle.swift b/overlays/tests/swiftui_gui_concentric_rectangle.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4af376fbbfa460b2368016c7af4cf0cfa40c0f50
+index 0000000000000000000000000000000000000000..467f1dc1ff9a03c0cf989b84839ea338ba56bc4a
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_concentric_rectangle.swift
 @@ -0,0 +1,368 @@
@@ -1975,14 +2015,14 @@ index 0000000000000000000000000000000000000000..4af376fbbfa460b2368016c7af4cf0cf
 +    hosting.layoutSubtreeIfNeeded()
 +    let rep = NSBitmapImageRep(
 +        bitmapDataPlanes: nil,
-+        pixelsWide: Int32(w),
-+        pixelsHigh: Int32(h),
++        pixelsWide: Int(w),
++        pixelsHigh: Int(h),
 +        bitsPerSample: 8,
 +        samplesPerPixel: 4,
 +        hasAlpha: true,
 +        isPlanar: false,
 +        colorSpaceName: "NSDeviceRGBColorSpace",
-+        bytesPerRow: Int32(w * 4),
++        bytesPerRow: Int(w * 4),
 +        bitsPerPixel: 32
 +    )
 +    guard let rep, let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext, let layer = hosting.layer else {
@@ -2754,11 +2794,11 @@ index 0000000000000000000000000000000000000000..d259b938ba346065c7d9937cc698af19
 +check(sharp.mixed == 0 && smooth.mixed > 20, "mixed boundary pixels without and with antialiasing: \(sharp.mixed), \(smooth.mixed)")
 +if failures > 0 { exit(1) }
 +print("PASS: swiftui_gui_image_rendering")
-diff --git a/overlays/tests/swiftui_gui_menu_bar_extra.swift b/overlays/tests/swiftui_gui_menu_bar_extra.swift
+diff --git a/overlays/tests/swiftui_gui_menu_bar_extra_window.swift b/overlays/tests/swiftui_gui_menu_bar_extra_window.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..b87345ecf656e86564f0eca5447e06f4fd4bfbfa
+index 0000000000000000000000000000000000000000..bd9325bad8905ca346475395d937244bfbfd0b1d
 --- /dev/null
-+++ b/overlays/tests/swiftui_gui_menu_bar_extra.swift
++++ b/overlays/tests/swiftui_gui_menu_bar_extra_window.swift
 @@ -0,0 +1,87 @@
 +// Copyright (C) 2026 The Anyon contributors
 +//
@@ -2843,7 +2883,7 @@ index 0000000000000000000000000000000000000000..b87345ecf656e86564f0eca5447e06f4
 +// Not on the main queue, which would hold back what the actions put there until run() is over.
 +Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in
 +    run()
-+    print(failures == 0 ? "PASS: swiftui_gui_menu_bar_extra" : "FAIL")
++    print(failures == 0 ? "PASS: swiftui_gui_menu_bar_extra_window" : "FAIL")
 +    exit(failures == 0 ? 0 : 1)
 +}
 +ExtrasApp.main()
@@ -3327,11 +3367,11 @@ index 0000000000000000000000000000000000000000..8d94555bcd0f70e83fd2a6e42840b14b
 +
 +print(failures == 0 ? "PASS: swiftui_gui_navigation_split_view_style" : "FAIL: swiftui_gui_navigation_split_view_style (\(failures))")
 +exit(failures == 0 ? 0 : 1)
-diff --git a/overlays/tests/swiftui_gui_path_contains.swift b/overlays/tests/swiftui_gui_path_contains.swift
+diff --git a/overlays/tests/swiftui_gui_path_contains_shapes.swift b/overlays/tests/swiftui_gui_path_contains_shapes.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997ce9644b8
+index 0000000000000000000000000000000000000000..4089351d3e47e11080761b5bd978dff3527abb6b
 --- /dev/null
-+++ b/overlays/tests/swiftui_gui_path_contains.swift
++++ b/overlays/tests/swiftui_gui_path_contains_shapes.swift
 @@ -0,0 +1,33 @@
 +// Path.contains(_:eoFill:) for paths that are more than one rectangle, ellipse or rounded rectangle; hit testing of custom
 +// content shapes uses it. The points are well inside or outside, so the answers follow from the geometry.
@@ -3364,13 +3404,13 @@ index 0000000000000000000000000000000000000000..b663c827fff565982f9606b12be3b997
 +check(!nested.contains(CGPoint(x: 50, y: 50), eoFill: true), "not with the even-odd rule")
 +check(nested.contains(CGPoint(x: 10, y: 10), eoFill: true), "the ring with the even-odd rule")
 +
-+print(failures == 0 ? "PASS: swiftui_gui_path_contains" : "FAIL")
++print(failures == 0 ? "PASS: swiftui_gui_path_contains_shapes" : "FAIL")
 +exit(failures == 0 ? 0 : 1)
-diff --git a/overlays/tests/swiftui_gui_scroll_indicators.swift b/overlays/tests/swiftui_gui_scroll_indicators.swift
+diff --git a/overlays/tests/swiftui_gui_scroll_indicators_bars.swift b/overlays/tests/swiftui_gui_scroll_indicators_bars.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4702a0c9cef5b5e9239f39607c8b1f64d4bfb482
+index 0000000000000000000000000000000000000000..40fe97b8b9f0d37d0265db11645866804c236439
 --- /dev/null
-+++ b/overlays/tests/swiftui_gui_scroll_indicators.swift
++++ b/overlays/tests/swiftui_gui_scroll_indicators_bars.swift
 @@ -0,0 +1,72 @@
 +// Copyright (C) 2026 The Anyon contributors
 +//
@@ -3442,7 +3482,7 @@ index 0000000000000000000000000000000000000000..4702a0c9cef5b5e9239f39607c8b1f64
 +expect("", TextEditor(text: .constant("text")).scrollIndicators(.never), "a text editor, never")
 +
 +check(ScrollIndicatorVisibility.hidden != .never && ScrollIndicatorVisibility.visible == .visible, "visibilities compare")
-+print(failures == 0 ? "PASS: swiftui_gui_scroll_indicators" : "FAILED: \(failures)")
++print(failures == 0 ? "PASS: swiftui_gui_scroll_indicators_bars" : "FAILED: \(failures)")
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_scroll_view_reader.swift b/overlays/tests/swiftui_gui_scroll_view_reader.swift
 new file mode 100644
@@ -3524,11 +3564,11 @@ index 0000000000000000000000000000000000000000..a5e25dea5c4bd1fd9e403ffd95b878f3
 +
 +if failures == 0 { print("PASS: swiftui_gui_scroll_view_reader") }
 +exit(failures == 0 ? 0 : 1)
-diff --git a/overlays/tests/swiftui_gui_split_view.swift b/overlays/tests/swiftui_gui_split_view.swift
+diff --git a/overlays/tests/swiftui_gui_split_view_limits.swift b/overlays/tests/swiftui_gui_split_view_limits.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..6ddda014d4ee760ffae8249d16de0f8ebe6996b7
+index 0000000000000000000000000000000000000000..591f9955af40033226613da433200dc3d8667987
 --- /dev/null
-+++ b/overlays/tests/swiftui_gui_split_view.swift
++++ b/overlays/tests/swiftui_gui_split_view_limits.swift
 @@ -0,0 +1,72 @@
 +// HSplitView and VSplitView: the panes fill the split view beside or above each other, a pane does not get larger than its
 +// maximum, and dragging the divider moves the edge between two panes within their limits. Needs a window server (X11 or
@@ -3600,7 +3640,7 @@ index 0000000000000000000000000000000000000000..6ddda014d4ee760ffae8249d16de0f8e
 +check(near(frames[0]?.width, 50) && near(frames[0]?.minX, 0), "a pane is not wider than its maximum (\(frames[0] ?? .zero))")
 +check(near(frames[1]?.maxX, 300) && (frames[1]?.minX ?? 0) > 50, "the other pane takes the rest (\(frames[1] ?? .zero))")
 +
-+if failures == 0 { print("PASS: swiftui_gui_split_view") }
++if failures == 0 { print("PASS: swiftui_gui_split_view_limits") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_symbol_effect.swift b/overlays/tests/swiftui_gui_symbol_effect.swift
 new file mode 100644
@@ -3674,7 +3714,7 @@ index 0000000000000000000000000000000000000000..2b87cd000e6f70e9b7480f2bc7971eb6
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_symbol_effect_animation.swift b/overlays/tests/swiftui_gui_symbol_effect_animation.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..a7ed600efc9a866e27529129d87d8ecc5b3bbb21
+index 0000000000000000000000000000000000000000..8df1a63300011b548f1af47770a87459716ba8fa
 --- /dev/null
 +++ b/overlays/tests/swiftui_gui_symbol_effect_animation.swift
 @@ -0,0 +1,268 @@
@@ -3747,14 +3787,14 @@ index 0000000000000000000000000000000000000000..a7ed600efc9a866e27529129d87d8ecc
 +    hosting.layoutSubtreeIfNeeded()
 +    let rep = NSBitmapImageRep(
 +        bitmapDataPlanes: nil,
-+        pixelsWide: Int32(size),
-+        pixelsHigh: Int32(size),
++        pixelsWide: Int(size),
++        pixelsHigh: Int(size),
 +        bitsPerSample: 8,
 +        samplesPerPixel: 4,
 +        hasAlpha: true,
 +        isPlanar: false,
 +        colorSpaceName: "NSDeviceRGBColorSpace",
-+        bytesPerRow: Int32(size * 4),
++        bytesPerRow: Int(size * 4),
 +        bitsPerPixel: 32
 +    )
 +    guard let rep, let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext, let layer = hosting.layer else {

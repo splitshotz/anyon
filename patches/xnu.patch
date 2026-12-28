@@ -1,8 +1,8 @@
 diff --git a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
-index 24f15dd73f13be1108f789e1d17ec8fa8686f1ec..34ce768dfb04c54ef08d392ffec375e3f1e1f1d9 100644
+index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3ddedf208 100644
 --- a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
 +++ b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
-@@ -683,6 +683,7 @@ struct context
+@@ -686,6 +686,7 @@ struct context
  
  static int vchroot_run(const char* path, struct context* ctxt);
  static bool vch_is_mount_link(const char* guest_path, const char* target);
@@ -10,7 +10,7 @@ index 24f15dd73f13be1108f789e1d17ec8fa8686f1ec..34ce768dfb04c54ef08d392ffec375e3
  
  static int vch_lstat(const char* path, stat_t* st)
  {
-@@ -925,6 +926,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
+@@ -930,6 +931,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
  	return rv;
  }
  
@@ -28,7 +28,7 @@ index 24f15dd73f13be1108f789e1d17ec8fa8686f1ec..34ce768dfb04c54ef08d392ffec375e3
  // true if it produced the result (ctxt->current_path, *out_rv); false: run the walk as before
  static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_rv)
  {
-@@ -977,6 +989,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
+@@ -982,6 +994,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
  	if (!vch_plain(path, in_prefix))
  		return false;
  
@@ -39,7 +39,7 @@ index 24f15dd73f13be1108f789e1d17ec8fa8686f1ec..34ce768dfb04c54ef08d392ffec375e3
  	// Resolve back into `path`: for a relative input, current_path is where the walk starts, so it must stay as it is
  	// unless the fast path succeeds.
  	int rv = vch_resolve(path, in_prefix, ctxt->follow, path, sizeof(path));
-@@ -1278,8 +1294,12 @@ after_icase:
+@@ -1283,8 +1299,12 @@ after_icase:
  					}
  					if (status == 0 && (st.st_mode & LINUX_S_IFMT) == LINUX_S_IFLNK)
  					{
@@ -54,7 +54,7 @@ index 24f15dd73f13be1108f789e1d17ec8fa8686f1ec..34ce768dfb04c54ef08d392ffec375e3
  						{
  							char link[512];
  							int rv;
-@@ -1435,8 +1455,6 @@ static bool next_component(const char* from, const char** end)
+@@ -1440,8 +1460,6 @@ static bool next_component(const char* from, const char** end)
  	return *from;
  }
  

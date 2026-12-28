@@ -779,7 +779,7 @@ index eebc2f3121652d72f0c8e2099bebb64cac6ed7d2..d20f353b879165e685281937f13d9751
  	if (srgbOption != nil) {
  		srgb = srgbOption.boolValue;
 diff --git a/test/guest/build.sh b/test/guest/build.sh
-index 65161abaf393912860f81fa02dd9d45e98d6c98a..2ed5acc32a87b8b7a9e563995c2160ced38014f4 100755
+index 132c3120f8b2f084be2b926a2c1eb6dba78efb3e..7d4aa818ab97a1cce1d91cc8b34b47a5da137e14 100755
 --- a/test/guest/build.sh
 +++ b/test/guest/build.sh
 @@ -6,7 +6,7 @@
