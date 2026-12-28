@@ -7,7 +7,7 @@ SHA256=
 BASE=${ANYON_RELEASE:-https://github.com/splitshotz/anyon/releases/download/v$VERSION}
 H=${ANYON_HOME:-$HOME/.local/share/anyon}; P=${PREFIX:-$HOME/.local}; APP=$P/lib/anyon; S=$P/share
 
-say() { printf '%s\n' "$*"; }
+say() { printf '%s\n' "$@"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 refresh() {
   if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$S/applications" || true; fi
