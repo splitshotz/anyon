@@ -130,6 +130,7 @@ person who opens it must be able to explain every line and answers questions per
 | The PipeWire client lists only nodes with the camera role (shared screens are video sources too) and asks for the header that has a picture's time | darling | the same | candidate |
 | Rounded push, pop-up and pull-down buttons use flat translucent ink fills, accent prominent fills (without double-darkening unpressed on-state push buttons) and unified chevrons in Aqua and DarkAqua | cocotron | `appkit-button-aqua.m`, `appkit-popup-aqua.m`: 15+ failures each before, PASS on X11 and Hyprland after | candidate |
 | Textured, round-rect and recessed buttons use flat translucent ink fills (20 normal, 36 recessed on, 50 pressed/on, 10 disabled) with dynamic label/template colors while preserving macOS 26.1 SDK 26+ textured-rounded look | cocotron | `appkit-dark-bezels.m` (14 fails -> 58/58 PASS), `appkit-toolbar-controls-aqua.m` (36 fails -> PASS X11 & Hyprland), `appkit-button-cell-textured-rounded-macos26.m` (PASS SDK 26 & SDK 15) | candidate |
+| Linear and circular sliders draw with the macOS 27 6pt capsule track, persistent accent fill, white capsule knob and 2pt dot tick marks in Aqua and DarkAqua | cocotron | `appkit-slider-aqua.m`, `appkit-small-controls-aqua.m` (14+12 fails -> PASS X11 & Hyprland); `bar-rect`, `neutral-value`, `constructor`, `cell-replacement` PASS | candidate |
 
 ## Only for Anyon
 
