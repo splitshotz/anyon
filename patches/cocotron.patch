@@ -3594,7 +3594,7 @@ index 67082b0a3e9c10c427f12a2276e2af2efd2c57dc..511496cc5fe6f296438c33e91e31c1e6
 -    drawPlaceholder(box, line);
  }
 diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
-index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224316ab510 100644
+index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8fe3e740cf 100644
 --- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
 +++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
 @@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
@@ -4062,7 +4062,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  }
  
  @end
-@@ -700,75 +771,31 @@ static void addMenuWindowShape(CGContextRef context, NSRect bounds, CGFloat r) {
+@@ -700,75 +771,35 @@ static void addMenuWindowShape(CGContextRef context, NSRect bounds, CGFloat r) {
      NSRectFill(rect);
  }
  
@@ -4129,7 +4129,11 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
 -    CGContextRestoreGState(ctx);
 +static void NSAquaDrawProgressFill(NSRect bar, NSRect fill, BOOL active) {
 +    [NSGraphicsContext saveGraphicsState];
-+    [NSAquaRoundedPath(bar, NSHeight(bar) / 2) addClip];
++    // A capsule wholly inside the track already follows its rounded ends. Clipping
++    // it again multiplies the edge coverage twice. Short fills have a smaller
++    // corner radius and moving fills can extend past the track, so keep their clip.
++    if (NSWidth(fill) < NSHeight(bar) || !NSContainsRect(bar, fill))
++        [NSAquaRoundedPath(bar, NSHeight(bar) / 2) addClip];
 +    [(active ? NSAquaToggleAccent(NO) : [NSColor colorWithCalibratedWhite: 170 / 255.0 alpha: 1]) setFill];
 +    [NSAquaRoundedPath(fill, NSHeight(fill) / 2) fill];
 +    [NSGraphicsContext restoreGraphicsState];
@@ -4154,7 +4158,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  }
  
  - (void) drawProgressIndicatorIndeterminate: (NSRect) rect
-@@ -778,8 +805,14 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+@@ -778,8 +809,14 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
  {
      NSRect bar = NSAquaProgressBarRect(rect);
  
@@ -4170,7 +4174,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  }
  
  - (void) drawProgressIndicatorDeterminate: (NSRect) rect
-@@ -789,20 +822,22 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+@@ -789,20 +826,22 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
  {
      NSRect bar = NSAquaProgressBarRect(rect);
      NSRect fill = bar;
@@ -4197,7 +4201,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  }
  
  @end
-@@ -1390,10 +1425,6 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
+@@ -1390,10 +1429,6 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
  // Test: appkit-tabview-aqua.m
  static const CGFloat NSAquaTabCornerRadius = 4;
  
@@ -4208,7 +4212,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  - (void) drawTabViewBoxInRect: (NSRect) rect {
      NSBezierPath *path = NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius);
  
-@@ -1494,13 +1525,9 @@ static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
+@@ -1494,13 +1529,9 @@ static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
  
  @implementation NSGraphicsStyle (NSButtonAqua)
  
@@ -4225,7 +4229,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  static CGFloat NSAquaToggleBoxSize(BOOL radio, NSControlSize size) {
      static const CGFloat check[3] = {14, 12, 10}, round_[3] = {16, 14, 10};
      int index = size == NSSmallControlSize ? 1 : (size == NSMiniControlSize ? 2 : 0);
-@@ -1515,8 +1542,12 @@ static CGFloat NSAquaToggleBoxInset(BOOL radio, NSControlSize size) {
+@@ -1515,8 +1546,12 @@ static CGFloat NSAquaToggleBoxInset(BOOL radio, NSControlSize size) {
      return radio ? round_[index] : check[index];
  }
  
@@ -4239,7 +4243,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  static NSRect NSAquaSnapToDevicePixels(CGContextRef ctx, NSRect rect) {
      CGAffineTransform t = CGContextGetCTM(ctx);
  
-@@ -1543,128 +1574,64 @@ static NSRect NSAquaToggleBoxRect(NSRect rect, BOOL radio, NSControlSize control
+@@ -1543,128 +1578,64 @@ static NSRect NSAquaToggleBoxRect(NSRect rect, BOOL radio, NSControlSize control
  }
  
  static void NSAquaDrawToggleUncached(NSRect rect, BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
@@ -4410,7 +4414,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  
      @synchronized([NSGraphicsStyle class]) {
          if (cache == nil)
-@@ -1691,7 +1658,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
+@@ -1691,7 +1662,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
          CGFloat topOffset = NSAquaToggleBoxRect(NSMakeRect(0, 0, 18, 18), radio, controlSize).origin.y;
          NSRect rect = NSMakeRect(NSAQUA_TOGGLE_PAD - NSAquaToggleBoxInset(radio, controlSize),
                                   NSAQUA_TOGGLE_PAD - topOffset, 18, 18);
@@ -4419,7 +4423,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
          [NSGraphicsContext restoreGraphicsState];
          image = CGBitmapContextCreateImage(bitmap);
          CGContextRelease(bitmap);
-@@ -1707,7 +1674,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
+@@ -1707,7 +1678,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
  }
  
  static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
@@ -4428,7 +4432,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  {
      CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
      CGAffineTransform t = CGContextGetCTM(ctx);
-@@ -1717,9 +1684,7 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1717,9 +1688,7 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
  
      if (t.b == 0 && t.c == 0 && sx == sy && sx >= 1 && sx <= 4 && sx == floor(sx)) {
          NSRect box = NSAquaSnapToDevicePixels(ctx, NSAquaToggleBoxRect(rect, radio, controlSize));
@@ -4439,7 +4443,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  
          if (image != NULL) {
              CGRect target = CGRectMake(NSMinX(box) - NSAQUA_TOGGLE_PAD, NSMinY(box) - NSAQUA_TOGGLE_PAD,
-@@ -1729,35 +1694,49 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1729,35 +1698,49 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
              return;
          }
      }
@@ -4498,7 +4502,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  }
  
  @end
-@@ -1930,23 +1909,10 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1930,23 +1913,10 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
  
  @implementation NSGraphicsStyle (NSBoxAqua)
  
@@ -4525,7 +4529,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224
  }
  
  @end
-@@ -2358,202 +2324,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
+@@ -2358,202 +2328,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
  
  @implementation NSGraphicsStyle (NSStepperAqua)
  
@@ -21645,20 +21649,6 @@ index 6cec35bfc9557341c63ebaf1ba117b9111fe1ccb..6855108b744233af50b4bbba76a1fc2b
      printf("PASS\n");
      return 0;
  }
-diff --git a/tests/appkit-progress-bar-fill.m b/tests/appkit-progress-bar-fill.m
-index 7f7c585d302a83e794159c3a60b1732e62d05e83..50393ec00b50985cf45401815ec4c8cbdfb4a27a 100644
---- a/tests/appkit-progress-bar-fill.m
-+++ b/tests/appkit-progress-bar-fill.m
-@@ -65,7 +65,8 @@ static int blueColumns(int width, double min, double max, double value) {
-                 n++;
-             }
-         }
--        if (n > 0 && (b / n) * 255 > 150 && (r / n) < 0.5 && (a / n) > 0.9)
-+        // The 8 pt capsule end has antialiased coverage ~0.89 at row 6 on column 1.
-+        if (n > 0 && (b / n) * 255 > 150 && (r / n) < 0.5 && (a / n) > 0.5)
-             blue++;
-     }
-     return blue;
 diff --git a/tests/appkit-push-button-bezel-height.m b/tests/appkit-push-button-bezel-height.m
 index 2ab6a9d2850ddd089e3e091e3e56a4118da60678..7f681f4666d8da98907afbd88620e0e3f0838455 100644
 --- a/tests/appkit-push-button-bezel-height.m
