@@ -69,6 +69,7 @@ person who opens it must be able to explain every line and answers questions per
 | Text and search fields use the text background color and contrasting search symbols when the appearance changes | cocotron | `appkit-textfield-aqua.m` | candidate |
 | Table headers use the control background, inset separators and appearance-aware template indicators at full or half opacity | cocotron | `appkit-table-header-aqua.m` | candidate |
 | Overlay scrollers honor light, dark and default knob styles, including scrollers created later. Legacy tracks and corners follow the appearance | cocotron | `appkit-scroller-parts.m`, `appkit-scroller-created-after-style.m` | candidate |
+| Disabled combo boxes ignore clicks. The drop-down chevron honors enabled state, button border and appearance | cocotron | `appkit-combobox-cell.m`, `appkit-small-controls-aqua.m` | candidate |
 | Chromium: `-[_NSServicesMenuUpdater plugMenu:intoMenu:]` and entries that become items (it ends the program without the first); VoiceOver's state observed by the application object | cocotron | `appkit-services-menu-plug.m`, `appkit-application-observes-voiceover.m` | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
