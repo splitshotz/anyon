@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 11 | Usable; what is missing or was not tried is named |
-| Opens | 41 | The first screen is right. Nobody has used it further |
+| Mostly works | 13 | Usable; what is missing or was not tried is named |
+| Opens | 39 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -16,7 +16,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | App | Made with | On | Rating | Seen |
 |---|---|---|---|---|
 | AltTab | AppKit | X11 | Faulty | permission window draws, with a grey band; not used further |
-| Audacity | Qt | Wayland | Opens | the same question over the main window |
+| Audacity | Qt | Wayland | Mostly works | dismissed plugin, getting started and welcome dialogs and imported a WAV file into the timeline with track controls; applying effects, saving, exporting and sound not tried |
 | Audacity | Qt | X11 | Opens | up to its question about plugins |
 | BetterDisplay |  | X11 | Does not start | ends at the start: CoreBrightness is missing |
 | Bitwarden | Electron | X11 | Opens | login page draws, nobody signed in |
@@ -43,7 +43,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Firefox | Gecko | X11 | Opens | relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried |
 | Ghostty | SwiftUI, AppIntents | Wayland | Mostly works | the same |
 | Ghostty | SwiftUI, AppIntents | X11 | Mostly works | the shell starts, typing and commands work; tabs, splits and settings not tried |
-| Godot | own engine, Metal | Wayland | Opens | first window draws |
+| Godot | own engine, Metal | Wayland | Mostly works | opens a project in the 4.8 editor (scene tree, filesystem, 3D viewport) and runs a minimal 2D scene; MoltenVK indirect-command shader warning; exporting, GDScript editing and sound not tried |
 | Godot | own engine, Metal | X11 | Mostly works | opens a project in the 4.8 editor (scene tree, filesystem, 3D viewport) and runs a minimal 2D scene; exporting, GDScript editing and sound not tried |
 | GravityMark | own engine, Metal | X11 | Faulty | draws its start screen; needs draw commands written by the GPU |
 | Grok Build |  | X11 | Opens | first window draws |
@@ -56,7 +56,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | iTerm2 | AppKit, Metal | Wayland | Mostly works | Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested. |
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
-| KeePassXC | Qt | Wayland | Opens | first-start question |
+| KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
 | KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
 | LibreOffice | own toolkit | Wayland | Opens | start screen draws |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
@@ -67,7 +67,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
 | OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
-| Obsidian | Electron | Wayland | Opens | start screen draws |
+| Obsidian | Electron | Wayland | Mostly works | opens the local vault, edits and saves a Markdown note to disk, and renders Graph view over WebGL/Metal |
 | Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk, and renders Graph view over WebGL/Metal |
 | Ollama |  | X11 | Opens | welcome page draws |
 | OpenCode |  | X11 | Opens | first window draws |
