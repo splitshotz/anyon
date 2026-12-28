@@ -1,3 +1,5 @@
+> **Branch `next`: work in progress, not fully tested.** It may not build. Use [`main`](https://github.com/splitshotz/anyon/tree/main), which passed every check.
+
 # Anyon
 Runs Mac apps and games on Linux, the way Proton runs Windows games. Drop in a `.dmg`, `.zip` or `.app` and click it.
 
