@@ -33,7 +33,7 @@ person who opens it must be able to explain every line and answers questions per
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
-| `fsgetpath()` allocated a `statfs64` array for every mount, overflowing dyld's 200 KiB initial pool on hosts with ~95+ mounts and aborting startup (`vchroot`/`launchd`). Streams volumes through `guest_mount_enumerate()` instead | xnu | `run-fsgetpath-volumes-host.sh` | candidate |
+| `fsgetpath()` allocated a `statfs64` array for every mount, overflowing dyld's 200 KiB initial pool on hosts with ~95+ mounts and aborting startup (`vchroot`/`launchd`). Streams volumes through `guest_mount_enumerate()` instead | xnu | `run-fsgetpath-volumes-host.sh` | fixed in Darling (`darling-xnu` 648241eb, with `mmap`); take theirs with the next update |
 | The main thread's stack: ends on a page boundary, mapped whole (Java) | darling | `main_thread_stack_alignment.c` | candidate |
 | A thread with the smallest stack can set its name | xnu | `thread-name-minimum-stack.c` | candidate |
 | libdbus gets the real user ID outside of the user namespace, so that the session bus lets programs in | darling | **none yet** | candidate |
