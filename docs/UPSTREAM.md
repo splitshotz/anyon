@@ -68,6 +68,7 @@ person who opens it must be able to explain every line and answers questions per
 | Primary and secondary group boxes draw as flat 12 pt rounded translucent ink rectangles without an outline, with dynamic controlTextColor titles | cocotron | `appkit-box-aqua.m` | candidate |
 | Text and search fields use the text background color and contrasting search symbols when the appearance changes | cocotron | `appkit-textfield-aqua.m` | candidate |
 | Table headers use the control background, inset separators and appearance-aware template indicators at full or half opacity | cocotron | `appkit-table-header-aqua.m` | candidate |
+| Overlay scrollers honor light, dark and default knob styles, including scrollers created later. Legacy tracks and corners follow the appearance | cocotron | `appkit-scroller-parts.m`, `appkit-scroller-created-after-style.m` | candidate |
 | Chromium: `-[_NSServicesMenuUpdater plugMenu:intoMenu:]` and entries that become items (it ends the program without the first); VoiceOver's state observed by the application object | cocotron | `appkit-services-menu-plug.m`, `appkit-application-observes-voiceover.m` | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |

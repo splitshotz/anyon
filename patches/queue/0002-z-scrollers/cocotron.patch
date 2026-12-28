@@ -1,0 +1,264 @@
+diff --git a/AppKit/NSGraphicsStyle.h b/AppKit/NSGraphicsStyle.h
+index a9dfa188f3f834b9ef105c00fa2216742c1c8fe4..43282ef662ad9b4d07f3c7d27fc77d428afc4737 100644
+--- a/AppKit/NSGraphicsStyle.h
++++ b/AppKit/NSGraphicsStyle.h
+@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
++#import <AppKit/NSScroller.h>
+ #import <AppKit/NSSliderCell.h>
+ #import <AppKit/NSView.h>
+ #import <Foundation/NSGeometry.h>
+@@ -159,9 +160,9 @@ typedef struct _Margins {
+                         vertical: (BOOL) vertical
+                         upOrLeft: (BOOL) upOrLeft;
+ - (void) drawScrollerTrackInRect: (NSRect) rect vertical: (BOOL) vertical;
+-/* The knob of an overlay scroller: a dark capsule. rect is the knob rectangle across the full thickness of the
++/* The knob of an overlay scroller: a capsule in the requested knob style. rect is the knob rectangle across the full thickness of the
+    scroller artwork, in the scroller's flipped coordinates. */
+-- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical;
++- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical style: (NSScrollerKnobStyle) style;
+ /* The square between a vertical and a horizontal legacy scroller of a scroll view. */
+ - (void) drawScrollerCornerInRect: (NSRect) rect flipped: (BOOL) flipped;
+ @end
+diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
+index 3d8470d3166ff1c4ae50d328ef6ce1dead3a6b19..51f783773841261f31003789573ecaf54313d139 100644
+--- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
++++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
+@@ -911,10 +911,21 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+         return;
+     CGFloat radius = MIN(capsule.size.width, capsule.size.height) / 2;
+ 
+-    [[NSColor colorWithCalibratedWhite: 0.76 alpha: 1] setFill];
++    // GUESS: keep similar contrast against a dark track. Legacy knobs ignore knobStyle.
++    [[NSColor colorWithCalibratedWhite: NSAquaDrawsDark() ? 0.42 : 0.76 alpha: 1] setFill];
+     [[NSBezierPath bezierPathWithRoundedRect: capsule xRadius: radius yRadius: radius] fill];
+ }
+ 
++// GUESS: a dark track with lighter edges, reversing the contrast of the
++// measured light track. The corner continues the same background and far edge.
++static NSColor *NSScrollerTrackColor(BOOL dark) {
++    return [NSColor colorWithCalibratedWhite: dark ? 0.17 : 0.98 alpha: 1];
++}
++
++static NSColor *NSScrollerFarEdgeColor(BOOL dark) {
++    return [NSColor colorWithCalibratedWhite: dark ? 0.22 : 0.93 alpha: 1];
++}
++
+ // The track is a very light gray with a darker line along each of its long edges; the line at the near edge
+ // (left, or top) is darker and has a lighter line inside it.
+ // QUIRK: same evidence as the knob. Test: tests/appkit-scroller-parts.m (test_quirk_scroller_drawing)
+@@ -922,32 +933,30 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+                         vertical: (BOOL) vertical
+                         upOrLeft: (BOOL) upOrLeft
+ {
+-    [[NSColor colorWithCalibratedWhite: 0.98 alpha: 1] setFill];
++    BOOL dark = NSAquaDrawsDark();
++    NSRect line = rect;
++    if (vertical)
++        line.size.width = 1;
++    else
++        line.size.height = 1;
++
++    [NSScrollerTrackColor(dark) setFill];
+     NSRectFill(rect);
+-    if (vertical) {
+-        [[NSColor colorWithCalibratedWhite: 0.91 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMinY(rect), 1, rect.size.height));
+-        [[NSColor colorWithCalibratedWhite: 0.973 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect) + 1, NSMinY(rect), 1, rect.size.height));
+-        [[NSColor colorWithCalibratedWhite: 0.93 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, rect.size.height));
+-    } else {
+-        [[NSColor colorWithCalibratedWhite: 0.91 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMinY(rect), rect.size.width, 1));
+-        [[NSColor colorWithCalibratedWhite: 0.973 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, rect.size.width, 1));
+-        [[NSColor colorWithCalibratedWhite: 0.93 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMaxY(rect) - 1, rect.size.width, 1));
+-    }
++    [[NSColor colorWithCalibratedWhite: dark ? 0.25 : 0.91 alpha: 1] setFill];
++    NSRectFill(line);
++    [[NSColor colorWithCalibratedWhite: dark ? 0.18 : 0.973 alpha: 1] setFill];
++    NSRectFill(NSOffsetRect(line, vertical ? 1 : 0, vertical ? 0 : 1));
++    [NSScrollerFarEdgeColor(dark) setFill];
++    NSRectFill(NSOffsetRect(line, vertical ? NSWidth(rect) - 1 : 0, vertical ? 0 : NSHeight(rect) - 1));
+ }
+ 
+-// The knob of an overlay scroller is a dark translucent capsule, 7 points wide in the 16 point regular
++// The default overlay knob is a dark translucent capsule, 7 points wide in the 16 point regular
+ // artwork and 5 points in the 14 point small artwork, ending 2 points before the far edge, and one point
+ // shorter at each end than its rectangle. Over white it is a gray of 0.49.
+ // QUIRK: not documented. Evidence: pixel measurement of overlay scroller knobs drawn by macOS 10.14.4 through
+ // -drawKnob (tier 2), probe mac-probes/aqua-scroller-divider.m. Test: tests/appkit-scroller-parts.m
+ // (test_quirk_overlay_scroller_drawing)
+-- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical {
++- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical style: (NSScrollerKnobStyle) style {
+     CGFloat thickness = vertical ? rect.size.width : rect.size.height;
+     CGFloat across = thickness >= 16 ? 7 : 5;
+     NSRect capsule = vertical ? NSMakeRect(NSMaxX(rect) - 2 - across, NSMinY(rect) + 1, across, rect.size.height - 2)
+@@ -957,7 +966,13 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+         return;
+     CGFloat radius = MIN(capsule.size.width, capsule.size.height) / 2;
+ 
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.51] setFill];
++    // https://developer.apple.com/documentation/appkit/nsscroller/knobstyle-swift.enum/default
++    // Only the default knob has a light border. GUESS: a one-point translucent
++    // ring outside the measured dark area, and equal opacity for the light knob.
++    if (style == NSScrollerKnobStyleDefault)
++        NSAquaFillRing(NSInsetRect(capsule, -1, -1), radius + 1, 1,
++                       [NSColor colorWithCalibratedWhite: 1 alpha: 0.5]);
++    [[NSColor colorWithCalibratedWhite: style == NSScrollerKnobStyleLight ? 1 : 0 alpha: 0.51] setFill];
+     [[NSBezierPath bezierPathWithRoundedRect: capsule xRadius: radius yRadius: radius] fill];
+ }
+ 
+@@ -970,9 +985,10 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+ // QUIRK: same evidence as -drawScrollerTrackInRect:vertical:upOrLeft:. Test: tests/appkit-scroller-parts.m
+ // (test_quirk_scroll_view_corner)
+ - (void) drawScrollerCornerInRect: (NSRect) rect flipped: (BOOL) flipped {
+-    [[NSColor colorWithCalibratedWhite: 0.98 alpha: 1] setFill];
++    BOOL dark = NSAquaDrawsDark();
++    [NSScrollerTrackColor(dark) setFill];
+     NSRectFill(rect);
+-    [[NSColor colorWithCalibratedWhite: 0.93 alpha: 1] setFill];
++    [NSScrollerFarEdgeColor(dark) setFill];
+     NSRectFill(NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, rect.size.height));
+     NSRectFill(NSMakeRect(NSMinX(rect), flipped ? NSMaxY(rect) - 1 : NSMinY(rect), rect.size.width, 1));
+ }
+diff --git a/AppKit/NSScrollView.m b/AppKit/NSScrollView.m
+index 122e898437b730224be8e48e1539a3c02a1f8a6f..65368f220ff1ae7d8cd4ca0a68b7c8ea6a1d96cd 100644
+--- a/AppKit/NSScrollView.m
++++ b/AppKit/NSScrollView.m
+@@ -831,6 +831,7 @@ static Class _rulerViewClass = nil;
+         [_verticalScroller setAction: @selector(_verticalScroll:)];
+         // The style may have been set before there was a scroller.
+         [_verticalScroller setScrollerStyle: [self scrollerStyle]];
++        [_verticalScroller setKnobStyle: [self scrollerKnobStyle]];
+     }
+ }
+ 
+@@ -844,6 +845,7 @@ static Class _rulerViewClass = nil;
+         [_horizontalScroller setAction: @selector(_horizontalScroll:)];
+         // The style may have been set before there was a scroller.
+         [_horizontalScroller setScrollerStyle: [self scrollerStyle]];
++        [_horizontalScroller setKnobStyle: [self scrollerKnobStyle]];
+     }
+ }
+ 
+diff --git a/AppKit/NSScroller.m b/AppKit/NSScroller.m
+index 5a438322a326e9a4dbaad017b779cb7ad0be0b1a..dd32d79b3317854a87c763a970f018e4ec051a0a 100644
+--- a/AppKit/NSScroller.m
++++ b/AppKit/NSScroller.m
+@@ -786,7 +786,7 @@ static void scrollerKnobGeometry(CGFloat length, CGFloat proportion, CGFloat val
+         return;
+     knob = [self _knobArtworkRect: knob];
+     if ([self scrollerStyle] == NSScrollerStyleOverlay)
+-        [[self graphicsStyle] drawOverlayScrollerKnobInRect: knob vertical: [self isVertical]];
++        [[self graphicsStyle] drawOverlayScrollerKnobInRect: knob vertical: [self isVertical] style: [self knobStyle]];
+     else
+         [[self graphicsStyle] drawScrollerKnobInRect: knob
+                                             vertical: [self isVertical]
+diff --git a/tests/appkit-scroller-created-after-style.m b/tests/appkit-scroller-created-after-style.m
+index 5f0e425ecd1aadcb0a06ac884f02ce4f75a59a16..f26c6005ded265a48ccf8f62b0f48c6f2517e33c 100644
+--- a/tests/appkit-scroller-created-after-style.m
++++ b/tests/appkit-scroller-created-after-style.m
+@@ -11,6 +11,7 @@ static int failures;
+ static void checkStyle(NSScrollerStyle style) {
+     NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)] autorelease];
+     [scroll setScrollerStyle: style];
++    [scroll setScrollerKnobStyle: NSScrollerKnobStyleLight];
+     [scroll setHasVerticalScroller: YES];
+     [scroll setHasHorizontalScroller: YES];
+     [scroll setDocumentView: [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 600, 600)] autorelease]];
+@@ -20,6 +21,11 @@ static void checkStyle(NSScrollerStyle style) {
+             ? 0 : [NSScroller scrollerWidthForControlSize: NSControlSizeRegular scrollerStyle: style];
+     CHECK([[scroll verticalScroller] scrollerStyle] == style);
+     CHECK([[scroll horizontalScroller] scrollerStyle] == style);
++    CHECK([[scroll verticalScroller] knobStyle] == NSScrollerKnobStyleLight);
++    CHECK([[scroll horizontalScroller] knobStyle] == NSScrollerKnobStyleLight);
++    [scroll setScrollerKnobStyle: NSScrollerKnobStyleDark];
++    CHECK([[scroll verticalScroller] knobStyle] == NSScrollerKnobStyleDark);
++    CHECK([[scroll horizontalScroller] knobStyle] == NSScrollerKnobStyleDark);
+     CHECK([[scroll contentView] frame].size.width == 200 - room);
+     CHECK([[scroll contentView] frame].size.height == 100 - room);
+ }
+diff --git a/tests/appkit-scroller-parts.m b/tests/appkit-scroller-parts.m
+index 0605b6913d8bca402a8a133da65dd265869e450a..b28da7e8e5982b7793d33053c3b282852188a1f6 100644
+--- a/tests/appkit-scroller-parts.m
++++ b/tests/appkit-scroller-parts.m
+@@ -213,6 +213,50 @@ static void test_quirk_overlay_scroller_drawing(void) {
+     }
+ }
+ 
++// https://developer.apple.com/documentation/appkit/nsscroller/knobstyle-swift.property
++// The explicit styles choose a light or dark overlay. The default has a dark
++// center and light border. Legacy scrollers ignore the knob style.
++static void test_knob_styles(void) {
++    NSScroller *s = [[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 16, 120)];
++    [s setScrollerStyle:NSScrollerStyleOverlay];
++    [s setEnabled:YES];
++    [s setKnobProportion:0.3];
++    [s setDoubleValue:0.5];
++    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:120
++            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
++            bytesPerRow:0 bitsPerPixel:0];
++    NSScrollerKnobStyle styles[] = {NSScrollerKnobStyleLight, NSScrollerKnobStyleDark, NSScrollerKnobStyleDefault};
++    for (int i = 0; i < 3; i++) {
++        [s setKnobStyle:styles[i]];
++        [NSGraphicsContext saveGraphicsState];
++        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
++        [[NSColor colorWithCalibratedWhite:0.5 alpha:1] setFill];
++        NSRectFill(NSMakeRect(0, 0, 16, 120));
++        [s drawKnob];
++        [NSGraphicsContext restoreGraphicsState];
++        CGFloat center = [pixel(rep, 10, 60) whiteComponent], edge = [pixel(rep, 14, 60) whiteComponent];
++        CHECK(styles[i] == NSScrollerKnobStyleLight ? center > 0.65 : center < 0.35);
++        CHECK(styles[i] == NSScrollerKnobStyleDefault ? edge > 0.55 : fabs(edge - 0.5) < 0.02);
++        CHECK(fabs([pixel(rep, 1, 60) whiteComponent] - 0.5) < 0.02);
++    }
++
++    [s setScrollerStyle:NSScrollerStyleLegacy];
++    [s setFrameSize:NSMakeSize(15, 120)];
++    [s setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
++    for (int i = 0; i < 3; i++) {
++        [s setKnobStyle:styles[i]];
++        rep = render(s);
++        CGFloat track = [pixel(rep, 7, 20) whiteComponent];
++        CHECK(track < 0.25);
++        CHECK([pixel(rep, 0, 20) whiteComponent] > track + 0.04);
++        CHECK([pixel(rep, 14, 20) whiteComponent] > track + 0.02);
++        CHECK(fabs([pixel(rep, 7, 60) whiteComponent] - 0.42) < 0.04);
++    }
++    [s setEnabled:NO];
++    rep = render(s);
++    CHECK(fabs([pixel(rep, 7, 60) whiteComponent] - [pixel(rep, 7, 20) whiteComponent]) < 0.01);
++}
++
+ static void test_quirk_scroll_view_corner(void) {
+     NSScrollView *view = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 120, 100)];
+     [view setHasVerticalScroller:YES];
+@@ -227,6 +271,15 @@ static void test_quirk_scroll_view_corner(void) {
+     CHECK(fabs([pixel(rep, 112, 92) whiteComponent] - 0.98) < 0.012);
+     CHECK(fabs([pixel(rep, 119, 92) whiteComponent] - 0.93) < 0.03);
+     CHECK(fabs([pixel(rep, 112, 99) whiteComponent] - 0.93) < 0.03);
++
++    [view setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
++    rep = render(view);
++    CGFloat corner = [pixel(rep, 112, 92) whiteComponent];
++    CHECK(corner < 0.25);
++    CHECK(fabs([pixel(rep, 112, 40) whiteComponent] - corner) < 0.02);
++    CHECK(fabs([pixel(rep, 60, 92) whiteComponent] - corner) < 0.02);
++    CHECK([pixel(rep, 119, 92) whiteComponent] > corner + 0.02);
++    CHECK([pixel(rep, 112, 99) whiteComponent] > corner + 0.02);
+ }
+ 
+ int main(void) {
+@@ -238,6 +291,7 @@ int main(void) {
+         test_quirk_scroller_control_sizes();
+         test_quirk_overlay_scroller_drawing();
+         test_quirk_scroll_view_corner();
++        test_knob_styles();
+     }
+     if (failures) return 1;
+     printf("PASS\n");
