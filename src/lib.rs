@@ -416,17 +416,23 @@ fn write_identity(prefix: &Path, as_amd: bool) -> Result<()> {
 /// The driver's own directory: present exactly when an NVIDIA card is driven by NVIDIA's driver.
 fn has_nvidia() -> bool { Path::new("/proc/driver/nvidia/gpus").exists() }
 
+/// A program we unpack with: the download brings its own in ../tools, a build from source uses the system's.
+fn helper(name: &str) -> PathBuf { std::env::current_exe().ok().and_then(|e| helper_beside(&e, name)).unwrap_or_else(|| name.into()) }
+fn helper_beside(exe: &Path, name: &str) -> Option<PathBuf> {
+    Some(exe.parent()?.parent()?.join("tools").join(name)).filter(|p| p.is_file())
+}
+
 fn unpack(file: &Path, to: &Path) -> Result<()> {
     use std::io::Read;
     let mut magic = [0u8; 4];
     fs::File::open(file)?.read_exact(&mut magic).context("the file is too short to be an app")?;
     // 7z drops the symbolic links that Mac frameworks need when it unpacks a zip, so zips go to bsdtar
     if &magic[..2] == b"PK" {
-        return run(Command::new("bsdtar").arg("-xf").arg(file).arg("-C").arg(to)).context("This .zip file can't be opened. It may be damaged or only partly downloaded.");
+        return run(Command::new(helper("bsdtar")).arg("-xf").arg(file).arg("-C").arg(to)).context("This .zip file can't be opened. It may be damaged or only partly downloaded.");
     }
     let mut out = std::ffi::OsString::from("-o");
     out.push(to);
-    let r = dies_with_us(Command::new("7z").args(["x", "-y", "-snld", "-sns-"]).arg(out).arg("--").arg(file))
+    let r = dies_with_us(Command::new(helper("7z")).args(["x", "-y", "-snld", "-sns-"]).arg(out).arg("--").arg(file))
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().context("7z is not installed")?;
     // 7z reports the "Applications" link in most disk images as an error, so the app itself decides
     if !r.success() && find_bundle(to, 4).is_none() && !holds_pkg(to, 3) {
@@ -594,6 +600,16 @@ mod tests {
         let t = TempDir::new(&std::env::temp_dir()).unwrap();
         let a = Anyon::at(t.0.join("home"), Some(t.0.join("menu")), Some("/nonexistent".into())).unwrap();
         (t, a)
+    }
+    #[test]
+    fn unpacks_with_the_programs_of_the_download() {
+        let t = TempDir::new(&std::env::temp_dir()).unwrap();
+        let exe = t.0.join("bin/anyon");
+        assert_eq!(helper_beside(&exe, "7z"), None);
+        fs::create_dir_all(t.0.join("tools")).unwrap();
+        fs::write(t.0.join("tools/7z"), "").unwrap();
+        assert_eq!(helper_beside(&exe, "7z"), Some(t.0.join("tools/7z")));
+        assert_eq!(helper_beside(&exe, "bsdtar"), None);
     }
     #[test]
     fn installs_lists_and_removes_keeping_data() {

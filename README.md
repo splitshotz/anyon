@@ -100,6 +100,17 @@ Measured 2026-12-27. What the numbers mean:
 More: [AnyonDB: which apps run](anyondb/README.md), [Metal](docs/METAL.md), [known issues](docs/KNOWN-ISSUES.md), [plan](docs/PLAN.md). Everything was tested on one PC (CachyOS, Hyprland, RTX 4060).
 Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 
+## Install
+A first test release, for 64-bit Intel and AMD PCs with Ubuntu 24.04, Debian 13, Fedora 40 or anything newer, in one command:
+
+```
+curl -fsSL https://github.com/splitshotz/anyon/releases/download/v0.1.0-beta.1/install.sh | bash
+```
+
+It downloads about 260 MB, checks them, and puts everything in your home folder: no `sudo`, and no program becomes the default for anything. Then open **Anyon** from
+your app menu and add a `.dmg` or `.zip`. `~/.local/lib/anyon/install.sh --uninstall` takes it away again and keeps your Mac apps. Ubuntu blocks what Mac apps need here until
+you allow it once; the installer then shows the command. Expect rough edges: [AnyonDB](anyondb/README.md) says which apps run, [known issues](docs/KNOWN-ISSUES.md) what does not.
+
 ## Layout
 | Path | What |
 |---|---|
@@ -113,11 +124,13 @@ Apps made only for Apple silicon do not run yet; Intel and universal apps do.
 | `docs/` | Goal, plan, architecture, known issues, what goes back to Darling |
 
 ## Building
-There is no release to download yet. To build it, with 45 GB of free disk, on Arch or a relative of it (elsewhere in the container, see `Containerfile`):
+To build it yourself, with 45 GB of free disk, on Arch or a relative of it (elsewhere in the container, see `Containerfile`):
 
 1. `tools/setup.sh` gets the compiler, the libraries and the source at fixed versions, and configures the build.
 2. `tools/build.sh` builds the engine. The first time took about 40 minutes with 12 to 14 jobs on an i7-14700F; `J=8 tools/build.sh` limits it to 8.
 3. `ui/install.sh` builds the manager and window and installs them in `~/.local` (`--uninstall` undoes it).
+
+`tools/package.sh` makes the download from a finished build, `tools/package-test.sh` tries it in clean systems.
 
 ## Contributing
 People and AI tools are welcome, under rules that keep the project maintainable: [CONTRIBUTING.md](CONTRIBUTING.md). Code made with AI must come from

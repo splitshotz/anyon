@@ -5,6 +5,8 @@ Each file says in its first lines how it is used. Scripts that start Mac program
 | | |
 |---|---|
 | `setup.sh` | [--source-only]: everything for building the engine on a new PC, pinned in `setup.lock`; `setup.packages` and `setup.modules` are what the system must have |
+| `package.sh` | [version]: the download that runs without a compiler, from the finished build: engine, manager, window, their libraries (pinned in `package.lock`), licences and `package-install.sh`; `package.py` looks into the files |
+| `package-test.sh` | <system folder>...: installs, uses, updates and removes that download in clean systems |
 | `build.sh` | [targets]: rebuild what changed and install it as engines/dev, with the private runtime libraries wired in |
 | `engine.sh` | get, export, sync, check, save: the engine's source and `patches/` (CONTRIBUTING.md, "Engine changes") |
 | `contrib.py` | check --body <form>: does a pull request follow CONTRIBUTING.md? Run it before opening one |
