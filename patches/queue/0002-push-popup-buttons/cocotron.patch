@@ -1,0 +1,888 @@
+diff --git a/AppKit/NSButtonCell.m b/AppKit/NSButtonCell.m
+index bace75a27148f92a5349e98ef3c5ed9669f669d8..d77fe52abfc71848bcfbcd6380a7243a59d78608 100644
+--- a/AppKit/NSButtonCell.m
++++ b/AppKit/NSButtonCell.m
+@@ -1477,7 +1477,6 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+                                               pullsDown: [(NSPopUpButtonCell *) self pullsDown]
+                                                 pressed: pressed
+                                                 enabled: [self isEnabled]
+-                                                 active: [[_controlView window] isKeyWindow]
+                                             controlSize: [self controlSize]];
+     return YES;
+ }
+@@ -1662,16 +1661,28 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+     [path stroke];
+ }
+ 
++- (BOOL) _isProminentRoundedPushInView: (NSView *) controlView {
++    if (![self isBordered] || [self bezelStyle] != NSRoundedBezelStyle ||
++        [self isKindOfClass: [NSPopUpButtonCell class]])
++        return NO;
++    return ([[controlView window] defaultButtonCell] == self && [[controlView window] isKeyWindow]) ||
++           [self _aquaBezelOn];
++}
++
+ // https://developer.apple.com/documentation/appkit/nsbutton/bezelcolor
+ // QUIRK: flat prominent fill, disabled alpha 176/255 and rounded corners from the public macOS 27.0.1
+ // renders at https://github.com/iamcgn/swiftui-web/tree/main/Fixtures/Goldens/button/looks (tier 2).
+ // Test: testRoundedBezelColor in appkit-button-aqua.m.
+-- (NSColor *) _roundedButtonTintInView: (NSView *) view {
++- (NSColor *) _roundedButtonBezelColorInView: (NSView *) view {
+     if (![self isBordered] || [self bezelStyle] != NSRoundedBezelStyle ||
+         [self isKindOfClass: [NSPopUpButtonCell class]] || ![view isKindOfClass: [NSButton class]] ||
+         ([self showsBorderOnlyWhileMouseInside] && !NS_EXTRA(NSButtonCell, self)->_mouseInside))
+         return nil;
+-    NSColor *color = [(NSButton *) view bezelColor];
++    return [(NSButton *) view bezelColor];
++}
++
++- (NSColor *) _roundedButtonTintInView: (NSView *) view {
++    NSColor *color = [self _roundedButtonBezelColorInView: view];
+     if (color == nil)
+         return nil;
+     if (![self isEnabled])
+@@ -1735,13 +1746,6 @@ static NSColor *buttonInkForTint(NSColor *tint) {
+ 
+     frame = [self _bezelFrameForFrame: frame flipped: [controlView isFlipped]];
+ 
+-    NSColor *tint = [self _roundedButtonTintInView: controlView];
+-    if (tint != nil) {
+-        [tint setFill];
+-        [[self _tintedButtonPathInRect: frame] fill];
+-        return;
+-    }
+-
+     switch (NS_EXTRA(NSButtonCell, self)->_bezelStyle) {
+ 
+     case NSDisclosureBezelStyle:
+@@ -1837,15 +1841,18 @@ static NSColor *buttonInkForTint(NSColor *tint) {
+                     drawUnborderedButtonInRect: frame
+                                      defaulted: defaulted];
+         } else {
+-            // pressed push-in buttons and default buttons are blue when drawn by the style
+-            BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
++            BOOL pressed = ([self highlightsBy] & (NSPushInCellMask | NSChangeGrayCellMask)) &&
++                           [self isHighlighted];
++            BOOL prominent = [self _isProminentRoundedPushInView: controlView];
++            NSColor *bezelColor = [self _roundedButtonBezelColorInView: controlView];
+ 
+             if (![self _drawsPopUpBezelInRect: frame])
+                 [[_controlView graphicsStyle] drawPushButtonInRect: frame
+-                                                         defaulted: defaulted
+-                                                           pressed: pressed || [self isVisuallyHighlighted]
++                                                         prominent: prominent
++                                                           pressed: pressed
+                                                            enabled: [self isEnabled]
+-                                                            active: [[controlView window] isKeyWindow]];
++                                                             color: bezelColor
++                                                       controlSize: [self controlSize]];
+         }
+         if (mirror)
+             CGContextRestoreGState(context);
+@@ -2007,6 +2014,8 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+     NSColor *tint = [self _roundedButtonTintInView: _controlView];
+     if (tint != nil)
+         return buttonInkForTint(tint);
++    if ([self _isProminentRoundedPushInView: _controlView])
++        return [NSColor whiteColor];
+     // the image takes the colour of the title on the macOS 26 bezel (the disabled dimming is the caller's)
+     if ([self _drawsMacOS26TexturedRoundedBezel])
+         return [self _macOS26TexturedRoundedInkOn: [self _aquaBezelOn] || [self _aquaBezelPressed] enabled: YES];
+@@ -2108,12 +2117,8 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+             ink = buttonInkForTint(tint);
+             if (![self isEnabled])
+                 ink = [ink colorWithAlphaComponent: 0.5];
+-        } else if ([self isBordered] && image == nil && [self bezelStyle] == NSRoundedBezelStyle && [self isEnabled]) {
+-            // QUIRK: a plain title on the blue default or pressed bezel is white. Evidence: black-box
+-            // renders on macOS 10.14.4 (tier 2). Test: appkit-button-aqua.m
+-            BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
+-            if (pressed || (defaulted && [[controlView window] isKeyWindow]))
+-                ink = [NSColor whiteColor];
++        } else if ([self _isProminentRoundedPushInView: controlView]) {
++            ink = [self isEnabled] ? [NSColor whiteColor] : [[NSColor whiteColor] colorWithAlphaComponent: 0.5];
+         }
+         if (ink != nil) {
+             NSMutableAttributedString *colored = [[title mutableCopy] autorelease];
+@@ -2484,14 +2489,10 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+     case NSShadowlessSquareBezelStyle:
+         return [NSBezierPath bezierPathWithRect: frame];
+     default: {
+-        NSRect body = frame;
+-
+-        body.size.height -= 1;
+-        if (![controlView isFlipped])
+-            body.origin.y += 1;
+-        CGFloat radius = MIN(4.5, NSHeight(body) / 4.5);
++        CGFloat radius = [[controlView graphicsStyle] pushButtonCornerRadiusForHeight: NSHeight(frame)
++                                                                            controlSize: [self controlSize]];
+ 
+-        return [NSBezierPath bezierPathWithRoundedRect: body xRadius: radius yRadius: radius];
++        return [NSBezierPath bezierPathWithRoundedRect: frame xRadius: radius yRadius: radius];
+     }
+     }
+ }
+diff --git a/AppKit/NSGraphicsStyle.h b/AppKit/NSGraphicsStyle.h
+index 43282ef662ad9b4d07f3c7d27fc77d428afc4737..66fd7517846fce79ce5fe30f8fa9b6265f22b56b 100644
+--- a/AppKit/NSGraphicsStyle.h
++++ b/AppKit/NSGraphicsStyle.h
+@@ -267,24 +267,24 @@ typedef struct _Margins {
+ @end
+ 
+ @interface NSGraphicsStyle (NSPushButtonAqua)
+-/* The bezel of a rounded push button. rect is in an unflipped coordinate system and includes the one
+-   point shadow below the bezel. A default button is blue in an active window; a pressed one is blue too. */
++/* The bezel of a rounded push button. A prominent one has the accent colour, or `color`, which may also be given on its own (the
++   button's bezel colour), and takes a white title. The coordinate system may be flipped or not. */
+ - (void) drawPushButtonInRect: (NSRect) rect
+-                    defaulted: (BOOL) defaulted
++                    prominent: (BOOL) prominent
+                       pressed: (BOOL) pressed
+                       enabled: (BOOL) enabled
+-                       active: (BOOL) active;
++                        color: (NSColor *) color
++                  controlSize: (NSControlSize) controlSize;
++- (CGFloat) pushButtonCornerRadiusForHeight: (CGFloat) height controlSize: (NSControlSize) controlSize;
+ @end
+ 
+ @interface NSGraphicsStyle (NSPopUpButtonAqua)
+-/* The bezel of a pop-up or pull-down button: a white bezel with a blue end cap on the right that holds the
+-   up and down chevrons (a single down chevron for a pull-down). Same rectangle conventions as
+-   -drawPushButtonInRect:defaulted:pressed:enabled:active:. */
++/* The bezel of a pop-up or pull-down button: that of a push button with the up and down chevrons near its right edge (a single
++   down chevron for a pull-down). rect is in an unflipped coordinate system. */
+ - (void) drawPopUpButtonInRect: (NSRect) rect
+                      pullsDown: (BOOL) pullsDown
+                        pressed: (BOOL) pressed
+                        enabled: (BOOL) enabled
+-                        active: (BOOL) active
+                    controlSize: (NSControlSize) controlSize;
+ @end
+ 
+diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
+index 830d41913c617a49ddba1d340072ad1398d44517..ab8d6080eb2c2e8ab5766da7cc25939a64f85a67 100644
+--- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
++++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
+@@ -52,10 +52,11 @@ static NSColor *NSAquaInk(CGFloat level) {
+ }
+ 
+ enum {
+-    NSAquaFillLevel = 20,         // a stepper
++    NSAquaFillLevel = 20,         // a button, a pop-up button, a stepper
+     NSAquaDisabledFillLevel = 10,
+     NSAquaSelectedFillLevel = 50, // GUESS: also a pressed control
+     NSAquaTrackLevel = 25,        // the track of a switch, an empty check box, a level indicator
++    NSAquaTextLevel = 216,        // titles and glyphs
+     NSAquaDisabledTextLevel = 73,
+ };
+ 
+@@ -660,11 +661,11 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+ }
+ 
+ - (void) drawPushButtonNormalInRect: (NSRect) rect defaulted: (BOOL) defaulted {
+-    [self drawPushButtonInRect: rect defaulted: defaulted pressed: NO enabled: YES active: YES];
++    [self drawPushButtonInRect: rect prominent: defaulted pressed: NO enabled: YES color: nil controlSize: NSRegularControlSize];
+ }
+ 
+ - (void) drawPushButtonPressedInRect: (NSRect) rect {
+-    [self drawPushButtonInRect: rect defaulted: NO pressed: YES enabled: YES active: YES];
++    [self drawPushButtonInRect: rect prominent: NO pressed: YES enabled: YES color: nil controlSize: NSRegularControlSize];
+ }
+ 
+ - (void) drawPushButtonHighlightedInRect: (NSRect) rect {
+@@ -1764,166 +1765,70 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+ 
+ @implementation NSGraphicsStyle (NSPushButtonAqua)
+ 
+-// QUIRK: the rounded push button look of macOS 10.14 (light appearance). Not documented. Evidence:
+-// black-box renders of NSButton (rounded bezel) on macOS 10.14.4 at 1x (tier 2): the normal bezel is white
+-// with a black outline at about 18% and a one pixel shadow below; a default button in an active window is
+-// a vertical blue gradient from (107,161,250) to (17,100,255); a pressed button is a blue gradient from
+-// (76,139,253) to (15,88,231); a disabled button is the normal one at half strength.
++// macOS 27: a push button is a flat rounded rectangle without an outline or a shadow. A plain one is an ink of 20 (10 when
++// disabled); a prominent one, the default button of the active window and a button that is on, has the accent colour, or
++// its own bezel colour, and a white title; disabled that colour is at 69% (176 of 255). The large control sizes are
++// capsules. GUESS: pressed, the ink is 50 and a colour is 20% closer to the ink, as WebKit draws it on macOS.
+ // Test: appkit-button-aqua.m
+ - (void) drawPushButtonInRect: (NSRect) rect
+-                    defaulted: (BOOL) defaulted
++                    prominent: (BOOL) prominent
+                       pressed: (BOOL) pressed
+                       enabled: (BOOL) enabled
+-                       active: (BOOL) active
++                        color: (NSColor *) color
++                  controlSize: (NSControlSize) controlSize
+ {
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    NSRect body = NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, NSWidth(rect), NSHeight(rect) - 1);
+-    CGFloat radius = MIN(4.5, NSHeight(body) / 4.5);
+-    CGFloat alpha = enabled ? 1 : 0.5;
+-    BOOL blue = pressed || (defaulted && enabled && active);
+-    BOOL dark = NSAquaDrawsDark();
+-    NSBezierPath *outline = [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(body, 0.5, 0.5)
+-                                                            xRadius: radius
+-                                                            yRadius: radius];
+-    NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect: body xRadius: radius yRadius: radius];
++    BOOL capsule = controlSize == NSControlSizeLarge || controlSize == NSControlSizeExtraLarge;
+ 
+     if (NSWidth(rect) < 2 || NSHeight(rect) < 4)
+         return;
++    pressed = pressed && enabled;
++    if (prominent || color != nil)
++        [NSAquaMixInk(color != nil ? color : [NSColor controlAccentColor], pressed ? 0.2 : 0, enabled ? 1 : 176 / 255.0) setFill];
++    else
++        [NSAquaInk(!enabled ? NSAquaDisabledFillLevel : (pressed ? NSAquaSelectedFillLevel : NSAquaFillLevel)) setFill];
++    [NSAquaRoundedPath(rect, capsule ? NSHeight(rect) / 2 : NSAquaCornerRadius(NSHeight(rect))) fill];
++}
+ 
+-    // the shadow below the bezel
+-    if (dark) {
+-        // The dark bezel is translucent, so the shadow is only the part outside the bezel (under it, it would
+-        // darken the fill).
+-        NSBezierPath *shadow = [NSBezierPath bezierPathWithRoundedRect: NSOffsetRect(body, 0, -1) xRadius: radius yRadius: radius];
++- (CGFloat) pushButtonCornerRadiusForHeight: (CGFloat) height controlSize: (NSControlSize) controlSize {
++    if (controlSize == NSControlSizeLarge || controlSize == NSControlSizeExtraLarge)
++        return height / 2;
++    return NSAquaCornerRadius(height);
++}
+ 
+-        [shadow appendBezierPath: shape];
+-        [shadow setWindingRule: NSEvenOddWindingRule];
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.14 * alpha] setFill];
+-        [shadow fill];
+-    } else {
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.07 * alpha] setFill];
+-        [[NSBezierPath bezierPathWithRoundedRect: NSOffsetRect(body, 0, -1) xRadius: radius yRadius: radius] fill];
+-    }
++@end
+ 
+-    if (blue) {
+-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-        CGFloat normal[8] = {107 / 255.0, 161 / 255.0, 250 / 255.0, 1, 17 / 255.0, 100 / 255.0, 1, 1};
+-        CGFloat down[8] = {76 / 255.0, 139 / 255.0, 253 / 255.0, 1, 15 / 255.0, 88 / 255.0, 231 / 255.0, 1};
+-        // the blue of the dark look is deeper
+-        CGFloat darkNormal[8] = {26 / 255.0, 98 / 255.0, 231 / 255.0, 1, 23 / 255.0, 89 / 255.0, 206 / 255.0, 1};
+-        CGFloat darkDown[8] = {39 / 255.0, 118 / 255.0, 244 / 255.0, 1, 34 / 255.0, 109 / 255.0, 231 / 255.0, 1};
+-        CGGradientRef gradient = CGGradientCreateWithColorComponents(
+-                space, dark ? (pressed ? darkDown : darkNormal) : (pressed ? down : normal), NULL, 2);
++@implementation NSGraphicsStyle (NSPopUpButtonAqua)
+ 
+-        CGContextSaveGState(ctx);
+-        [shape addClip];
+-        CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, NSMaxY(body)), CGPointMake(0, NSMinY(body)), 0);
+-        CGContextRestoreGState(ctx);
+-        CGGradientRelease(gradient);
+-        CGColorSpaceRelease(space);
+-        if (dark) {
+-            // a light line along the top edge of the blue
+-            [[NSColor colorWithCalibratedWhite: 1 alpha: 0.18] setFill];
+-            CGContextSaveGState(ctx);
+-            [shape addClip];
+-            NSRectFillUsingOperation(NSMakeRect(NSMinX(body), NSMaxY(body) - 1, NSWidth(body), 1), NSCompositeSourceOver);
+-            CGContextRestoreGState(ctx);
+-            [[NSColor colorWithCalibratedWhite: 0 alpha: 0.2] setStroke];
+-        } else
+-            [[NSColor colorWithCalibratedRed: 0.1 green: 0.4 blue: 0.98 alpha: 0.7] setStroke];
+-    } else if (dark) {
+-        // translucent white over the window colour, with a lighter line along the top edge
+-        NSBezierPath *inner = [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(body, 1, 1)
+-                                                              xRadius: MAX(radius - 1, 0)
+-                                                              yRadius: MAX(radius - 1, 0)];
++// The chevrons of a pop-up button, up over down, or the one down chevron of a pull-down button, near the right edge.
++// macOS 27, for the mini, small, regular and large sizes: they are 4.75, 4.75, 7 and 7.75 points wide, end 7, 9, 10.5
++// and 11.5 points before the edge, are 2.5 (mini and small) or 3.5 points high, start about 1.4 and 2.3 points from the
++// middle and are drawn with a line of 1.25 or 1.5 points. A pull-down chevron is half as wide as it is high.
++static void NSAquaDrawPopUpChevrons(NSRect body, BOOL pullsDown, BOOL enabled, NSControlSize controlSize) {
++    BOOL small = controlSize == NSSmallControlSize || controlSize == NSMiniControlSize;
++    CGFloat half = small ? 2.4 : 3.5, rise = small ? 2.5 : 3.5, gap = small ? 1.4 : 2.3;
++    CGFloat trailing = controlSize == NSMiniControlSize ? 7 : (controlSize == NSSmallControlSize ? 9 : 10.5);
++    CGFloat x = NSMaxX(body) - trailing - half, y = NSMidY(body);
++    NSBezierPath *chevrons = [NSBezierPath bezierPath];
+ 
+-        [[NSColor colorWithCalibratedWhite: 1 alpha: 0.25 * alpha] setFill];
+-        [inner fill];
+-        CGContextSaveGState(ctx);
+-        [inner addClip];
+-        [[NSColor colorWithCalibratedWhite: 1 alpha: 0.08 * alpha] setFill];
+-        NSRectFillUsingOperation(NSMakeRect(NSMinX(body), NSMaxY(body) - 2, NSWidth(body), 1), NSCompositeSourceOver);
+-        CGContextRestoreGState(ctx);
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.08 * alpha] setStroke];
+-    } else {
+-        // the edge is a translucent line over the background, so the white stops inside it
+-        [[NSColor colorWithCalibratedWhite: 1 alpha: alpha] setFill];
+-        [[NSBezierPath bezierPathWithRoundedRect: NSInsetRect(body, 1, 1)
+-                                         xRadius: MAX(radius - 1, 0)
+-                                         yRadius: MAX(radius - 1, 0)] fill];
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.18 * alpha] setStroke];
++    if (pullsDown)
++        NSAquaAddChevron(chevrons, NSMakePoint(x, y - rise / 2), half, rise);
++    else {
++        NSAquaAddChevron(chevrons, NSMakePoint(x, y + gap + rise), half, -rise);
++        NSAquaAddChevron(chevrons, NSMakePoint(x, y - gap - rise), half, rise);
+     }
+-    [outline setLineWidth: 1];
+-    [outline stroke];
++    NSAquaStrokeGlyph(chevrons, small ? 1.25 : 1.5, NSAquaInk(enabled ? NSAquaTextLevel : NSAquaDisabledTextLevel));
+ }
+ 
+-@end
+-
+-@implementation NSGraphicsStyle (NSPopUpButtonAqua)
+-
+-// QUIRK: the pop-up and pull-down button look of macOS 10.14 (light appearance). Not documented.
+-// Evidence: black-box renders of NSPopUpButton on macOS 10.14.4 at 1x and 2x (tier 2): the bezel is the
+-// white push button bezel with an end cap on the right that is 16, 14 and 12 points wide for the regular,
+-// small and mini control sizes, filled like a default push button (a pressed one like a pressed button),
+-// holding two white chevrons (one down chevron for a pull-down); a disabled button is white at half
+-// strength with gray chevrons, and the cap is not blue in a window that is not active.
++// macOS 27: a pop-up or pull-down button is a push button with its chevrons; there is no coloured cap.
+ // Test: appkit-popup-aqua.m
+ - (void) drawPopUpButtonInRect: (NSRect) rect
+                      pullsDown: (BOOL) pullsDown
+                        pressed: (BOOL) pressed
+                        enabled: (BOOL) enabled
+-                        active: (BOOL) active
+                    controlSize: (NSControlSize) controlSize
+ {
+-    static const CGFloat capWidths[3] = {16, 14, 12};
+-    int index = controlSize == NSSmallControlSize ? 1 : (controlSize == NSMiniControlSize ? 2 : 0);
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    NSRect body = NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, NSWidth(rect), NSHeight(rect) - 1);
+-    CGFloat radius = MIN(4.5, NSHeight(body) / 4.5);
+-    CGFloat capWidth = capWidths[index];
+-    NSRect cap = NSMakeRect(NSMaxX(body) - capWidth, NSMinY(body), capWidth, NSHeight(body));
+-    BOOL blue = enabled && (active || pressed);
+-    BOOL dark = NSAquaDrawsDark();
+-
+-    [self drawPushButtonInRect: rect defaulted: NO pressed: NO enabled: enabled active: active];
+-    if (blue) {
+-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-        CGFloat normal[8] = {110 / 255.0, 163 / 255.0, 250 / 255.0, 1, 13 / 255.0, 97 / 255.0, 1, 1};
+-        CGFloat down[8] = {76 / 255.0, 139 / 255.0, 253 / 255.0, 1, 15 / 255.0, 88 / 255.0, 231 / 255.0, 1};
+-        CGFloat darkNormal[8] = {26 / 255.0, 98 / 255.0, 231 / 255.0, 1, 23 / 255.0, 89 / 255.0, 206 / 255.0, 1};
+-        CGFloat darkDown[8] = {39 / 255.0, 118 / 255.0, 244 / 255.0, 1, 34 / 255.0, 109 / 255.0, 231 / 255.0, 1};
+-        CGGradientRef gradient = CGGradientCreateWithColorComponents(
+-                space, dark ? (pressed ? darkDown : darkNormal) : (pressed ? down : normal), NULL, 2);
+-
+-        CGContextSaveGState(ctx);
+-        [[NSBezierPath bezierPathWithRoundedRect: body xRadius: radius yRadius: radius] addClip];
+-        CGContextClipToRect(ctx, cap);
+-        CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, NSMaxY(body)), CGPointMake(0, NSMinY(body)), 0);
+-        CGContextRestoreGState(ctx);
+-        CGGradientRelease(gradient);
+-        CGColorSpaceRelease(space);
+-    }
+-
+-    NSColor *mark = blue ? [NSColor whiteColor]
+-                         : [NSColor colorWithCalibratedWhite: dark ? 1 : 0 alpha: enabled ? (dark ? 0.85 : 0.55) : 0.3];
+-    CGFloat scale = capWidth / 16.5;
+-    CGFloat cx = NSMidX(cap), cy = NSMidY(cap) + 0.5;
+-    NSBezierPath *chevrons = [NSBezierPath bezierPath];
+-
+-    if (!pullsDown) {
+-        [chevrons moveToPoint: NSMakePoint(cx - 3.2 * scale, cy + 2.2 * scale)];
+-        [chevrons lineToPoint: NSMakePoint(cx, cy + 5.4 * scale)];
+-        [chevrons lineToPoint: NSMakePoint(cx + 3.2 * scale, cy + 2.2 * scale)];
+-    }
+-    CGFloat down = pullsDown ? 0 : -2.2 * scale;
+-    [chevrons moveToPoint: NSMakePoint(cx - 3.2 * scale, cy + down + (pullsDown ? 1.6 : 0) * scale)];
+-    [chevrons lineToPoint: NSMakePoint(cx, cy + down - (pullsDown ? 1.6 : 3.2) * scale)];
+-    [chevrons lineToPoint: NSMakePoint(cx + 3.2 * scale, cy + down + (pullsDown ? 1.6 : 0) * scale)];
+-    [mark setStroke];
+-    [chevrons setLineWidth: MAX(1.2, 1.5 * scale)];
+-    [chevrons setLineCapStyle: NSRoundLineCapStyle];
+-    [chevrons setLineJoinStyle: NSRoundLineJoinStyle];
+-    [chevrons stroke];
++    [self drawPushButtonInRect: rect prominent: NO pressed: pressed enabled: enabled color: nil controlSize: controlSize];
++    NSAquaDrawPopUpChevrons(rect, pullsDown, enabled, controlSize);
+ }
+ 
+ @end
+@@ -2197,30 +2102,11 @@ static void NSAquaFillGradient(NSBezierPath *path, NSRect rect, const CGFloat *t
+                                enabled: (BOOL) enabled
+                            controlSize: (NSControlSize) controlSize
+ {
+-    static const CGFloat fromRight[3] = {8.5, 7.5, 6.5}, gap[3] = {2.5, 1.5, 2};
+-    int index = NSAquaSizeIndex(controlSize);
+-    NSRect body = NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, NSWidth(rect), NSHeight(rect) - 1);
+-    CGFloat cx = NSMaxX(body) - fromRight[index], cy = NSMidY(body);
+-    CGFloat half = (!pullsDown && index == 2) ? 2 : 3, height = (!pullsDown && index == 2) ? 2 : 3;
+-    NSBezierPath *chevrons = [NSBezierPath bezierPath];
++    // closer to the edge than in a push button, because the room the title leaves for them is smaller
++    NSRect body = rect;
+ 
+-    if (pullsDown) {
+-        [chevrons moveToPoint: NSMakePoint(cx - half, cy + height / 2)];
+-        [chevrons lineToPoint: NSMakePoint(cx, cy - height / 2)];
+-        [chevrons lineToPoint: NSMakePoint(cx + half, cy + height / 2)];
+-    } else {
+-        [chevrons moveToPoint: NSMakePoint(cx - half, cy + gap[index])];
+-        [chevrons lineToPoint: NSMakePoint(cx, cy + gap[index] + height)];
+-        [chevrons lineToPoint: NSMakePoint(cx + half, cy + gap[index])];
+-        [chevrons moveToPoint: NSMakePoint(cx - half, cy - gap[index])];
+-        [chevrons lineToPoint: NSMakePoint(cx, cy - gap[index] - height)];
+-        [chevrons lineToPoint: NSMakePoint(cx + half, cy - gap[index])];
+-    }
+-    [[NSColor colorWithCalibratedWhite: NSAquaDrawsDark() ? 1 : 0 alpha: enabled ? (NSAquaDrawsDark() ? 0.85 : 0.65) : 0.3] setStroke];
+-    [chevrons setLineWidth: 1.1];
+-    [chevrons setLineCapStyle: NSRoundLineCapStyle];
+-    [chevrons setLineJoinStyle: NSMiterLineJoinStyle];
+-    [chevrons stroke];
++    body.size.width += controlSize == NSMiniControlSize ? 3 : 4;
++    NSAquaDrawPopUpChevrons(body, pullsDown, enabled, controlSize == NSRegularControlSize ? NSSmallControlSize : controlSize);
+ }
+ 
+ @end
+diff --git a/tests/appkit-button-aqua.m b/tests/appkit-button-aqua.m
+index 3c89f5878b59e7adc1e57a480ccfeb783da36db2..644430e595cf46f2dab3e4ab273bca1e4916c7f3 100644
+--- a/tests/appkit-button-aqua.m
++++ b/tests/appkit-button-aqua.m
+@@ -166,10 +166,12 @@ static void testRoundedBezelColor(void) {
+     [button removeFromSuperview];
+ }
+ 
+-static NSBitmapImageRep *renderPush(BOOL defaulted, BOOL pressed, BOOL enabled) {
++static NSBitmapImageRep *renderPushState(BOOL defaulted, BOOL pressed, BOOL enabled, BOOL on) {
+     NSButton *button = [[NSButton alloc] initWithFrame: NSMakeRect(0, 0, 80, 32)];
+     [[window contentView] addSubview: button];
+     [button setBezelStyle: NSBezelStyleRounded];
++    [button setButtonType: on ? NSButtonTypePushOnPushOff : NSButtonTypeMomentaryPushIn];
++    [button setState: on ? NSControlStateValueOn : NSControlStateValueOff];
+     [button setTitle: @"Button"];
+     [button sizeToFit];
+     [button setFrameSize: NSMakeSize(80, [button frame].size.height)];
+@@ -186,16 +188,21 @@ static NSBitmapImageRep *renderPush(BOOL defaulted, BOOL pressed, BOOL enabled)
+     return rep;
+ }
+ 
+-// first row with alpha of at least 25 and last fully opaque row in the column
++static NSBitmapImageRep *renderPush(BOOL defaulted, BOOL pressed, BOOL enabled) {
++    return renderPushState(defaulted, pressed, enabled, NO);
++}
++
++// first and last row with alpha of at least 12 in the column
+ static void pushRows(NSBitmapImageRep *rep, int x, int *top, int *bottom) {
+     int c[4];
+     *top = *bottom = -1;
+     for (int y = 0; y < (int) [rep pixelsHigh]; y++) {
+         rgba(rep, x, y, c);
+-        if (c[3] >= 25 && *top < 0)
+-            *top = y;
+-        if (c[3] == 255)
++        if (c[3] >= 12) {
++            if (*top < 0)
++                *top = y;
+             *bottom = y;
++        }
+     }
+ }
+ 
+@@ -360,40 +367,80 @@ int main(void)
+             CHECK([second defaultButtonCell] == [late cell]);
+         }
+ 
+-        // rounded push button: white bezel; blue gradient when default or pressed; fainter when disabled.
+-        // Columns are sampled away from the title and from the rounded corners (the bezel starts 6 points in); rows are relative to the bezel's top and bottom edge.
+-        int top, bottom;
+-        NSBitmapImageRep *rep = renderPush(NO, NO, YES);
+-        pushRows(rep, 10, &top, &bottom);
+-        CHECK(top >= 0 && bottom - top >= 17 && bottom - top <= 21);
+-        rgba(rep, 10, top + 5, c);
+-        CHECK(near(c, 255, 255, 255, 4));
+-        rgba(rep, 10, top, c);
+-        CHECK(c[3] > 0 && c[3] < 140 && c[0] < 40);
+-        rep = renderPush(YES, NO, YES);
+-        pushRows(rep, 16, &top, &bottom);
+-        rgba(rep, 16, top + 1, c);
+-        CHECK(near(c, 107, 161, 250, 28));
+-        rgba(rep, 16, bottom - 1, c);
+-        CHECK(near(c, 17, 100, 255, 28));
+-        rep = renderPush(NO, YES, YES);
+-        pushRows(rep, 16, &top, &bottom);
+-        rgba(rep, 16, top + 1, c);
+-        CHECK(near(c, 76, 139, 253, 28));
+-        rgba(rep, 16, bottom - 1, c);
+-        CHECK(near(c, 15, 88, 231, 28));
+-        rep = renderPush(NO, NO, NO);
+-        pushRows(rep, 10, &top, &bottom);
+-        rgba(rep, 10, top + 8, c);
+-        CHECK(c[3] > 90 && c[3] < 200);
+-        // a default button is not blue in a window that is not active
+-        gActive = NO;
+-        window = inactiveWindow;
+-        rep = renderPush(YES, NO, YES);
+-        pushRows(rep, 10, &top, &bottom);
+-        rgba(rep, 10, top + 5, c);
+-        CHECK(near(c, 255, 255, 255, 4));
+-        gActive = YES;
++        // rounded push button (macOS 27): flat translucent ink (20 normal, 50 pressed, 10 disabled),
++        // flat accent color when default in a key window or when toggled on (alpha ~176/255 when disabled),
++        // no outline and no shadow row.
++        for (int dark = 0; dark < 2; dark++) {
++            NSAppearance *appearance = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++            int ink = dark ? 255 : 0;
++            int accent[4];
++            expectedToggleAccent(dark, 0.0, accent);
++            [window setAppearance: appearance];
++            [inactiveWindow setAppearance: appearance];
++
++            int top, bottom;
++            NSBitmapImageRep *rep = renderPush(NO, NO, YES);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18 && bottom - top <= 22);
++            // Flat fill: edge row matches interior row (no outline or shadow row)
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++            rgba(rep, 10, top + 1, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++
++            // Default button in key window: flat accent fill + white title contrast
++            rep = renderPush(YES, NO, YES);
++            pushRows(rep, 10, &top, &bottom);
++            rgba(rep, 10, top + 2, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            rgba(rep, 10, bottom - 2, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            int whiteTitle = 0;
++            for (int y = top + 2; y < bottom - 2; y++)
++                for (int x = 20; x < 60; x++) {
++                    rgba(rep, x, y, c);
++                    if (c[3] > 200 && c[0] > 220 && c[1] > 220 && c[2] > 220)
++                        whiteTitle++;
++                }
++            CHECK(whiteTitle >= 8);
++
++            // Pressed plain push button: translucent ink 50/255 (NOT blue)
++            rep = renderPush(NO, YES, YES);
++            pushRows(rep, 10, &top, &bottom);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 6 && abs(c[2] - ink) <= 6 && c[3] >= 42 && c[3] <= 58);
++
++            // Disabled plain push button: translucent ink 10/255
++            rep = renderPush(NO, NO, NO);
++            pushRows(rep, 10, &top, &bottom);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 10 && c[3] >= 5 && c[3] <= 16);
++
++            // On-state push button: accent fill; disabled on-state: accent at alpha ~176/255
++            rep = renderPushState(NO, NO, YES, YES);
++            pushRows(rep, 10, &top, &bottom);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  dark=%d on-push got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            rep = renderPushState(NO, NO, NO, YES);
++            pushRows(rep, 10, &top, &bottom);
++            rgba(rep, 10, top + 5, c);
++            CHECK(c[3] >= 165 && c[3] <= 188 && abs(c[2] - accent[2]) <= 12);
++
++            // Default button in inactive window: plain translucent ink 20/255
++            gActive = NO;
++            NSWindow *saved = window;
++            window = inactiveWindow;
++            rep = renderPush(YES, NO, YES);
++            pushRows(rep, 10, &top, &bottom);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++            window = saved;
++            gActive = YES;
++        }
++        [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++        [inactiveWindow setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
+     }
+     if (failures)
+         return 1;
+diff --git a/tests/appkit-dark-bezels.m b/tests/appkit-dark-bezels.m
+index 7f7a37011ca081306b738b0509fbf366c7076f2f..73ebf818eb6376b044513b90c9b9e7aae40996aa 100644
+--- a/tests/appkit-dark-bezels.m
++++ b/tests/appkit-dark-bezels.m
+@@ -125,17 +125,25 @@ static void checkButton(const char *name, NSInteger bezel, NSInteger type, int s
+ }
+ 
+ static void testButtons(void) {
+-    // rounded push button: translucent light grey in the dark appearance, white in Aqua
+-    checkButton("rounded", NSRoundedBezelStyle, NSMomentaryPushInButton, Normal, 0.30, 0.55, 0.9, 1);
+-    checkButton("rounded", NSRoundedBezelStyle, NSMomentaryPushInButton, Disabled, 0.20, 0.40, 0.55, 0);
+-    // pressed: blue in both appearances, with light title
++    // rounded push button: flat translucent ink (20/255 normal, 10/255 disabled, 50/255 pressed) over 50/255 backdrop
++    // dark: 0.259 normal, 0.228 disabled, 0.354 pressed; aqua: 0.181 normal (darker than backdrop, black ink)
++    checkButton("rounded", NSRoundedBezelStyle, NSMomentaryPushInButton, Normal, 0.23, 0.30, -1, 1);
++    checkButton("rounded", NSRoundedBezelStyle, NSMomentaryPushInButton, Disabled, 0.21, 0.26, -1, 0);
++    {
++        NSBitmapImageRep *a = render(aqua, makeButton(NSRoundedBezelStyle, NSMomentaryPushInButton, Normal, @"Push"));
++        Sample sa = measure(a, 96, 32);
++
++        CHECK(sa.bezel >= 0.14 && sa.bezel < 50 / 255.0 - 0.005, "rounded normal Aqua bezel luma %.3f (expected translucent black ink)", sa.bezel);
++    }
++    // pressed: stronger translucent ink (NOT blue) in both appearances, with light title in dark mode
+     {
+         NSBitmapImageRep *d = render(dark, makeButton(NSRoundedBezelStyle, NSMomentaryPushInButton, Pressed, @"Push"));
+         NSColor *c = [[d colorAtX: 20 y: 8 + 16] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+         Sample s = measure(d, 96, 32);
+ 
+-        CHECK([c blueComponent] > [c redComponent] + 0.3, "rounded pressed dark is not blue");
+-        CHECK(s.maxLuma > 0.8, "rounded pressed dark title is not light");
++        CHECK(s.bezel >= 0.31 && s.bezel <= 0.41, "rounded pressed dark bezel luma %.2f not in [0.31, 0.41]", s.bezel);
++        CHECK(fabs([c blueComponent] - [c redComponent]) < 0.05, "rounded pressed dark should be neutral ink, not blue");
++        CHECK(s.maxLuma - s.bezel >= 0.25, "rounded pressed dark title not light (%.2f on %.2f)", s.maxLuma, s.bezel);
+     }
+     checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.25, 0.50, 0.75, 1);
+     checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.30, 0.60, 0.65, 1);
+@@ -196,15 +204,15 @@ static void testPopUp(void) {
+     NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 96, 26) pullsDown: NO];
+     [p addItemsWithTitles: @[@"Pop", @"Two"]];
+     NSBitmapImageRep *d = render(dark, p);
+-    // left of the title, in the body of the bezel
++    // left of the title, in the body of the bezel (20/255 white over 50/255 backdrop = ~0.259)
+     double l = luma(d, 8 + 8, 8 + 13);
+-    CHECK(l >= 0.28 && l <= 0.56, "popup dark bezel luma %.2f", l);
+-    // the chevrons of the end cap are light (when the cap is blue, white on blue; when not, light on grey)
++    CHECK(l >= 0.23 && l <= 0.30, "popup dark bezel luma %.2f", l);
++    // the chevrons are light on the dark translucent bezel
+     double brightest = 0;
+-    for (int x = 8 + 96 - 14; x < 8 + 96 - 3; x++)
++    for (int x = 8 + 96 - 18; x < 8 + 96 - 8; x++)
+         for (int y = 8 + 4; y < 8 + 22; y++)
+             brightest = MAX(brightest, luma(d, x, y));
+-    CHECK(brightest > 0.75, "popup dark chevrons luma %.2f", brightest);
++    CHECK(brightest > 0.65, "popup dark chevrons luma %.2f", brightest);
+ 
+     NSPopUpButton *t = [[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 96, 26) pullsDown: NO];
+     [t setBezelStyle: NSTexturedRoundedBezelStyle];
+diff --git a/tests/appkit-popup-aqua.m b/tests/appkit-popup-aqua.m
+index b77023e733827cc4dec76c85dd5c8feb67fe7bed..444655289a7bf084d5885caa40ae37e6d9ad30ac 100644
+--- a/tests/appkit-popup-aqua.m
++++ b/tests/appkit-popup-aqua.m
+@@ -1,9 +1,9 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// Pop-up and pull-down buttons look like the Aqua ones of macOS 10.14 in the light appearance: a white
+-// bezel with a blue end cap on the right in an active window, holding white chevrons; a disabled button
+-// is fainter and has no blue. Expected values were sampled from renders of 120 point wide buttons on
+-// Mac OS X 10.14.4 (black-box observation; QUIRK-tagged drawing in NSGraphicsStyle (NSPopUpButtonAqua)).
++// Pop-up and pull-down buttons look like the macOS 27 ones in both light and dark appearances: a flat
++// translucent ink bezel (20/255 normal, 50/255 pressed, 10/255 disabled) with no coloured end cap, and
++// up/down chevrons (a single down chevron for a pull-down) near the right edge in text ink (216/255 enabled,
++// 73/255 disabled). Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m.
+ #import <AppKit/AppKit.h>
+ #include <stdio.h>
+ 
+@@ -39,7 +39,16 @@ static NSBitmapImageRep *render(BOOL pullsDown, NSControlSize size, BOOL enabled
+     [popup setFrameSize: NSMakeSize(120, [popup frame].size.height)];
+     [popup setEnabled: enabled];
+     [[popup cell] setHighlighted: pressed];
+-    NSBitmapImageRep *rep = [popup bitmapImageRepForCachingDisplayInRect: [popup bounds]];
++    NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                                     pixelsWide: (NSInteger) ceil(NSWidth([popup bounds]))
++                                                                     pixelsHigh: (NSInteger) ceil(NSHeight([popup bounds]))
++                                                                  bitsPerSample: 8
++                                                                samplesPerPixel: 4
++                                                                       hasAlpha: YES
++                                                                       isPlanar: NO
++                                                                 colorSpaceName: NSDeviceRGBColorSpace
++                                                                    bytesPerRow: 0
++                                                                   bitsPerPixel: 0] autorelease];
+     [popup cacheDisplayInRect: [popup bounds] toBitmapImageRep: rep];
+     [popup removeFromSuperview];
+     return rep;
+@@ -53,14 +62,14 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+     c[3] = lround([color alphaComponent] * 255);
+ }
+ 
+-// the bezel's right edge in the middle row, and the middle row (first and last row with alpha >= 128
+-// in a column left of the cap)
++// the bezel's right edge in the middle row, and the middle row (first and last row with alpha >= 6
++// in a column left of the chevrons)
+ static void bezelExtent(NSBitmapImageRep *rep, int *right, int *midRow) {
+     int c[4], top = -1, bottom = -1;
+     *right = -1;
+     for (int y = 0; y < (int) [rep pixelsHigh]; y++) {
+-        rgba(rep, 30, y, c);
+-        if (c[3] >= 128) {
++        rgba(rep, 60, y, c);
++        if (c[3] >= 6) {
+             if (top < 0)
+                 top = y;
+             bottom = y;
+@@ -69,11 +78,22 @@ static void bezelExtent(NSBitmapImageRep *rep, int *right, int *midRow) {
+     *midRow = (top + bottom) / 2;
+     for (int x = 0; x < (int) [rep pixelsWide]; x++) {
+         rgba(rep, x, *midRow, c);
+-        if (c[3] >= 128)
++        if (c[3] >= 6)
+             *right = x;
+     }
+ }
+ 
++static int maxAlpha(NSBitmapImageRep *rep, int x0, int y0, int x1, int y1) {
++    int best = 0, c[4];
++    for (int y = y0; y <= y1; y++)
++        for (int x = x0; x <= x1; x++) {
++            rgba(rep, x, y, c);
++            if (c[3] > best)
++                best = c[3];
++        }
++    return best;
++}
++
+ int main(void)
+ {
+     @autoreleasepool {
+@@ -84,64 +104,80 @@ int main(void)
+                                                     backing: NSBackingStoreBuffered
+                                                       defer: NO];
+         [window makeKeyAndOrderFront: nil];
++        NSWindow *inactiveWindow = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 200, 100)
++                                                               styleMask: NSWindowStyleMaskTitled
++                                                                 backing: NSBackingStoreBuffered
++                                                                   defer: NO];
+         int c[4], right, mid;
+ 
+         // a new pop-up button has the rounded bezel style
+         CHECK([[[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 100, 26) pullsDown: NO] bezelStyle] == NSBezelStyleRounded);
+ 
+-        for (int pullsDown = 0; pullsDown < 2; pullsDown++) {
+-            NSBitmapImageRep *rep = render(pullsDown, NSControlSizeRegular, YES, NO);
+-            bezelExtent(rep, &right, &mid);
+-            CHECK(right > 100 && right < 120);
+-            // the cap: blue, with the gradient of a default push button (darker lower down)
+-            rgba(rep, right - 3, mid, c);
+-            CHECK(c[3] == 255 && c[2] > 220 && c[0] < 110 && c[1] > 90 && c[1] < 170);
+-            rgba(rep, right - 4, mid - 7, c);
+-            CHECK(c[3] == 255 && c[2] > 230 && c[0] > 40 && c[0] < 130);
+-            rgba(rep, right - 4, mid + 7, c);
+-            CHECK(c[3] == 255 && c[2] > 230 && c[0] < 40);
+-            // the body left of the cap is white, and the cap starts 16 points from the right edge
+-            rgba(rep, right - 20, mid - 6, c);
+-            CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245 && c[3] == 255);
+-            rgba(rep, right - 17, mid - 6, c);
+-            CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245);
+-            rgba(rep, right - 14, mid - 6, c);
+-            CHECK(c[0] < 120);
+-
+-            // disabled: no blue, half strength
+-            rep = render(pullsDown, NSControlSizeRegular, NO, NO);
+-            bezelExtent(rep, &right, &mid);
+-            rgba(rep, right - 3, mid, c);
+-            CHECK(c[3] > 90 && c[3] < 200 && c[2] > 240);
+-        }
++        for (int dark = 0; dark < 2; dark++) {
++            NSAppearance *appearance = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++            int ink = dark ? 255 : 0;
++            [window setAppearance: appearance];
++            [inactiveWindow setAppearance: appearance];
++
++            for (int pullsDown = 0; pullsDown < 2; pullsDown++) {
++                NSBitmapImageRep *rep = render(pullsDown, NSControlSizeRegular, YES, NO);
++                bezelExtent(rep, &right, &mid);
++                CHECK(right > 100 && right < 120);
++                // Unified translucent ink bezel, no blue end cap
++                rgba(rep, right - 3, mid, c);
++                CHECK(abs(c[0] - ink) <= 5 && abs(c[2] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++                rgba(rep, right - 24, mid, c);
++                CHECK(abs(c[0] - ink) <= 5 && abs(c[2] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
+ 
+-        // in a window that is not active the cap is white too (observed on Mac OS X 10.14.4)
+-        gActive = NO;
+-        NSWindow *activeWindow = window;
+-        window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 200, 100)
+-                                             styleMask: NSWindowStyleMaskTitled
+-                                               backing: NSBackingStoreBuffered
+-                                                 defer: NO];
+-        NSBitmapImageRep *inactive = render(NO, NSControlSizeRegular, YES, NO);
+-        bezelExtent(inactive, &right, &mid);
+-        rgba(inactive, right - 3, mid, c);
+-        CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245 && c[3] == 255);
+-        gActive = YES;
+-        window = activeWindow;
+-
+-        // control sizes: the cap is 14 and 12 points wide
+-        NSBitmapImageRep *rep = render(NO, NSControlSizeSmall, YES, NO);
+-        bezelExtent(rep, &right, &mid);
+-        rgba(rep, right - 12, mid - 5, c);
+-        CHECK(c[0] < 130 && c[2] > 220);
+-        rgba(rep, right - 16, mid - 5, c);
+-        CHECK(c[0] > 240);
+-        rep = render(NO, NSControlSizeMini, YES, NO);
+-        bezelExtent(rep, &right, &mid);
+-        rgba(rep, right - 10, mid - 4, c);
+-        CHECK(c[0] < 130 && c[2] > 220);
+-        rgba(rep, right - 14, mid - 4, c);
+-        CHECK(c[0] > 240);
++                // Chevrons near right edge (around right - 18 .. right - 10)
++                int upper = maxAlpha(rep, right - 20, mid - 7, right - 9, mid - 2);
++                int middle = maxAlpha(rep, right - 17, mid - 1, right - 11, mid + 1);
++                int lower = maxAlpha(rep, right - 20, mid + 2, right - 9, mid + 7);
++                if (pullsDown) {
++                    int above = maxAlpha(rep, right - 20, mid - 7, right - 9, mid - 4);
++                    int below = maxAlpha(rep, right - 20, mid + 4, right - 9, mid + 7);
++                    CHECK(middle > 120 && above < 60 && below < 60);
++                } else {
++                    CHECK(upper > 120 && lower > 120 && middle < 60);
++                }
++
++                // Pressed: stronger translucent ink (50/255), still neutral
++                rep = render(pullsDown, NSControlSizeRegular, YES, YES);
++                bezelExtent(rep, &right, &mid);
++                rgba(rep, right - 24, mid, c);
++                CHECK(abs(c[0] - ink) <= 6 && abs(c[2] - ink) <= 6 && c[3] >= 42 && c[3] <= 58);
++
++                // Disabled: fainter bezel (10/255) and dimmer chevrons
++                rep = render(pullsDown, NSControlSizeRegular, NO, NO);
++                bezelExtent(rep, &right, &mid);
++                rgba(rep, right - 24, mid, c);
++                CHECK(abs(c[0] - ink) <= 10 && c[3] >= 5 && c[3] <= 16);
++                int disChevron = maxAlpha(rep, right - 20, mid - 7, right - 9, mid + 7);
++                CHECK(disChevron >= 35 && disChevron <= 100);
++            }
++
++            // Inactive window looks the same: unified translucent ink with visible chevrons
++            gActive = NO;
++            NSWindow *activeWindow = window;
++            window = inactiveWindow;
++            NSBitmapImageRep *inactive = render(NO, NSControlSizeRegular, YES, NO);
++            bezelExtent(inactive, &right, &mid);
++            rgba(inactive, right - 3, mid, c);
++            CHECK(abs(c[0] - ink) <= 5 && abs(c[2] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++            CHECK(maxAlpha(inactive, right - 20, mid - 7, right - 9, mid - 2) > 120);
++            gActive = YES;
++            window = activeWindow;
++
++            // Small and mini control sizes keep unified ink and visible chevrons
++            for (int sz = 0; sz < 2; sz++) {
++                NSControlSize cs = sz == 0 ? NSControlSizeSmall : NSControlSizeMini;
++                NSBitmapImageRep *rep = render(NO, cs, YES, NO);
++                bezelExtent(rep, &right, &mid);
++                rgba(rep, right - 3, mid, c);
++                CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++                CHECK(maxAlpha(rep, right - 18, mid - 6, right - 6, mid + 6) > 120);
++            }
++        }
+     }
+     if (failures)
+         return 1;
+diff --git a/tests/appkit-push-button-bezel-height.m b/tests/appkit-push-button-bezel-height.m
+index 7f681f4666d8da98907afbd88620e0e3f0838455..bbc086125797483683dc08ba624569e1141675c7 100644
+--- a/tests/appkit-push-button-bezel-height.m
++++ b/tests/appkit-push-button-bezel-height.m
+@@ -19,7 +19,7 @@ static void inkRows(NSBitmapImageRep *rep, NSInteger *first, NSInteger *last) {
+     for (NSInteger y = 0; y < [rep pixelsHigh]; y++)
+         for (NSInteger x = 0; x < [rep pixelsWide]; x++) {
+             NSColor *c = [[rep colorAtX: x y: y] colorUsingColorSpace: [NSColorSpace deviceRGBColorSpace]];
+-            if ([c alphaComponent] > 0.1 && ([c redComponent] < 0.97 || [c greenComponent] < 0.97 || [c blueComponent] < 0.97)) {
++            if ([c alphaComponent] > 0.05 && ([c redComponent] < 0.97 || [c greenComponent] < 0.97 || [c blueComponent] < 0.97)) {
+                 if (*first < 0) *first = y;
+                 *last = y;
+                 break;
+diff --git a/tests/appkit-push-button-bezel-not-clipped.m b/tests/appkit-push-button-bezel-not-clipped.m
+index 5839845530fe8ac521b55f0e202c2ce6bc06ce4e..3e68ecf188e6a70d0f9ae7eb219e3da4832adb10 100644
+--- a/tests/appkit-push-button-bezel-not-clipped.m
++++ b/tests/appkit-push-button-bezel-not-clipped.m
+@@ -17,7 +17,7 @@ static BOOL inkRows(NSBitmapImageRep *rep, NSInteger *first, NSInteger *last) {
+     for (NSInteger y = 0; y < [rep pixelsHigh]; y++)
+         for (NSInteger x = 0; x < [rep pixelsWide]; x++) {
+             NSColor *c = [[rep colorAtX:x y:y] colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+-            if ([c alphaComponent] > 0.1 && ([c redComponent] < 0.9 || [c greenComponent] < 0.9 || [c blueComponent] < 0.9)) {
++            if ([c alphaComponent] > 0.05 && ([c redComponent] < 0.9 || [c greenComponent] < 0.9 || [c blueComponent] < 0.9)) {
+                 if (*first < 0) *first = y;
+                 *last = y;
+                 break;

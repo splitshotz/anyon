@@ -128,6 +128,7 @@ person who opens it must be able to explain every line and answers questions per
 | `VTPixelTransferSessionCreate()` always failed; formats, sizes, scaling modes and matrices are converted with libswscale | darling | `videotoolbox_pixel_transfer.c`: no session before, all checks pass after | candidate |
 | Cameras: formats, frame rates, lock, connections, photo output, JPEG cameras, IOSurface pictures that say what their colors mean; built by default | darling | `avcapture_configure_and_photo.m` with `fake_camera.py`: finds no camera before, passes after | split |
 | The PipeWire client lists only nodes with the camera role (shared screens are video sources too) and asks for the header that has a picture's time | darling | the same | candidate |
+| Rounded push, pop-up and pull-down buttons use flat translucent ink fills, accent prominent fills (without double-darkening unpressed on-state push buttons) and unified chevrons in Aqua and DarkAqua | cocotron | `appkit-button-aqua.m`, `appkit-popup-aqua.m`: 15+ failures each before, PASS on X11 and Hyprland after | candidate |
 
 ## Only for Anyon
 
