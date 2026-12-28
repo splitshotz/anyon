@@ -912,6 +912,18 @@ index 253ea067cd21d4cfa8bbc1e8e29dfcea2ea264a1..04bb2743e72f5f6f518f855ec0c5c1eb
          // An app that declares no NSMainNibFile (a SwiftUI app, or one that builds its UI in code)
          // has no main nib to load.
          nibFile = [nibFile stringByDeletingPathExtension];
+diff --git a/AppKit/NSBox.m b/AppKit/NSBox.m
+index 1dbd1160fc5d24e77218ba17ad52370528ef7b89..a97eeabaafba2a82215a0e357d50f03e0c52aed7 100644
+--- a/AppKit/NSBox.m
++++ b/AppKit/NSBox.m
+@@ -155,6 +155,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     // Evidence: black-box observation on macOS 10.14.4 (tier 2) of -[NSBox titleFont] and -titleRect.
+     // Test: appkit-box-aqua.m
+     [_titleCell setFont: [NSFont systemFontOfSize: 11]];
++    [_titleCell setTextColor: [NSColor controlTextColor]];
+     NS_EXTRA(NSBox, self)->_borderType = NSGrooveBorder;
+     NS_EXTRA(NSBox, self)->_titlePosition = NSAtTop;
+     _contentViewMargins = NSMakeSize(5, 5);
 diff --git a/AppKit/NSButton.m b/AppKit/NSButton.m
 index e10702a8e41ba9d9ca3f63048d60c5533a4b11b7..b7e86c6d186d3cd738c16171cfd3dc8b662c990b 100644
 --- a/AppKit/NSButton.m
@@ -937,6 +949,218 @@ index e10702a8e41ba9d9ca3f63048d60c5533a4b11b7..b7e86c6d186d3cd738c16171cfd3dc8b
  @implementation NSButton (NSDestructiveAction)
  
  - (BOOL) hasDestructiveAction {
+diff --git a/AppKit/NSButtonCell.m b/AppKit/NSButtonCell.m
+index 201698c7766d61033f96f32a69f038d6ef957bb8..bace75a27148f92a5349e98ef3c5ed9669f669d8 100644
+--- a/AppKit/NSButtonCell.m
++++ b/AppKit/NSButtonCell.m
+@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
++#include <math.h>
+ #import "NSImage+TemplateDrawing.h"
+ #import <AppKit/NSApplication.h>
+ #import <AppKit/NSAttributedString.h>
+@@ -26,6 +27,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <objc/runtime.h>
+ #import <AppKit/NSButtonImageSource.h>
+ #import <AppKit/NSColor.h>
++#import <AppKit/NSColorSpace.h>
+ #import <AppKit/NSComboBoxCell.h>
+ #import <AppKit/NSControl.h>
+ #import <AppKit/NSFont.h>
+@@ -1312,25 +1314,14 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+ // (the bezel plus the alignment insets) moves it down by half the difference, rounded down (up for a lower
+ // frame), and the frame clips what falls outside it. Not documented. Evidence: black-box observation
+ // on macOS 10.14.4 (tier 2): bitmaps of buttons in frames of 14 to 48 points at the three control sizes.
++// For large and extra-large use the same heights as layout (macOS 26.7.3, appkit-button-metrics-events.m).
+ // Test: tests/appkit-push-button-bezel-height.m
+ - (NSRect) _bezelFrameForFrame: (NSRect) frame flipped: (BOOL) flipped {
+     NSRect adjustment = [self getControlSizeAdjustment: flipped];
+ 
+     if ([self _hasStockRoundedPushBezel]) {
+         NSEdgeInsets insets = [self _roundedPushAlignmentInsets];
+-        CGFloat bezel;
+-
+-        switch (NS_EXTRA(NSCell, self)->_controlSize) {
+-        case NSSmallControlSize:
+-            bezel = 18;
+-            break;
+-        case NSMiniControlSize:
+-            bezel = 15;
+-            break;
+-        default:
+-            bezel = 21;
+-            break;
+-        }
++        CGFloat bezel = roundedPushHeightForControlSize(NS_EXTRA(NSCell, self)->_controlSize);
+ 
+         CGFloat standard = insets.top + bezel + insets.bottom;
+         CGFloat top = floor((frame.size.height - standard) / 2) + insets.top;
+@@ -1671,6 +1662,58 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+     [path stroke];
+ }
+ 
++// https://developer.apple.com/documentation/appkit/nsbutton/bezelcolor
++// QUIRK: flat prominent fill, disabled alpha 176/255 and rounded corners from the public macOS 27.0.1
++// renders at https://github.com/iamcgn/swiftui-web/tree/main/Fixtures/Goldens/button/looks (tier 2).
++// Test: testRoundedBezelColor in appkit-button-aqua.m.
++- (NSColor *) _roundedButtonTintInView: (NSView *) view {
++    if (![self isBordered] || [self bezelStyle] != NSRoundedBezelStyle ||
++        [self isKindOfClass: [NSPopUpButtonCell class]] || ![view isKindOfClass: [NSButton class]] ||
++        ([self showsBorderOnlyWhileMouseInside] && !NS_EXTRA(NSButtonCell, self)->_mouseInside))
++        return nil;
++    NSColor *color = [(NSButton *) view bezelColor];
++    if (color == nil)
++        return nil;
++    if (![self isEnabled])
++        return [color colorWithAlphaComponent: [color alphaComponent] * 176 / 255.0];
++    if ([self _aquaBezelPressed] || [self _aquaBezelOn]) {
++        // GUESS: move the fill 20% towards the appearance's ink while preserving the tint's opacity.
++        NSColor *ink = [NSColor colorWithCalibratedWhite: _isDarkDrawingAppearance() ? 1 : 0 alpha: [color alphaComponent]];
++        return [color blendedColorWithFraction: 0.2 ofColor: ink] ?: color;
++    }
++    return color;
++}
++
++- (NSBezierPath *) _tintedButtonPathInRect: (NSRect) rect {
++    if (NSWidth(rect) <= 0 || NSHeight(rect) <= 0)
++        return nil;
++    CGFloat radius = MIN(NSWidth(rect), NSHeight(rect)) / 2;
++    switch ([self controlSize]) {
++    case NSMiniControlSize: radius = MIN(radius, 4); break;
++    case NSSmallControlSize: radius = MIN(radius, 5); break;
++    case NSRegularControlSize: radius = MIN(radius, 6); break;
++    default: break; // The large sizes are capsules.
++    }
++    return [NSBezierPath bezierPathWithRoundedRect: rect xRadius: radius yRadius: radius];
++}
++
++static CGFloat linearChannel(CGFloat c) {
++    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
++}
++
++// Choose whichever of black and white has better contrast on an arbitrary tint.
++// https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
++static NSColor *buttonInkForTint(NSColor *tint) {
++    NSColor *rgb = [tint colorUsingColorSpace: [NSColorSpace sRGBColorSpace]];
++    if (rgb == nil)
++        return [NSColor controlTextColor];
++    if ([rgb alphaComponent] < 1)
++        rgb = [rgb blendedColorWithFraction: 1 - [rgb alphaComponent] ofColor: [NSColor windowBackgroundColor]] ?: rgb;
++    CGFloat l = 0.2126 * linearChannel([rgb redComponent]) + 0.7152 * linearChannel([rgb greenComponent])
++              + 0.0722 * linearChannel([rgb blueComponent]);
++    return (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? [NSColor blackColor] : [NSColor whiteColor];
++}
++
+ - (void) drawBezelWithFrame: (NSRect) frame inView: (NSView *) controlView {
+     // The border is not drawn until the pointer is reported over the cell (see -[NSButton updateTrackingAreas]).
+     // Observed on macOS 26.7.3: a button of a bordered style draws exactly what a button without a border does
+@@ -1692,6 +1735,13 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+ 
+     frame = [self _bezelFrameForFrame: frame flipped: [controlView isFlipped]];
+ 
++    NSColor *tint = [self _roundedButtonTintInView: controlView];
++    if (tint != nil) {
++        [tint setFill];
++        [[self _tintedButtonPathInRect: frame] fill];
++        return;
++    }
++
+     switch (NS_EXTRA(NSButtonCell, self)->_bezelStyle) {
+ 
+     case NSDisclosureBezelStyle:
+@@ -1852,21 +1902,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+         local.origin.x -= kImageMargin;
+         local.size.width += kImageMargin;
+         NSInteger state = [self state];
+-        BOOL active = [[controlView window] isKeyWindow];
+ 
+         if (isSwitch)
+             [[controlView graphicsStyle] drawCheckBoxInRect: local
+                                                       state: state
+                                                 highlighted: [self isHighlighted]
+                                                     enabled: [self isEnabled]
+-                                                     active: active
+                                                 controlSize: [self controlSize]];
+         else
+             [[controlView graphicsStyle] drawRadioButtonInRect: local
+                                                          state: state
+                                                    highlighted: [self isHighlighted]
+                                                        enabled: [self isEnabled]
+-                                                        active: active
+                                                    controlSize: [self controlSize]];
+         // the box, in the coordinates of the control (the drawing is translated to the image's rectangle and mirrored
+         // in a flipped control)
+@@ -1957,6 +2004,9 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+ 
+     if (![self isBordered])
+         return [NSColor colorWithCalibratedWhite: white alpha: 0.5];
++    NSColor *tint = [self _roundedButtonTintInView: _controlView];
++    if (tint != nil)
++        return buttonInkForTint(tint);
+     // the image takes the colour of the title on the macOS 26 bezel (the disabled dimming is the caller's)
+     if ([self _drawsMacOS26TexturedRoundedBezel])
+         return [self _macOS26TexturedRoundedInkOn: [self _aquaBezelOn] || [self _aquaBezelPressed] enabled: YES];
+@@ -2051,30 +2101,25 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+     NSAttributedString *title = [self titleForHighlight];
+     NSImage *image = [self imageForHighlight];
+ 
+-    // QUIRK: the title of a plain-text rounded push button is white on the blue bezel of a default button in an
+-    // active window or of a pressed button. Evidence: black-box renders on macOS 10.14.4 (tier 2).
+-    // Test: appkit-button-aqua.m
+-    if ([self isBordered] && image == nil && [title length] > 0 &&
+-        NS_EXTRA(NSButtonCell, self)->_bezelStyle == NSRoundedBezelStyle &&
+-        [self _hasPlainTextTitle] && [self isEnabled]) {
+-        BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
+-
+-        if (pressed || (defaulted && [[controlView window] isKeyWindow])) {
+-            NSMutableAttributedString *white = [[title mutableCopy] autorelease];
+-
+-            [white addAttribute: NSForegroundColorAttributeName
+-                          value: [NSColor whiteColor]
+-                          range: NSMakeRange(0, [white length])];
+-            title = white;
++    if ([self _hasPlainTextTitle] && [title length] > 0) {
++        NSColor *ink = [self _aquaBezelTitleColor];
++        NSColor *tint = [self _roundedButtonTintInView: controlView];
++        if (tint != nil) {
++            ink = buttonInkForTint(tint);
++            if (![self isEnabled])
++                ink = [ink colorWithAlphaComponent: 0.5];
++        } else if ([self isBordered] && image == nil && [self bezelStyle] == NSRoundedBezelStyle && [self isEnabled]) {
++            // QUIRK: a plain title on the blue default or pressed bezel is white. Evidence: black-box
++            // renders on macOS 10.14.4 (tier 2). Test: appkit-button-aqua.m
++            BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
++            if (pressed || (defaulted && [[controlView window] isKeyWindow]))
++                ink = [NSColor whiteColor];
++        }
++        if (ink != nil) {
++            NSMutableAttributedString *colored = [[title mutableCopy] autorelease];
++            [colored addAttribute: NSForegroundColorAttributeName value: ink range: NSMakeRange(0, [colored length])];
++            title = colored;
+         }
+-    }
+-    NSColor *aquaTitleColor = [self _aquaBezelTitleColor];
+-    if (aquaTitleColor != nil && [title length] > 0 &&
+-        [self _hasPlainTextTitle]) {
+-        NSMutableAttributedString *colored = [[title mutableCopy] autorelease];
+-
+-        [colored addAttribute: NSForegroundColorAttributeName value: aquaTitleColor range: NSMakeRange(0, [colored length])];
+-        title = colored;
+     }
+     BOOL enabled = [self isEnabled] ? YES : ![self imageDimsWhenDisabled];
+     BOOL mixed = ([self state] == NSMixedState) ? YES : NO;
+@@ -2426,6 +2471,9 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+ 
+     frame = [self _bezelFrameForFrame: frame flipped: [controlView isFlipped]];
+ 
++    if ([self _roundedButtonTintInView: controlView] != nil)
++        return [self _tintedButtonPathInRect: frame];
++
+     switch (NS_EXTRA(NSButtonCell, self)->_bezelStyle) {
+     case NSDisclosureBezelStyle:
+     case NSRecessedBezelStyle:
 diff --git a/AppKit/NSColor.subproj/NSColor.m b/AppKit/NSColor.subproj/NSColor.m
 index 3871b5cd0e1126147eef90f58e3baef4aac65b7c..46bf8cfe2b0505d132fe031f365a2c0258f2ee28 100644
 --- a/AppKit/NSColor.subproj/NSColor.m
@@ -995,6 +1219,42 @@ index 9ffe4576190e446dfb5f1e40172499d9bb04e41d..198c7b9a8ec2c41b4b581534e95f7c26
      if ([_colorSpaceName isEqualToString: NSDeviceBlackColorSpace]) {
      } else if ([_colorSpaceName isEqualToString: NSDeviceWhiteColorSpace]) {
          CGFloat white = components[0];
+diff --git a/AppKit/NSColorWell.m b/AppKit/NSColorWell.m
+index 820ea8367f8ee9a47dd4e640ca601626ae47bc45..deacb0024704134f90aefb84cdc774a34db87584 100644
+--- a/AppKit/NSColorWell.m
++++ b/AppKit/NSColorWell.m
+@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+ #import "NSViewLayoutInternal.h"
+ #import <AppKit/NSApplication.h>
++#import <AppKit/NSBezierPath.h>
+ #import <AppKit/NSColor.h>
+ #import <AppKit/NSColorPanel.h>
+ #import <AppKit/NSColorWell.h>
+@@ -26,6 +27,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <AppKit/NSController.h>
+ #import <AppKit/NSDragging.h>
+ #import <AppKit/NSEvent.h>
++#import <AppKit/NSGraphicsContext.h>
+ #import <AppKit/NSGraphicsStyle.h>
+ #import <AppKit/NSImage.h>
+ #import <AppKit/NSObject+BindingSupport.h>
+@@ -334,11 +336,14 @@ NSNotificationName _NSColorWellDidBecomeExclusiveNotification =
+ }
+ 
+ - (BOOL) isOpaque {
+-    return YES;
++    return NO;
+ }
+ 
+ - (void) drawWellInside: (NSRect) rect {
++    [NSGraphicsContext saveGraphicsState];
++    [[[self graphicsStyle] colorWellSwatchPathInRect: rect] addClip];
+     [_color drawSwatchInRect: rect];
++    [NSGraphicsContext restoreGraphicsState];
+ }
+ 
+ - (void) drawRect: (NSRect) rect {
 diff --git a/AppKit/NSCursor.m b/AppKit/NSCursor.m
 index c1bdc70bc3d52e9f093e0e61c96222842250ca7c..60178935d68559fbaa395564abcf53b681ab26a1 100644
 --- a/AppKit/NSCursor.m
@@ -1309,7 +1569,7 @@ index 337fc972040ec669070910d84b16e41e71a7e2e9..9d5158d1625dcde72babc454b704cc34
  {
      if (_containerContentView == view)
 diff --git a/AppKit/NSGraphicsStyle.h b/AppKit/NSGraphicsStyle.h
-index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..e03d53eb5633a7472774a78f3dbae74a754e1b54 100644
+index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..ac331908e0bd55fa03691abae7b3ca48eb348c1e 100644
 --- a/AppKit/NSGraphicsStyle.h
 +++ b/AppKit/NSGraphicsStyle.h
 @@ -42,6 +42,9 @@ typedef struct _Margins {
@@ -1322,6 +1582,67 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..e03d53eb5633a7472774a78f3dbae74a
  - (CGFloat) menuWindowCornerRadius;
  - (CGFloat) menuItemTrailingMargin;
  - (CGFloat) menuItemKeyEquivalentGap;
+@@ -117,6 +120,7 @@ typedef struct _Margins {
+                              enabled: (BOOL) enabled
+                             bordered: (BOOL) bordered
+                               active: (BOOL) active;
++- (NSBezierPath *) colorWellSwatchPathInRect: (NSRect) rect;
+ @end
+ 
+ @interface NSGraphicsStyle (Buttons)
+@@ -246,18 +250,19 @@ typedef struct _Margins {
+                       state: (NSInteger) state
+                 highlighted: (BOOL) highlighted
+                     enabled: (BOOL) enabled
+-                     active: (BOOL) active
+                 controlSize: (NSControlSize) controlSize;
+ - (void) drawRadioButtonInRect: (NSRect) rect
+                          state: (NSInteger) state
+                    highlighted: (BOOL) highlighted
+                        enabled: (BOOL) enabled
+-                        active: (BOOL) active
+                    controlSize: (NSControlSize) controlSize;
+ 
+ // The outline of the box of a check box or radio button drawn in the rect (as the draw methods place it), for the
+ // keyboard focus ring.
+ - (NSBezierPath *) toggleBoxPathInRect: (NSRect) rect radio: (BOOL) radio controlSize: (NSControlSize) controlSize;
++
++/* A switch with this track; active tells whether its window is the key window, flipped whether the current context is flipped. */
++- (void) drawSwitchInRect: (NSRect) track on: (BOOL) on enabled: (BOOL) enabled active: (BOOL) active flipped: (BOOL) flipped;
+ @end
+ 
+ @interface NSGraphicsStyle (NSPushButtonAqua)
+@@ -283,7 +288,7 @@ typedef struct _Margins {
+ @end
+ 
+ @interface NSGraphicsStyle (NSBoxAqua)
+-/* The primary and secondary box: a lightly tinted rounded rectangle with a thin outline. */
++/* The primary and secondary box: a lightly tinted rounded rectangle. */
+ - (void) drawAquaBoxInRect: (NSRect) rect;
+ @end
+ 
+@@ -350,8 +355,7 @@ typedef struct _Margins {
+ @end
+ 
+ @interface NSGraphicsStyle (NSStepperAqua)
+-/* The whole stepper: one white capsule with an up and a down chevron. rect is the capsule without its shadow,
+-   which is drawn below it. A pressed half is blue with a white chevron. */
++/* The whole stepper: one rounded rectangle with an up and a down chevron. */
+ - (void) drawAquaStepperInRect: (NSRect) rect
+                    controlSize: (NSControlSize) controlSize
+                        enabled: (BOOL) enabled
+@@ -360,9 +364,9 @@ typedef struct _Margins {
+ @end
+ 
+ @interface NSGraphicsStyle (NSProgressIndicatorAqua)
+-/* The spinning style: 12 spokes in the square rect, the one at the top (phase 0) the darkest. */
++/* The spinning style: 8 spokes in the square rect, the one at the top (phase 0) the darkest. */
+ - (void) drawSpinningProgressIndicatorInRect: (NSRect) rect phase: (NSInteger) phase;
+-/* The determinate spinning style: a ring with a wedge for the value (0 to 1), clockwise from the top. */
++/* The determinate spinning style: a ring with an arc for the value (0 to 1), clockwise from the top. */
+ - (void) drawSpinningProgressPieInRect: (NSRect) rect value: (double) value flipped: (BOOL) flipped;
+ @end
+ 
 diff --git a/AppKit/NSGridView.m b/AppKit/NSGridView.m
 index d6a6de7e41cf14e4a9ac214980ee207dfbbf1136..2e99eaf6074b4ef3d6e48080d1bce51d0aa50c4e 100644
 --- a/AppKit/NSGridView.m
@@ -3273,7 +3594,7 @@ index 67082b0a3e9c10c427f12a2276e2af2efd2c57dc..511496cc5fe6f296438c33e91e31c1e6
 -    drawPlaceholder(box, line);
  }
 diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
-index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a9005659d 100644
+index a55925f7c46dc416a08a9777ddd160254d358ef2..d98c4bae0bb35370026c43fa74d9f224316ab510 100644
 --- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
 +++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
 @@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
@@ -3284,7 +3605,113 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  #import "NSInterfaceGraphics.h"
  #import <AppKit/NSBezierPath.h>
  #import <AppKit/NSColor.h>
-@@ -48,9 +49,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -39,6 +40,105 @@ static BOOL NSAquaDrawsDark(void) {
+     return [name isEqualToString: NSAppearanceNameDarkAqua];
+ }
+ 
++/* The look of macOS 27.
++   QUIRK: how the controls look on macOS 27 is not documented. Evidence, for everything below that says "macOS 27":
++   renders of the stock controls on macOS 27.0.1 at 2x, in the light and the dark appearance, that others have
++   published (the reference pictures of the open source project iamcgn/swiftui-web), measured pixel by pixel
++   (tier 2). They have a transparent background, so the colours below are the inks themselves and not the result on
++   some window. An ink is black in the light and white in the dark appearance; its level is an alpha of 255. What
++   those pictures do not show is marked GUESS. */
++static NSColor *NSAquaInk(CGFloat level) {
++    return [NSColor colorWithCalibratedWhite: NSAquaDrawsDark() ? 1 : 0 alpha: level / 255.0];
++}
++
++enum {
++    NSAquaFillLevel = 20,         // a stepper
++    NSAquaDisabledFillLevel = 10,
++    NSAquaSelectedFillLevel = 50, // GUESS: also a pressed control
++    NSAquaTrackLevel = 25,        // the track of a switch, an empty check box, a level indicator
++    NSAquaDisabledTextLevel = 73,
++};
++
++/* The colour moved `amount` closer to the ink, with its opacity multiplied by `alpha`. */
++static NSColor *NSAquaMixInk(NSColor *color, CGFloat amount, CGFloat alpha) {
++    NSColor *rgb = [color colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    CGFloat ink = NSAquaDrawsDark() ? 1 : 0;
++
++    if (rgb == nil)
++        return color;
++    return [NSColor colorWithCalibratedRed: [rgb redComponent] + (ink - [rgb redComponent]) * amount
++                                     green: [rgb greenComponent] + (ink - [rgb greenComponent]) * amount
++                                      blue: [rgb blueComponent] + (ink - [rgb blueComponent]) * amount
++                                     alpha: [rgb alphaComponent] * alpha];
++}
++
++/* Check boxes and radio buttons have the accent colour 2.4% closer to the ink, (0,120,249) and (6,126,255) in the dark appearance. */
++static NSColor *NSAquaToggleAccent(BOOL pressed) {
++    // GUESS: a pressed accent colour is 20% closer to the ink, as WebKit draws it on macOS
++    return NSAquaMixInk([NSColor controlAccentColor], pressed ? 0.2 : 0.024, 1);
++}
++
++static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
++    radius = MAX(0, MIN(radius, MIN(NSWidth(rect), NSHeight(rect)) / 2));
++    return [NSBezierPath bezierPathWithRoundedRect: rect xRadius: radius yRadius: radius];
++}
++
++/* The corner radius of a control of a height: 4, 5 and 6 points for the mini, small and regular sizes (16, 20 and
++   24 points high). */
++static CGFloat NSAquaCornerRadius(CGFloat height) {
++    return MIN(height / 2, height <= 16 ? 4 : (height <= 20 ? 5 : 6));
++}
++
++/* Fills the ring between a rounded rectangle and the same one `width` points further in. */
++static void NSAquaFillRing(NSRect rect, CGFloat radius, CGFloat width, NSColor *color) {
++    NSBezierPath *ring = NSAquaRoundedPath(rect, radius);
++
++    if (NSWidth(rect) <= 2 * width || NSHeight(rect) <= 2 * width)
++        return;
++    [ring appendBezierPath: NSAquaRoundedPath(NSInsetRect(rect, width, width), MAX(0, radius - width))];
++    [ring setWindingRule: NSEvenOddWindingRule];
++    [color setFill];
++    [ring fill];
++}
++
++/* A chevron whose tip is at `tip` and whose arms end `half` to each side, `rise` above it (below it for a negative
++   value). */
++static void NSAquaAddChevron(NSBezierPath *path, NSPoint tip, CGFloat half, CGFloat rise) {
++    [path moveToPoint: NSMakePoint(tip.x - half, tip.y + rise)];
++    [path lineToPoint: tip];
++    [path lineToPoint: NSMakePoint(tip.x + half, tip.y + rise)];
++}
++
++static void NSAquaStrokeGlyph(NSBezierPath *path, CGFloat width, NSColor *color) {
++    [color setStroke];
++    [path setLineWidth: width];
++    [path setLineCapStyle: NSRoundLineCapStyle];
++    [path setLineJoinStyle: NSRoundLineJoinStyle];
++    [path stroke];
++}
++
++/* The white capsule of a switch with its soft shadow, one point below it. In the dark appearance the
++   capsule is an 87% white and the shadow is stronger. The shadow is only drawn outside the capsule, in steps: the
++   alpha at a point is the sum of the steps that reach it. */
++static void NSAquaDrawCapsuleKnob(NSRect rect, CGFloat strength, BOOL flipped) {
++    static const CGFloat spreads[5] = {4, 3.25, 2.5, 1.75, 1}, levels[5] = {1.5, 2, 2, 3, 6};
++    BOOL dark = NSAquaDrawsDark();
++    CGFloat radius = MIN(NSWidth(rect), NSHeight(rect)) / 2;
++    NSBezierPath *knob = NSAquaRoundedPath(rect, radius);
++
++    for (int i = 0; i < 5; i++) {
++        NSRect reach = NSOffsetRect(NSInsetRect(rect, -spreads[i], -spreads[i]), 0, flipped ? 1 : -1);
++        NSBezierPath *ring = NSAquaRoundedPath(reach, radius + spreads[i]);
++
++        [ring appendBezierPath: knob];
++        [ring setWindingRule: NSEvenOddWindingRule];
++        [[NSColor colorWithCalibratedWhite: 0 alpha: levels[i] / 255.0 * strength * (dark ? 1.6 : 1)] setFill];
++        [ring fill];
++    }
++    [[NSColor colorWithCalibratedWhite: dark ? 0.87 : 1 alpha: strength] setFill];
++    [knob fill];
++}
++
+ @implementation NSGraphicsStyle
+ 
+ static NSDictionary *sNormalMenuTextAttributes = nil;
+@@ -48,9 +148,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
  
  + (void) initialize {
      if (sNormalMenuTextAttributes == nil) {
@@ -3295,7 +3722,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
          sNormalMenuTextAttributes = [[NSDictionary
                  dictionaryWithObjectsAndKeys: menuFont, NSFontAttributeName,
                                                [NSColor menuItemTextColor],
-@@ -96,7 +95,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -96,7 +194,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
  #define TITLE_BOTTOM_MARGIN 0
  #define BRANCH_ARROW_LEFT_MARGIN 2
  // Space between the arrow and the right edge of the menu.
@@ -3304,7 +3731,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  
  - (NSInterfacePartAttributedString *) branchArrow {
      static NSInterfacePartAttributedString *sBranchArrow = nil;
-@@ -107,20 +106,29 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -107,20 +205,29 @@ static NSDictionary *sScrollerButtonAttributes = nil;
      return sBranchArrow;
  }
  
@@ -3341,7 +3768,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
      return 5;
  }
  
-@@ -135,7 +143,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -135,7 +242,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
  }
  
  - (CGFloat) menuItemKeyEquivalentRightMargin {
@@ -3350,7 +3777,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  }
  
  - (CGFloat) menuItemIndentationWidth {
-@@ -161,7 +169,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -161,7 +268,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
  }
  
  - (NSSize) menuItemBranchArrowSize {
@@ -3359,7 +3786,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  }
  
  - (NSSize) menuItemCheckMarkSize {
-@@ -184,7 +192,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -184,7 +291,7 @@ static NSDictionary *sScrollerButtonAttributes = nil;
      Margins margins = [self menuItemGutterMargins];
  
      // The state mark column; the title starts at its right edge.
@@ -3368,7 +3795,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  
      result.height += (margins.top + margins.bottom);
      result.width += (margins.left + margins.right);
-@@ -245,18 +253,17 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -245,18 +352,17 @@ static NSDictionary *sScrollerButtonAttributes = nil;
  }
  
  - (void) drawMenuSeparatorInRect: (NSRect) rect {
@@ -3393,7 +3820,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  }
  
  - (void) drawMenuGutterInRect: (NSRect) rect {
-@@ -291,6 +298,17 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -291,6 +397,17 @@ static NSDictionary *sScrollerButtonAttributes = nil;
      }
  }
  
@@ -3411,7 +3838,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  - (void) drawAttributedMenuItemText: (NSAttributedString *) string
                               inRect: (NSRect) rect
                              enabled: (BOOL) enabled
-@@ -403,14 +421,15 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -403,14 +520,15 @@ static NSDictionary *sScrollerButtonAttributes = nil;
  }
  
  // The default on and mixed state marks are drawn with paths, in the text colour: a tick 11 points wide and tall,
@@ -3431,7 +3858,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  
      CGContextSaveGState(context);
      [color set];
-@@ -424,15 +443,13 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -424,15 +542,13 @@ static NSDictionary *sScrollerButtonAttributes = nil;
          CGContextAddLineToPoint(context, left + 10.2, top + down * 0.9);
          CGContextStrokePath(context);
      } else {
@@ -3450,7 +3877,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  - (void) drawMenuScrollArrowUp: (BOOL) up inRect: (NSRect) zone {
      CGContextRef context = [[NSGraphicsContext currentContext] graphicsPort];
      BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
-@@ -440,15 +457,17 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -440,15 +556,17 @@ static NSDictionary *sScrollerButtonAttributes = nil;
      // up in screen terms; the y axis points down in a flipped view
      CGFloat dir = (up == flipped) ? -1 : 1;
  
@@ -3476,7 +3903,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  }
  
  - (void) drawMenuBranchArrowInRect: (NSRect) rect
-@@ -471,55 +490,49 @@ static NSDictionary *sScrollerButtonAttributes = nil;
+@@ -471,55 +589,49 @@ static NSDictionary *sScrollerButtonAttributes = nil;
      // around it is the caller's layout. Taking the margins off a rectangle of
      // that size left a sliver one point wide.
  
@@ -3558,6 +3985,818 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..f125e995630ad8e2a7aa62ed0adee63a
  }
  
  - (void) drawMenuBarItemBorderInRect: (NSRect) rect
+@@ -600,65 +712,24 @@ static void addMenuWindowShape(CGContextRef context, NSRect bounds, CGFloat r) {
+ 
+ @implementation NSGraphicsStyle (NSColorWell)
+ 
+-// QUIRK: the colour well of macOS 10.14 (light appearance). Not documented. Evidence: black-box renders of
+-// NSColorWell on macOS 10.14.4 at 1x (tier 2): a bordered well is a square bezel with a 1 point gray (175) outline
+-// around a vertical gradient from 227 at the top through 240 halfway to 247 at the bottom, and the swatch is inset 6 points inside a 1
+-// point gray (138) frame; a disabled well has the bezel at half opacity and a lighter (168) frame. A borderless well
+-// has a 1 point frame, 142 along the top and 190 elsewhere, and the swatch 2 points inside. The well looks the same
+-// while it is active. Test: test_quirk_color_well in tests/appkit-small-controls-aqua.m
++// macOS 27: a colour well is a capsule: a ring 2.5 points wide in an ink of 22 and inside it a capsule in the colour. The
++// caller clips the swatch to -colorWellSwatchPathInRect:. GUESS: a well without a border is the swatch alone with a line of
++// 1 point around it, and the ring of an active well is the accent colour. Test: test_quirk_color_well in
++// tests/appkit-small-controls-aqua.m
+ - (NSRect) drawColorWellBorderInRect: (NSRect) rect
+                              enabled: (BOOL) enabled
+                             bordered: (BOOL) bordered
+                               active: (BOOL) active
+ {
+-    BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+-    // edges on the screen
+-    NSRect top = NSMakeRect(NSMinX(rect), flipped ? NSMinY(rect) : NSMaxY(rect) - 1, NSWidth(rect), 1);
+-    NSRect bottom = NSMakeRect(NSMinX(rect), flipped ? NSMaxY(rect) - 1 : NSMinY(rect), NSWidth(rect), 1);
+-    NSRect left = NSMakeRect(NSMinX(rect), NSMinY(rect), 1, NSHeight(rect));
+-    NSRect right = NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, NSHeight(rect));
+-
+-    if (!bordered) {
+-        [[NSColor colorWithCalibratedWhite: 190 / 255.0 alpha: 1] setFill];
+-        NSRectFill(left);
+-        NSRectFill(right);
+-        NSRectFill(bottom);
+-        [[NSColor colorWithCalibratedWhite: 142 / 255.0 alpha: 1] setFill];
+-        NSRectFill(top);
+-        return NSInsetRect(rect, 2, 2);
+-    }
+-
+-    CGFloat alpha = enabled ? 1 : 0.5;
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    NSRect inside = NSInsetRect(rect, 1, 1);
+-    CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+-    CGFloat comps[6] = {227 / 255.0, alpha, 240 / 255.0, alpha, 247 / 255.0, alpha};
+-    CGFloat locations[3] = {0, 0.5, 1};
+-    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, comps, locations, 3);
+-    // from the centre of the top row to the centre of the bottom row of the inside, on the screen
+-    CGFloat yTop = flipped ? NSMinY(inside) + 0.5 : NSMaxY(inside) - 0.5;
+-    CGFloat yBottom = flipped ? NSMaxY(inside) - 0.5 : NSMinY(inside) + 0.5;
++    CGFloat width = bordered ? 2.5 : 1;
+ 
+-    CGContextSaveGState(ctx);
+-    CGContextClipToRect(ctx, inside);
+-    CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, yTop), CGPointMake(0, yBottom),
+-                                kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+-    CGContextRestoreGState(ctx);
+-    CGGradientRelease(gradient);
+-    CGColorSpaceRelease(space);
+-    [[NSColor colorWithCalibratedWhite: 175 / 255.0 alpha: alpha] setFill];
+-    NSRectFillUsingOperation(top, NSCompositeSourceOver);
+-    NSRectFillUsingOperation(bottom, NSCompositeSourceOver);
+-    NSRectFillUsingOperation(NSInsetRect(left, 0, 1), NSCompositeSourceOver);
+-    NSRectFillUsingOperation(NSInsetRect(right, 0, 1), NSCompositeSourceOver);
++    NSAquaFillRing(rect, NSHeight(rect) / 2, width,
++                   active && bordered ? NSAquaToggleAccent(NO) : NSAquaInk(enabled ? 22 : 11));
++    return NSInsetRect(rect, width, width);
++}
+ 
+-    NSRect frame = NSInsetRect(rect, 5, 5);
+-    [[NSColor colorWithCalibratedWhite: (enabled ? 138 : 168) / 255.0 alpha: 1] setFill];
+-    NSRectFill(NSMakeRect(NSMinX(frame), NSMinY(frame), NSWidth(frame), 1));
+-    NSRectFill(NSMakeRect(NSMinX(frame), NSMaxY(frame) - 1, NSWidth(frame), 1));
+-    NSRectFill(NSMakeRect(NSMinX(frame), NSMinY(frame), 1, NSHeight(frame)));
+-    NSRectFill(NSMakeRect(NSMaxX(frame) - 1, NSMinY(frame), 1, NSHeight(frame)));
+-    return NSInsetRect(rect, 6, 6);
++- (NSBezierPath *) colorWellSwatchPathInRect: (NSRect) rect {
++    return NSAquaRoundedPath(rect, NSHeight(rect) / 2);
+ }
+ 
+ @end
+@@ -700,75 +771,31 @@ static void addMenuWindowShape(CGContextRef context, NSRect bounds, CGFloat r) {
+     NSRectFill(rect);
+ }
+ 
+-// QUIRK: the progress bar look of macOS 10.14 (light appearance). Not documented. Evidence: black-box
+-// renders of NSProgressIndicator (bar style) on macOS 10.14.4 at 1x (tier 2): the bar is 6 points high at every
+-// control size, centred in the view and inset 1 point from its left and right edges; the track is black at
+-// 7% with a darker edge, the fill is the blue (61,130,253) with a slightly darker edge, both with fully
+-// rounded ends; an indeterminate bar is the fill with a horizontal gradient towards a lighter blue.
+-// Test: appkit-progress-aqua.m
+-static const CGFloat NSAquaProgressBarHeight = 6;
++// macOS 27: the bar is a capsule 8 points high, centred in the view and inset 1 point from its left and right edges. The track
++// is an ink of 15 (20 in the dark appearance) with a half point line inside its edge that brings it to 32 (30). The fill is a
++// capsule of its own width in the accent colour, a gray of 170 in a window that is not active. An indeterminate bar is the
++// track with a piece of the fill that travels along it. Test: appkit-progress-aqua.m
++static const CGFloat NSAquaProgressBarHeight = 8;
+ 
+ static NSRect NSAquaProgressBarRect(NSRect rect) {
+     return NSMakeRect(NSMinX(rect) + 1, round(NSMidY(rect) - NSAquaProgressBarHeight / 2),
+                       NSWidth(rect) - 2, NSAquaProgressBarHeight);
+ }
+ 
+-static void NSAquaDrawProgressFill(NSRect bar, NSRect fill, double animation, BOOL indeterminate) {
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    CGFloat radius = NSHeight(bar) / 2;
+-
+-    CGContextSaveGState(ctx);
+-    [[NSBezierPath bezierPathWithRoundedRect: bar xRadius: radius yRadius: radius] addClip];
+-    if (indeterminate) {
+-        // QUIRK: an indeterminate bar is the fill blue (61,130,253) with a lighter band, (113,166,254) at its
+-        // centre, that is a smooth hump over the bar's length and travels along it; at rest the band is in
+-        // the middle. Evidence: black-box renders of an indeterminate NSProgressIndicator on macOS 10.14.4 at
+-        // 1x (tier 2). Test: appkit-progress-aqua.m
+-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-        enum { Stops = 9 };
+-        CGFloat comps[Stops * 4], locations[Stops];
+-
+-        for (int i = 0; i < Stops; i++) {
+-            CGFloat u = (CGFloat) i / (Stops - 1), f = pow(sin(M_PI * u), 2.5);
+-
+-            locations[i] = u;
+-            comps[i * 4] = (61 + (113 - 61) * f) / 255;
+-            comps[i * 4 + 1] = (130 + (166 - 130) * f) / 255;
+-            comps[i * 4 + 2] = (253 + (254 - 253) * f) / 255;
+-            comps[i * 4 + 3] = 1;
+-        }
+-        CGGradientRef gradient = CGGradientCreateWithColorComponents(space, comps, locations, Stops);
+-        // the band travels along the bar and wraps around
+-        CGFloat span = NSWidth(bar), offset = fmod(animation, 1) * span;
+-
+-        for (int k = -1; k <= 1; k++) {
+-            CGFloat x0 = NSMinX(bar) + offset + k * span;
+-            CGContextDrawLinearGradient(ctx, gradient, CGPointMake(x0, 0), CGPointMake(x0 + span, 0), 0);
+-        }
+-        CGGradientRelease(gradient);
+-        CGColorSpaceRelease(space);
+-    } else {
+-        // the end of a partial fill is square; the track's rounded shape clips the ends of a full one
+-        [[NSColor colorWithCalibratedRed: 61 / 255.0 green: 130 / 255.0 blue: 253 / 255.0 alpha: 1] setFill];
+-        NSRectFill(fill);
+-        [[NSColor colorWithCalibratedRed: 53 / 255.0 green: 113 / 255.0 blue: 220 / 255.0 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(fill), NSMinY(fill), NSWidth(fill), 1));
+-        NSRectFill(NSMakeRect(NSMinX(fill), NSMaxY(fill) - 1, NSWidth(fill), 1));
+-    }
+-    CGContextRestoreGState(ctx);
++static void NSAquaDrawProgressFill(NSRect bar, NSRect fill, BOOL active) {
++    [NSGraphicsContext saveGraphicsState];
++    [NSAquaRoundedPath(bar, NSHeight(bar) / 2) addClip];
++    [(active ? NSAquaToggleAccent(NO) : [NSColor colorWithCalibratedWhite: 170 / 255.0 alpha: 1]) setFill];
++    [NSAquaRoundedPath(fill, NSHeight(fill) / 2) fill];
++    [NSGraphicsContext restoreGraphicsState];
+ }
+ 
+ static void NSAquaDrawProgressTrack(NSRect bar) {
+-    CGFloat radius = NSHeight(bar) / 2;
+-
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.07] setFill];
+-    [[NSBezierPath bezierPathWithRoundedRect: bar xRadius: radius yRadius: radius] fill];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.12] setStroke];
+-    NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(bar, 0.5, 0.5)
+-                                                         xRadius: radius - 0.5
+-                                                         yRadius: radius - 0.5];
+-    [edge setLineWidth: 1];
+-    [edge stroke];
++    BOOL dark = NSAquaDrawsDark();
++
++    [NSAquaInk(dark ? 20 : 15) setFill];
++    [NSAquaRoundedPath(bar, NSHeight(bar) / 2) fill];
++    NSAquaFillRing(bar, NSHeight(bar) / 2, 0.5, NSAquaInk(dark ? 11 : 18));
+ }
+ 
+ - (void) drawProgressIndicatorIndeterminate: (NSRect) rect
+@@ -778,8 +805,14 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+ {
+     NSRect bar = NSAquaProgressBarRect(rect);
+ 
++    // GUESS: the piece is 40% of the bar long. It enters at the left edge and leaves at the right one; at rest it is in the
++    // middle.
++    CGFloat length = NSWidth(bar) * 0.4, travel = NSWidth(bar) + length;
++    CGFloat x = fmod(animation + 0.5, 1) * travel - length;
++    BOOL active = [_view window] == nil || [[_view window] isKeyWindow];
++
+     NSAquaDrawProgressTrack(bar);
+-    NSAquaDrawProgressFill(bar, bar, animation, YES);
++    NSAquaDrawProgressFill(bar, NSMakeRect(NSMinX(bar) + x, NSMinY(bar), length, NSHeight(bar)), active);
+ }
+ 
+ - (void) drawProgressIndicatorDeterminate: (NSRect) rect
+@@ -789,20 +822,22 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+ {
+     NSRect bar = NSAquaProgressBarRect(rect);
+     NSRect fill = bar;
++    BOOL active = [_view window] == nil || [[_view window] isKeyWindow];
+ 
+     value = MAX(0, MIN(1, value));
+     // QUIRK: the filled part ends at floor(view width * fraction) counted from the left edge of the view (the
+     // bar itself starts 1 point in), so it is floor(width * fraction) - 1 points wide, never negative and at
+-    // most the bar's width: nothing is drawn below about 1/width, a full value fills the bar with its rounded
+-    // ends, and no thin sliver is drawn (the product is taken with a 1e-6 tolerance: 58 percent of 100 points is
++    // most the bar's width: nothing is drawn below about 1/width, a full value fills the bar,
++    // and no thin sliver is drawn (the product is taken with a 1e-6 tolerance: 58 percent of 100 points is
+     // 58, not 57). Not documented. Evidence: black-box renders of NSProgressIndicator at
+     // 1x on macOS 10.14.4 (tier 2), the number of blue columns for every value 0 to 100 of a 0 to 100 range in
+-    // views 20, 37, 60, 100 and 200 points wide (vd-upstream/mac-probes/aqua-leftovers-progress-3.m).
++    // views 20, 37, 60, 100 and 200 points wide (vd-upstream/mac-probes/aqua-leftovers-progress-3.m); the bars of
++    // macOS 27.0.1 with 30, 40, 50, 60 and 70 percent of 120 and 280 points end at the same places.
+     // Test: test_quirk_progress_bar_fill in tests/appkit-progress-bar-fill.m
+     fill.size.width = MAX(0, MIN(NSWidth(bar), floor(NSWidth(rect) * value + 1e-6) - 1));
+     NSAquaDrawProgressTrack(bar);
+     if (NSWidth(fill) > 0)
+-        NSAquaDrawProgressFill(bar, fill, 0, NO);
++        NSAquaDrawProgressFill(bar, fill, active);
+ }
+ 
+ @end
+@@ -1390,10 +1425,6 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
+ // Test: appkit-tabview-aqua.m
+ static const CGFloat NSAquaTabCornerRadius = 4;
+ 
+-static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
+-    return [NSBezierPath bezierPathWithRoundedRect: rect xRadius: radius yRadius: radius];
+-}
+-
+ - (void) drawTabViewBoxInRect: (NSRect) rect {
+     NSBezierPath *path = NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius);
+ 
+@@ -1494,13 +1525,9 @@ static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
+ 
+ @implementation NSGraphicsStyle (NSButtonAqua)
+ 
+-// QUIRK: the check box and radio button look of macOS 10.14 (light appearance). Not documented.
+-// Evidence: black-box renders of NSButton on macOS 10.14.4 at 1x and 2x (tier 2). The box is 14, 12 or 10
+-// points (a radio button 16, 14 or 10) for the regular, small and mini control sizes; the off look is white
+-// with a gray outline and a short shade below the top edge; the on and mixed looks are a flat blue
+-// ((61,130,253), pressed (15,98,253)) with a white mark, and in a window that is not active the on and
+-// mixed looks are white with a dark mark.
+-// Test: appkit-button-aqua.m
++// macOS 27: flat rounded check box / circle radio button in translucent ink when off and accent colour when on or mixed
++// (same in an inactive window), with white marks (disabled ink when disabled). Compact sizes remain 14, 12, 10 (check box)
++// and 16, 14, 10 (radio). Test: appkit-button-aqua.m
+ static CGFloat NSAquaToggleBoxSize(BOOL radio, NSControlSize size) {
+     static const CGFloat check[3] = {14, 12, 10}, round_[3] = {16, 14, 10};
+     int index = size == NSSmallControlSize ? 1 : (size == NSMiniControlSize ? 2 : 0);
+@@ -1515,8 +1542,12 @@ static CGFloat NSAquaToggleBoxInset(BOOL radio, NSControlSize size) {
+     return radio ? round_[index] : check[index];
+ }
+ 
++static NSBezierPath *NSAquaToggleBoxPath(NSRect box, BOOL radio) {
++    return NSAquaRoundedPath(box, radio ? NSWidth(box) / 2 : NSWidth(box) * 5 / 16);
++}
++
+ /* Moves a rectangle's origin onto the device pixel grid (the transform is a scale and a translation
+-   there), so that the 1 point outlines of the controls are one crisp device pixel at 1x. */
++   there), so that the edges of the controls are crisp at 1x. */
+ static NSRect NSAquaSnapToDevicePixels(CGContextRef ctx, NSRect rect) {
+     CGAffineTransform t = CGContextGetCTM(ctx);
+ 
+@@ -1543,128 +1574,64 @@ static NSRect NSAquaToggleBoxRect(NSRect rect, BOOL radio, NSControlSize control
+ }
+ 
+ static void NSAquaDrawToggleUncached(NSRect rect, BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
+-                                     BOOL active, NSControlSize controlSize)
++                                     NSControlSize controlSize)
+ {
+-    BOOL dark = NSAquaDrawsDark();
+-    CGFloat size = NSAquaToggleBoxSize(radio, controlSize);
+-    NSRect box = NSAquaToggleBoxRect(rect, radio, controlSize);
+-    // a disabled button shows no pressed look
+-    highlighted = highlighted && enabled;
+-    box = NSAquaSnapToDevicePixels([[NSGraphicsContext currentContext] graphicsPort], box);
+-    NSBezierPath *outline = radio ? [NSBezierPath bezierPathWithOvalInRect: NSInsetRect(box, 0.5, 0.5)]
+-                                  : [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(box, 0.5, 0.5)
+-                                                                    xRadius: size * 3 / 14
+-                                                                    yRadius: size * 3 / 14];
+-    NSBezierPath *shape = radio ? [NSBezierPath bezierPathWithOvalInRect: box]
+-                                : [NSBezierPath bezierPathWithRoundedRect: box
+-                                                                  xRadius: size * 3.5 / 14
+-                                                                  yRadius: size * 3.5 / 14];
+-    BOOL blue = state != NSOffState && enabled && (active || highlighted);
++    CGFloat size = NSAquaToggleBoxSize(radio, controlSize), scale = size / 16;
++    NSRect box = NSAquaSnapToDevicePixels([[NSGraphicsContext currentContext] graphicsPort],
++                                          NSAquaToggleBoxRect(rect, radio, controlSize));
+     BOOL marked = state != NSOffState;
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-
+-    // a disabled control is drawn at half strength (explicitly: not every context honours a global alpha)
+-    CGFloat alpha = enabled ? 1 : 0.5;
+-
+-    CGContextSaveGState(ctx);
+-    if (blue) {
+-        [highlighted ? [NSColor colorWithCalibratedRed: 15 / 255.0 green: 98 / 255.0 blue: 253 / 255.0 alpha: alpha]
+-                     : [NSColor colorWithCalibratedRed: 61 / 255.0 green: 130 / 255.0 blue: 253 / 255.0 alpha: alpha] setFill];
+-        [shape fill];
+-        [highlighted ? [NSColor colorWithCalibratedRed: 4 / 255.0 green: 89 / 255.0 blue: 253 / 255.0 alpha: alpha]
+-                     : [NSColor colorWithCalibratedRed: 46 / 255.0 green: 120 / 255.0 blue: 253 / 255.0 alpha: alpha] setStroke];
+-        [outline setLineWidth: 1];
+-        [outline stroke];
+-    } else {
+-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-        CGFloat base = highlighted ? 0.94 : 1.0;
+-        CGFloat top = highlighted ? 0.86 : 0.95;
+-        CGFloat comps[8] = {top, top, top, alpha, base, base, base, alpha};
+-        CGGradientRef gradient;
++    // a disabled button shows no pressed look
++    BOOL pressed = highlighted && enabled;
+ 
+-        if (dark) {
+-            // the dark look is a translucent white box, lighter while pressed, darker towards its top edge, so
+-            // that it shows the window colour through it
+-            CGFloat fill = highlighted ? 0.36 : 0.25, shade = highlighted ? 0.30 : 0.18;
+-            CGFloat darkComps[8] = {1, 1, 1, shade * alpha, 1, 1, 1, fill * alpha};
++    if (marked && enabled)
++        [NSAquaToggleAccent(pressed) setFill];
++    else if (enabled)
++        [NSAquaInk(pressed ? NSAquaSelectedFillLevel : NSAquaTrackLevel) setFill];
++    else
++        [NSAquaInk(marked ? 18 : 13) setFill];
++    [NSAquaToggleBoxPath(box, radio) fill];
++    if (!marked)
++        return;
+ 
+-            memcpy(comps, darkComps, sizeof(comps));
+-        }
+-        gradient = CGGradientCreateWithColorComponents(space, comps, NULL, 2);
++    NSColor *mark = enabled ? [NSColor whiteColor] : NSAquaInk(NSAquaDisabledTextLevel);
++    NSBezierPath *path = [NSBezierPath bezierPath];
+ 
+-        if (dark)
+-            [[NSColor colorWithCalibratedWhite: 1 alpha: (highlighted ? 0.36 : 0.25) * alpha] setFill];
+-        else
+-            [[NSColor colorWithCalibratedWhite: base alpha: alpha] setFill];
+-        [shape fill];
+-        CGContextSaveGState(ctx);
+-        [shape addClip];
+-        // the shade below the top edge, which is its maximum y in this unflipped system
+-        CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, NSMaxY(box)),
+-                                    CGPointMake(0, NSMaxY(box) - size * 0.12), 0);
+-        CGContextRestoreGState(ctx);
+-        CGGradientRelease(gradient);
+-        CGColorSpaceRelease(space);
+-        [(dark ? [NSColor colorWithCalibratedWhite: 1 alpha: 0.12 * alpha] : [NSColor colorWithCalibratedWhite: 0.68 alpha: alpha]) setStroke];
+-        [outline setLineWidth: 1];
+-        [outline stroke];
+-    }
++    if (state == NSMixedState) {
++        CGFloat length = 8 * scale;
++        NSRect bar = NSAquaSnapToDevicePixels([[NSGraphicsContext currentContext] graphicsPort],
++                                              NSMakeRect(NSMidX(box) - length / 2, NSMidY(box) - 1, length, 2));
+ 
+-    if (marked) {
+-        NSColor *mark = (blue || dark) ? [NSColor colorWithCalibratedWhite: 1 alpha: alpha]
+-                                       : [NSColor colorWithCalibratedWhite: 0.25 alpha: alpha];
+-        CGFloat scale = size / 14.0;
+-        NSBezierPath *path = [NSBezierPath bezierPath];
++        [mark setFill];
++        [NSAquaRoundedPath(bar, 1) fill];
++    } else if (radio) {
++        CGFloat r = 2.75 * scale;
+ 
+-        [mark setStroke];
+         [mark setFill];
+-        if (state == NSMixedState) {
+-            // QUIRK: the mixed state of check boxes and radio buttons alike is a bar 8, 7 or 6 points long and 2 high,
+-            // centred, with a dark line under it on the blue look. Not documented. Evidence: black-box renders of
+-            // NSButton on macOS 10.14.4 at 1x (tier 2). Test: test_quirk_toggle_mixed in
+-            // tests/appkit-small-controls-aqua.m
+-            static const CGFloat lengths[3] = {8, 7, 6};
+-            CGFloat length = lengths[controlSize == NSSmallControlSize ? 1 : (controlSize == NSMiniControlSize ? 2 : 0)];
+-            NSRect bar = NSAquaSnapToDevicePixels([[NSGraphicsContext currentContext] graphicsPort],
+-                                                  NSMakeRect(NSMidX(box) - length / 2, NSMidY(box) - 1, length, 2));
+-
+-            if (blue) {
+-                [[NSColor colorWithCalibratedWhite: 0 alpha: 0.5 * alpha] setFill];
+-                NSRectFillUsingOperation(NSOffsetRect(bar, 0, -1), NSCompositeSourceOver);
+-            }
+-            [mark setFill];
+-            NSRectFillUsingOperation(bar, NSCompositeSourceOver);
+-        } else if (radio) {
+-            CGFloat r = size * 2.5 / 16;
+-            [[NSBezierPath bezierPathWithOvalInRect: NSMakeRect(NSMidX(box) - r, NSMidY(box) - r, 2 * r, 2 * r)] fill];
+-        } else {
+-            {
+-                [path moveToPoint: NSMakePoint(NSMinX(box) + 3.3 * scale, NSMinY(box) + 7.2 * scale)];
+-                [path lineToPoint: NSMakePoint(NSMinX(box) + 5.8 * scale, NSMinY(box) + 4.2 * scale)];
+-                [path lineToPoint: NSMakePoint(NSMinX(box) + 10.6 * scale, NSMinY(box) + 10.6 * scale)];
+-            }
+-            [path setLineWidth: MAX(1.2, 1.7 * scale)];
+-            [path setLineCapStyle: NSRoundLineCapStyle];
+-            [path setLineJoinStyle: NSRoundLineJoinStyle];
+-            [path stroke];
+-        }
++        [[NSBezierPath bezierPathWithOvalInRect: NSMakeRect(NSMidX(box) - r, NSMidY(box) - r, 2 * r, 2 * r)] fill];
++    } else {
++        [path moveToPoint: NSMakePoint(NSMinX(box) + 4 * scale, NSMaxY(box) - 8.1 * scale)];
++        [path lineToPoint: NSMakePoint(NSMinX(box) + 7.2 * scale, NSMaxY(box) - 11.6 * scale)];
++        [path lineToPoint: NSMakePoint(NSMinX(box) + 11.9 * scale, NSMaxY(box) - 4 * scale)];
++        NSAquaStrokeGlyph(path, 2.1 * scale, mark);
+     }
+-    CGContextRestoreGState(ctx);
+ }
+ 
+ /* A toggle looks the same wherever it is drawn: once its box is on the device pixel grid, the pixels depend only
+-   on the kind, state, highlight, enabled and active flags, the control size and the scale. Drawing it takes several
+-   path rasterizations (fill, shade, outline, mark), and a window of options draws dozens of them every time a
+-   view is displayed, so the first draw at a whole number scale renders the toggle into an image that later draws
+-   reuse. Other transforms (rotated, skewed, fractional scales) draw directly. */
+-#define NSAQUA_TOGGLE_PAD 2 // points around the box in the cached image, for the antialiased outline
++   on the kind, state, highlight and enabled flags, the control size, the accent colour and the scale. Drawing it takes
++   several path rasterizations, and a window of options draws dozens of them every time a view is displayed, so the
++   first draw at a whole number scale renders the toggle into an image that later draws reuse. Other transforms
++   (rotated, skewed, fractional scales) draw directly. */
++#define NSAQUA_TOGGLE_PAD 2 // points around the box in the cached image, for the antialiased edge
+ 
+-static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled, BOOL active,
++static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
+                                           NSControlSize controlSize, int scale)
+ {
+     static NSMutableDictionary *cache;
+-    NSString *key = [NSString stringWithFormat: @"%d.%ld.%d.%d.%d.%ld.%d.%d", radio, (long) state, highlighted, enabled, active,
+-                                                 (long) controlSize, scale, NSAquaDrawsDark()];
++    NSColor *accent = [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    unsigned rgb = (unsigned) lround([accent redComponent] * 255) << 16 | (unsigned) lround([accent greenComponent] * 255) << 8 |
++                   (unsigned) lround([accent blueComponent] * 255);
++    NSString *key = [NSString stringWithFormat: @"%d.%ld.%d.%d.%ld.%d.%d.%x", radio, (long) state, highlighted, enabled,
++                                                 (long) controlSize, scale, NSAquaDrawsDark(), rgb];
+ 
+     @synchronized([NSGraphicsStyle class]) {
+         if (cache == nil)
+@@ -1691,7 +1658,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
+         CGFloat topOffset = NSAquaToggleBoxRect(NSMakeRect(0, 0, 18, 18), radio, controlSize).origin.y;
+         NSRect rect = NSMakeRect(NSAQUA_TOGGLE_PAD - NSAquaToggleBoxInset(radio, controlSize),
+                                  NSAQUA_TOGGLE_PAD - topOffset, 18, 18);
+-        NSAquaDrawToggleUncached(rect, radio, state, highlighted, enabled, active, controlSize);
++        NSAquaDrawToggleUncached(rect, radio, state, highlighted, enabled, controlSize);
+         [NSGraphicsContext restoreGraphicsState];
+         image = CGBitmapContextCreateImage(bitmap);
+         CGContextRelease(bitmap);
+@@ -1707,7 +1674,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
+ }
+ 
+ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
+-                             BOOL active, NSControlSize controlSize)
++                             NSControlSize controlSize)
+ {
+     CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+     CGAffineTransform t = CGContextGetCTM(ctx);
+@@ -1717,9 +1684,7 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+ 
+     if (t.b == 0 && t.c == 0 && sx == sy && sx >= 1 && sx <= 4 && sx == floor(sx)) {
+         NSRect box = NSAquaSnapToDevicePixels(ctx, NSAquaToggleBoxRect(rect, radio, controlSize));
+-        // The blue look needs the active flag only when the box is not pressed.
+-        BOOL activeKey = active || pressed;
+-        CGImageRef image = NSAquaCachedToggleImage(radio, state, pressed, enabled, activeKey, controlSize, (int) sx);
++        CGImageRef image = NSAquaCachedToggleImage(radio, state, pressed, enabled, controlSize, (int) sx);
+ 
+         if (image != NULL) {
+             CGRect target = CGRectMake(NSMinX(box) - NSAQUA_TOGGLE_PAD, NSMinY(box) - NSAQUA_TOGGLE_PAD,
+@@ -1729,35 +1694,49 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+             return;
+         }
+     }
+-    NSAquaDrawToggleUncached(rect, radio, state, highlighted, enabled, active, controlSize);
++    NSAquaDrawToggleUncached(rect, radio, state, highlighted, enabled, controlSize);
+ }
+ 
+ - (void) drawCheckBoxInRect: (NSRect) rect
+                       state: (NSInteger) state
+                 highlighted: (BOOL) highlighted
+                     enabled: (BOOL) enabled
+-                     active: (BOOL) active
+                 controlSize: (NSControlSize) controlSize
+ {
+-    NSAquaDrawToggle(rect, NO, state, highlighted, enabled, active, controlSize);
++    NSAquaDrawToggle(rect, NO, state, highlighted, enabled, controlSize);
+ }
+ 
+ - (void) drawRadioButtonInRect: (NSRect) rect
+                          state: (NSInteger) state
+                    highlighted: (BOOL) highlighted
+                        enabled: (BOOL) enabled
+-                        active: (BOOL) active
+                    controlSize: (NSControlSize) controlSize
+ {
+-    NSAquaDrawToggle(rect, YES, state, highlighted, enabled, active, controlSize);
++    NSAquaDrawToggle(rect, YES, state, highlighted, enabled, controlSize);
+ }
+ 
+ - (NSBezierPath *) toggleBoxPathInRect: (NSRect) rect radio: (BOOL) radio controlSize: (NSControlSize) controlSize {
+-    CGFloat size = NSAquaToggleBoxSize(radio, controlSize);
+-    NSRect box = NSAquaToggleBoxRect(rect, radio, controlSize);
++    return NSAquaToggleBoxPath(NSAquaToggleBoxRect(rect, radio, controlSize), radio);
++}
+ 
+-    return radio ? [NSBezierPath bezierPathWithOvalInRect: box]
+-                 : [NSBezierPath bezierPathWithRoundedRect: box xRadius: size * 3.5 / 14 yRadius: size * 3.5 / 14];
++// macOS 27: the track of a switch is a capsule, the accent colour when it is on and an ink of 25 when it is off (on, in a
++// window that is not active, 36), with a white capsule as its knob that is 2 points inside the track and 32 of 54 points
++// of its length (21 of 36 at the mini size, 1.5 points inside).
++// GUESS: a disabled switch is drawn at half strength. Test: appkit-switch-look.m
++- (void) drawSwitchInRect: (NSRect) track on: (BOOL) on enabled: (BOOL) enabled active: (BOOL) active flipped: (BOOL) flipped {
++    CGFloat strength = enabled ? 1 : 0.5, height = NSHeight(track), inset = height < 18 ? 1.5 : 2;
++    NSRect knob = NSInsetRect(track, inset, inset);
++
++    knob.size.width = MAX(NSHeight(knob), round(NSWidth(track) * 0.59));
++    if (on)
++        knob.origin.x = NSMaxX(track) - inset - NSWidth(knob);
++    [(on && active ? NSAquaMixInk([NSColor controlAccentColor], 0, strength)
++                   : NSAquaInk((on ? 36 : NSAquaTrackLevel) * strength)) setFill];
++    [NSAquaRoundedPath(track, height / 2) fill];
++    [NSGraphicsContext saveGraphicsState];
++    // a disabled knob is translucent: only its own colour shows over the track
++    NSAquaDrawCapsuleKnob(knob, enabled ? 1 : 0.6, flipped);
++    [NSGraphicsContext restoreGraphicsState];
+ }
+ 
+ @end
+@@ -1930,23 +1909,10 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+ 
+ @implementation NSGraphicsStyle (NSBoxAqua)
+ 
+-// QUIRK: the box look of macOS 10.14 (light appearance), the same for primary and secondary boxes. Not
+-// documented. Evidence: black-box renders of NSBox on macOS 10.14.4 at 1x and 2x (tier 2): a 4 point
+-// rounded rectangle filled with black at 4% and outlined with black at about 6% (about 10% along the top
+-// edge), inset 3 points from the sides of the view. Test: appkit-box-aqua.m
++// macOS 27: a group box is an ink of 8 without an outline and with a radius of 12 points. Test: appkit-box-aqua.m
+ - (void) drawAquaBoxInRect: (NSRect) rect {
+-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(rect, 0.5, 0.5) xRadius: 4 yRadius: 4];
+-
+-    // QUIRK: under DarkAqua the box is a white fill at 3% with a white outline at about 15% (the light look
+-    // with white in place of black). Not documented. Evidence: black-box renders of NSTabView on macOS 10.14.4
+-    // at 3x (tier 2). Test: appkit-dark-segmented-tabs.m
+-    BOOL dark = NSAquaDrawsDark();
+-
+-    [[NSColor colorWithCalibratedWhite: dark ? 1 : 0 alpha: dark ? 0.03 : 0.04] setFill];
+-    [path fill];
+-    [[NSColor colorWithCalibratedWhite: dark ? 1 : 0 alpha: dark ? 0.12 : 0.07] setStroke];
+-    [path setLineWidth: 1];
+-    [path stroke];
++    [NSAquaInk(8) setFill];
++    [NSAquaRoundedPath(rect, 12) fill];
+ }
+ 
+ @end
+@@ -2358,202 +2324,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
+ 
+ @implementation NSGraphicsStyle (NSStepperAqua)
+ 
+-// QUIRK: the stepper look of macOS 10.14 (light appearance). Not documented. Evidence: black-box renders of
+-// NSStepper on macOS 10.14.4 at 1x (tier 2): a white capsule (13 x 22, 11 x 19 and 9 x 15 points for the three
+-// control sizes, corner radius 5, 4 and 4) with a black rim at 18%, heavier along the bottom, and a faint shadow
+-// below; two dark (black at 80%) chevrons, 5 points wide and 2.5 high (4 and 2 at the mini size), whose tips are
+-// 6, 5 and 4 points from the ends; a pressed half is a blue gradient ((39,109,239) to (3,71,220)) with a white chevron; a disabled
+-// stepper is drawn at half strength. Test: test_quirk_stepper in tests/appkit-small-controls-aqua.m
++// macOS 27: a stepper is one rounded rectangle, an ink of 20 (10 when disabled) with a radius of a quarter of its height, a line of
++// 52 across its middle that ends 3 points (2 at the mini size) before its sides, and two chevrons in an ink of 137, 55% of
++// its width (11 of 20 points) wide and nearly half as high, with a line 1.5 points wide.
++// GUESS: a pressed half has an ink of 50. Test: test_quirk_stepper in tests/appkit-small-controls-aqua.m
+ - (void) drawAquaStepperInRect: (NSRect) rect
+                    controlSize: (NSControlSize) controlSize
+                        enabled: (BOOL) enabled
+                  upHighlighted: (BOOL) upHighlighted
+                downHighlighted: (BOOL) downHighlighted
+ {
+-    static const CGFloat radii[3] = {5, 4, 4}, tips[3] = {6, 5, 4}, arms[3] = {2.5, 2.5, 2};
+-    int index = controlSize == NSSmallControlSize ? 1 : (controlSize == NSMiniControlSize ? 2 : 0);
+     BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    CGFloat w = NSWidth(rect), h = NSHeight(rect), r = radii[index];
+-
+-    // a disabled stepper is drawn at half strength (explicitly: not every context honours a global alpha)
+-    CGFloat k = enabled ? 1 : 0.5;
+-
+-    NSAquaBeginScreenDown(ctx, rect, flipped);
+-    CGRect body = CGRectMake(0, 0, w, h);
+-    CGPathRef shape = CGPathCreateWithRoundedRect(body, r, r, NULL);
+-    CGPathRef inner = CGPathCreateWithRoundedRect(CGRectInset(body, 1, 1), r - 1, r - 1, NULL);
++    CGFloat w = NSWidth(rect), h = NSHeight(rect), down = flipped ? 1 : -1;
++    CGFloat inset = controlSize == NSMiniControlSize ? 2 : 3;
++    CGFloat half = MIN(w * 0.275, h * 0.2), rise = half * 0.9;
++    // the line lies on whole points
++    NSRect line = NSMakeRect(NSMinX(rect) + inset, floor(NSMidY(rect)), w - 2 * inset, 1);
++    NSBezierPath *body = NSAquaRoundedPath(rect, MIN(NSAquaCornerRadius(h), w / 2.6));
++    NSBezierPath *chevrons = [NSBezierPath bezierPath];
+ 
+-    // the faint shadow below
+-    CGContextSaveGState(ctx);
+-    CGContextClipToRect(ctx, CGRectMake(0, h / 2, w, h / 2 + 1));
+-    CGContextAddPath(ctx, shape);
+-    CGContextTranslateCTM(ctx, 0, 1);
+-    CGContextAddPath(ctx, shape);
+-    CGContextSetRGBFillColor(ctx, 0, 0, 0, 0.03 * k);
+-    CGContextEOFillPath(ctx);
+-    CGContextRestoreGState(ctx);
+-    // the rim (between the outline and the white inside), and its heavier bottom row
+-    CGContextAddPath(ctx, shape);
+-    CGContextAddPath(ctx, inner);
+-    CGContextSetRGBFillColor(ctx, 0, 0, 0, 0.18 * k);
+-    CGContextEOFillPath(ctx);
+-    CGContextSaveGState(ctx);
+-    CGContextAddPath(ctx, shape);
+-    CGContextClip(ctx);
+-    CGContextAddPath(ctx, shape);
+-    CGContextTranslateCTM(ctx, 0, -1);
+-    CGContextAddPath(ctx, shape);
+-    CGContextSetRGBFillColor(ctx, 0, 0, 0, 0.11 * k);
+-    CGContextEOFillPath(ctx);
+-    CGContextRestoreGState(ctx);
+-    CGContextAddPath(ctx, inner);
+-    CGContextSetGrayFillColor(ctx, 1, k);
+-    CGContextFillPath(ctx);
++    [NSAquaInk(enabled ? NSAquaFillLevel : NSAquaDisabledFillLevel) setFill];
++    [body fill];
++    if (enabled && (upHighlighted || downHighlighted)) {
++        BOOL lower = upHighlighted == flipped; // the half with the smaller y
++        NSRect part = NSMakeRect(NSMinX(rect), lower ? NSMinY(rect) : NSMidY(rect), w, h / 2);
+ 
++        [NSGraphicsContext saveGraphicsState];
++        [NSBezierPath clipRect: part];
++        [NSAquaInk(32.6) setFill];
++        [body fill];
++        [NSGraphicsContext restoreGraphicsState];
++    }
++    [NSAquaInk((enabled ? 35 : 20)) setFill];
++    NSRectFillUsingOperation(line, NSCompositeSourceOver);
+     for (int i = 0; i < 2; i++) {
+-        BOOL up = i == 0;
+-        BOOL pressed = up ? upHighlighted : downHighlighted;
+-        CGFloat tipY = up ? tips[index] : h - tips[index];
+-        CGFloat arm = arms[index], armY = up ? tipY + arm : tipY - arm;
++        CGFloat side = i == 0 ? -down : down; // up is against the direction of down
++        CGFloat middle = NSMidY(rect) + side * h * 0.25;
+ 
+-        if (pressed) {
+-            CGRect half = up ? CGRectMake(0, 0, w, floor(h / 2)) : CGRectMake(0, floor(h / 2), w, h - floor(h / 2));
+-            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-            CGFloat comps[8] = {39 / 255.0, 109 / 255.0, 239 / 255.0, k, 3 / 255.0, 71 / 255.0, 220 / 255.0, k};
+-            CGGradientRef gradient = CGGradientCreateWithColorComponents(space, comps, NULL, 2);
+-
+-            CGContextSaveGState(ctx);
+-            CGContextAddPath(ctx, shape);
+-            CGContextClip(ctx);
+-            CGContextClipToRect(ctx, half);
+-            CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, CGRectGetMinY(half)),
+-                                        CGPointMake(0, CGRectGetMaxY(half)), 0);
+-            // the rim over the blue
+-            CGContextAddPath(ctx, shape);
+-            CGContextAddPath(ctx, inner);
+-            CGContextSetRGBFillColor(ctx, 0, 0, 0, 0.1 * k);
+-            CGContextEOFillPath(ctx);
+-            CGContextRestoreGState(ctx);
+-            CGGradientRelease(gradient);
+-            CGColorSpaceRelease(space);
+-        }
+-        CGContextMoveToPoint(ctx, w / 2 - arm, armY);
+-        CGContextAddLineToPoint(ctx, w / 2, tipY);
+-        CGContextAddLineToPoint(ctx, w / 2 + arm, armY);
+-        if (pressed)
+-            CGContextSetRGBStrokeColor(ctx, 1, 1, 1, k);
+-        else
+-            CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 0.8 * k);
+-        CGContextSetLineWidth(ctx, 1.25);
+-        CGContextSetLineCap(ctx, kCGLineCapButt);
+-        CGContextSetLineJoin(ctx, kCGLineJoinMiter);
+-        CGContextStrokePath(ctx);
++        NSAquaAddChevron(chevrons, NSMakePoint(NSMidX(rect), middle + side * rise / 2), half, -side * rise);
+     }
+-    CGPathRelease(shape);
+-    CGPathRelease(inner);
+-    CGContextRestoreGState(ctx);
++    NSAquaStrokeGlyph(chevrons, MIN(1.5, w / 11), NSAquaInk(enabled ? 137 : NSAquaDisabledTextLevel));
+ }
+ 
+ @end
+ 
+ @implementation NSGraphicsStyle (NSProgressIndicatorAqua)
+ 
+-// QUIRK: the spinning progress indicator of macOS 10.14 (light appearance). Not documented. Evidence: black-box
+-// renders of NSProgressIndicator (spinning style) on macOS 10.14.4 at 1x (tier 2): 12 black spokes with round
+-// ends, 3, 2 and 1.25 points wide in the 32, 16 and 10 point sizes, from the edge of the square to 27% of its
+-// width from the centre; the leading spoke is opaque and each one behind it, counterclockwise, has 85% of the
+-// alpha of the one before. The determinate style is a ring and a wedge, both black at 50%, filled clockwise from
+-// the top. Test: test_quirk_spinning_indicator in tests/appkit-small-controls-aqua.m
++// macOS 27: a spinning indicator has 8 spokes with round ends, 4 points wide and 10 long at the 32 point size, that end at the
++// edge of the square. The leading one is an ink of 70 and each one behind it is 9 less. A determinate one is a ring 5 points
++// wide in an ink of 13 with an arc of 70, clockwise from the top. (It was 12 spokes and a wedge before macOS 11.)
++// Test: test_quirk_spinning_indicator in tests/appkit-small-controls-aqua.m
+ - (void) drawSpinningProgressIndicatorInRect: (NSRect) rect phase: (NSInteger) phase {
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    CGFloat d = MIN(NSWidth(rect), NSHeight(rect));
+-    CGFloat width = d >= 32 ? 3 * d / 32 : (d >= 16 ? 2 * d / 16 : 1.25 * d / 10);
+-    CGFloat outer = d / 2 - width / 2, inner = d * 0.27;
++    CGFloat side = MIN(NSWidth(rect), NSHeight(rect)), unit = side / 32;
+     BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+ 
+-    CGContextSaveGState(ctx);
+-    CGContextTranslateCTM(ctx, NSMidX(rect), NSMidY(rect));
+-    if (!flipped)
+-        CGContextScaleCTM(ctx, 1, -1);
+-    // now y points down the screen; spoke i is i twelfths of a turn clockwise from the top
+-    CGContextSetLineWidth(ctx, width);
+-    CGContextSetLineCap(ctx, kCGLineCapRound);
+-    for (int i = 0; i < 12; i++) {
+-        int behind = (int) (((phase - i) % 12 + 12) % 12);
+-        CGFloat angle = i * M_PI / 6, sx = sin(angle), sy = -cos(angle);
+-
+-        CGContextSetRGBStrokeColor(ctx, 0, 0, 0, pow(0.85, behind));
+-        CGContextMoveToPoint(ctx, sx * inner, sy * inner);
+-        CGContextAddLineToPoint(ctx, sx * outer, sy * outer);
+-        CGContextStrokePath(ctx);
++    for (int i = 0; i < 8; i++) {
++        // the spoke `i` steps clockwise from the top; those behind the leading one are fainter
++        int behind = (int) (((phase - i) % 8 + 8) % 8);
++        double angle = i * M_PI / 4;
++        CGFloat dx = sin(angle), dy = cos(angle) * (flipped ? -1 : 1);
++        NSPoint centre = NSMakePoint(NSMidX(rect), NSMidY(rect));
++        NSBezierPath *spoke = [NSBezierPath bezierPath];
++
++        [spoke moveToPoint: NSMakePoint(centre.x + dx * 8 * unit, centre.y + dy * 8 * unit)];
++        [spoke lineToPoint: NSMakePoint(centre.x + dx * 14 * unit, centre.y + dy * 14 * unit)];
++        NSAquaStrokeGlyph(spoke, 4 * unit, NSAquaInk((70 - 8.9 * behind) * (NSAquaDrawsDark() ? 1.6 : 1)));
+     }
+-    CGContextRestoreGState(ctx);
+ }
+ 
+ - (void) drawSpinningProgressPieInRect: (NSRect) rect value: (double) value flipped: (BOOL) flipped {
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    CGFloat d = MIN(NSWidth(rect), NSHeight(rect));
+-    NSRect square = NSMakeRect(NSMidX(rect) - d / 2, NSMidY(rect) - d / 2, d, d);
++    CGFloat side = MIN(NSWidth(rect), NSHeight(rect)), width = side * 5 / 32, r = (side - width) / 2;
++    NSPoint centre = NSMakePoint(NSMidX(rect), NSMidY(rect));
+ 
+     value = MAX(0, MIN(1, value));
+-    NSAquaBeginScreenDown(ctx, square, flipped);
+-    CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 0.5);
+-    CGContextSetLineWidth(ctx, 1);
+-    CGContextStrokeEllipseInRect(ctx, CGRectMake(0.5, 0.5, d - 1, d - 1));
+-    if (value > 0) {
+-        CGFloat c = d / 2, radius = d / 2 - 1;
+-
+-        CGContextMoveToPoint(ctx, c, c);
+-        // y points down the screen, so increasing angles turn clockwise
+-        CGContextAddArc(ctx, c, c, radius, -M_PI_2, -M_PI_2 + value * 2 * M_PI, 0);
+-        CGContextClosePath(ctx);
+-        CGContextSetRGBFillColor(ctx, 0, 0, 0, 0.5);
+-        CGContextFillPath(ctx);
++    for (int part = 0; part < 2; part++) {
++        double end = part == 0 ? 1 : value;
++        NSBezierPath *arc = [NSBezierPath bezierPath];
++
++        if (end <= 0)
++            continue;
++        if (end >= 1)
++            [arc appendBezierPathWithOvalInRect: NSMakeRect(centre.x - r, centre.y - r, 2 * r, 2 * r)];
++        else // angles grow clockwise on the screen in a flipped coordinate system
++            [arc appendBezierPathWithArcWithCenter: centre radius: r startAngle: flipped ? -90 : 90
++                                          endAngle: flipped ? -90 + 360 * end : 90 - 360 * end clockwise: !flipped];
++        NSAquaStrokeGlyph(arc, width, NSAquaInk(part == 0 ? 13 : (NSAquaDrawsDark() ? 160 : 70)));
+     }
+-    CGContextRestoreGState(ctx);
+ }
+ 
+ @end
+ 
+ @implementation NSGraphicsStyle (NSLevelIndicatorAqua)
+ 
+-// QUIRK: the capacity level indicators of macOS 10.14 (light appearance). Not documented. Evidence: black-box
+-// renders of NSLevelIndicator on macOS 10.14.4 at 1x (tier 2): a bar (or each segment of a discrete one) is a
+-// rounded rectangle (radius 3) 16 points high, black at 7% inside a 1 point rim at 19%; the filled part is
+-// green (54,210,66), yellow (254,206,9) at the warning value and red (252,44,49) at the critical value, each with
+-// a rim 13% darker; tick marks are 1 point black lines below, 6 points at 25% (major) or 3 points at 19%.
+-// A disabled indicator looks the same. Test: test_quirk_level_indicator in tests/appkit-small-controls-aqua.m
++// macOS 27: a level is a flat colour, 2 points round, over a track in an ink of 25. Test: test_quirk_level_indicator in tests/appkit-small-controls-aqua.m
+ - (void) drawLevelIndicatorTrackInRect: (NSRect) rect {
+-    NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect: rect xRadius: 3 yRadius: 3];
+-    NSBezierPath *inner = [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(rect, 1, 1) xRadius: 2 yRadius: 2];
+-
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.07] setFill];
+-    [inner fill];
+-    [shape appendBezierPath: inner];
+-    [shape setWindingRule: NSEvenOddWindingRule];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.19] setFill];
+-    [shape fill];
++    if (NSWidth(rect) <= 0 || NSHeight(rect) <= 0)
++        return;
++    [NSAquaInk(NSAquaTrackLevel) setFill];
++    [NSAquaRoundedPath(rect, 2) fill];
+ }
+ 
+ - (void) drawLevelIndicatorFillInRect: (NSRect) rect clipRect: (NSRect) clipRect color: (NSColor *) color {
+-    NSColor *rgb = [color colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+-    NSColor *rim = [NSColor colorWithCalibratedRed: [rgb redComponent] * 0.87 green: [rgb greenComponent] * 0.87
+-                                              blue: [rgb blueComponent] * 0.87 alpha: [rgb alphaComponent]];
+-    NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect: rect xRadius: 3 yRadius: 3];
+-    NSBezierPath *inner = [NSBezierPath bezierPathWithRoundedRect: NSInsetRect(rect, 1, 1) xRadius: 2 yRadius: 2];
+-
++    if (NSWidth(clipRect) <= 0 || NSHeight(clipRect) <= 0)
++        return;
+     [NSGraphicsContext saveGraphicsState];
+-    NSRectClip(clipRect);
+-    [rim setFill];
+-    [shape fill];
+-    [rgb setFill];
+-    [inner fill];
++    [NSBezierPath clipRect: clipRect];
++    [color setFill];
++    [NSAquaRoundedPath(rect, 2) fill];
+     [NSGraphicsContext restoreGraphicsState];
+ }
+ 
+ - (void) drawLevelIndicatorTickInRect: (NSRect) rect major: (BOOL) major {
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: major ? 0.25 : 0.19] setFill];
++    [NSAquaInk(major ? 128 : 75) setFill];
+     NSRectFillUsingOperation(rect, NSCompositeSourceOver);
+ }
+ 
 diff --git a/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h b/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h
 index a465cb13a8b9c1c5dc1e1bb88311aca806c04169..3ad1fb9dfc47a924f3d7bab09b1b66384a1d458a 100644
 --- a/AppKit/NSKeyboardBinding/NSKeyboardBindingManager.h
@@ -4749,6 +5988,57 @@ index 41d52589be4f24d852559a670f7e895b06eb8236..3a4b1b0b7657cc1ae74a71520cd40a73
 -}
 -
 -@end
+diff --git a/AppKit/NSProgressIndicator.m b/AppKit/NSProgressIndicator.m
+index 5a81040e972394d21f6c8d95ec19bed3975943ef..25f1556723ca8e0e8e9848a673cd79f2a8fc5e2f 100644
+--- a/AppKit/NSProgressIndicator.m
++++ b/AppKit/NSProgressIndicator.m
+@@ -173,7 +173,9 @@ static char progressIndicatorFontKey;
+ 
+ - (void) drawIndeterminateCircular {
+     // the leading spoke moves clockwise as the animation runs; at rest it is at the top
+-    NSInteger phase = lround(_animationValue * 11);
++    NSInteger phase = ((NSInteger) floor(_animationValue * 8.0 + 1e-9)) % 8;
++    if (phase < 0)
++        phase += 8;
+ 
+     [[self graphicsStyle] drawSpinningProgressIndicatorInRect: [self _spinnerRect] phase: phase];
+ }
+@@ -312,8 +314,10 @@ static char progressIndicatorFontKey;
+ 
+ - (void) setAnimationDelay: (double) delay {
+     _animationDelay = delay;
+-    [self _invalidateTimer];
+-    [self _buildTimer];
++    if (_animationTimer != nil) {
++        [self _invalidateTimer];
++        [self _buildTimer];
++    }
+ }
+ 
+ - (void) setIndeterminate: (BOOL) flag {
+@@ -412,10 +416,18 @@ static char progressIndicatorFontKey;
+ }
+ 
+ - (void) animate: sender {
+-    _animationValue += 1.0 / [self bounds].size.width;
+-
+-    if (_animationValue > 1)
+-        _animationValue = 0;
++    // GUESS: at the documented default animationDelay of 5/60 s
++    // (https://developer.apple.com/documentation/appkit/nsprogressindicator/animationdelay),
++    // advance a spinning indicator by one of its 8 spokes per step (2/3 s per turn) and
++    // an indeterminate bar across one cycle in 18 steps (1.5 s per cycle), independent of
++    // view width. Using a fixed per-step increment preserves setAnimationDelay: for slowing
++    // or speeding animation.
++    double step = (_style == NSProgressIndicatorSpinningStyle) ? (1.0 / 8.0) : (1.0 / 18.0);
++    _animationValue += step;
++    if (_animationValue >= 1.0 - 1e-9)
++        _animationValue -= floor(_animationValue + 1e-9);
++    if (_animationValue < 0.0)
++        _animationValue = 0.0;
+ 
+     [self setNeedsDisplay: YES];
+ }
 diff --git a/AppKit/NSResponder.m b/AppKit/NSResponder.m
 index 8e8c1b25aae73456c62256ad22aaf0c1594a5390..485f21d7125b71dbaa0fe3d01f608100f38f35a9 100644
 --- a/AppKit/NSResponder.m
@@ -5366,6 +6656,53 @@ index 2c8bd4f77251e5d94c205799336582aa8d9ffb15..de1a080673fb44836ca69005ab78b3c1
              mainStoryboard = [[self storyboardWithName: name bundle: nil] retain];
      }
      pthread_mutex_unlock(&lock);
+diff --git a/AppKit/NSSwitch.m b/AppKit/NSSwitch.m
+index 476e14aa13da3594fc35c0d9afcb84804bdf4c76..bef083978dda0e8e94fe15613e79d0fb92507b31 100644
+--- a/AppKit/NSSwitch.m
++++ b/AppKit/NSSwitch.m
+@@ -1,14 +1,13 @@
+ #import <AppKit/NSSwitch.h>
+ #import <AppKit/NSAccessibilityConstants.h>
+ #import <AppKit/NSApplication.h>
+-#import <AppKit/NSBezierPath.h>
+ #import <AppKit/NSColor.h>
+ #import <AppKit/NSEvent.h>
++#import <AppKit/NSGraphicsStyle.h>
+ #import <AppKit/NSWindow.h>
+ 
+-// The look of a regular switch (observed on macOS 26.7.3 for an application linked against the macOS 10.15 SDK, where it is 38 x 22
+-// points): a 38 x 21 track, the accent color when on and 10 percent black when off, with a white knob 2 points smaller than the track
+-// 1 point in from its end; everything at half opacity when disabled. The knob's shadow is not drawn.
++// Compact layout remains 38 x 22 points (observed on macOS 26.7.3 for an application linked against the macOS 10.15 SDK),
++// with a 38 x 21 track centered inside it. Drawing delegates to NSGraphicsStyle (-drawSwitchInRect:on:enabled:active:flipped:).
+ static const CGFloat NSSwitchWidth = 38, NSSwitchTrackHeight = 21, NSSwitchIntrinsicHeight = 22;
+ 
+ @implementation NSSwitch
+@@ -40,18 +39,12 @@ static const CGFloat NSSwitchWidth = 38, NSSwitchTrackHeight = 21, NSSwitchIntri
+ }
+ 
+ - (void) drawRect: (NSRect) rect {
+-    NSRect track = [self _trackRect];
+-    BOOL on = _state != NSControlStateValueOff;
+-    CGFloat alpha = [self isEnabled] ? 1 : 0.5;
+-    NSColor *fill = on ? [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace]
+-                       : [NSColor colorWithCalibratedWhite: 0 alpha: 0.1];
+-    [[fill colorWithAlphaComponent: [fill alphaComponent] * alpha] setFill];
+-    [[NSBezierPath bezierPathWithRoundedRect: track xRadius: NSHeight(track) / 2 yRadius: NSHeight(track) / 2] fill];
+-
+-    CGFloat knobSize = NSHeight(track) - 2;
+-    CGFloat knobX = on ? NSMaxX(track) - 1 - knobSize : NSMinX(track) + 1;
+-    [[NSColor colorWithCalibratedWhite: 1 alpha: alpha] setFill];
+-    [[NSBezierPath bezierPathWithOvalInRect: NSMakeRect(knobX, track.origin.y + 1, knobSize, knobSize)] fill];
++    BOOL active = [self window] == nil || [[self window] isKeyWindow];
++    [[self graphicsStyle] drawSwitchInRect: [self _trackRect]
++                                        on: _state != NSControlStateValueOff
++                                   enabled: [self isEnabled]
++                                    active: active
++                                   flipped: [self isFlipped]];
+ }
+ 
+ - (void) _toggle {
 diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
 index 7511742c9c7b6d2502160b251772c0c2d99c0242..ed23e14e45e369fc4f10e04dd48da53aa99bf612 100644
 --- a/AppKit/NSTextInput.m
@@ -16513,6 +17850,197 @@ index 0000000000000000000000000000000000000000..916befcd5fd8f76aa859d4676dae3e4f
 +  frameClass = objc_allocateClassPair(NSClassFromString(@"NSNextStepFrame"), "OwnFrame", 0); objc_registerClassPair(frameClass);
 +  sized([[Panel alloc] initWithContentRect: NSMakeRect(0, 0, 1, 1) styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO], @"with a frame view of its own");
 +  puts(failures ? "FAIL" : "PASS"); return failures != 0; } }
+diff --git a/tests/appkit-box-aqua.m b/tests/appkit-box-aqua.m
+index 82fb940bdd2d1355a004d0cc69369aae5d6e7d9a..fc9c076d301408a68935374ce92f859a52205ceb 100644
+--- a/tests/appkit-box-aqua.m
++++ b/tests/appkit-box-aqua.m
+@@ -1,78 +1,130 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// Primary and secondary boxes look like the Aqua box of macOS 10.14 in the light appearance: a 4 point rounded
+-// rectangle tinted with 4% black and outlined, inset 3 points from the sides of the view and starting below the
+-// title. Expected values were sampled from renders of a 200 x 100 box titled "Title" on Mac OS X 10.14.4
+-// (black-box observation; QUIRK-tagged drawing in NSGraphicsStyle (NSBoxAqua) and NSBox).
++// Primary and secondary boxes look like the macOS 27 group box in both light and dark appearances:
++// a flat translucent ink (8/255) rounded rectangle with a 12 point corner radius and no outline, inset
++// 3 points from the sides and starting below the title, with a title that uses controlTextColor so it
++// stays legible in dark mode.
+ #import <AppKit/AppKit.h>
++#include <math.h>
+ #include <stdio.h>
+ 
+ static int failures;
+-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++#define CHECK(c, ...) do { \
++    if (!(c)) { \
++        fprintf(stderr, "FAIL line %d: %s", __LINE__, #c); \
++        fprintf(stderr, " " __VA_ARGS__); \
++        fputc('\n', stderr); \
++        failures++; \
++    } \
++} while (0)
+ 
+-static void alphaOf(NSBitmapImageRep *rep, int x, int y, int *a) {
+-    NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
+-    if (pw <= 0 || ph <= 0) {
+-        *a = -1;
+-        return;
+-    }
+-    NSInteger px = (NSInteger) floor(x * ((double) pw / 200.0));
+-    NSInteger py = (NSInteger) floor(y * ((double) ph / 100.0));
+-    if (px < 0) px = 0;
+-    if (px >= pw) px = pw - 1;
+-    if (py < 0) py = 0;
+-    if (py >= ph) py = ph - 1;
+-    NSColor *color = [rep colorAtX: px y: py];
+-    *a = color != nil ? (int) lround([color alphaComponent] * 255) : -1;
++static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
++    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
++                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
++                                                bitsPerSample: 8
++                                              samplesPerPixel: 4
++                                                     hasAlpha: YES
++                                                     isPlanar: NO
++                                               colorSpaceName: NSDeviceRGBColorSpace
++                                                  bytesPerRow: 0
++                                                 bitsPerPixel: 0] autorelease];
++}
++
++static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
++    NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    c[0] = (int) lround([color redComponent] * 255);
++    c[1] = (int) lround([color greenComponent] * 255);
++    c[2] = (int) lround([color blueComponent] * 255);
++    c[3] = (int) lround([color alphaComponent] * 255);
++}
++
++static BOOL isInk(int *c, BOOL dark) {
++    return dark ? (c[0] >= 250 && c[1] >= 250 && c[2] >= 250) : (c[0] <= 5 && c[1] <= 5 && c[2] <= 5);
+ }
+ 
+ int main(void)
+ {
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+-        for (int secondary = 0; secondary < 2; secondary++) {
+-            NSBox *box = [[NSBox alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+-            [box setBoxType: secondary ? NSBoxSecondary : NSBoxPrimary];
+-            [box setTitle: @"Title"];
+-            NSBitmapImageRep *rep = [box bitmapImageRepForCachingDisplayInRect: [box bounds]];
+-            [box cacheDisplayInRect: [box bounds] toBitmapImageRep: rep];
+-            int a;
+-            CHECK(![box isTransparent] && [box borderType] == NSGrooveBorder && [box titlePosition] == NSAtTop);
+-            // observed on macOS 10.14.4: the default title font is the 11 point system font
+-            CHECK([[box titleFont] pointSize] == 11);
+-            CHECK(NSEqualSizes([box contentViewMargins], NSMakeSize(5, 5)));
+-            CHECK(NSEqualRects([[box contentView] frame], NSMakeRect(8, 8, 184, 77)));
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 240, 140)
++                                                       styleMask: NSWindowStyleMaskTitled
++                                                         backing: NSBackingStoreBuffered
++                                                           defer: NO];
++        int c[4];
++
++        for (int dark = 0; dark < 2; dark++) {
++            const char *mode = dark ? "dark" : "light";
++            [window setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
+ 
+-            // inside the box: about 4% black; outside the inset: nothing
+-            alphaOf(rep, 100, 50, &a);
+-            CHECK(a >= 6 && a <= 16);
+-            alphaOf(rep, 1, 50, &a);
+-            CHECK(a == 0);
+-            alphaOf(rep, 198, 50, &a);
+-            CHECK(a == 0);
+-            alphaOf(rep, 3, 50, &a);
+-            CHECK(a >= 10 && a <= 40);
+-            alphaOf(rep, 196, 50, &a);
+-            CHECK(a >= 10 && a <= 40);
+-            // rounded corner: the outermost pixel is empty
+-            alphaOf(rep, 3, 96, &a);
+-            CHECK(a < 10);
+-            // column in the middle: the box starts 14 points from the top and ends 4 from the bottom
+-            int first = -1, last = -1;
+-            for (int y = 0; y < 100; y++) {
+-                alphaOf(rep, 150, y, &a);
+-                if (a > 0) {
+-                    if (first < 0)
+-                        first = y;
+-                    last = y;
++            for (int secondary = 0; secondary < 2; secondary++) {
++                NSBox *box = [[[NSBox alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)] autorelease];
++                [box setBoxType: secondary ? NSBoxSecondary : NSBoxPrimary];
++                [box setTitle: @"Title"];
++                [[window contentView] addSubview: box];
++                NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([box bounds]);
++                [box cacheDisplayInRect: [box bounds] toBitmapImageRep: rep];
++                [box removeFromSuperview];
++
++                CHECK(![box isTransparent] && [box borderType] == NSGrooveBorder && [box titlePosition] == NSAtTop);
++                CHECK([[box titleFont] pointSize] == 11);
++                CHECK(NSEqualSizes([box contentViewMargins], NSMakeSize(5, 5)));
++                CHECK(NSEqualRects([[box contentView] frame], NSMakeRect(8, 8, 184, 77)));
++
++                // Flat translucent ink (8/255) without outline; transparent outside.
++                rgba(rep, 100, 50, c);
++                CHECK(isInk(c, dark) && c[3] >= 5 && c[3] <= 12, "(%s sec=%d center rgba=%d,%d,%d,%d)", mode, secondary, c[0], c[1], c[2], c[3]);
++                rgba(rep, 1, 50, c);
++                CHECK(c[3] == 0, "(%s sec=%d left outside a=%d)", mode, secondary, c[3]);
++                rgba(rep, 198, 50, c);
++                CHECK(c[3] == 0, "(%s sec=%d right outside a=%d)", mode, secondary, c[3]);
++                rgba(rep, 3, 50, c);
++                CHECK(isInk(c, dark) && c[3] >= 5 && c[3] <= 12, "(%s sec=%d left edge rgba=%d,%d,%d,%d)", mode, secondary, c[0], c[1], c[2], c[3]);
++                rgba(rep, 196, 50, c);
++                CHECK(isInk(c, dark) && c[3] >= 5 && c[3] <= 12, "(%s sec=%d right edge rgba=%d,%d,%d,%d)", mode, secondary, c[0], c[1], c[2], c[3]);
++
++                // 12 point rounded corner: (3,96) and (5,94) are outside; (15,95) and (150,95) are inside.
++                rgba(rep, 3, 96, c);
++                CHECK(c[3] == 0, "(%s sec=%d corner 3,96 a=%d)", mode, secondary, c[3]);
++                rgba(rep, 5, 94, c);
++                CHECK(c[3] == 0, "(%s sec=%d corner 5,94 a=%d)", mode, secondary, c[3]);
++                rgba(rep, 15, 95, c);
++                CHECK(isInk(c, dark) && c[3] >= 5 && c[3] <= 12, "(%s sec=%d inside 15,95 rgba=%d,%d,%d,%d)", mode, secondary, c[0], c[1], c[2], c[3]);
++                rgba(rep, 150, 95, c);
++                CHECK(isInk(c, dark) && c[3] >= 5 && c[3] <= 12, "(%s sec=%d inside 150,95 rgba=%d,%d,%d,%d)", mode, secondary, c[0], c[1], c[2], c[3]);
++
++                // Vertical span at x=150: starts 12..16 from top, ends 94..96.
++                int first = -1, last = -1;
++                for (int y = 0; y < 100; y++) {
++                    rgba(rep, 150, y, c);
++                    if (c[3] > 0) {
++                        if (first < 0)
++                            first = y;
++                        last = y;
++                    }
+                 }
++                CHECK(first >= 12 && first <= 16, "(%s sec=%d first=%d)", mode, secondary, first);
++                CHECK(last >= 94 && last <= 96, "(%s sec=%d last=%d)", mode, secondary, last);
++
++                // Title text stays legible in both appearances.
++                int titlePixels = 0;
++                for (int y = 0; y <= 14; y++)
++                    for (int x = 4; x <= 45; x++) {
++                        rgba(rep, x, y, c);
++                        if (c[3] >= 128) {
++                            if (dark ? (c[0] > 180 && c[1] > 180 && c[2] > 180)
++                                     : (c[0] < 80 && c[1] < 80 && c[2] < 80))
++                                titlePixels++;
++                        }
++                    }
++                CHECK(titlePixels >= 6, "(%s sec=%d titlePixels=%d)", mode, secondary, titlePixels);
+             }
+-            CHECK(first >= 12 && first <= 16);
+-            CHECK(last >= 94 && last <= 96);
+         }
+     }
+-    if (failures)
++    if (failures) {
++        fprintf(stderr, "FAIL: %d checks failed\n", failures);
+         return 1;
++    }
+     printf("PASS\n");
+     return 0;
+ }
 diff --git a/tests/appkit-button-accelerator-level.m b/tests/appkit-button-accelerator-level.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..ec8d0f1bb5081785bf16fed600a1a750120a8e23
@@ -16547,6 +18075,298 @@ index 0000000000000000000000000000000000000000..ec8d0f1bb5081785bf16fed600a1a750
 +    printf(g_failures ? "FAIL\n" : "PASS\n");
 +    return g_failures ? 1 : 0;
 +}
+diff --git a/tests/appkit-button-aqua.m b/tests/appkit-button-aqua.m
+index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..3c89f5878b59e7adc1e57a480ccfeb783da36db2 100644
+--- a/tests/appkit-button-aqua.m
++++ b/tests/appkit-button-aqua.m
+@@ -1,11 +1,10 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// Check boxes and radio buttons look like the Aqua ones of macOS 10.14 in the light appearance: a white box
+-// with a gray outline when off, a blue box with a white mark when on or mixed in an active window, a
+-// darker blue while pressed, and a white box with a dark mark in a window that is not active. Rounded push
+-// buttons have a white bezel, and a blue one when default or pressed.
+-// Expected values were sampled from renders of title-less buttons in 60x18 frames on Mac OS X 10.14.4
+-// (black-box observation; QUIRK-tagged drawing in NSGraphicsStyle (NSButtonAqua)).
++// Check boxes and radio buttons look like the macOS 27 ones in both light and dark appearances: a flat
++// translucent ink box when off (black in light, white in dark), the accent colour with a white mark when
++// on or mixed (also in an inactive window), and translucent ink when disabled. Rounded push button checks
++// below continue to test the current rounded push button behaviour.
++// Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m (NSButtonAqua).
+ #import <AppKit/AppKit.h>
+ #include <stdio.h>
+ 
+@@ -75,17 +74,98 @@ static BOOL near(int *c, int r, int g, int b, int tolerance) {
+     return c[3] == 255 && abs(c[0] - r) <= tolerance && abs(c[1] - g) <= tolerance && abs(c[2] - b) <= tolerance;
+ }
+ 
+-// number of pixels in the row that are mostly opaque
+-static int coverage(NSBitmapImageRep *rep, int y) {
++// number of pixels in the row with at least minAlpha alpha
++static int inkCoverage(NSBitmapImageRep *rep, int y, int minAlpha) {
+     int n = 0, c[4];
+     for (int x = 0; x < (int) [rep pixelsWide]; x++) {
+         rgba(rep, x, y, c);
+-        if (c[3] >= 128)
++        if (c[3] >= minAlpha)
+             n++;
+     }
+     return n;
+ }
+ 
++static void expectedToggleAccent(BOOL dark, CGFloat mixAmount, int *out) {
++    NSColor *rgb = [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    CGFloat ink = dark ? 1.0 : 0.0;
++    out[0] = (int) lround(([rgb redComponent] + (ink - [rgb redComponent]) * mixAmount) * 255);
++    out[1] = (int) lround(([rgb greenComponent] + (ink - [rgb greenComponent]) * mixAmount) * 255);
++    out[2] = (int) lround(([rgb blueComponent] + (ink - [rgb blueComponent]) * mixAmount) * 255);
++    out[3] = 255;
++}
++
++// https://developer.apple.com/documentation/appkit/nsbutton/bezelcolor
++// A custom bezel changes the drawing, not just the property. Sample the fill away from the title.
++static NSBitmapImageRep *drawTinted(NSButton *button, int *fill) {
++    NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([button bounds]);
++    [button cacheDisplayInRect: [button bounds] toBitmapImageRep: rep];
++    rgba(rep, 16, 15, fill);
++    return rep;
++}
++
++static int contrastingPixels(NSBitmapImageRep *rep, BOOL lightText) {
++    int count = 0, c[4];
++    for (int y = 8; y < 22; y++)
++        for (int x = 25; x < 65; x++) {
++            rgba(rep, x, y, c);
++            if (c[3] > 240 && (lightText ? MIN(c[0], MIN(c[1], c[2])) > 200
++                                         : MAX(c[0], MAX(c[1], c[2])) < 55))
++                count++;
++        }
++    return count;
++}
++
++static void testRoundedBezelColor(void) {
++    NSButton *button = [[NSButton alloc] initWithFrame: NSMakeRect(0, 0, 90, 32)];
++    [button setButtonType: NSButtonTypeMomentaryPushIn];
++    [button setBezelStyle: NSBezelStyleRounded];
++    [button setTitle: @"Test"];
++    [[window contentView] addSubview: button];
++    NSImage *glyph = [[NSImage alloc] initWithSize: NSMakeSize(12, 12)];
++    [glyph lockFocus];
++    [[NSColor redColor] setFill];
++    NSRectFill(NSMakeRect(0, 0, 12, 12));
++    [glyph unlockFocus];
++    [glyph setTemplate: YES];
++    int c[4], original[4];
++    for (int dark = 0; dark < 2; dark++) {
++        [button setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++        drawTinted(button, original);
++        [button setBezelColor: [NSColor blueColor]];
++        NSBitmapImageRep *rep = drawTinted(button, c);
++        CHECK(near(c, 0, 0, 255, 3));
++        CHECK(contrastingPixels(rep, YES) > 8);
++        [button setBezelColor: [NSColor greenColor]];
++        [[button cell] setHighlighted: YES];
++        drawTinted(button, c);
++        CHECK(c[1] > 140 && c[1] > c[2] + 120 && (c[0] > 10 || c[1] < 245));
++        [[button cell] setHighlighted: NO];
++        [button setBezelColor: [NSColor blueColor]];
++        [button setEnabled: NO];
++        drawTinted(button, c);
++        CHECK(c[2] > 245 && c[0] < 10 && c[3] > 165 && c[3] < 185);
++        [button setEnabled: YES];
++        [button setBezelColor: [NSColor yellowColor]];
++        rep = drawTinted(button, c);
++        CHECK(near(c, 255, 255, 0, 3));
++        CHECK(contrastingPixels(rep, NO) > 8);
++        [button setImage: glyph];
++        [button setImagePosition: NSImageOnly];
++        rgba(drawTinted(button, c), 45, 15, c);
++        CHECK(near(c, 0, 0, 0, 3));
++        [button setBezelColor: [NSColor blueColor]];
++        rgba(drawTinted(button, c), 45, 15, c);
++        CHECK(near(c, 255, 255, 255, 3));
++        [button setImage: nil];
++        [button setImagePosition: NSNoImage];
++        [button setBezelColor: nil];
++        drawTinted(button, c);
++        for (int i = 0; i < 4; i++)
++            CHECK(c[i] == original[i]);
++    }
++    [button removeFromSuperview];
++}
++
+ static NSBitmapImageRep *renderPush(BOOL defaulted, BOOL pressed, BOOL enabled) {
+     NSButton *button = [[NSButton alloc] initWithFrame: NSMakeRect(0, 0, 80, 32)];
+     [[window contentView] addSubview: button];
+@@ -135,53 +215,95 @@ int main(void)
+                                                          defer: NO];
+         int c[4];
+ 
+-        // check box, off: white inside, gray outline, 14 points wide
+-        NSBitmapImageRep *rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOff, NO, YES);
+-        CHECK([rep pixelsWide] == 60 && [rep pixelsHigh] == 18); // the 60 x 18 point button, one pixel per point
+-        rgba(rep, 8, 9, c);
+-        CHECK(near(c, 255, 255, 255, 4));
+-        rgba(rep, 2, 9, c);
+-        CHECK(near(c, 184, 184, 184, 14));
+-        rgba(rep, 8, 2, c);
+-        CHECK(near(c, 165, 165, 165, 14));
+-        CHECK(coverage(rep, 9) == 14);
++        testRoundedBezelColor();
+ 
+-        // on: blue, white mark at the centre; the pressed box is a deeper blue
+-        rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, NO, YES);
+-        rgba(rep, 4, 4, c);
+-        CHECK(near(c, 61, 130, 253, 12));
+-        rgba(rep, 2, 9, c);
+-        CHECK(c[3] == 255 && c[2] > 220 && c[0] < 90);
+-        rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, YES, YES);
+-        rgba(rep, 4, 4, c);
+-        CHECK(near(c, 15, 98, 253, 14));
++        // Check boxes and radio buttons in both light and dark appearances (macOS 27 flat look).
++        for (int dark = 0; dark < 2; dark++) {
++            NSAppearance *appearance = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++            int accent[4], pressedAccent[4];
++            expectedToggleAccent(dark, 0.024, accent);
++            expectedToggleAccent(dark, 0.2, pressedAccent);
++            [window setAppearance: appearance];
++            [inactiveWindow setAppearance: appearance];
+ 
+-        // mixed: blue with a white bar
+-        rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueMixed, NO, YES);
+-        rgba(rep, 4, 4, c);
+-        CHECK(near(c, 61, 130, 253, 12));
+-        rgba(rep, 8, 9, c);
+-        CHECK(c[0] > 200 && c[1] > 200 && c[2] > 220);
++            // check box, off: translucent ink (25/255), 14 points wide; pressed off uses stronger ink (50/255)
++            NSBitmapImageRep *rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOff, NO, YES);
++            CHECK([rep pixelsWide] == 60 && [rep pixelsHigh] == 18);
++            rgba(rep, 8, 9, c);
++            CHECK(c[3] >= 20 && c[3] <= 30 && (dark ? (c[0] >= 250 && c[1] >= 250 && c[2] >= 250) : (c[0] <= 5 && c[1] <= 5 && c[2] <= 5)));
++            rgba(rep, 2, 9, c);
++            CHECK(c[3] >= 20 && c[3] <= 30);
++            CHECK(inkCoverage(rep, 9, 15) == 14);
++            rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOff, YES, YES);
++            rgba(rep, 8, 9, c);
++            CHECK(c[3] >= 44 && c[3] <= 56 && (dark ? (c[0] >= 250 && c[1] >= 250 && c[2] >= 250) : (c[0] <= 5 && c[1] <= 5 && c[2] <= 5)));
+ 
+-        // control sizes: 12 and 10 points
+-        CHECK(coverage(render(NSButtonTypeSwitch, NSControlSizeSmall, NSControlStateValueOff, NO, YES), 9) == 12);
+-        CHECK(coverage(render(NSButtonTypeSwitch, NSControlSizeMini, NSControlStateValueOff, NO, YES), 9) == 10);
++            // on: accent mixed 2.4% toward ink, white checkmark; pressed shifts 20% toward ink
++            rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, NO, YES);
++            rgba(rep, 4, 4, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            int whiteMarks = 0;
++            for (int y = 4; y <= 14; y++)
++                for (int x = 4; x <= 12; x++) {
++                    rgba(rep, x, y, c);
++                    if (c[3] > 240 && c[0] > 220 && c[1] > 220 && c[2] > 220)
++                        whiteMarks++;
++                }
++            CHECK(whiteMarks >= 4);
++            rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, YES, YES);
++            rgba(rep, 4, 4, c);
++            CHECK(near(c, pressedAccent[0], pressedAccent[1], pressedAccent[2], 10));
+ 
+-        // radio button: a 16 point circle, blue with a white dot in the middle when on
+-        rep = render(NSButtonTypeRadio, NSControlSizeRegular, NSControlStateValueOn, NO, YES);
+-        rgba(rep, 4, 9, c);
+-        CHECK(near(c, 61, 130, 253, 12));
+-        rgba(rep, 8, 9, c);
+-        CHECK(near(c, 255, 255, 255, 12));
+-        CHECK(coverage(rep, 9) == 16);
+-        rep = render(NSButtonTypeRadio, NSControlSizeRegular, NSControlStateValueOff, NO, YES);
+-        rgba(rep, 8, 9, c);
+-        CHECK(near(c, 255, 255, 255, 4));
+-        rgba(rep, 8, 5, c);
+-        CHECK(near(c, 255, 255, 255, 12));
+-        CHECK(coverage(rep, 9) == 16);
+-        CHECK(coverage(render(NSButtonTypeRadio, NSControlSizeSmall, NSControlStateValueOff, NO, YES), 9) == 14);
+-        CHECK(coverage(render(NSButtonTypeRadio, NSControlSizeMini, NSControlStateValueOff, NO, YES), 9) == 10);
++            // mixed: accent with a white bar
++            rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueMixed, NO, YES);
++            rgba(rep, 4, 4, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            rgba(rep, 8, 9, c);
++            CHECK(c[3] > 240 && c[0] > 220 && c[1] > 220 && c[2] > 220);
++
++            // control sizes: 12 and 10 points
++            CHECK(inkCoverage(render(NSButtonTypeSwitch, NSControlSizeSmall, NSControlStateValueOff, NO, YES), 9, 15) == 12);
++            CHECK(inkCoverage(render(NSButtonTypeSwitch, NSControlSizeMini, NSControlStateValueOff, NO, YES), 9, 15) == 10);
++
++            // radio button: 16 point circle (14/10 for small/mini), accent with white dot when on, ink 25 when off
++            rep = render(NSButtonTypeRadio, NSControlSizeRegular, NSControlStateValueOn, NO, YES);
++            rgba(rep, 4, 9, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            rgba(rep, 8, 9, c);
++            CHECK(near(c, 255, 255, 255, 12));
++            CHECK(inkCoverage(rep, 9, 128) == 16);
++            rep = render(NSButtonTypeRadio, NSControlSizeRegular, NSControlStateValueOff, NO, YES);
++            rgba(rep, 8, 9, c);
++            CHECK(c[3] >= 20 && c[3] <= 30 && (dark ? (c[0] >= 250 && c[1] >= 250 && c[2] >= 250) : (c[0] <= 5 && c[1] <= 5 && c[2] <= 5)));
++            CHECK(inkCoverage(rep, 9, 15) == 16);
++            CHECK(inkCoverage(render(NSButtonTypeRadio, NSControlSizeSmall, NSControlStateValueOff, NO, YES), 9, 15) == 14);
++            CHECK(inkCoverage(render(NSButtonTypeRadio, NSControlSizeMini, NSControlStateValueOff, NO, YES), 9, 15) == 10);
++
++            // disabled: off uses ink 13, on uses ink 18 beside the mark
++            rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOff, NO, NO);
++            rgba(rep, 8, 9, c);
++            CHECK(c[3] >= 9 && c[3] <= 17);
++            rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, NO, NO);
++            rgba(rep, 4, 4, c);
++            CHECK(c[3] >= 14 && c[3] <= 23);
++            int disabledMark = 0;
++            for (int y = 4; y <= 14; y++)
++                for (int x = 4; x <= 12; x++) {
++                    rgba(rep, x, y, c);
++                    if (c[3] >= 50)
++                        disabledMark++;
++                }
++            CHECK(disabledMark >= 4);
++
++            // macOS 27 keeps the accent colour on an on-state check box in an inactive window
++            gActive = NO;
++            rep = renderIn(inactiveWindow, NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, NO, YES);
++            rgba(rep, 4, 4, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            gActive = YES;
++        }
++        [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++        [inactiveWindow setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
+ 
+         // the title starts clear of the box: column 17 (the box ends at 15 or 16, the title and its ink start at 18 or later) are empty
+         for (int radio = 0; radio < 2; radio++) {
+@@ -208,20 +330,6 @@ int main(void)
+             CHECK(firstInk >= 18 && firstInk <= 22);
+         }
+ 
+-        // disabled: the box is fainter than the enabled one
+-        rep = render(NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOff, NO, NO);
+-        rgba(rep, 2, 9, c);
+-        CHECK(c[3] > 0 && c[3] < 200);
+-
+-        // a window that is not active draws the on state without blue
+-        gActive = NO;
+-        rep = renderIn(inactiveWindow, NSButtonTypeSwitch, NSControlSizeRegular, NSControlStateValueOn, NO, YES);
+-        rgba(rep, 4, 4, c);
+-        CHECK(near(c, 255, 255, 255, 12));
+-        rgba(rep, 5, 9, c);
+-        CHECK(c[0] < 110);
+-        gActive = YES;
+-
+         // a button with the Return key equivalent becomes the window's default button on its own (observed on
+         // Mac OS X 10.14.4 and macOS 26.7.3); one added to the window later does not take over, one given the key equivalent in the window does
+         {
+@@ -255,7 +363,7 @@ int main(void)
+         // rounded push button: white bezel; blue gradient when default or pressed; fainter when disabled.
+         // Columns are sampled away from the title and from the rounded corners (the bezel starts 6 points in); rows are relative to the bezel's top and bottom edge.
+         int top, bottom;
+-        rep = renderPush(NO, NO, YES);
++        NSBitmapImageRep *rep = renderPush(NO, NO, YES);
+         pushRows(rep, 10, &top, &bottom);
+         CHECK(top >= 0 && bottom - top >= 17 && bottom - top <= 21);
+         rgba(rep, 10, top + 5, c);
 diff --git a/tests/appkit-cicolor.m b/tests/appkit-cicolor.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..158e54a5bf56d6f433f5af4bc2daca650c7f93aa
@@ -16624,6 +18444,146 @@ index 0000000000000000000000000000000000000000..81472ea909c50adb7c45a1dea4db3ae0
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-colorwell-swatch-inset.m b/tests/appkit-colorwell-swatch-inset.m
+index c4980874f69c84642dd84c6d3d137a8165eba57d..79da1cf1220f8afda5ac10603e792f8e9638f886 100644
+--- a/tests/appkit-colorwell-swatch-inset.m
++++ b/tests/appkit-colorwell-swatch-inset.m
+@@ -1,9 +1,8 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// A bordered NSColorWell shows its colour inset 6 points from each edge, at any size, so even a small
+-// well (19 x 17) shows a usable swatch. Observed on macOS 10.14.4 (black-box: the red pixels of the middle
+-// row and column of wells of 19 x 17, 24 x 20, 44 x 23 and 52 x 28 points start 6 points from each edge).
+-// Passes on macOS 10.14.4.
++// In the macOS 27 look a bordered NSColorWell is a capsule with a 2.5 point translucent ink ring (22/255,
++// black in light mode and white in dark mode; accent color when active) and a capsule swatch inside it.
++// Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m (NSColorWell).
+ //
+ // Build: clang -framework AppKit appkit-colorwell-swatch-inset.m
+ #import <AppKit/AppKit.h>
+@@ -13,9 +12,30 @@
+ static int failures;
+ #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+ 
++static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
++    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
++                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
++                                                bitsPerSample: 8
++                                              samplesPerPixel: 4
++                                                     hasAlpha: YES
++                                                     isPlanar: NO
++                                               colorSpaceName: NSDeviceRGBColorSpace
++                                                  bytesPerRow: 0
++                                                 bitsPerPixel: 0] autorelease];
++}
++
++static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
++    NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    c[0] = (int) lround([color redComponent] * 255);
++    c[1] = (int) lround([color greenComponent] * 255);
++    c[2] = (int) lround([color blueComponent] * 255);
++    c[3] = (int) lround([color alphaComponent] * 255);
++}
++
+ static BOOL isRed(NSBitmapImageRep *rep, int x, int y) {
+     NSColor *c = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+-    return [c redComponent] > 0.8 && [c greenComponent] < 0.3 && [c blueComponent] < 0.3;
++    return [c alphaComponent] > 0.8 && [c redComponent] > 0.8 && [c greenComponent] < 0.3 && [c blueComponent] < 0.3;
+ }
+ 
+ int main(void) {
+@@ -26,36 +46,62 @@ int main(void) {
+                                                          backing: NSBackingStoreBuffered
+                                                            defer: NO];
+         NSSize sizes[4] = {{19, 17}, {24, 20}, {44, 23}, {52, 28}};
++        int c[4];
+ 
+-        for (int s = 0; s < 4; s++) {
+-            NSColorWell *well = [[[NSColorWell alloc] initWithFrame: NSMakeRect(10, 10, sizes[s].width, sizes[s].height)] autorelease];
+-            [well setColor: [NSColor redColor]];
+-            [[window contentView] addSubview: well];
+-
+-            NSBitmapImageRep *rep = [well bitmapImageRepForCachingDisplayInRect: [well bounds]];
+-            [well cacheDisplayInRect: [well bounds] toBitmapImageRep: rep];
+-            CGFloat scale = [rep pixelsWide] / sizes[s].width;
+-            int first = -1, last = -1, top = -1, bottom = -1;
+-            for (int x = 0; x < [rep pixelsWide]; x++)
+-                if (isRed(rep, x, (int) [rep pixelsHigh] / 2)) {
+-                    if (first < 0)
+-                        first = x;
+-                    last = x;
+-                }
+-            for (int y = 0; y < [rep pixelsHigh]; y++)
+-                if (isRed(rep, (int) [rep pixelsWide] / 2, y)) {
+-                    if (top < 0)
+-                        top = y;
+-                    bottom = y;
+-                }
+-            printf("well %g x %g: red columns %.1f..%.1f, rows %.1f..%.1f\n", sizes[s].width, sizes[s].height,
+-                   first / scale, (last + 1) / scale, top / scale, (bottom + 1) / scale);
+-            CHECK(first >= 0 && fabs(first / scale - 6) <= 1);
+-            CHECK(fabs((last + 1) / scale - (sizes[s].width - 6)) <= 1);
+-            CHECK(top >= 0 && fabs(top / scale - 6) <= 1);
+-            CHECK(fabs((bottom + 1) / scale - (sizes[s].height - 6)) <= 1);
+-            [well removeFromSuperview];
++        for (int dark = 0; dark < 2; dark++) {
++            [window setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++            for (int s = 0; s < 4; s++) {
++                NSColorWell *well = [[[NSColorWell alloc] initWithFrame: NSMakeRect(10, 10, sizes[s].width, sizes[s].height)] autorelease];
++                [well setColor: [NSColor redColor]];
++                [[window contentView] addSubview: well];
++
++                NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([well bounds]);
++                [well cacheDisplayInRect: [well bounds] toBitmapImageRep: rep];
++                int w = (int) sizes[s].width, h = (int) sizes[s].height;
++                int first = -1, last = -1, top = -1, bottom = -1;
++                for (int x = 0; x < w; x++)
++                    if (isRed(rep, x, h / 2)) {
++                        if (first < 0)
++                            first = x;
++                        last = x;
++                    }
++                for (int y = 0; y < h; y++)
++                    if (isRed(rep, w / 2, y)) {
++                        if (top < 0)
++                            top = y;
++                        bottom = y;
++                    }
++                printf("%s well %d x %d: red columns %d..%d, rows %d..%d\n",
++                       dark ? "dark" : "light", w, h, first, last + 1, top, bottom + 1);
++                CHECK(first >= 0 && fabs(first - 2.5) <= 1.0);
++                CHECK(fabs((last + 1) - (w - 2.5)) <= 1.0);
++                CHECK(top >= 0 && fabs(top - 2.5) <= 1.0);
++                CHECK(fabs((bottom + 1) - (h - 2.5)) <= 1.0);
++
++                // Capsule corner is transparent.
++                rgba(rep, 0, 0, c);
++                CHECK(c[3] < 10);
++
++                // Ring pixel uses translucent ink (22/255).
++                rgba(rep, w / 2, 1, c);
++                CHECK(c[3] >= 16 && c[3] <= 30);
++                CHECK(dark ? (c[0] >= 245 && c[1] >= 245 && c[2] >= 245) : (c[0] <= 10 && c[1] <= 10 && c[2] <= 10));
++                [well removeFromSuperview];
++            }
+         }
++
++        // Active well uses accent color for its ring.
++        [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++        NSColorWell *activeWell = [[[NSColorWell alloc] initWithFrame: NSMakeRect(10, 10, 44, 23)] autorelease];
++        [activeWell setColor: [NSColor redColor]];
++        [[window contentView] addSubview: activeWell];
++        [activeWell activate: YES];
++        NSBitmapImageRep *arep = bitmapRepOnePixelPerPoint([activeWell bounds]);
++        [activeWell cacheDisplayInRect: [activeWell bounds] toBitmapImageRep: arep];
++        rgba(arep, 22, 1, c);
++        CHECK(c[3] >= 200 && c[2] > c[0] + 100);
++        [activeWell deactivate];
++        [activeWell removeFromSuperview];
+     }
+     printf("%s\n", failures ? "FAIL" : "PASS");
+     return failures ? 1 : 0;
 diff --git a/tests/appkit-control-acts-as-command-wayland.sh b/tests/appkit-control-acts-as-command-wayland.sh
 index 94d6a12c590d6834f76e0f56ce1b171794e1821a..b05d78d96b4314ad6dfc2da7360d5f18350bf4ac 100755
 --- a/tests/appkit-control-acts-as-command-wayland.sh
@@ -16778,6 +18738,29 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
 +            printf("PASS: control %s\n", ctrlMode || pasteMode || lateMode ? "acts as command" : "stays control");
          return failures != 0;
      }
+ }
+diff --git a/tests/appkit-dark-bezels.m b/tests/appkit-dark-bezels.m
+index 94933590915ed49feee08150e757725f8333164e..7f7a37011ca081306b738b0509fbf366c7076f2f 100644
+--- a/tests/appkit-dark-bezels.m
++++ b/tests/appkit-dark-bezels.m
+@@ -174,7 +174,7 @@ static void testToggles(void) {
+             double l = luma(d, 8 + 2 + 3, 8 + 10);
+ 
+             if (!on)
+-                CHECK(l >= 0.2 && l <= 0.55, "%s off dark box luma %.2f", radio ? "radio" : "checkbox", l);
++                CHECK(l >= 0.22 && l <= 0.36, "%s off dark box luma %.2f", radio ? "radio" : "checkbox", l);
+             // the title is light in the dark appearance
+             double maxTitle = 0;
+             for (int x = 8 + 22; x < 8 + 60; x++)
+@@ -186,7 +186,8 @@ static void testToggles(void) {
+                 [b2 setButtonType: radio ? NSRadioButton : NSSwitchButton];
+                 [b2 setTitle: @"Title"];
+                 NSBitmapImageRep *a = render(aqua, b2);
+-                CHECK(luma(a, 8 + 2 + 3, 8 + 10) > 0.85, "%s off Aqua box is not white", radio ? "radio" : "checkbox");
++                double al = luma(a, 8 + 2 + 3, 8 + 10);
++                CHECK(al < 50 / 255.0 - 0.008 && al > 0.12, "%s off Aqua box luma %.3f (expected translucent black ink over 50/255 backdrop)", radio ? "radio" : "checkbox", al);
+             }
+         }
  }
 diff --git a/tests/appkit-desktop-text-keys.m b/tests/appkit-desktop-text-keys.m
 new file mode 100644
@@ -19123,6 +21106,596 @@ index fb8457abaed5a78b5db56c033fc67a1afdd3e207..176209e984c8b4b82517d168c3a0f531
  s.close()
  
  s = Scenario("app", ["0", "file:///tmp/a.txt"])
+diff --git a/tests/appkit-progress-animation-timing.m b/tests/appkit-progress-animation-timing.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..23a2be41c1d276dfbe0699ccdcf94ec95149bfd4
+--- /dev/null
++++ b/tests/appkit-progress-animation-timing.m
+@@ -0,0 +1,214 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 The Anyon contributors
++// CFLAGS: -framework AppKit
++// Test indeterminate NSProgressIndicator animation timing:
++// - default animationDelay matches the documented 5.0 / 60.0 s
++//   (https://developer.apple.com/documentation/appkit/nsprogressindicator/animationdelay)
++// - setAnimationDelay: while stopped updates the delay without starting animation
++// - manual animate: steps advance independently of view width (including width 0),
++//   visit all 8 spinner spokes in order, and wrap cleanly for both spinners and bars
++// - live NSRunLoop timers advance at the same width-independent rate and honor
++//   setAnimationDelay: both before and after startAnimation:
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++static int failures;
++#define CHECK(c) do { \
++    if (!(c)) { \
++        fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); \
++        failures++; \
++    } \
++} while (0)
++
++@interface TimingIndicator : NSProgressIndicator {
++@public
++    double barPhase;
++    NSInteger spoke;
++    int ticks;
++}
++@end
++
++@implementation TimingIndicator
++- (void) animate: (id) sender {
++    ticks++;
++    [super animate: sender];
++}
++- (id) graphicsStyle {
++    return self;
++}
++- (void) drawSpinningProgressIndicatorInRect: (NSRect) r phase: (NSInteger) p {
++    spoke = p;
++}
++- (void) drawProgressIndicatorIndeterminate: (NSRect) r
++                                   clipRect: (NSRect) c
++                                    bezeled: (BOOL) b
++                                  animation: (double) p
++{
++    barPhase = p;
++}
++@end
++
++static TimingIndicator *makeIndicator(NSProgressIndicatorStyle style,
++                                      NSControlSize size,
++                                      CGFloat width,
++                                      CGFloat height) {
++    TimingIndicator *p = [[TimingIndicator alloc] initWithFrame: NSMakeRect(0, 0, width, height)];
++    [p setStyle: style];
++    [p setControlSize: size];
++    // -setStyle: and -setControlSize: call -sizeToFit.
++    [p setFrameSize: NSMakeSize(width, height)];
++    [p setIndeterminate: YES];
++    [p setDisplayedWhenStopped: YES];
++    [p setUsesThreadedAnimation: NO];
++    p->barPhase = -1.0;
++    p->spoke = -1;
++    p->ticks = 0;
++    return p;
++}
++
++static void stepAndDraw(TimingIndicator *p) {
++    [p animate: nil];
++    [p drawRect: [p bounds]];
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++
++        // 1. Documented default animationDelay (5/60 s).
++        TimingIndicator *defBar = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 200, 20);
++        TimingIndicator *defSpin = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 32, 32);
++        CHECK(fabs([defBar animationDelay] - (5.0 / 60.0)) < 1e-9);
++        CHECK(fabs([defSpin animationDelay] - (5.0 / 60.0)) < 1e-9);
++
++        // 2. setAnimationDelay: on a stopped indicator does not start animation.
++        [defBar setAnimationDelay: 0.02];
++        [defSpin setAnimationDelay: 0.02];
++        CHECK(fabs([defBar animationDelay] - 0.02) < 1e-9);
++        CHECK(fabs([defSpin animationDelay] - 0.02) < 1e-9);
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.15]];
++        CHECK(defBar->ticks == 0);
++        CHECK(defSpin->ticks == 0);
++
++        // 3. Manual animate: ticks on spinners of different widths (including 0).
++        TimingIndicator *s32 = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 32, 32);
++        TimingIndicator *s320 = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 320, 32);
++        TimingIndicator *s16 = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeSmall, 16, 16);
++        TimingIndicator *s0 = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 0, 32);
++        TimingIndicator *spinners[] = { s32, s320, s16, s0 };
++
++        for (int k = 0; k < 4; k++) {
++            [spinners[k] drawRect: [spinners[k] bounds]];
++            CHECK(spinners[k]->spoke == 0);
++        }
++        for (int i = 1; i <= 7; i++) {
++            for (int k = 0; k < 4; k++) {
++                stepAndDraw(spinners[k]);
++                CHECK(spinners[k]->spoke == i);
++            }
++        }
++        for (int k = 0; k < 4; k++) {
++            stepAndDraw(spinners[k]); // tick 8 wraps to 0
++            CHECK(spinners[k]->spoke == 0);
++        }
++        for (int k = 0; k < 4; k++) {
++            stepAndDraw(spinners[k]); // tick 9 advances to 1
++            CHECK(spinners[k]->spoke == 1);
++        }
++
++        // 4. Manual animate: ticks on indeterminate bars of different widths (including 0).
++        TimingIndicator *b200 = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 200, 20);
++        TimingIndicator *b400 = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 400, 20);
++        TimingIndicator *b0 = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 0, 20);
++        TimingIndicator *bars[] = { b200, b400, b0 };
++
++        for (int k = 0; k < 3; k++) {
++            [bars[k] drawRect: [bars[k] bounds]];
++            CHECK(isfinite(bars[k]->barPhase) && fabs(bars[k]->barPhase) < 1e-6);
++        }
++        double prev = 0.0;
++        double firstStep = -1.0;
++        for (int i = 1; i <= 17; i++) {
++            for (int k = 0; k < 3; k++) {
++                stepAndDraw(bars[k]);
++                CHECK(isfinite(bars[k]->barPhase));
++                CHECK(bars[k]->barPhase > prev + 1e-6);
++                CHECK(bars[k]->barPhase < 1.0);
++                CHECK(fabs(bars[k]->barPhase - bars[0]->barPhase) < 1e-6);
++            }
++            if (i == 1)
++                firstStep = bars[0]->barPhase;
++            prev = bars[0]->barPhase;
++        }
++        for (int k = 0; k < 3; k++) {
++            stepAndDraw(bars[k]); // tick 18 wraps to 0
++            CHECK(isfinite(bars[k]->barPhase) && fabs(bars[k]->barPhase) < 1e-6);
++        }
++        for (int k = 0; k < 3; k++) {
++            stepAndDraw(bars[k]); // tick 19 advances to firstStep
++            CHECK(isfinite(bars[k]->barPhase) && bars[k]->barPhase > 0.0 &&
++                  fabs(bars[k]->barPhase - firstStep) < 1e-6);
++        }
++
++        // 5. Live NSRunLoop timer: width-independent rate and setAnimationDelay: honored.
++        TimingIndicator *ls32 = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 32, 32);
++        TimingIndicator *ls320 = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 320, 32);
++        TimingIndicator *lb200 = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 200, 20);
++        TimingIndicator *lb400 = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 400, 20);
++        TimingIndicator *slowSpin = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 32, 32);
++        TimingIndicator *slowBar = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 200, 20);
++        TimingIndicator *dynSpin = makeIndicator(NSProgressIndicatorStyleSpinning, NSControlSizeRegular, 32, 32);
++        TimingIndicator *dynBar = makeIndicator(NSProgressIndicatorStyleBar, NSControlSizeRegular, 200, 20);
++
++        [slowSpin setAnimationDelay: 0.25];
++        [slowBar setAnimationDelay: 0.25];
++
++        NSArray *live = @[ ls32, ls320, lb200, lb400, slowSpin, slowBar, dynSpin, dynBar ];
++        for (TimingIndicator *p in live)
++            [p startAnimation: nil];
++        // Changing delay while already animating must take effect on the live timer.
++        [dynSpin setAnimationDelay: 0.25];
++        [dynBar setAnimationDelay: 0.25];
++
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.65]];
++
++        for (TimingIndicator *p in live) {
++            [p stopAnimation: nil];
++            [p drawRect: [p bounds]];
++        }
++
++        printf("live spinners: w32=%d(spoke=%ld) w320=%d(spoke=%ld) slow=%d dyn=%d\n",
++               ls32->ticks, (long)ls32->spoke, ls320->ticks, (long)ls320->spoke,
++               slowSpin->ticks, dynSpin->ticks);
++        printf("live bars:     w200=%d(phase=%.5f) w400=%d(phase=%.5f) slow=%d dyn=%d\n",
++               lb200->ticks, lb200->barPhase, lb400->ticks, lb400->barPhase,
++               slowBar->ticks, dynBar->ticks);
++
++        CHECK(ls32->ticks >= 4 && ls320->ticks >= 4);
++        CHECK(lb200->ticks >= 4 && lb400->ticks >= 4);
++        CHECK(abs(ls32->ticks - ls320->ticks) <= 1);
++        CHECK(abs(lb200->ticks - lb400->ticks) <= 1);
++        CHECK(ls32->spoke == ls32->ticks % 8);
++        CHECK(ls320->spoke == ls320->ticks % 8);
++        CHECK(fabs(lb200->barPhase - fmod(lb200->ticks / 18.0, 1.0)) < 1e-5);
++        CHECK(fabs(lb400->barPhase - fmod(lb400->ticks / 18.0, 1.0)) < 1e-5);
++        if (ls32->ticks == ls320->ticks)
++            CHECK(ls32->spoke == ls320->spoke);
++        if (lb200->ticks == lb400->ticks)
++            CHECK(fabs(lb200->barPhase - lb400->barPhase) < 1e-6);
++
++        CHECK(slowSpin->ticks >= 1 && slowSpin->ticks < ls32->ticks);
++        CHECK(slowBar->ticks >= 1 && slowBar->ticks < lb200->ticks);
++        CHECK(dynSpin->ticks >= 1 && dynSpin->ticks < ls32->ticks);
++        CHECK(dynBar->ticks >= 1 && dynBar->ticks < lb200->ticks);
++    }
++
++    if (failures) {
++        fprintf(stderr, "FAIL: %d checks failed\n", failures);
++        return 1;
++    }
++    printf("PASS\n");
++    return 0;
++}
+diff --git a/tests/appkit-progress-aqua.m b/tests/appkit-progress-aqua.m
+index 6cec35bfc9557341c63ebaf1ba117b9111fe1ccb..6855108b744233af50b4bbba76a1fc2baa13663f 100644
+--- a/tests/appkit-progress-aqua.m
++++ b/tests/appkit-progress-aqua.m
+@@ -1,20 +1,42 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// The bar-style NSProgressIndicator looks like the Aqua one of macOS 10.14 in the light appearance: a bar 6 points
+-// high, centred in the view and inset 1 point from its sides, with a very light track and a blue fill that has
+-// fully rounded outer ends and a square end at the progress value. Expected values were sampled from renders of
+-// 200 point wide bars on Mac OS X 10.14.4 (black-box observation; QUIRK-tagged drawing in
+-// NSGraphicsStyle (NSProgressIndicator)).
++// Progress indicators look like the macOS 27 ones in both light and dark appearances: a bar 8 points high
++// centred in the view and inset 1 point from its sides, a translucent ink track, an accent-colored capsule
++// fill (gray 170 in an inactive window), and an indeterminate capsule centered at rest over the track.
++// Spinning indicators have 8 spokes (indeterminate) or a ring with a clockwise arc (determinate).
++// Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m.
+ #import <AppKit/AppKit.h>
++#include <math.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ 
+ static int failures;
+-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++#define CHECK(c, ...) do { \
++    if (!(c)) { \
++        fprintf(stderr, "FAIL line %d: %s", __LINE__, #c); \
++        fprintf(stderr, " " __VA_ARGS__); \
++        fputc('\n', stderr); \
++        failures++; \
++    } \
++} while (0)
+ 
+-static NSWindow *window;
++static NSWindow *window, *inactiveWindow;
+ 
+-static NSBitmapImageRep *render(double value, BOOL indeterminate, CGFloat height, NSControlSize size) {
+-    NSProgressIndicator *bar = [[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 200, height)];
++static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
++    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
++                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
++                                                bitsPerSample: 8
++                                              samplesPerPixel: 4
++                                                     hasAlpha: YES
++                                                     isPlanar: NO
++                                               colorSpaceName: NSDeviceRGBColorSpace
++                                                  bytesPerRow: 0
++                                                 bitsPerPixel: 0] autorelease];
++}
++
++static NSBitmapImageRep *renderIn(NSWindow *win, double value, BOOL indeterminate, CGFloat height, NSControlSize size) {
++    NSProgressIndicator *bar = [[[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 200, height)] autorelease];
+     [bar setStyle: NSProgressIndicatorStyleBar];
+     [bar setIndeterminate: indeterminate];
+     [bar setUsesThreadedAnimation: NO];
+@@ -22,28 +44,43 @@ static NSBitmapImageRep *render(double value, BOOL indeterminate, CGFloat height
+     [bar setMaxValue: 100];
+     [bar setDoubleValue: value];
+     [bar setControlSize: size];
+-    [[window contentView] addSubview: bar];
+-    NSBitmapImageRep *rep = [bar bitmapImageRepForCachingDisplayInRect: [bar bounds]];
++    [[win contentView] addSubview: bar];
++    NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([bar bounds]);
+     [bar cacheDisplayInRect: [bar bounds] toBitmapImageRep: rep];
+     [bar removeFromSuperview];
+     return rep;
+ }
+ 
++#define render(...) renderIn(window, __VA_ARGS__)
++
+ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+     NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+-    c[0] = lround([color redComponent] * 255);
+-    c[1] = lround([color greenComponent] * 255);
+-    c[2] = lround([color blueComponent] * 255);
+-    c[3] = lround([color alphaComponent] * 255);
++    c[0] = (int) lround([color redComponent] * 255);
++    c[1] = (int) lround([color greenComponent] * 255);
++    c[2] = (int) lround([color blueComponent] * 255);
++    c[3] = (int) lround([color alphaComponent] * 255);
++}
++
++static BOOL isInk(int *c, BOOL dark) {
++    return dark ? (c[0] >= 250 && c[1] >= 250 && c[2] >= 250) : (c[0] <= 5 && c[1] <= 5 && c[2] <= 5);
+ }
+ 
+-// rows of the column and columns of the row that have any ink
++static void expectedAccent(BOOL dark, int *out) {
++    NSColor *rgb = [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    CGFloat ink = dark ? 1.0 : 0.0;
++    out[0] = (int) lround(([rgb redComponent] + (ink - [rgb redComponent]) * 0.024) * 255);
++    out[1] = (int) lround(([rgb greenComponent] + (ink - [rgb greenComponent]) * 0.024) * 255);
++    out[2] = (int) lround(([rgb blueComponent] + (ink - [rgb blueComponent]) * 0.024) * 255);
++    out[3] = 255;
++}
++
++// rows of the column and columns of the row that have ink (alpha > 10)
+ static void extent(NSBitmapImageRep *rep, int fixed, int vertical, int *first, int *last) {
+     int n = vertical ? (int) [rep pixelsHigh] : (int) [rep pixelsWide], c[4];
+     *first = *last = -1;
+     for (int i = 0; i < n; i++) {
+         rgba(rep, vertical ? fixed : i, vertical ? i : fixed, c);
+-        if (c[3] > 0) {
++        if (c[3] > 10) {
+             if (*first < 0)
+                 *first = i;
+             *last = i;
+@@ -73,85 +110,136 @@ int main(void)
+                                                   styleMask: NSWindowStyleMaskTitled
+                                                     backing: NSBackingStoreBuffered
+                                                       defer: NO];
++        inactiveWindow = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 300, 100)
++                                                     styleMask: NSWindowStyleMaskTitled
++                                                       backing: NSBackingStoreBuffered
++                                                         defer: NO];
+         [window makeKeyAndOrderFront: nil];
+-        int c[4], first, last;
+-
+-        NSBitmapImageRep *rep = render(60, NO, 20, NSControlSizeRegular);
+-        // 6 points high, centred (rows 7 to 12); from x 1 to x 198
+-        extent(rep, 100, 1, &first, &last);
+-        CHECK(first == 7 && last == 12);
+-        extent(rep, 9, 0, &first, &last);
+-        CHECK(first >= 0 && first <= 2 && last >= 197 && last <= 198);
+-        // the fill is blue with a darker edge row, up to 60% of the bar; the track after it is very light
+-        rgba(rep, 60, 9, c);
+-        CHECK(c[3] == 255 && abs(c[0] - 61) <= 6 && abs(c[1] - 130) <= 6 && abs(c[2] - 253) <= 6);
+-        rgba(rep, 60, 7, c);
+-        CHECK(c[3] == 255 && abs(c[0] - 53) <= 12 && abs(c[1] - 113) <= 12 && abs(c[2] - 220) <= 12);
+-        rgba(rep, 115, 9, c);
+-        CHECK(c[2] > 240 && c[3] == 255);
+-        rgba(rep, 124, 9, c);
+-        CHECK(c[3] > 5 && c[3] < 40 && c[2] < 30);
+-        // the fill's left end is rounded: its corner pixel is not fully blue
+-        rgba(rep, 1, 7, c);
+-        CHECK(c[3] < 255);
+-
+-        // a full bar's right end is rounded as well; an empty bar is the track only
+-        rep = render(100, NO, 20, NSControlSizeRegular);
+-        rgba(rep, 197, 9, c);
+-        CHECK(c[3] == 255 && c[2] > 240);
+-        rgba(rep, 198, 7, c);
+-        CHECK(c[3] < 255);
+-        rep = render(0, NO, 20, NSControlSizeRegular);
+-        rgba(rep, 50, 9, c);
+-        CHECK(c[3] > 5 && c[3] < 40 && c[2] < 30);
+-
+-        // the bar is 6 points high in a smaller view too
+-        rep = render(60, NO, 12, NSControlSizeSmall);
+-        extent(rep, 100, 1, &first, &last);
+-        CHECK(first == 3 && last == 8);
+-
+-        // a spinning indicator sizes to 32, 16 and 10 points and draws spokes inside that square
+-        static const struct { NSControlSize size; int side; } spinners[] = {
+-            { NSControlSizeRegular, 32 }, { NSControlSizeSmall, 16 }, { NSControlSizeMini, 10 }
+-        };
+-        for (int i = 0; i < 3; i++) {
+-            NSProgressIndicator *spinner = [[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 50, 50)];
+-            [spinner setStyle: NSProgressIndicatorStyleSpinning];
+-            [spinner setIndeterminate: YES];
+-            [spinner setUsesThreadedAnimation: NO];
+-            [spinner setControlSize: spinners[i].size];
+-            [spinner sizeToFit];
+-            CHECK([spinner frame].size.width == spinners[i].side && [spinner frame].size.height == spinners[i].side);
+-            NSBitmapImageRep *srep = [spinner bitmapImageRepForCachingDisplayInRect: [spinner bounds]];
+-            [spinner cacheDisplayInRect: [spinner bounds] toBitmapImageRep: srep];
+-            int minX = 1000, maxX = -1, dark = 0;
+-            for (int x = 0; x < spinners[i].side; x++)
+-                for (int y = 0; y < spinners[i].side; y++) {
+-                    rgba(srep, x, y, c);
+-                    if (c[3] > 30) {
+-                        minX = MIN(minX, x);
+-                        maxX = MAX(maxX, x);
++        int c[4], first, last, accent[4];
++
++        for (int dark = 0; dark < 2; dark++) {
++            const char *mode = dark ? "dark" : "light";
++            NSAppearance *appearance = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++            [window setAppearance: appearance];
++            [inactiveWindow setAppearance: appearance];
++            expectedAccent(dark, accent);
++
++            NSBitmapImageRep *rep = render(60, NO, 20, NSControlSizeRegular);
++            // 8 points high, centred (rows 6 to 13); from x 1 to x 198
++            extent(rep, 100, 1, &first, &last);
++            CHECK(first == 6 && last == 13, "(%s bar rows %d..%d)", mode, first, last);
++            extent(rep, 9, 0, &first, &last);
++            CHECK(first >= 0 && first <= 2 && last >= 197 && last <= 198, "(%s bar cols %d..%d)", mode, first, last);
++
++            // Active fill matches accent; track after it is translucent ink.
++            rgba(rep, 60, 9, c);
++            CHECK(c[3] >= 250 && abs(c[0] - accent[0]) <= 8 && abs(c[1] - accent[1]) <= 8 && abs(c[2] - accent[2]) <= 8,
++                  "(%s fill rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            rgba(rep, 115, 9, c);
++            CHECK(c[3] >= 250 && abs(c[0] - accent[0]) <= 8 && abs(c[1] - accent[1]) <= 8 && abs(c[2] - accent[2]) <= 8,
++                  "(%s fill end rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            rgba(rep, 124, 9, c);
++            CHECK(isInk(c, dark) && c[3] >= 11 && c[3] <= 26, "(%s track rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            // Left end rounded.
++            rgba(rep, 1, 6, c);
++            CHECK(c[3] < 255, "(%s left corner alpha=%d)", mode, c[3]);
++
++            // Full bar right end rounded; empty bar is track only.
++            rep = render(100, NO, 20, NSControlSizeRegular);
++            rgba(rep, 197, 9, c);
++            CHECK(c[3] >= 250 && abs(c[0] - accent[0]) <= 8 && abs(c[1] - accent[1]) <= 8 && abs(c[2] - accent[2]) <= 8,
++                  "(%s full rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            rgba(rep, 198, 6, c);
++            CHECK(c[3] < 255, "(%s right corner alpha=%d)", mode, c[3]);
++            rep = render(0, NO, 20, NSControlSizeRegular);
++            rgba(rep, 50, 9, c);
++            CHECK(isInk(c, dark) && c[3] >= 11 && c[3] <= 26, "(%s empty track rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++
++            // Small control size: still 8 points high, centred (rows 2 to 9).
++            rep = render(60, NO, 12, NSControlSizeSmall);
++            extent(rep, 100, 1, &first, &last);
++            CHECK(first == 2 && last == 9, "(%s small rows %d..%d)", mode, first, last);
++
++            // Inactive window: neutral gray 170 fill.
++            rep = renderIn(inactiveWindow, 60, NO, 20, NSControlSizeRegular);
++            rgba(rep, 60, 9, c);
++            CHECK(c[3] >= 250 && abs(c[0] - 170) <= 6 && abs(c[1] - 170) <= 6 && abs(c[2] - 170) <= 6,
++                  "(%s inactive fill rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++
++            // Indeterminate bar at rest: centered 40% capsule over translucent track.
++            CHECK([[[[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 10, 10)] autorelease] isDisplayedWhenStopped]);
++            rep = render(0, YES, 20, NSControlSizeRegular);
++            rgba(rep, 100, 9, c);
++            CHECK(c[3] >= 250 && abs(c[0] - accent[0]) <= 8 && abs(c[1] - accent[1]) <= 8 && abs(c[2] - accent[2]) <= 8,
++                  "(%s indet mid rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            rgba(rep, 10, 9, c);
++            CHECK(isInk(c, dark) && c[3] >= 11 && c[3] <= 35, "(%s indet left rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            rgba(rep, 188, 9, c);
++            CHECK(isInk(c, dark) && c[3] >= 11 && c[3] <= 35, "(%s indet right rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++
++            // Spinning indicators (32, 16, 10): 8 spokes spanning the square.
++            static const struct { NSControlSize size; int side; } spinners[] = {
++                { NSControlSizeRegular, 32 }, { NSControlSizeSmall, 16 }, { NSControlSizeMini, 10 }
++            };
++            for (int i = 0; i < 3; i++) {
++                NSProgressIndicator *spinner = [[[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 50, 50)] autorelease];
++                [spinner setStyle: NSProgressIndicatorStyleSpinning];
++                [spinner setIndeterminate: YES];
++                [spinner setUsesThreadedAnimation: NO];
++                [spinner setControlSize: spinners[i].size];
++                [spinner sizeToFit];
++                [[window contentView] addSubview: spinner];
++                CHECK([spinner frame].size.width == spinners[i].side && [spinner frame].size.height == spinners[i].side,
++                      "(%s spinner size %d)", mode, i);
++                NSBitmapImageRep *srep = bitmapRepOnePixelPerPoint([spinner bounds]);
++                [spinner cacheDisplayInRect: [spinner bounds] toBitmapImageRep: srep];
++                [spinner removeFromSuperview];
++                int minX = 1000, maxX = -1, lead = 0;
++                for (int x = 0; x < spinners[i].side; x++)
++                    for (int y = 0; y < spinners[i].side; y++) {
++                        rgba(srep, x, y, c);
++                        if (c[3] > 5) {
++                            minX = MIN(minX, x);
++                            maxX = MAX(maxX, x);
++                        }
++                        if (dark)
++                            lead += c[3] >= 90 && c[0] >= 245 && c[1] >= 245 && c[2] >= 245;
++                        else
++                            lead += c[3] >= 55 && c[0] <= 10 && c[1] <= 10 && c[2] <= 10;
+                     }
+-                    dark += c[3] > 150 && c[0] < 100;
+-                }
+-            // the spokes reach the edge of the square, and the head spoke is dark
+-            CHECK(minX <= 1 && maxX >= spinners[i].side - 2);
+-            CHECK(dark >= 1);
+-        }
++                CHECK(minX <= 1 && maxX >= spinners[i].side - 2, "(%s spinner %d span %d..%d)", mode, spinners[i].side, minX, maxX);
++                CHECK(lead >= 1, "(%s spinner %d lead=%d)", mode, spinners[i].side, lead);
++            }
+ 
+-        // an indicator is displayed when stopped by default, and an indeterminate bar is filled with blue all the way
+-        CHECK([[[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 10, 10)] isDisplayedWhenStopped]);
+-        rep = render(0, YES, 20, NSControlSizeRegular);
+-        rgba(rep, 100, 9, c);
+-        CHECK(c[3] == 255 && c[2] > 240 && c[0] > 100 && c[0] < 125);
+-        // the band is lighter in the middle than at the ends (Mojave at rest: 62 at the ends, 113 in the middle)
+-        rgba(rep, 8, 9, c);
+-        CHECK(c[0] > 50 && c[0] < 80);
+-        rgba(rep, 60, 9, c);
+-        CHECK(c[0] > 78 && c[0] < 100);
++            // Determinate spinning indicator (32 x 32, value 50): ring + clockwise right-half arc.
++            NSProgressIndicator *pie = [[[NSProgressIndicator alloc] initWithFrame: NSMakeRect(0, 0, 32, 32)] autorelease];
++            [pie setStyle: NSProgressIndicatorStyleSpinning];
++            [pie setControlSize: NSControlSizeRegular];
++            [pie setIndeterminate: NO];
++            [pie setMinValue: 0];
++            [pie setMaxValue: 100];
++            [pie setDoubleValue: 50];
++            [[window contentView] addSubview: pie];
++            NSBitmapImageRep *prep = bitmapRepOnePixelPerPoint([pie bounds]);
++            [pie cacheDisplayInRect: [pie bounds] toBitmapImageRep: prep];
++            [pie removeFromSuperview];
++            int rightMax = 0, leftMax = 0;
++            for (int x = 26; x <= 31; x++) {
++                rgba(prep, x, 16, c);
++                rightMax = MAX(rightMax, c[3]);
++            }
++            for (int x = 0; x <= 5; x++) {
++                rgba(prep, x, 16, c);
++                leftMax = MAX(leftMax, c[3]);
++            }
++            CHECK(rightMax >= (dark ? 100 : 50), "(%s pie rightMax=%d)", mode, rightMax);
++            CHECK(leftMax >= 8 && leftMax <= 25, "(%s pie leftMax=%d)", mode, leftMax);
++        }
+     }
+-    if (failures)
++    if (failures) {
++        fprintf(stderr, "FAIL: %d checks failed\n", failures);
+         return 1;
++    }
+     printf("PASS\n");
+     return 0;
+ }
+diff --git a/tests/appkit-progress-bar-fill.m b/tests/appkit-progress-bar-fill.m
+index 7f7c585d302a83e794159c3a60b1732e62d05e83..50393ec00b50985cf45401815ec4c8cbdfb4a27a 100644
+--- a/tests/appkit-progress-bar-fill.m
++++ b/tests/appkit-progress-bar-fill.m
+@@ -65,7 +65,8 @@ static int blueColumns(int width, double min, double max, double value) {
+                 n++;
+             }
+         }
+-        if (n > 0 && (b / n) * 255 > 150 && (r / n) < 0.5 && (a / n) > 0.9)
++        // The 8 pt capsule end has antialiased coverage ~0.89 at row 6 on column 1.
++        if (n > 0 && (b / n) * 255 > 150 && (r / n) < 0.5 && (a / n) > 0.5)
+             blue++;
+     }
+     return blue;
+diff --git a/tests/appkit-push-button-bezel-height.m b/tests/appkit-push-button-bezel-height.m
+index 2ab6a9d2850ddd089e3e091e3e56a4118da60678..7f681f4666d8da98907afbd88620e0e3f0838455 100644
+--- a/tests/appkit-push-button-bezel-height.m
++++ b/tests/appkit-push-button-bezel-height.m
+@@ -2,7 +2,9 @@
+ //
+ // The bezel of a rounded push button keeps its height in frames of other heights than the standard one: it is
+ // centred, and the frame clips what falls outside it. Pins the QUIRK of -[NSButtonCell _bezelFrameForFrame:flipped:].
+-// Reference: macOS 10.14.4. Rows are counted from the top of the button.
++// Reference: macOS 10.14.4 for regular, small and mini. For large and extra-large, check that the ink
++// follows the macOS 26.7.3 intrinsic heights in appkit-button-metrics-events.m with our regular insets.
++// Rows are counted from the top of the button.
+ //
+ // Build: clang -fobjc-arc -framework AppKit appkit-push-button-bezel-height.m
+ #import <AppKit/AppKit.h>
+@@ -28,15 +30,16 @@ static void inkRows(NSBitmapImageRep *rep, NSInteger *first, NSInteger *last) {
+ int main(void) {
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+-        NSControlSize sizes[3] = {NSControlSizeRegular, NSControlSizeSmall, NSControlSizeMini};
+-        int bezel[3] = {21, 18, 15}, standard[3] = {32, 27, 16}, inset[3] = {4, 3, 0};
+-        int heights[] = {14, 18, 22, 24, 26, 28, 32, 36, 48};
++        NSControlSize sizes[] = {NSControlSizeRegular, NSControlSizeSmall, NSControlSizeMini,
++                                 NSControlSizeLarge, NSControlSizeExtraLarge};
++        int bezel[] = {21, 18, 15, 28, 36}, standard[] = {32, 27, 16, 39, 47}, inset[] = {4, 3, 0, 4, 4};
++        int heights[] = {14, 18, 22, 24, 26, 28, 32, 36, 39, 47, 48};
+         NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 140, 80)
+                                                   styleMask: NSWindowStyleMaskTitled
+                                                     backing: NSBackingStoreBuffered defer: NO];
+ 
+-        for (int k = 0; k < 3; k++) {
+-            for (int i = 0; i < 9; i++) {
++        for (int k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
++            for (int i = 0; i < sizeof(heights) / sizeof(heights[0]); i++) {
+                 int h = heights[i];
+                 NSButton *b = [[NSButton alloc] initWithFrame: NSMakeRect(0, 0, 80, h)];
+                 [b setBezelStyle: NSBezelStyleRounded];
 diff --git a/tests/appkit-rects-being-drawn.m b/tests/appkit-rects-being-drawn.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..d6cfe08af6627aa400f2d8d4e52dba7ef5e4b4a5
@@ -19379,6 +21952,143 @@ index 0000000000000000000000000000000000000000..9c9dede904435f7b1b4e0baaa7983736
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-small-controls-aqua.m b/tests/appkit-small-controls-aqua.m
+index c71f4435a757b86fd85d0f05b8516c0e931620c9..70bec25287d63186a96e8d3f690cc33aa0421b4f 100644
+--- a/tests/appkit-small-controls-aqua.m
++++ b/tests/appkit-small-controls-aqua.m
+@@ -244,12 +244,23 @@ static void test_quirk_toggle_placement(void) {
+     static const int checkX[3] = {8, 8, 8}, radioX[3] = {8, 8, 8};
+     for (int z = 0; z < 3; z++) {
+         NSButton *check = makeToggle(NO, z, 18), *radio = makeToggle(YES, z, 18);
++        // Off toggles use translucent ink (25/255).
++        CHECK(firstInkRow(snap(check), checkX[z], 15) == checkTop[z]);
++        CHECK(firstInkRow(snap(radio), radioX[z], 15) == radioTop[z]);
++        [check setState: NSControlStateValueOn];
++        [radio setState: NSControlStateValueOn];
+         CHECK(firstInkRow(snap(check), checkX[z], 128) == checkTop[z]);
+-        CHECK(firstInkRow(snap(radio), radioX[z], 40) == radioTop[z]);
++        CHECK(firstInkRow(snap(radio), radioX[z], 128) == radioTop[z]);
++        [check setState: NSControlStateValueOff];
++        [radio setState: NSControlStateValueOff];
+         [check setFrameSize: NSMakeSize([check frame].size.width, 40)];
+         [radio setFrameSize: NSMakeSize([radio frame].size.width, 40)];
++        CHECK(firstInkRow(snap(check), checkX[z], 15) == checkTop[z] + 11);
++        CHECK(firstInkRow(snap(radio), radioX[z], 15) == radioTop[z] + 11);
++        [check setState: NSControlStateValueOn];
++        [radio setState: NSControlStateValueOn];
+         CHECK(firstInkRow(snap(check), checkX[z], 128) == checkTop[z] + 11);
+-        CHECK(firstInkRow(snap(radio), radioX[z], 40) == radioTop[z] + 11);
++        CHECK(firstInkRow(snap(radio), radioX[z], 128) == radioTop[z] + 11);
+     }
+ }
+ 
+@@ -276,7 +287,7 @@ static void test_quirk_toggle_mixed(void) {
+     int a[5], b[5];
+     rgba(plain, 8, 8, a);
+     rgba(pressed, 8, 8, b);
+-    CHECK(near(a[4], b[4], 3));
++    CHECK(near(a[3], b[3], 3) && near(a[4], b[4], 3));
+ }
+ 
+ // QUIRK: stepper placement and the pressed look of -setHighlighted: (NSStepperCell -_capsuleRectInFrame:flipped:)
+@@ -289,25 +300,26 @@ static void test_quirk_stepper(void) {
+         CHECK([s frame].size.width == width[z] && [s frame].size.height == height[z]);
+         NSBitmapImageRep *rep = snap(s);
+         int x = width[z] / 2;
+-        CHECK(firstInkRow(rep, x, 20) == top[z]);
+-        // the capsule's lowest opaque row
++        CHECK(firstInkRow(snap(s), x, 14) == top[z]);
++        // the capsule's lowest row with fill ink
+         int bottom = -1;
+         for (int y = 0; y < height[z]; y++)
+-            if (alphaAt(rep, x, y) > 128)
++            if (alphaAt(rep, x, y) >= 14)
+                 bottom = y;
+-        CHECK(near(bottom, top[z] + bodyH[z] - 2, 1));
++        CHECK(near(bottom, top[z] + bodyH[z] - 1, 1));
+         // in a 40 point high frame the capsule moves down by half the difference
+         [s setFrameSize: NSMakeSize(width[z], 40)];
+-        CHECK(firstInkRow(snap(s), x, 20) == top[z] + (40 - height[z]) / 2);
++        CHECK(firstInkRow(snap(s), x, 14) == top[z] + (40 - height[z]) / 2);
+     }
+     NSStepper *s = [[NSStepper alloc] initWithFrame: NSMakeRect(0, 0, 19, 27)];
+     [[s cell] setHighlighted: YES];
+     NSBitmapImageRep *rep = snap(s);
+-    int c[5];
+-    rgba(rep, 5, 20, c);
+-    CHECK(c[3] > 200 && c[2] - c[0] > 100);
+-    rgba(rep, 5, 8, c);
+-    CHECK(c[0] > 230 && c[2] > 230);
++    int lower[5], upper[5];
++    rgba(rep, 5, 20, lower);
++    rgba(rep, 5, 8, upper);
++    CHECK(lower[3] >= 40 && lower[3] <= 62);
++    CHECK(upper[3] >= 14 && upper[3] <= 26);
++    CHECK(lower[3] > upper[3] + 15);
+ }
+ 
+ // QUIRK: the spinning style at its control size (NSProgressIndicator -_spinnerRect)
+@@ -321,7 +333,7 @@ static void test_quirk_spinner_size(void) {
+     int minX = 40, maxX = -1, minY = 40, maxY = -1;
+     for (int y = 0; y < 40; y++)
+         for (int x = 0; x < 40; x++)
+-            if (alphaAt(rep, x, y) > 30) {
++            if (alphaAt(rep, x, y) > 5) {
+                 minX = MIN(minX, x);
+                 maxX = MAX(maxX, x);
+                 minY = MIN(minY, y);
+@@ -388,6 +400,7 @@ static void test_quirk_level_indicator(void) {
+     rep = snap(l);
+     CHECK(alphaAt(rep, 49, 18) > 30 && alphaAt(rep, 49, 23) > 30);
+     CHECK(alphaAt(rep, 9, 20) > 30 && alphaAt(rep, 9, 18) < 10 && alphaAt(rep, 9, 22) < 10);
++    CHECK(alphaAt(rep, 49, 20) > alphaAt(rep, 9, 20));
+     CHECK(alphaAt(rep, 14, 20) < 10);
+ 
+     // discrete: one rounded segment per unit, filled ones green
+@@ -408,27 +421,27 @@ static void test_quirk_color_well(void) {
+     NSBitmapImageRep *rep = snap(w);
+     int c[5];
+ 
+-    rgba(rep, 3, 0, c);
+-    CHECK(near(c[4], 175, 4));
+-    rgba(rep, 2, 1, c);
+-    CHECK(near(c[4], 227, 4));
+-    rgba(rep, 2, 21, c);
+-    CHECK(near(c[4], 247, 4));
+-    rgba(rep, 8, 5, c);
+-    CHECK(near(c[4], 138, 6));
+-    rgba(rep, 6, 6, c);
++    // Capsule corner is transparent; bordered ring uses ink 22/255.
++    CHECK(alphaAt(rep, 0, 0) < 10);
++    rgba(rep, 22, 1, c);
++    CHECK(c[3] >= 16 && c[3] <= 30);
++    rgba(rep, 22, 11, c);
++    CHECK(c[0] > 240 && c[1] < 20 && c[2] < 20);
++    rgba(rep, 6, 11, c);
+     CHECK(c[0] > 240 && c[1] < 20 && c[2] < 20);
+     [w setEnabled: NO];
+-    rgba(snap(w), 8, 5, c);
+-    CHECK(near(c[4], 168, 6));
++    rgba(snap(w), 22, 1, c);
++    CHECK(c[3] >= 6 && c[3] <= 16);
+     [w setEnabled: YES];
++    [w activate: YES];
++    rgba(snap(w), 22, 1, c);
++    CHECK(c[3] > 200 && c[2] > c[0] + 100);
++    [w deactivate];
+     [w setBordered: NO];
+     rep = snap(w);
+-    rgba(rep, 5, 0, c);
+-    CHECK(near(c[4], 142, 6));
+-    rgba(rep, 0, 5, c);
+-    CHECK(near(c[4], 190, 6));
+-    rgba(rep, 2, 2, c);
++    rgba(rep, 22, 0, c);
++    CHECK(c[3] >= 16 && c[3] <= 30);
++    rgba(rep, 22, 2, c);
+     CHECK(c[0] > 240 && c[1] < 20);
+ }
+ 
 diff --git a/tests/appkit-stack-view-center-constrained.m b/tests/appkit-stack-view-center-constrained.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..3cd2018baf92800313f6aa7d74f5380ce2d81b45
@@ -19754,6 +22464,549 @@ index 0000000000000000000000000000000000000000..102acf4baa93447348791e67bdb8282e
 +    }
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-stepper-aqua.m b/tests/appkit-stepper-aqua.m
+index ad209f7f629115991535961cc946e5f7693cc151..5bc35dc7fa1dd46c6336ff4470b6a3d0dfb43f0d 100644
+--- a/tests/appkit-stepper-aqua.m
++++ b/tests/appkit-stepper-aqua.m
+@@ -1,119 +1,147 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// A stepper looks like the Aqua one of macOS 10.14 in the light appearance: one white capsule with a gray outline and
+-// a dark chevron in its upper and lower half. -sizeToFit gives the stepper's own size (19 x 27 points at the regular
+-// size). Expected values were sampled from renders on Mac OS X 10.14.4 (black-box observation; QUIRK-tagged drawing
+-// in NSGraphicsStyle (NSStepperAqua) and NSStepperCell).
++// A stepper looks like the macOS 27 one in both light and dark appearances: one flat rounded rectangle
++// filled with translucent ink (20/255), a horizontal divider line across its middle, and two chevrons
++// (137/255). Pressing a half overlays translucent ink (~50/255 combined). -sizeToFit gives the stepper's
++// compact size (19 x 27, 15 x 22, 13 x 15). Expected values come from the public macOS 27.0.1 renders
++// referenced in NSGraphicsStyle.m (NSStepperAqua).
+ #import <AppKit/AppKit.h>
+ #include <stdio.h>
+ 
+ static int failures;
+-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++#define CHECK(c, ...) do { \
++    if (!(c)) { \
++        fprintf(stderr, "FAIL line %d: %s", __LINE__, #c); \
++        fprintf(stderr, " " __VA_ARGS__); \
++        fputc('\n', stderr); \
++        failures++; \
++    } \
++} while (0)
+ 
+-static void rgba(NSBitmapImageRep *rep, double bw, double bh, int x, int y, int *c) {
+-    NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
+-    if (pw <= 0 || ph <= 0) {
+-        c[0] = c[1] = c[2] = c[3] = -1;
+-        return;
+-    }
+-    double sx = bw > 0 ? (double) pw / bw : 1.0;
+-    double sy = bh > 0 ? (double) ph / bh : 1.0;
+-    NSInteger x0 = (NSInteger) floor(x * sx), x1 = (NSInteger) floor((x + 1) * sx);
+-    NSInteger y0 = (NSInteger) floor(y * sy), y1 = (NSInteger) floor((y + 1) * sy);
+-    if (x0 < 0) x0 = 0;
+-    if (x0 >= pw) x0 = pw - 1;
+-    if (x1 <= x0) x1 = x0 + 1;
+-    if (x1 > pw) x1 = pw;
+-    if (y0 < 0) y0 = 0;
+-    if (y0 >= ph) y0 = ph - 1;
+-    if (y1 <= y0) y1 = y0 + 1;
+-    if (y1 > ph) y1 = ph;
+-    double r = 0, g = 0, b = 0, a = 0;
+-    NSInteger n = 0;
+-    for (NSInteger py = y0; py < y1; py++) {
+-        for (NSInteger px = x0; px < x1; px++) {
+-            NSColor *color = [[rep colorAtX: px y: py] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+-            if (color == nil)
+-                continue;
+-            r += [color redComponent];
+-            g += [color greenComponent];
+-            b += [color blueComponent];
+-            a += [color alphaComponent];
+-            n++;
+-        }
+-    }
+-    if (n == 0) {
+-        c[0] = c[1] = c[2] = c[3] = -1;
+-        return;
+-    }
+-    c[0] = lround((r / n) * 255);
+-    c[1] = lround((g / n) * 255);
+-    c[2] = lround((b / n) * 255);
+-    c[3] = lround((a / n) * 255);
++static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
++    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
++                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
++                                                bitsPerSample: 8
++                                              samplesPerPixel: 4
++                                                     hasAlpha: YES
++                                                     isPlanar: NO
++                                               colorSpaceName: NSDeviceRGBColorSpace
++                                                  bytesPerRow: 0
++                                                 bitsPerPixel: 0] autorelease];
++}
++
++static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
++    NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    c[0] = (int) lround([color redComponent] * 255);
++    c[1] = (int) lround([color greenComponent] * 255);
++    c[2] = (int) lround([color blueComponent] * 255);
++    c[3] = (int) lround([color alphaComponent] * 255);
++}
++
++static NSBitmapImageRep *renderIn(NSWindow *window, NSStepper *stepper) {
++    [[window contentView] addSubview: stepper];
++    NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([stepper bounds]);
++    [stepper cacheDisplayInRect: [stepper bounds] toBitmapImageRep: rep];
++    [stepper removeFromSuperview];
++    return rep;
++}
++
++static BOOL isInk(int *c, BOOL dark) {
++    return dark ? (c[0] >= 250 && c[1] >= 250 && c[2] >= 250) : (c[0] <= 5 && c[1] <= 5 && c[2] <= 5);
+ }
+ 
+ int main(void)
+ {
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+-        static const struct { NSControlSize size; int w, h, bodyW, bodyH, inset; } sizes[] = {
+-            { NSControlSizeRegular, 19, 27, 13, 21, 3 }, { NSControlSizeSmall, 15, 22, 11, 18, 2 },
+-            { NSControlSizeMini, 13, 15, 9, 14, 2 }
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 100)
++                                                       styleMask: NSWindowStyleMaskTitled
++                                                         backing: NSBackingStoreBuffered
++                                                           defer: NO];
++        static const struct { NSControlSize size; int w, h, bodyW, bodyH, inset, top; } sizes[] = {
++            { NSControlSizeRegular, 19, 27, 13, 22, 3, 3 },
++            { NSControlSizeSmall, 15, 22, 11, 19, 2, 1 },
++            { NSControlSizeMini, 13, 15, 9, 15, 2, 0 }
+         };
+-        for (int i = 0; i < 3; i++) {
+-            NSStepper *stepper = [[NSStepper alloc] initWithFrame: NSMakeRect(0, 0, 50, 50)];
+-            [[stepper cell] setControlSize: sizes[i].size];
+-            [stepper sizeToFit];
+-            CHECK([stepper frame].size.width == sizes[i].w && [stepper frame].size.height == sizes[i].h);
+-            NSBitmapImageRep *rep = [stepper bitmapImageRepForCachingDisplayInRect: [stepper bounds]];
+-            [stepper cacheDisplayInRect: [stepper bounds] toBitmapImageRep: rep];
+-            int c[4], mid = sizes[i].h / 2;
+ 
+-            // the capsule: white in the middle row away from the chevrons (near its left side), nothing outside
+-            rgba(rep, sizes[i].w, sizes[i].h, sizes[i].inset + 2, mid, c);
+-            CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245 && c[3] == 255);
+-            rgba(rep, sizes[i].w, sizes[i].h, 0, mid, c);
+-            CHECK(c[3] == 0);
+-            // the width of the capsule across the middle row
+-            int first = -1, last = -1;
+-            for (int x = 0; x < sizes[i].w; x++) {
+-                rgba(rep, sizes[i].w, sizes[i].h, x, mid, c);
+-                if (c[3] > 20) {
+-                    if (first < 0)
+-                        first = x;
+-                    last = x;
++        for (int dark = 0; dark < 2; dark++) {
++            const char *mode = dark ? "dark" : "light";
++            [window setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++
++            for (int i = 0; i < 3; i++) {
++                NSStepper *stepper = [[[NSStepper alloc] initWithFrame: NSMakeRect(0, 0, 50, 50)] autorelease];
++                [[stepper cell] setControlSize: sizes[i].size];
++                [stepper sizeToFit];
++                CHECK([stepper frame].size.width == sizes[i].w && [stepper frame].size.height == sizes[i].h,
++                      "(%s size %d got %gx%g)", mode, i, [stepper frame].size.width, [stepper frame].size.height);
++                NSBitmapImageRep *rep = renderIn(window, stepper);
++                int c[4], mid = sizes[i].h / 2;
++
++                // Capsule fill (ink 20/255) away from divider and chevrons; transparent outside.
++                rgba(rep, sizes[i].inset + 1, mid, c);
++                CHECK(isInk(c, dark) && c[3] >= 14 && c[3] <= 26,
++                      "(%s size %d fill rgba=%d,%d,%d,%d)", mode, i, c[0], c[1], c[2], c[3]);
++                rgba(rep, 0, mid, c);
++                CHECK(c[3] == 0, "(%s size %d outside alpha=%d)", mode, i, c[3]);
++
++                // Width of the capsule across the middle row.
++                int first = -1, last = -1;
++                for (int x = 0; x < sizes[i].w; x++) {
++                    rgba(rep, x, mid, c);
++                    if (c[3] >= 14) {
++                        if (first < 0)
++                            first = x;
++                        last = x;
++                    }
+                 }
+-            }
+-            CHECK(last - first + 1 >= sizes[i].bodyW - 1 && last - first + 1 <= sizes[i].bodyW + 1);
+-            // dark chevron pixels in both halves
+-            int upper = 0, lower = 0;
+-            for (int x = 0; x < sizes[i].w; x++)
+-                for (int y = 0; y < sizes[i].h; y++) {
+-                    rgba(rep, sizes[i].w, sizes[i].h, x, y, c);
+-                    if (c[3] > 200 && c[0] < 110) {
+-                        if (y < mid)
+-                            upper++;
+-                        else
+-                            lower++;
++                CHECK(first >= 0 && last - first + 1 >= sizes[i].bodyW - 1 && last - first + 1 <= sizes[i].bodyW + 1,
++                      "(%s size %d width=%d expected %d+-1)", mode, i, last - first + 1, sizes[i].bodyW);
++
++                // Chevron pixels in both halves (combined alpha ~146).
++                int upper = 0, lower = 0;
++                for (int x = 0; x < sizes[i].w; x++)
++                    for (int y = 0; y < sizes[i].h; y++) {
++                        rgba(rep, x, y, c);
++                        if (c[3] >= 90 && (dark ? (c[0] >= 245 && c[1] >= 245 && c[2] >= 245) : (c[0] <= 10 && c[1] <= 10 && c[2] <= 10))) {
++                            if (y < mid)
++                                upper++;
++                            else
++                                lower++;
++                        }
+                     }
++                CHECK(upper >= 4 && lower >= 4, "(%s size %d chevrons upper=%d lower=%d)", mode, i, upper, lower);
++            }
++
++            // Pressed lower half has stronger ink (~50/255) than unpressed upper half (~20/255).
++            NSStepper *pressed = [[[NSStepper alloc] initWithFrame: NSMakeRect(0, 0, 19, 27)] autorelease];
++            [[pressed cell] setHighlighted: YES];
++            NSBitmapImageRep *prep = renderIn(window, pressed);
++            int upC[4], loC[4];
++            rgba(prep, 5, 8, upC);
++            rgba(prep, 5, 20, loC);
++            CHECK(isInk(upC, dark) && upC[3] >= 14 && upC[3] <= 26, "(%s pressed upper rgba=%d,%d,%d,%d)", mode, upC[0], upC[1], upC[2], upC[3]);
++            CHECK(isInk(loC, dark) && loC[3] >= 40 && loC[3] <= 60, "(%s pressed lower rgba=%d,%d,%d,%d)", mode, loC[0], loC[1], loC[2], loC[3]);
++
++            // Disabled stepper: fainter fill (10/255) and no strong chevron pixels (>= 110).
++            NSStepper *disabled = [[[NSStepper alloc] initWithFrame: NSMakeRect(0, 0, 19, 27)] autorelease];
++            [disabled setEnabled: NO];
++            NSBitmapImageRep *drep = renderIn(window, disabled);
++            int c[4], strong = 0;
++            rgba(drep, 4, 13, c);
++            CHECK(isInk(c, dark) && c[3] >= 6 && c[3] <= 15, "(%s disabled fill rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++            for (int x = 0; x < 19; x++)
++                for (int y = 0; y < 27; y++) {
++                    rgba(drep, x, y, c);
++                    strong += c[3] >= 110;
+                 }
+-            CHECK(upper >= 4 && lower >= 4);
++            CHECK(strong == 0, "(%s disabled strong=%d)", mode, strong);
+         }
+-        // a disabled stepper is fainter
+-        NSStepper *disabled = [[NSStepper alloc] initWithFrame: NSMakeRect(0, 0, 19, 27)];
+-        [disabled setEnabled: NO];
+-        NSBitmapImageRep *rep = [disabled bitmapImageRepForCachingDisplayInRect: [disabled bounds]];
+-        [disabled cacheDisplayInRect: [disabled bounds] toBitmapImageRep: rep];
+-        int c[4], dark = 0;
+-        for (int x = 0; x < 19; x++)
+-            for (int y = 0; y < 27; y++) {
+-                rgba(rep, 19, 27, x, y, c);
+-                dark += c[3] > 200 && c[0] < 110;
+-            }
+-        CHECK(dark == 0);
+     }
+-    if (failures)
++    if (failures) {
++        fprintf(stderr, "FAIL: %d checks failed\n", failures);
+         return 1;
++    }
+     printf("PASS\n");
+     return 0;
+ }
+diff --git a/tests/appkit-stepper-arrows-drawn.m b/tests/appkit-stepper-arrows-drawn.m
+index 44ae57c0f16649a5db713a573d9e2c21e6b4a34e..5f1d2df8c4a938f284b67d8b383d6b13b6788d17 100644
+--- a/tests/appkit-stepper-arrows-drawn.m
++++ b/tests/appkit-stepper-arrows-drawn.m
+@@ -1,9 +1,10 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// A stepper draws a small solid triangle in each of its two buttons: pointing up in the upper one and down
+-// in the lower one (a few pixels wide and tall, widest at the base). It must not draw glyphs of a font that
+-// the platform lacks. The arrows are found by their dark pixels inside each half, away from the bezel.
+-// Checked on macOS 10.14.4 and 26.7.3.
++// A stepper draws a small upward arrow in its upper button and a downward arrow in its lower button
++// (a few pixels wide and tall, widest at the base). It must not draw glyphs of a font that the platform
++// lacks. Arrows are found by their dark pixels inside each half, away from the bezel and divider; their
++// outer horizontal span is narrower at the tip than at the base, which holds for both solid triangles
++// (macOS 10.14.4/26.7.3) and stroked chevrons (macOS 27).
+ //
+ // Build: clang -fobjc-arc -framework AppKit appkit-stepper-arrows-drawn.m
+ #import <AppKit/AppKit.h>
+@@ -12,18 +13,22 @@
+ static int failures;
+ #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+ 
+-// The darkness of each row in x range [x0, x1) of rows [y0, y1), antialiased pixels counting partly;
+-// returns the number of rows that have any.
+-static int darkRows(NSBitmapImageRep *rep, int x0, int x1, int y0, int y1, double widths[32]) {
++// The horizontal span of dark pixels on each row in x range [x0, x1) of rows [y0, y1), compositing
++// translucent ink over white; returns the number of rows that have any.
++static int darkRows(NSBitmapImageRep *rep, int x0, int x1, int y0, int y1, int spans[32]) {
+     int rows = 0;
+     for (int y = y0; y < y1; y++) {
+-        double n = 0;
++        int first = -1, last = -1;
+         for (int x = x0; x < x1; x++) {
+             NSColor *c = [[rep colorAtX:x y:y] colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+-            double l = ([c redComponent] + [c greenComponent] + [c blueComponent]) / 3;
+-            if (l < 0.5) n += 1 - l;
++            double a = [c alphaComponent];
++            double l = (1.0 - a) + a * (([c redComponent] + [c greenComponent] + [c blueComponent]) / 3);
++            if (l < 0.55) {
++                if (first < 0) first = x;
++                last = x;
++            }
+         }
+-        if (n > 0 && rows < 32) widths[rows++] = n;
++        if (first >= 0 && rows < 32) spans[rows++] = last - first + 1;
+     }
+     return rows;
+ }
+@@ -39,13 +44,13 @@ int main(void) {
+         [stepper cacheDisplayInRect:[stepper bounds] toBitmapImageRep:rep];
+         int w = (int)[rep pixelsWide], h = (int)[rep pixelsHigh];
+ 
+-        double upper[32], lower[32];
++        int upper[32], lower[32];
+         // Bitmap row 0 is the top. Inner area of each half: clear of the bezel and of the divider.
+-        int upperRows = darkRows(rep, 6, w - 6, 4, h / 2 - 3, upper);
+-        int lowerRows = darkRows(rep, 6, w - 6, h / 2 + 3, h - 5, lower);
++        int upperRows = darkRows(rep, 5, w - 5, 4, h / 2 - 2, upper);
++        int lowerRows = darkRows(rep, 5, w - 5, h / 2 + 2, h - 4, lower);
+         if (getenv("VERBOSE")) {
+-            for (int i = 0; i < upperRows; i++) fprintf(stderr, "upper row %d: %.2f\n", i, upper[i]);
+-            for (int i = 0; i < lowerRows; i++) fprintf(stderr, "lower row %d: %.2f\n", i, lower[i]);
++            for (int i = 0; i < upperRows; i++) fprintf(stderr, "upper row %d: %d\n", i, upper[i]);
++            for (int i = 0; i < lowerRows; i++) fprintf(stderr, "lower row %d: %d\n", i, lower[i]);
+         }
+         CHECK(upperRows >= 2 && upperRows <= 6);
+         CHECK(lowerRows >= 2 && lowerRows <= 6);
+diff --git a/tests/appkit-switch-look.m b/tests/appkit-switch-look.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..af797edca794a7961283685c7ffb9a51693f81a5
+--- /dev/null
++++ b/tests/appkit-switch-look.m
+@@ -0,0 +1,183 @@
++// SPDX-License-Identifier: MIT
++// Copyright (C) 2026 The Anyon contributors
++// CFLAGS: -framework AppKit
++// Verify NSSwitch rendering in the macOS 27 look (light and dark appearances):
++// - translucent ink track when off (black in light, white in dark)
++// - capsule knob wider than its height, with an outer shadow
++// - accent-colored track when on in an active key window, neutral ink 36 when inactive
++// - disabled switch draws track at half strength and a translucent knob
++// - compact/mini frame (32 x 16) uses the 1.5 pt inset capsule knob
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++static int failures;
++#define CHECK(c, ...) do { \
++    if (!(c)) { \
++        fprintf(stderr, "FAIL line %d: %s", __LINE__, #c); \
++        fprintf(stderr, " " __VA_ARGS__); \
++        fputc('\n', stderr); \
++        failures++; \
++    } \
++} while (0)
++
++static BOOL gActive = YES;
++
++@interface SwitchActiveWindow : NSWindow
++@end
++@implementation SwitchActiveWindow
++- (BOOL) isKeyWindow { return gActive; }
++- (BOOL) isMainWindow { return gActive; }
++@end
++
++@interface SwitchActiveApp : NSApplication
++@end
++@implementation SwitchActiveApp
++- (BOOL) isActive { return gActive; }
++@end
++
++static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
++    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
++                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
++                                                bitsPerSample: 8
++                                              samplesPerPixel: 4
++                                                     hasAlpha: YES
++                                                     isPlanar: NO
++                                               colorSpaceName: NSDeviceRGBColorSpace
++                                                  bytesPerRow: 0
++                                                 bitsPerPixel: 0] autorelease];
++}
++
++static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
++    NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    c[0] = (int) lround([color redComponent] * 255);
++    c[1] = (int) lround([color greenComponent] * 255);
++    c[2] = (int) lround([color blueComponent] * 255);
++    c[3] = (int) lround([color alphaComponent] * 255);
++}
++
++static NSBitmapImageRep *renderSwitch(NSWindow *window, NSRect frame, BOOL on, BOOL enabled) {
++    NSSwitch *sw = [[NSSwitch alloc] initWithFrame: frame];
++    [sw setState: on ? NSControlStateValueOn : NSControlStateValueOff];
++    [sw setEnabled: enabled];
++    [[window contentView] addSubview: sw];
++    NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([sw bounds]);
++    [sw cacheDisplayInRect: [sw bounds] toBitmapImageRep: rep];
++    [sw removeFromSuperview];
++    [sw release];
++    return rep;
++}
++
++static int knobWidthAtRow(NSBitmapImageRep *rep, int y, int minChannel, int minAlpha) {
++    int count = 0, c[4];
++    for (int x = 0; x < (int) [rep pixelsWide]; x++) {
++        rgba(rep, x, y, c);
++        if (c[3] >= minAlpha && c[0] >= minChannel && c[1] >= minChannel && c[2] >= minChannel)
++            count++;
++    }
++    return count;
++}
++
++static void checkAppearance(NSWindow *activeWin, NSWindow *inactiveWin, BOOL dark) {
++    const char *mode = dark ? "dark" : "light";
++    NSAppearance *app = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++    [activeWin setAppearance: app];
++    [inactiveWin setAppearance: app];
++
++    NSColor *accentColor = [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    int ar = (int) lround([accentColor redComponent] * 255);
++    int ag = (int) lround([accentColor greenComponent] * 255);
++    int ab = (int) lround([accentColor blueComponent] * 255);
++
++    int c[4], trackC[4], shadowC[4];
++    int knobLo = dark ? 216 : 250;
++    int knobHi = dark ? 228 : 255;
++
++    // 1. Off switch (54 x 24; track 38 x 21 at x=8..46).
++    gActive = YES;
++    NSBitmapImageRep *rep = renderSwitch(activeWin, NSMakeRect(0, 0, 54, 24), NO, YES);
++    rgba(rep, 42, 12, trackC);
++    if (dark) {
++        CHECK(trackC[0] >= 250 && trackC[1] >= 250 && trackC[2] >= 250 && trackC[3] >= 20 && trackC[3] <= 30,
++              "(%s off track rgba=%d,%d,%d,%d)", mode, trackC[0], trackC[1], trackC[2], trackC[3]);
++    } else {
++        CHECK(trackC[0] <= 5 && trackC[1] <= 5 && trackC[2] <= 5 && trackC[3] >= 20 && trackC[3] <= 30,
++              "(%s off track rgba=%d,%d,%d,%d)", mode, trackC[0], trackC[1], trackC[2], trackC[3]);
++    }
++    rgba(rep, 21, 12, c);
++    CHECK(c[3] >= 250 && c[0] >= knobLo && c[0] <= knobHi && c[1] >= knobLo && c[1] <= knobHi && c[2] >= knobLo && c[2] <= knobHi,
++          "(%s off knob rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++    int kw = knobWidthAtRow(rep, 12, dark ? 210 : 245, 250);
++    CHECK(kw >= 20 && kw <= 24, "(%s off knob width=%d expected 20..24)", mode, kw);
++    // Outer shadow right beside knob increases alpha over the bare track.
++    rgba(rep, 33, 12, shadowC);
++    CHECK(shadowC[3] > trackC[3] + 2,
++          "(%s off shadow alpha=%d vs track alpha=%d)", mode, shadowC[3], trackC[3]);
++
++    // 2. On switch in active key window.
++    rep = renderSwitch(activeWin, NSMakeRect(0, 0, 54, 24), YES, YES);
++    rgba(rep, 12, 12, c);
++    CHECK(c[3] >= 250 && abs(c[0] - ar) <= 6 && abs(c[1] - ag) <= 6 && abs(c[2] - ab) <= 6,
++          "(%s on active track rgba=%d,%d,%d,%d expected ~%d,%d,%d)", mode, c[0], c[1], c[2], c[3], ar, ag, ab);
++    rgba(rep, 35, 12, c);
++    CHECK(c[3] >= 250 && c[0] >= knobLo && c[0] <= knobHi && c[1] >= knobLo && c[1] <= knobHi && c[2] >= knobLo && c[2] <= knobHi,
++          "(%s on active knob rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++
++    // 3. On switch in inactive window: neutral ink 36, not accent blue.
++    gActive = NO;
++    rep = renderSwitch(inactiveWin, NSMakeRect(0, 0, 54, 24), YES, YES);
++    rgba(rep, 12, 12, c);
++    if (dark) {
++        CHECK(c[0] >= 250 && c[1] >= 250 && c[2] >= 250 && c[3] >= 30 && c[3] <= 42,
++              "(%s on inactive track rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++    } else {
++        CHECK(c[0] <= 5 && c[1] <= 5 && c[2] <= 5 && c[3] >= 30 && c[3] <= 42,
++              "(%s on inactive track rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++    }
++    gActive = YES;
++
++    // 4. Disabled switch: on track at half opacity; off knob translucent (~0.6).
++    rep = renderSwitch(activeWin, NSMakeRect(0, 0, 54, 24), YES, NO);
++    rgba(rep, 12, 12, c);
++    CHECK(c[3] >= 118 && c[3] <= 138, "(%s disabled on track alpha=%d)", mode, c[3]);
++    rep = renderSwitch(activeWin, NSMakeRect(0, 0, 54, 24), NO, NO);
++    rgba(rep, 21, 12, c);
++    CHECK(c[3] >= 140 && c[3] <= 178, "(%s disabled off knob alpha=%d)", mode, c[3]);
++
++    // 5. Compact/mini frame (32 x 16, on, active).
++    rep = renderSwitch(activeWin, NSMakeRect(0, 0, 32, 16), YES, YES);
++    rgba(rep, 4, 8, c);
++    CHECK(c[3] >= 250 && abs(c[0] - ar) <= 6 && abs(c[1] - ag) <= 6 && abs(c[2] - ab) <= 6,
++          "(%s mini on track rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++    rgba(rep, 21, 8, c);
++    CHECK(c[3] >= 250 && c[0] >= knobLo && c[0] <= knobHi && c[1] >= knobLo && c[1] <= knobHi && c[2] >= knobLo && c[2] <= knobHi,
++          "(%s mini on knob rgba=%d,%d,%d,%d)", mode, c[0], c[1], c[2], c[3]);
++    int mkw = knobWidthAtRow(rep, 8, dark ? 210 : 245, 250);
++    CHECK(mkw >= 17 && mkw <= 21, "(%s mini knob width=%d expected 17..21)", mode, mkw);
++}
++
++int main(void) {
++    @autoreleasepool {
++        [SwitchActiveApp sharedApplication];
++        [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++        NSWindow *activeWin = [[SwitchActiveWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 60)
++                                                                    styleMask: NSWindowStyleMaskTitled
++                                                                      backing: NSBackingStoreBuffered
++                                                                        defer: NO];
++        NSWindow *inactiveWin = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 60)
++                                                            styleMask: NSWindowStyleMaskTitled
++                                                              backing: NSBackingStoreBuffered
++                                                                defer: NO];
++        [activeWin makeKeyAndOrderFront: nil];
++        checkAppearance(activeWin, inactiveWin, NO);
++        checkAppearance(activeWin, inactiveWin, YES);
++    }
++    if (failures) {
++        fprintf(stderr, "FAIL: %d checks failed\n", failures);
++        return 1;
++    }
++    printf("PASS\n");
++    return 0;
++}
+diff --git a/tests/appkit-switch-on-screen.m b/tests/appkit-switch-on-screen.m
+index be7a9a7c8f59999770901641d7bf97f48d4637a8..2d42bd716fd1cf1ef04f9e823fced85a5f4e8038 100644
+--- a/tests/appkit-switch-on-screen.m
++++ b/tests/appkit-switch-on-screen.m
+@@ -29,6 +29,12 @@ static int failures;
+ }
+ @end
+ 
++@interface SwitchWindow : NSWindow
++@end
++@implementation SwitchWindow
++- (BOOL)canBecomeKeyWindow { return YES; }
++@end
++
+ static unsigned pixelAt(const char *grab, int x, int y)
+ {
+ 	char command[1024];
+@@ -84,15 +90,16 @@ int main(void)
+ 			printf("SKIP PIXEL_GRAB is not set\n");
+ 			return 0;
+ 		}
+-		NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 120, 60)
+-		                                               styleMask:NSWindowStyleMaskBorderless
+-		                                                 backing:NSBackingStoreBuffered
+-		                                                   defer:NO];
++		NSWindow *window = [[SwitchWindow alloc] initWithContentRect:NSMakeRect(100, 100, 120, 60)
++		                                                   styleMask:NSWindowStyleMaskBorderless
++		                                                     backing:NSBackingStoreBuffered
++		                                                       defer:NO];
+ 		[window setTitle:@TITLE];
+ 		[window setContentView:[[[GrayView alloc] initWithFrame:NSMakeRect(0, 0, 120, 60)] autorelease]];
+ 		NSSwitch *control = [[[NSSwitch alloc] initWithFrame:NSMakeRect(41, 19, 38, 22)] autorelease];
+ 		[[window contentView] addSubview:control];
+-		[window orderFront:nil];
++		[window makeKeyAndOrderFront:nil];
++		[NSApp activateIgnoringOtherApps:YES];
+ 		settle(window);
+ 
+ 		// The track fills the 38 x 22 frame minus a point at the bottom: x 41...79, from the top y 19...40 (frame top is at y 19).
 diff --git a/tests/appkit-system-symbol-variants.m b/tests/appkit-system-symbol-variants.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..97fd6f94d626e948d49afcfef5ceaa101d5842d6
