@@ -1,0 +1,1113 @@
+diff --git a/AppKit/NSGraphicsStyle.h b/AppKit/NSGraphicsStyle.h
+index 37fa584e6cda684604d6a58bf62f842b71d268f7..c2ba78d438380de898a20a4570065ae3662de56b 100644
+--- a/AppKit/NSGraphicsStyle.h
++++ b/AppKit/NSGraphicsStyle.h
+@@ -238,8 +238,8 @@ typedef struct _Margins {
+    its top edge. All rectangles are in the coordinates of the current context, whatever its
+    orientation. */
+ - (void) drawTabViewBoxInRect: (NSRect) rect;
+-- (void) drawTabStripInRect: (NSRect) rect;
+-- (void) drawSelectedTabInRect: (NSRect) rect stripRect: (NSRect) stripRect active: (BOOL) active;
++- (void) drawTabStripInRect: (NSRect) rect enabled: (BOOL) enabled;
++- (void) drawSelectedTabInRect: (NSRect) rect enabled: (BOOL) enabled;
+ - (void) drawTabDividerInRect: (NSRect) rect;
+ @end
+ 
+@@ -311,16 +311,6 @@ typedef struct _Margins {
+    clicked. */
+ - (void) drawTexturedBezelInRect: (NSRect) rect pressed: (BOOL) pressed on: (BOOL) on enabled: (BOOL) enabled;
+ - (void) drawRecessedBezelInRect: (NSRect) rect pressed: (BOOL) pressed on: (BOOL) on;
+-/* The bezels of textured segmented controls (kept until NSSegmentedCell moves to the macOS 27 strip). */
+-- (void) drawTexturedBezelInRect: (NSRect) rect
+-                          square: (BOOL) square
+-                         pressed: (BOOL) pressed
+-                              on: (BOOL) on
+-                     controlSize: (NSControlSize) controlSize;
+-/* The bezel's area between its top and bottom outline lines, which segment separators span. */
+-- (NSRect) texturedBezelInteriorForRect: (NSRect) rect square: (BOOL) square;
+-/* A one point separator between two segments, or along an edge of a selected one. */
+-- (void) drawTexturedSegmentSeparatorInRect: (NSRect) rect;
+ /* The up and down chevrons of a textured pop-up button (one down chevron for a pull-down), near the right edge of
+    the artwork rectangle rect, in an unflipped coordinate system. */
+ - (void) drawTexturedPopUpArrowsInRect: (NSRect) rect
+diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
+index 059cddd502dc41b195714824725f47d7f9238927..8c92275c4e2b6d21ee5c47c0c6ab40c5be195eb9 100644
+--- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
++++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
+@@ -1439,108 +1439,32 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
+ 
+ @implementation NSGraphicsStyle (NSTabViewAqua)
+ 
+-// QUIRK: the tab strip and box look of macOS 10.14 (light appearance). Not documented. Evidence: black-box
+-// renders of NSTabView on macOS 10.14.4 at 2x (tier 2): the box is a 4 point rounded rectangle
+-// filled with black at 4% and outlined with black at about 6%; the strip is a white 4 point rounded
+-// rectangle with a gray outline and a short shadow below it; the selected tab is a vertical gradient from
+-// (110,163,250) to (13,97,255) in an active window and light gray in an inactive one.
+-// Test: appkit-tabview-aqua.m
+-static const CGFloat NSAquaTabCornerRadius = 4;
+-
++// macOS 27: the box below the tabs is an ink of 8 with a half point line of 10 and a 4.5 point radius. The tab strip
++// and a segmented control are the same: a rounded strip filled like a button, the selected segment another rounded
++// rectangle over its whole height that brings the ink to 50, and a line between two segments that are both not
++// selected. No part takes the accent colour or changes in a window that is not active.
++// Tests: appkit-tabview-aqua.m, appkit-segmented-aqua.m, appkit-dark-segmented-tabs.m
+ - (void) drawTabViewBoxInRect: (NSRect) rect {
+-    NSBezierPath *path = NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius);
+-
+-    // QUIRK: under DarkAqua the box is a white fill at 3% with a white outline at about 15% (the light look
+-    // with white in place of black). Not documented. Evidence: black-box renders of NSTabView on macOS 10.14.4
+-    // at 3x (tier 2). Test: appkit-dark-segmented-tabs.m
+-    BOOL dark = NSAquaDrawsDark();
+-
+-    [[NSColor colorWithCalibratedWhite: dark ? 1 : 0 alpha: dark ? 0.03 : 0.04] setFill];
+-    [path fill];
+-    [[NSColor colorWithCalibratedWhite: dark ? 1 : 0 alpha: dark ? 0.12 : 0.07] setStroke];
+-    [path setLineWidth: 1];
+-    [path stroke];
++    [NSAquaInk(8) setFill];
++    [NSAquaRoundedPath(rect, 4.5) fill];
++    NSAquaFillRing(rect, 4.5, 0.5, NSAquaInk(10));
+ }
+ 
+-- (void) drawTabStripInRect: (NSRect) rect {
+-    BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+-
+-    if (NSAquaDrawsDark()) {
+-        // QUIRK: under DarkAqua the strip is translucent white (25%) over the window colour with a lighter line
+-        // along its top edge, and its shadow is only the part outside it. Not documented. Evidence: black-box
+-        // renders of NSTabView and NSSegmentedControl on macOS 10.14.4 at 3x (tier 2).
+-        // Test: appkit-dark-segmented-tabs.m
+-        NSBezierPath *shape = NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius - 0.5);
+-        NSBezierPath *shadow = NSAquaRoundedPath(NSOffsetRect(rect, 0, flipped ? 0.5 : -0.5), NSAquaTabCornerRadius);
+-        CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-
+-        [shadow appendBezierPath: shape];
+-        [shadow setWindingRule: NSEvenOddWindingRule];
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.14] setFill];
+-        [shadow fill];
+-        [[NSColor colorWithCalibratedWhite: 1 alpha: 0.25] setFill];
+-        [shape fill];
+-        CGContextSaveGState(ctx);
+-        [shape addClip];
+-        [[NSColor colorWithCalibratedWhite: 1 alpha: 0.1] setFill];
+-        NSRectFillUsingOperation(NSMakeRect(NSMinX(rect), flipped ? NSMinY(rect) : NSMaxY(rect) - 1, NSWidth(rect), 1),
+-                                 NSCompositeSourceOver);
+-        CGContextRestoreGState(ctx);
+-        return;
+-    }
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.14] setFill];
+-    [NSAquaRoundedPath(NSOffsetRect(rect, 0, flipped ? 0.5 : -0.5), NSAquaTabCornerRadius) fill];
+-    [[NSColor whiteColor] setFill];
+-    [NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius - 0.5) fill];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.2] setStroke];
+-    NSBezierPath *edge = NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius - 0.5);
+-    [edge setLineWidth: 1];
+-    [edge stroke];
++- (void) drawTabStripInRect: (NSRect) rect enabled: (BOOL) enabled {
++    [NSAquaInk(enabled ? NSAquaFillLevel : NSAquaDisabledFillLevel) setFill];
++    [NSAquaRoundedPath(rect, NSAquaCornerRadius(NSHeight(rect))) fill];
+ }
+ 
+-- (void) drawSelectedTabInRect: (NSRect) rect stripRect: (NSRect) stripRect active: (BOOL) active {
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-    CGFloat blue[8] = {110 / 255.0, 163 / 255.0, 250 / 255.0, 1, 13 / 255.0, 97 / 255.0, 1, 1};
+-    CGFloat gray[8] = {0.93, 0.93, 0.93, 1, 0.87, 0.87, 0.87, 1};
+-
+-    if (NSAquaDrawsDark()) {
+-        // QUIRK: under DarkAqua the selected tab is a deeper blue gradient in an active window (the blue of the dark
+-        // default button) and translucent white (33% over the strip) in an inactive one. Not documented. Evidence:
+-        // black-box renders of NSTabView and NSSegmentedControl on macOS 10.14.4 at 3x (tier 2): the inactive
+-        // look; the active blue is that of the dark push button (tier 2 for the button, inference for the tab).
+-        // Test: appkit-dark-segmented-tabs.m
+-        CGFloat darkBlue[8] = {26 / 255.0, 98 / 255.0, 231 / 255.0, 1, 23 / 255.0, 89 / 255.0, 206 / 255.0, 1};
+-        CGFloat darkGray[8] = {1, 1, 1, 0.33, 1, 1, 1, 0.33};
+-
+-        memcpy(blue, darkBlue, sizeof(blue));
+-        memcpy(gray, darkGray, sizeof(gray));
+-    }
+-    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, active ? blue : gray, NULL, 2);
+-    NSRect inner = NSInsetRect(stripRect, 0.5, 0.5);
+-
+-    CGContextSaveGState(ctx);
+-    [NSAquaRoundedPath(inner, NSAquaTabCornerRadius - 0.5) addClip];
+-    CGContextClipToRect(ctx, NSIntersectionRect(rect, inner));
+-    CGContextDrawLinearGradient(ctx, gradient,
+-                                CGPointMake(0, flipped ? NSMinY(inner) : NSMaxY(inner)),
+-                                CGPointMake(0, flipped ? NSMaxY(inner) : NSMinY(inner)), 0);
+-    CGContextRestoreGState(ctx);
+-    CGGradientRelease(gradient);
+-    CGColorSpaceRelease(space);
++- (void) drawSelectedTabInRect: (NSRect) rect enabled: (BOOL) enabled {
++    // over the strip: 1 - (1 - 50/255) / (1 - 20/255)
++    [NSAquaInk(enabled ? 32.6 : 16) setFill];
++    [NSAquaRoundedPath(rect, NSAquaCornerRadius(NSHeight(rect))) fill];
+ }
+ 
+ - (void) drawTabDividerInRect: (NSRect) rect {
+-    if (NSAquaDrawsDark()) {
+-        // QUIRK: under DarkAqua the divider is black at 16% over the strip. Not documented. Evidence: black-box
+-        // renders on macOS 10.14.4 at 3x (tier 2). Test: appkit-dark-segmented-tabs.m
+-        [[NSColor colorWithCalibratedWhite: 0 alpha: 0.16] setFill];
+-        NSRectFillUsingOperation(rect, NSCompositeSourceOver);
+-        return;
+-    }
+-    [[NSColor colorWithCalibratedWhite: 0.898 alpha: 1] setFill];
+-    NSRectFill(rect);
++    // an ink of 75 with the strip under it, a quarter of the height shorter at each end
++    [NSAquaInk(60) setFill];
++    NSRectFillUsingOperation(NSInsetRect(rect, 0, floor(NSHeight(rect) / 4)), NSCompositeSourceOver);
+ }
+ 
+ @end
+@@ -1930,118 +1854,6 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
+ 
+ @implementation NSGraphicsStyle (NSTexturedControlsAqua)
+ 
+-// QUIRK: the textured button look of macOS 10.14 (light appearance), shared by textured segmented controls and
+-// textured pop-up buttons. The bezel is a rounded rectangle (radius 5, 4.5 for the mini size and for the textured
+-// square style) with a one point outline of black at 8% (17% along the bottom), filled with a light gradient
+-// (white 254 to 246 at 90% opacity) under a white top line. Pressed, the fill is darker (229 to 222) under a 239
+-// line. In the on state the bezel is black at 50% to 52% opacity with its outline at 52%, pressed 60% and 62%.
+-// Disabled buttons and buttons in a window that is not key keep the bezel. Not documented. Evidence: black-box
+-// renders of NSButton, NSSegmentedControl and NSPopUpButton on macOS 10.14.4 at 1x (tier 2), probes
+-// mac-probes/aqua-toolbar.m and aqua-toolbar-2.m of the research notes.
+-// Test: appkit-toolbar-controls-aqua.m (test_quirk_textured_bezel, test_quirk_textured_segments)
+-static NSRect NSAquaTexturedBody(NSRect rect, BOOL square) {
+-    if (square)
+-        return NSMakeRect(NSMinX(rect) + 1, NSMinY(rect) + 2, NSWidth(rect) - 2, NSHeight(rect) - 3);
+-    return NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, NSWidth(rect), NSHeight(rect) - 1);
+-}
+-
+-- (NSRect) texturedBezelInteriorForRect: (NSRect) rect square: (BOOL) square {
+-    NSRect body = NSAquaTexturedBody(rect, square);
+-
+-    return NSInsetRect(body, 0, 1);
+-}
+-
+-static void NSAquaFillGradient(NSBezierPath *path, NSRect rect, const CGFloat *top, const CGFloat *bottom) {
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+-    CGFloat components[8] = {top[0], top[0], top[0], top[1], bottom[0], bottom[0], bottom[0], bottom[1]};
+-    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
+-
+-    CGContextSaveGState(ctx);
+-    [path addClip];
+-    CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, NSMaxY(rect)), CGPointMake(0, NSMinY(rect)), 0);
+-    CGContextRestoreGState(ctx);
+-    CGGradientRelease(gradient);
+-    CGColorSpaceRelease(space);
+-}
+-
+-- (void) drawTexturedBezelInRect: (NSRect) rect
+-                          square: (BOOL) square
+-                         pressed: (BOOL) pressed
+-                              on: (BOOL) on
+-                     controlSize: (NSControlSize) controlSize
+-{
+-    NSRect body = NSAquaTexturedBody(rect, square);
+-    CGFloat radius = (square || controlSize == NSMiniControlSize) ? 4.5 : 5;
+-    radius = MIN(radius, MIN(NSWidth(body), NSHeight(body)) / 2);
+-    NSRect inner = NSInsetRect(body, 1, 1);
+-    NSBezierPath *outer = [NSBezierPath bezierPathWithRoundedRect: body xRadius: radius yRadius: radius];
+-    NSBezierPath *innerPath = [NSBezierPath bezierPathWithRoundedRect: inner
+-                                                              xRadius: MAX(radius - 1, 0)
+-                                                              yRadius: MAX(radius - 1, 0)];
+-    NSBezierPath *ring = [NSBezierPath bezierPath];
+-    // fill colours as (white, alpha) at the top and the bottom of the inner area
+-    CGFloat normalTop[2] = {254 / 255.0, 0.9}, normalBottom[2] = {246 / 255.0, 0.906};
+-    CGFloat pressedTop[2] = {229 / 255.0, 0.91}, pressedBottom[2] = {222 / 255.0, 0.914};
+-    CGFloat onTop[2] = {0, 0.5}, onBottom[2] = {0, 0.52};
+-    CGFloat onPressedTop[2] = {0, 0.6}, onPressedBottom[2] = {0, 0.61};
+-    CGFloat outline = on ? (pressed ? 0.62 : 0.52) : 0.08;
+-    BOOL dark = NSAquaDrawsDark();
+-
+-    if (dark) {
+-        // translucent white over the window colour: light grey, lighter while pressed and light in the on state
+-        // (the on look is a lighter bezel with dark text, not a darker one)
+-        normalTop[0] = normalBottom[0] = pressedTop[0] = pressedBottom[0] = onTop[0] = onBottom[0] = 1;
+-        onPressedTop[0] = onPressedBottom[0] = 1;
+-        normalTop[1] = normalBottom[1] = 0.25;
+-        pressedTop[1] = pressedBottom[1] = 0.356;
+-        onTop[1] = onBottom[1] = 0.6;
+-        onPressedTop[1] = onPressedBottom[1] = 0.67;
+-        outline = 0.08;
+-    }
+-
+-    if (NSWidth(body) < 2 || NSHeight(body) < 2)
+-        return;
+-
+-    [ring appendBezierPath: outer];
+-    [ring appendBezierPath: innerPath];
+-    [ring setWindingRule: NSEvenOddWindingRule];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: outline] setFill];
+-    [ring fill];
+-
+-    if (on)
+-        NSAquaFillGradient(innerPath, inner, pressed ? onPressedTop : onTop, pressed ? onPressedBottom : onBottom);
+-    else
+-        NSAquaFillGradient(innerPath, inner, pressed ? pressedTop : normalTop, pressed ? pressedBottom : normalBottom);
+-
+-    [NSGraphicsContext saveGraphicsState];
+-    [outer addClip];
+-    if (!on) {
+-        // the light line along the top of the inner area
+-        if (dark)
+-            [[NSColor colorWithCalibratedWhite: 1 alpha: pressed ? 0.07 : 0.06] setFill];
+-        else
+-            [[NSColor colorWithCalibratedWhite: pressed ? 239 / 255.0 : 1 alpha: pressed ? 0.94 : 1] setFill];
+-        [[NSBezierPath bezierPathWithRect: NSMakeRect(NSMinX(inner), NSMaxY(inner) - 1, NSWidth(inner), 1)] fill];
+-    } else if (dark) {
+-        [[NSColor colorWithCalibratedWhite: 1 alpha: 0.04] setFill];
+-        [[NSBezierPath bezierPathWithRect: NSMakeRect(NSMinX(inner), NSMaxY(inner) - 1, NSWidth(inner), 1)] fill];
+-    }
+-    // the bottom outline line is darker
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: dark ? 0.18 : 0.1] setFill];
+-    [[NSBezierPath bezierPathWithRect: NSMakeRect(NSMinX(body), NSMinY(body), NSWidth(body), 1)] fill];
+-    [NSGraphicsContext restoreGraphicsState];
+-}
+-
+-// QUIRK: a textured segmented control draws one textured bezel across its segments; between two segments a one
+-// point line of black at 10% runs across the inner area, and a selected segment of a control that selects one
+-// segment shows the dark on look with such a line along both of its edges inside it. Evidence and test as for
+-// -drawTexturedBezelInRect:square:pressed:on:controlSize:.
+-- (void) drawTexturedSegmentSeparatorInRect: (NSRect) rect {
+-    [[NSColor colorWithCalibratedWhite: NSAquaDrawsDark() ? 1 : 0 alpha: 0.1] setFill];
+-    NSRectFillUsingOperation(rect, NSCompositeSourceOver);
+-}
+-
+ // GUESS: the published pictures of macOS 27 show no textured, recessed or round-rect button. They are drawn from the same
+ // inks as a push button: a textured and a round-rect button is a push button of its own height, its on state the selected
+ // segment; a recessed button uses the same translucent ink, with 36 in its on state.
+diff --git a/AppKit/NSSegmentedControl/NSSegmentedCell.m b/AppKit/NSSegmentedControl/NSSegmentedCell.m
+index 058eb57c4e3467cb8823c3936057d58103cee088..cac5289b1dca27bb47e812127ad162195ba13419 100644
+--- a/AppKit/NSSegmentedControl/NSSegmentedCell.m
++++ b/AppKit/NSSegmentedControl/NSSegmentedCell.m
+@@ -523,38 +523,31 @@ static void initSegmentedCellState(NSSegmentedCell *self) {
+     CGFloat *widths = count <= 32 ? stackWidths : malloc(sizeof(CGFloat) * count);
+     CGFloat total = [self _fittedSegmentWidthsForWidth: NSWidth(cellFrame) into: widths];
+     NSGraphicsStyle *style = [controlView graphicsStyle];
+-    BOOL active = [[controlView window] isKeyWindow] && [self isEnabled];
+-    // QUIRK: under DarkAqua the selected segment of a window that is not active is a light one with dark text
+-    // (see -[NSGraphicsStyle drawSelectedTabInRect:stripRect:active:]); the other labels are light. Not
+-    // documented. Evidence: black-box renders on macOS 10.14.4 (tier 2). Test: appkit-dark-segmented-tabs.m
++    BOOL enabled = [self isEnabled];
+     BOOL dark = [[[NSAppearance currentDrawingAppearance]
+         bestMatchFromAppearancesWithNames: [NSArray arrayWithObjects: NSAppearanceNameAqua, NSAppearanceNameDarkAqua, nil]]
+         isEqualToString: NSAppearanceNameDarkAqua];
+ 
+     NSRect strip = NSMakeRect(NSMinX(cellFrame), floor(NSMidY(cellFrame) - heights[index] / 2), total, heights[index]);
+     CGFloat x = NSMinX(strip);
+-    NSInteger selected = -1;
+ 
+-    [style drawTabStripInRect: strip];
++    [style drawTabStripInRect: strip enabled: enabled];
+     for (i = 0; i < count; i++) {
+         NSRect segmentFrame = NSMakeRect(x, NSMinY(strip), widths[i], NSHeight(strip));
+ 
+-        if ([self _drawsSegmentSelected: i]) {
+-            selected = i;
+-            [style drawSelectedTabInRect: segmentFrame stripRect: strip active: active];
+-        }
++        if ([self _drawsSegmentSelected: i])
++            [style drawSelectedTabInRect: segmentFrame enabled: enabled];
+         x += NSWidth(segmentFrame);
+     }
+     x = NSMinX(strip);
+     for (i = 0; i < count; i++) {
+         NSRect segmentFrame = NSMakeRect(x, NSMinY(strip), widths[i], NSHeight(strip));
+ 
+-        if (i > 0 && i != selected && i - 1 != selected)
+-            [style drawTabDividerInRect: NSMakeRect(NSMinX(segmentFrame), NSMinY(segmentFrame) + 1, 1,
+-                                                    NSHeight(segmentFrame) - 2)];
++        if (i > 0 && ![self _drawsSegmentSelected: i] && ![self _drawsSegmentSelected: i - 1])
++            [style drawTabDividerInRect: NSMakeRect(NSMinX(segmentFrame), NSMinY(segmentFrame), 1,
++                                                    NSHeight(segmentFrame))];
+         NSButtonCell *cell = [self _cellForSegment: i];
+-        BOOL white = i == selected && active;
+-        BOOL darkText = dark && i == selected && !white;
++        NSColor *labelColor = enabled ? [NSColor controlTextColor] : [NSColor disabledControlTextColor];
+         NSString *label = [[_segments objectAtIndex: i] label];
+ 
+         if ([label length] > 0) {
+@@ -565,19 +558,13 @@ static void initSegmentedCellState(NSSegmentedCell *self) {
+             [paragraph setLineBreakMode: NSLineBreakByTruncatingTail];
+             [title addAttribute: NSParagraphStyleAttributeName value: paragraph range: NSMakeRange(0, [label length])];
+             [title addAttribute: NSFontAttributeName value: [self _aquaFont] range: NSMakeRange(0, [label length])];
+-            [title addAttribute: NSForegroundColorAttributeName
+-                          value: white ? [NSColor whiteColor]
+-                                       : (darkText ? [NSColor colorWithCalibratedWhite: 0 alpha: [self isEnabled] ? 0.75 : 0.35]
+-                                                   : ([self isEnabled] ? [NSColor controlTextColor] : [NSColor disabledControlTextColor]))
+-                          range: NSMakeRange(0, [label length])];
++            [title addAttribute: NSForegroundColorAttributeName value: labelColor range: NSMakeRange(0, [label length])];
+             [cell setAttributedTitle: title];
+         }
+-        // a template image is drawn like the label: white on the selected segment, dark on the others
+         NSImage *image = [[_segments objectAtIndex: i] image];
+         if ([image isTemplate])
+-            [cell setImage: [image _imageTintedWithColor: white ? [NSColor whiteColor]
+-                                                                : (darkText ? [NSColor colorWithCalibratedWhite: 0.0 alpha: 0.75]
+-                                                                            : [NSColor colorWithCalibratedWhite: dark ? 1.0 : 0.0 alpha: dark ? 0.85 : 0.8])]];
++            [cell setImage: [image _imageTintedWithColor: [NSColor colorWithCalibratedWhite: dark ? 1.0 : 0.0
++                                                                                     alpha: enabled ? 0.85 : 0.35]]];
+         [cell setHighlighted: NO];
+         [cell setBordered: NO];
+         [cell setControlView: controlView];
+@@ -620,7 +607,6 @@ static void initSegmentedCellState(NSSegmentedCell *self) {
+     BOOL enabled = [self isEnabled];
+     NSSegmentSwitchTracking tracking = [self trackingMode];
+     NSGraphicsStyle *style = [controlView graphicsStyle];
+-    CGContextRef context = [[NSGraphicsContext currentContext] graphicsPort];
+     int i, count = [self segmentCount];
+     if (count == 0)
+         return;
+@@ -637,56 +623,31 @@ static void initSegmentedCellState(NSSegmentedCell *self) {
+         art.size.height = height;
+     }
+ 
+-    // the style draws for a view that is not flipped: the bezel is mirrored about the artwork in a flipped view
+-    NSRect interior = [style texturedBezelInteriorForRect: art square: square];
++    [style drawTabStripInRect: art enabled: enabled];
+     CGFloat x = NSMinX(art);
+-    CGContextSaveGState(context);
+-    if (flipped) {
+-        CGContextTranslateCTM(context, 0, 2 * art.origin.y + art.size.height);
+-        CGContextScaleCTM(context, 1, -1);
+-    }
+     for (i = 0; i < count; i++) {
+         CGFloat width = widths[i];
+-        BOOL dark = tracking == NSSegmentSwitchTrackingSelectOne && [self isSelectedForSegment: i];
+-
+-        CGContextSaveGState(context);
+-        CGContextClipToRect(context, NSMakeRect(x, NSMinY(art), width, NSHeight(art)));
+-        [style drawTexturedBezelInRect: art square: square pressed: NO on: dark controlSize: [self controlSize]];
+-        CGContextRestoreGState(context);
+-        if (dark) {
+-            if (i > 0)
+-                [style drawTexturedSegmentSeparatorInRect: NSMakeRect(x, NSMinY(interior), 1, NSHeight(interior))];
+-            if (i < count - 1)
+-                [style drawTexturedSegmentSeparatorInRect: NSMakeRect(x + width - 1, NSMinY(interior), 1,
+-                                                                      NSHeight(interior))];
+-        } else if (i > 0 && !(tracking == NSSegmentSwitchTrackingSelectOne && [self isSelectedForSegment: i - 1]))
+-            [style drawTexturedSegmentSeparatorInRect: NSMakeRect(x, NSMinY(interior), 1, NSHeight(interior))];
++        NSRect segmentFrame = NSMakeRect(x, NSMinY(art), width, NSHeight(art));
++        BOOL sel = tracking == NSSegmentSwitchTrackingSelectOne && [self isSelectedForSegment: i];
++
++        if (sel)
++            [style drawSelectedTabInRect: segmentFrame enabled: enabled];
++        else if (i > 0 && !(tracking == NSSegmentSwitchTrackingSelectOne && [self isSelectedForSegment: i - 1]))
++            [style drawTabDividerInRect: NSMakeRect(NSMinX(segmentFrame), NSMinY(segmentFrame), 1, NSHeight(segmentFrame))];
+         x += width;
+     }
+-    CGContextRestoreGState(context);
+ 
+-    // the labels and images, centred on the bezel without the point below it
+-    BOOL darkLook = [[[NSAppearance currentDrawingAppearance]
+-        bestMatchFromAppearancesWithNames: [NSArray arrayWithObjects: NSAppearanceNameAqua, NSAppearanceNameDarkAqua, nil]]
+-        isEqualToString: NSAppearanceNameDarkAqua];
+-    NSRect body = art;
+-    body.size.height -= 1;
+-    if (!flipped)
+-        body.origin.y += 1;
+     x = NSMinX(art);
+     for (i = 0; i < count; i++) {
+         NSSegmentItem *segment = [_segments objectAtIndex: i];
+-        NSRect segmentFrame = NSMakeRect(x, NSMinY(body), widths[i], NSHeight(body));
++        NSRect segmentFrame = NSMakeRect(x, NSMinY(art), widths[i], NSHeight(art));
+         BOOL selected = [self isSelectedForSegment: i];
+         NSColor *color;
+ 
+-        if (selected && tracking == NSSegmentSwitchTrackingSelectOne)
+-            // the selected segment of the dark look is a light bezel, with dark text
+-            color = [NSColor colorWithCalibratedWhite: darkLook ? 0 : 1 alpha: darkLook ? (enabled ? 0.75 : 0.35) : (enabled ? 1 : 0.6)];
+-        else if (selected && tracking == NSSegmentSwitchTrackingSelectAny && enabled)
++        if (selected && tracking == NSSegmentSwitchTrackingSelectAny && enabled)
+             color = [NSColor controlAccentColor];
+         else
+-            color = [NSColor colorWithCalibratedWhite: darkLook ? 1 : 0 alpha: enabled ? 0.65 : 0.25];
++            color = enabled ? [NSColor controlTextColor] : [NSColor disabledControlTextColor];
+ 
+         NSButtonCell *cell = [self _cellForSegment: i];
+         NSString *label = [segment label];
+diff --git a/AppKit/NSTabView.m b/AppKit/NSTabView.m
+index a1dc460a4f9bc461701bc6f8b433911e48954ed0..8ea33bf5f22d15374d88314d0f349fc3d2b9012e 100644
+--- a/AppKit/NSTabView.m
++++ b/AppKit/NSTabView.m
+@@ -694,23 +694,20 @@ static const CGFloat NSTabViewBoxBottomInset = 10;
+     case NSRightTabsBezelBorder: {
+         NSInteger i, count = [_items count];
+         NSRect strip = [self _stripRect];
+-        BOOL active = [[self window] isKeyWindow];
+ 
+         [style drawTabViewBoxInRect: [self rectForBorder]];
+         if (count > 0) {
+             NSInteger selected = [_items indexOfObjectIdenticalTo: _selectedItem];
+ 
+-            [style drawTabStripInRect: strip];
++            [style drawTabStripInRect: strip enabled: YES];
+             if (selected != (NSInteger) NSNotFound)
+-                [style drawSelectedTabInRect: [self rectForItemBorderAtIndex: selected]
+-                                   stripRect: strip
+-                                      active: active];
++                [style drawSelectedTabInRect: [self rectForItemBorderAtIndex: selected] enabled: YES];
+             for (i = 1; i < count; i++) {
+                 // no divider next to the selected tab
+                 if (i == selected || i - 1 == selected)
+                     continue;
+                 NSRect tab = [self rectForItemBorderAtIndex: i];
+-                [style drawTabDividerInRect: NSMakeRect(NSMinX(tab), NSMinY(tab) + 1, 1, tab.size.height - 2)];
++                [style drawTabDividerInRect: NSMakeRect(NSMinX(tab), NSMinY(tab), 1, tab.size.height)];
+             }
+             for (i = 0; i < count; i++)
+                 [[_items objectAtIndex: i] drawLabel: _allowsTruncatedLabels
+diff --git a/AppKit/NSTabViewItem.m b/AppKit/NSTabViewItem.m
+index 465c365cbfc4c8ef6efaec5f204aa76d63726c34..560632047d573af115f21c0602d81412d7f19ca5 100644
+--- a/AppKit/NSTabViewItem.m
++++ b/AppKit/NSTabViewItem.m
+@@ -266,21 +266,8 @@ NSString *_NSTruncatedStringWithAttributesInRect(NSString *string,
+ 
+ // This is private Apple API, BGHUDAppKit uses it, override for custom color
+ - _labelColor {
+-    // QUIRK: the selected tab of an active window is drawn on a blue segment, so its label is white.
+-    // Evidence: black-box renders on macOS 10.14.4 (tier 2). Test: appkit-tabview-aqua.m
+-    BOOL selected = [_tabView selectedTabViewItem] == self;
+-    BOOL active = [[_tabView window] isKeyWindow];
+-
+-    if (selected && active)
+-        return [NSColor whiteColor];
+-    // QUIRK: under DarkAqua the labels are light on the translucent strip, and the label of the selected tab of an
+-    // inactive window is dark on its light segment. Not documented. Evidence: black-box renders of NSTabView on
+-    // macOS 10.14.4 (tier 2). Test: appkit-dark-segmented-tabs.m
+-    if ([[[NSAppearance currentDrawingAppearance]
+-            bestMatchFromAppearancesWithNames: [NSArray arrayWithObjects: NSAppearanceNameAqua, NSAppearanceNameDarkAqua, nil]]
+-            isEqualToString: NSAppearanceNameDarkAqua])
+-        return selected ? [NSColor colorWithCalibratedWhite: 0 alpha: 0.75] : [NSColor colorWithCalibratedWhite: 1 alpha: 0.85];
+-    return [NSColor blackColor];
++    // macOS 27 draws the selected tab in translucent ink instead of accent blue, so labels keep controlTextColor.
++    return [NSColor controlTextColor];
+ }
+ 
+ - (NSDictionary *) labelAttributes {
+diff --git a/tests/appkit-dark-bezels.m b/tests/appkit-dark-bezels.m
+index 10ad9701dd53c69598a60e478bf1ee6325be8c1b..50c13e2b91f9e055400c92b6e180215245d1fa92 100644
+--- a/tests/appkit-dark-bezels.m
++++ b/tests/appkit-dark-bezels.m
+@@ -247,17 +247,17 @@ static void testSegments(void) {
+     NSBitmapImageRep *d = render(dark, s);
+     double unselected = luma(d, 8 + 4, 8 + 13), selected = luma(d, 8 + 48 + 6, 8 + 13);
+ 
+-    CHECK(unselected >= 0.28 && unselected <= 0.58, "textured segment dark bezel luma %.2f", unselected);
+-    CHECK(selected > unselected + 0.15, "selected textured segment is not lighter (%.2f vs %.2f)", selected, unselected);
+-    // the selected label is dark on the light bezel, the others light on the dark one
+-    double minSel = 1, maxOther = 0;
++    CHECK(unselected >= 0.23 && unselected <= 0.30, "textured segment dark bezel luma %.2f", unselected);
++    CHECK(selected >= 0.31 && selected <= 0.41 && selected > unselected + 0.06, "selected textured segment is not lighter (%.2f vs %.2f)", selected, unselected);
++    // both selected and unselected labels stay light on the translucent dark strip
++    double maxSel = 0, maxOther = 0;
+     for (int x = 8 + 48 + 14; x < 8 + 48 + 34; x++)
+         for (int y = 8 + 6; y < 8 + 20; y++)
+-            minSel = MIN(minSel, luma(d, x, y));
++            maxSel = MAX(maxSel, luma(d, x, y));
+     for (int x = 8 + 14; x < 8 + 34; x++)
+         for (int y = 8 + 6; y < 8 + 20; y++)
+             maxOther = MAX(maxOther, luma(d, x, y));
+-    CHECK(selected - minSel > 0.25, "selected segment label not dark (%.2f on %.2f)", minSel, selected);
++    CHECK(maxSel - selected > 0.25, "selected segment label not light (%.2f on %.2f)", maxSel, selected);
+     CHECK(maxOther - unselected > 0.25, "segment label not light (%.2f on %.2f)", maxOther, unselected);
+ }
+ 
+diff --git a/tests/appkit-dark-segmented-tabs.m b/tests/appkit-dark-segmented-tabs.m
+index e966f028ca43c0e61d3caac0ed6b3de66713445d..88a4d6c25214326dd49cb2aea2df57a48bc9c662 100644
+--- a/tests/appkit-dark-segmented-tabs.m
++++ b/tests/appkit-dark-segmented-tabs.m
+@@ -150,10 +150,10 @@ static double rowMin(NSBitmapImageRep *rep, int y0, int y1, int x0, int x1) {
+     return m;
+ }
+ 
+-// the x of the first pixel along a row that is lighter than the backdrop by a margin (the left end of the strip)
++// the x of the first pixel along a row that differs from the 50/255 (0.196) backdrop by a margin
+ static int firstLit(NSBitmapImageRep *rep, int y, int x0, int x1) {
+     for (int x = x0; x < x1; x++)
+-        if (luma(rep, x, y) > 0.28)
++        if (luma(rep, x, y) > 0.24)
+             return x;
+     return x0;
+ }
+@@ -186,38 +186,39 @@ static NSTabView *tabs(NSInteger selected) {
+ }
+ 
+ static void testSegmented(void) {
+-    // aqua: white strip; dark: translucent white strip over the backdrop (0.196 + 0.25 * 0.804 = 0.40)
++    // macOS 27 over 50/255 (0.196) backdrop:
++    // aqua: black ink 20/255 -> 0.181; dark: white ink 20/255 -> 0.259, selected 50/255 -> 0.354, divider ~75/255 -> 0.434
+     NSBitmapImageRep *a = render(aquaActive, segmented(2)), *d = render(darkActive, segmented(2));
+     double aquaStrip = luma(a, 8 + 6, 8 + 13), darkStrip = luma(d, 8 + 6, 8 + 13);
+ 
+-    CHECK(aquaStrip > 0.95, "aqua rounded segmented strip luma %.2f", aquaStrip);
+-    CHECK(darkStrip >= 0.33 && darkStrip <= 0.46, "dark rounded segmented strip luma %.2f", darkStrip);
++    CHECK(aquaStrip >= 0.14 && aquaStrip < 50 / 255.0 - 0.005, "aqua rounded segmented strip luma %.3f", aquaStrip);
++    CHECK(darkStrip >= 0.23 && darkStrip <= 0.30, "dark rounded segmented strip luma %.2f", darkStrip);
+ 
+-    // the divider between the first two segments is darker than the strip
++    // the divider between the first two segments is lighter than the dark strip (white ink 60 over 20)
+     double divider = luma(d, 8 + 48, 8 + 13);
+ 
+-    CHECK(darkStrip - divider > 0.03, "dark segmented divider (%.2f) is not darker than the strip (%.2f)", divider, darkStrip);
++    CHECK(divider - darkStrip > 0.06, "dark segmented divider (%.2f) is not lighter than the strip (%.2f)", divider, darkStrip);
+ 
+-    // the selected segment of an active window is blue: deeper than the aqua blue
++    // the selected segment is neutral white ink ~50/255 (~0.354), not blue
+     double r, b;
++    double darkSel = luma(d, 8 + 96 + 6, 8 + 13);
+ 
+     rgb(d, 8 + 96 + 6, 8 + 13, &r, &b);
+-    CHECK(b - r > 0.4, "dark selected segment is not blue (r %.2f b %.2f)", r, b);
+-    CHECK(luma(d, 8 + 96 + 6, 8 + 13) < 0.5, "dark selected segment is as light as the aqua one (%.2f)", luma(d, 8 + 96 + 6, 8 + 13));
++    CHECK(fabs(b - r) < 0.05, "dark selected segment should be neutral ink (r %.2f b %.2f)", r, b);
++    CHECK(darkSel >= 0.31 && darkSel <= 0.41 && darkSel - darkStrip > 0.06, "dark selected segment luma %.2f vs strip %.2f", darkSel, darkStrip);
+ 
+-    // the labels are light on the strip
++    // the labels are light on the strip and selected segment
+     double text = rowMax(d, 8 + 5, 8 + 21, 8 + 12, 8 + 36);
+-
+     CHECK(text - darkStrip > 0.3, "dark segment label (%.2f) does not contrast with the strip (%.2f)", text, darkStrip);
+ 
+-    // inactive: the selected segment is a light one with dark text
++    // inactive window keeps the same macOS 27 ink and light labels
+     NSBitmapImageRep *i = render(darkInactive, segmented(1));
+     double selected = luma(i, 8 + 48 + 5, 8 + 13), other = luma(i, 8 + 6, 8 + 13);
+-    double selText = rowMin(i, 8 + 5, 8 + 21, 8 + 48 + 12, 8 + 48 + 36);
++    double selText = rowMax(i, 8 + 5, 8 + 21, 8 + 48 + 12, 8 + 48 + 36);
+ 
+-    CHECK(selected >= 0.5 && selected <= 0.7, "dark inactive selected segment luma %.2f", selected);
+-    CHECK(selected - other > 0.12, "dark inactive selected segment (%.2f) is not lighter than the others (%.2f)", selected, other);
+-    CHECK(selected - selText > 0.3, "dark inactive selected segment label (%.2f) is not dark on it (%.2f)", selText, selected);
++    CHECK(selected >= 0.31 && selected <= 0.41, "dark inactive selected segment luma %.2f", selected);
++    CHECK(selected - other > 0.06, "dark inactive selected segment (%.2f) is not lighter than the others (%.2f)", selected, other);
++    CHECK(selText - selected > 0.3, "dark inactive selected segment label (%.2f) is not light on it (%.2f)", selText, selected);
+ }
+ 
+ static void testTabs(void) {
+@@ -225,28 +226,29 @@ static void testTabs(void) {
+     double aquaStrip = rowMedian(a, 8 + 9, 8 + 30, 8 + 190), darkStrip = rowMedian(d, 8 + 9, 8 + 30, 8 + 190);
+     double darkBox = rowMedian(d, 8 + 70, 8 + 20, 8 + 200);
+ 
+-    CHECK(aquaStrip > 0.95, "aqua tab strip luma %.2f", aquaStrip);
+-    CHECK(darkStrip >= 0.33 && darkStrip <= 0.46, "dark tab strip luma %.2f", darkStrip);
+-    CHECK(darkBox >= 0.20 && darkBox <= 0.27, "dark tab box luma %.2f (the backdrop is 0.196)", darkBox);
+-    CHECK(darkStrip - darkBox > 0.1, "dark tab strip (%.2f) does not stand out from the box (%.2f)", darkStrip, darkBox);
++    CHECK(aquaStrip >= 0.14 && aquaStrip < 50 / 255.0 - 0.005, "aqua tab strip luma %.3f", aquaStrip);
++    CHECK(darkStrip >= 0.23 && darkStrip <= 0.30, "dark tab strip luma %.2f", darkStrip);
++    CHECK(darkBox >= 0.20 && darkBox <= 0.25, "dark tab box luma %.2f (the backdrop is 0.196)", darkBox);
++    CHECK(darkStrip - darkBox > 0.02, "dark tab strip (%.2f) does not stand out from the box (%.2f)", darkStrip, darkBox);
+ 
+     // the unselected labels are light on the strip
+     double text = rowMax(d, 8 + 4, 8 + 18, 8 + 100, 8 + 200);
+-
+     CHECK(text - darkStrip > 0.3, "dark tab label (%.2f) does not contrast with the strip (%.2f)", text, darkStrip);
+ 
+-    // the selected tab of an active window is blue
++    // the selected tab is neutral white ink ~50/255 (~0.354), not blue
+     double r, b;
+     int left = firstLit(d, 8 + 9, 8, 8 + 100);
++    double selLuma = luma(d, left + 3, 8 + 9);
+ 
+     rgb(d, left + 3, 8 + 9, &r, &b);
+-    CHECK(b - r > 0.3, "dark selected tab is not blue (r %.2f b %.2f)", r, b);
++    CHECK(fabs(b - r) < 0.05, "dark selected tab should be neutral ink (r %.2f b %.2f)", r, b);
++    CHECK(selLuma >= 0.31 && selLuma <= 0.41, "dark selected tab luma %.2f", selLuma);
+ 
+-    // inactive window: the selected tab is a light one
++    // inactive window keeps the same macOS 27 ink
+     NSBitmapImageRep *i = render(darkInactive, tabs(0));
+     double selected = luma(i, firstLit(i, 8 + 9, 8, 8 + 100) + 3, 8 + 9);
+ 
+-    CHECK(selected >= 0.5 && selected <= 0.7 && selected - darkStrip > 0.12, "dark inactive selected tab luma %.2f", selected);
++    CHECK(selected >= 0.31 && selected <= 0.41 && selected - darkStrip > 0.06, "dark inactive selected tab luma %.2f", selected);
+ }
+ 
+ int main(void) {
+diff --git a/tests/appkit-segment-momentary-highlight.m b/tests/appkit-segment-momentary-highlight.m
+index f50e3ccc6305cfe7fa77138c897cfacfd54042ad..e8460d5bb6b12c86189b45c2633b7b30bca34a9c 100644
+--- a/tests/appkit-segment-momentary-highlight.m
++++ b/tests/appkit-segment-momentary-highlight.m
+@@ -17,7 +17,7 @@
+ 
+ enum { StyleSeparated = 8 }; // NSSegmentStyleSeparated, newer than the SDK header this tree has
+ enum { SegmentWidth = 90 };
+-enum { SameTolerance = 12, MinDifference = 60 }; // sums of the channel differences
++enum { SameTolerance = 12, MinDifference = 24 }; // macOS 27 selected (50) vs unselected (20) ink diff is 30
+ 
+ @interface NSSegmentedCell (DarlingTracking)
+ - (NSInteger) _trackingSegment;
+diff --git a/tests/appkit-segment-selected-label.m b/tests/appkit-segment-selected-label.m
+index 61f1c1b6a025983740db14d4f62f6428ed484b60..7805857f62dd447211ae837e4dbbdb9407a83cba 100644
+--- a/tests/appkit-segment-selected-label.m
++++ b/tests/appkit-segment-selected-label.m
+@@ -45,7 +45,8 @@ static int inkPixels(NSBitmapImageRep *rep, NSView *view, NSRect rect) {
+         unsigned char *base = row + baseX * spp;
+         for (NSInteger x = x0; x < x1; x++) {
+             unsigned char *p = row + x * spp;
+-            int diff = abs(p[0] - base[0]) + abs(p[1] - base[1]) + abs(p[2] - base[2]);
++            int diff = abs(p[0] - base[0]) + abs(p[1] - base[1]) + abs(p[2] - base[2]) +
++                       (spp >= 4 ? abs(p[3] - base[3]) : 0);
+             if (diff > 90)
+                 count++;
+         }
+diff --git a/tests/appkit-segmented-aqua.m b/tests/appkit-segmented-aqua.m
+index 261bcf333be431fd2f414c867e9f28fb44753395..509033d1c14e47a7bfed78f7f1a7cc65aa0ba6ef 100644
+--- a/tests/appkit-segmented-aqua.m
++++ b/tests/appkit-segmented-aqua.m
+@@ -1,10 +1,10 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// A rounded segmented control looks like the Aqua one of macOS 10.14 in the light appearance: one white
+-// rounded strip (20 points high at the regular size), a blue selected segment with a white label in an active
+-// window, light dividers elsewhere. Expected values were sampled from renders of a three segment control
+-// (One, Two, Three; the second selected) on Mac OS X 10.14.4 (black-box observation; QUIRK-tagged drawing in
+-// NSSegmentedCell and NSGraphicsStyle (NSTabViewAqua)).
++// A rounded segmented control looks like the macOS 27 one in both light and dark appearances: one flat
++// translucent ink strip (20/255, 20 points high at regular size), a selected segment bringing the ink to
++// ~50/255 (no accent colour, same in inactive windows), dividers (~75/255) only between unselected segments,
++// and disabled strips at 10/255 (selected ~25/255). Labels stay in controlTextColor.
++// Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m.
+ #import <AppKit/AppKit.h>
+ #include <stdio.h>
+ 
+@@ -23,6 +23,19 @@ static int failures;
+ - (BOOL) isActive { return YES; }
+ @end
+ 
++static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
++    return [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                   pixelsWide: (NSInteger) ceil(NSWidth(rect))
++                                                   pixelsHigh: (NSInteger) ceil(NSHeight(rect))
++                                                bitsPerSample: 8
++                                              samplesPerPixel: 4
++                                                     hasAlpha: YES
++                                                     isPlanar: NO
++                                               colorSpaceName: NSDeviceRGBColorSpace
++                                                  bytesPerRow: 0
++                                                 bitsPerPixel: 0] autorelease];
++}
++
+ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+     NSColor *color = [[rep colorAtX: x y: y] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
+     c[0] = lround([color redComponent] * 255);
+@@ -41,60 +54,82 @@ int main(void)
+                                                              backing: NSBackingStoreBuffered
+                                                                defer: NO];
+         [window makeKeyAndOrderFront: nil];
+-        NSSegmentedControl *control = [[NSSegmentedControl alloc] initWithFrame: NSMakeRect(0, 0, 200, 24)];
+-        [control setSegmentCount: 3];
+-        [control setSegmentStyle: NSSegmentStyleRounded];
+-        [control setLabel: @"One" forSegment: 0];
+-        [control setLabel: @"Two" forSegment: 1];
+-        [control setLabel: @"Three" forSegment: 2];
+-        [control setTrackingMode: NSSegmentSwitchTrackingSelectOne];
+-        [control setSelectedSegment: 1];
+-        [[window contentView] addSubview: control];
+-        [control sizeToFit];
+-        NSRect frame = [control frame];
+-        // the Mojave control is 162 points wide for these labels; fonts differ, so only a range is pinned
+-        CHECK(frame.size.width > 100 && frame.size.width < 200);
+-        NSBitmapImageRep *rep = [control bitmapImageRepForCachingDisplayInRect: [control bounds]];
+-        [control cacheDisplayInRect: [control bounds] toBitmapImageRep: rep];
+-        int w = (int) [rep pixelsWide], h = (int) [rep pixelsHigh], c[4];
+ 
+-        // the strip is 20 points high with its top edge row translucent and white inside; find its rows in a
+-        // column of the first segment
+-        int top = -1, bottom = -1;
+-        for (int y = 0; y < h; y++) {
+-            rgba(rep, 10, y, c);
+-            if (c[3] > 0 && top < 0)
+-                top = y;
+-            if (c[3] == 255)
+-                bottom = y;
+-        }
+-        CHECK(top >= 0 && bottom - top >= 17 && bottom - top <= 20);
+-        rgba(rep, 10, top + 4, c);
+-        CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245 && c[3] == 255);
+-        // the selected (second) segment is blue in the middle of the strip: find it by scanning the row
+-        int blueFirst = -1, blueLast = -1;
+-        for (int x = 0; x < w; x++) {
+-            rgba(rep, x, top + 2, c);
+-            if (c[2] > 230 && c[0] < 140 && c[3] == 255) {
+-                if (blueFirst < 0)
+-                    blueFirst = x;
+-                blueLast = x;
++        for (int dark = 0; dark < 2; dark++) {
++            int ink = dark ? 255 : 0;
++            [window setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++
++            NSSegmentedControl *control = [[NSSegmentedControl alloc] initWithFrame: NSMakeRect(0, 0, 200, 24)];
++            [control setSegmentCount: 3];
++            [control setSegmentStyle: NSSegmentStyleRounded];
++            [control setLabel: @"One" forSegment: 0];
++            [control setLabel: @"Two" forSegment: 1];
++            [control setLabel: @"Three" forSegment: 2];
++            [control setTrackingMode: NSSegmentSwitchTrackingSelectOne];
++            [control setSelectedSegment: 1];
++            [[window contentView] addSubview: control];
++            [control sizeToFit];
++            NSRect frame = [control frame];
++            CHECK(frame.size.width > 100 && frame.size.width < 200);
++            NSBitmapImageRep *rep = bitmapRepOnePixelPerPoint([control bounds]);
++            [control cacheDisplayInRect: [control bounds] toBitmapImageRep: rep];
++            int w = (int) [rep pixelsWide], h = (int) [rep pixelsHigh], c[4];
++
++            // Strip is 20 points high with translucent ink 20/255
++            int top = -1, bottom = -1;
++            for (int y = 0; y < h; y++) {
++                rgba(rep, 10, y, c);
++                if (c[3] >= 12) {
++                    if (top < 0)
++                        top = y;
++                    bottom = y;
++                }
++            }
++            CHECK(top >= 0 && bottom - top >= 18 && bottom - top <= 20);
++            rgba(rep, 10, top + 4, c);
++            CHECK(abs(c[0] - ink) <= 5 && abs(c[2] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++
++            // Selected second segment: neutral translucent ink ~50/255 (no blue)
++            int selFirst = -1, selLast = -1;
++            for (int x = 0; x < w; x++) {
++                rgba(rep, x, top + 2, c);
++                if (c[3] >= 40 && c[3] <= 62 && abs(c[0] - ink) <= 8 && abs(c[2] - ink) <= 8) {
++                    if (selFirst < 0)
++                        selFirst = x;
++                    selLast = x;
++                }
++            }
++            CHECK(selFirst > 30 && selFirst < 70);
++            CHECK(selLast - selFirst > 35 && selLast - selFirst < 75);
++
++            // Last segment stays at strip ink 20/255
++            rgba(rep, MIN(selLast + 6, w - 3), top + 2, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++
++            // Select first segment: divider appears between second and third segments (ink ~75/255)
++            [control setSelectedSegment: 0];
++            rep = bitmapRepOnePixelPerPoint([control bounds]);
++            [control cacheDisplayInRect: [control bounds] toBitmapImageRep: rep];
++            int dividers = 0;
++            for (int x = selLast - 4; x <= selLast + 4 && x < w - 2; x++) {
++                rgba(rep, x, top + (bottom - top) / 2, c);
++                if (c[3] >= 55 && c[3] <= 95 && abs(c[0] - ink) <= 8)
++                    dividers++;
+             }
++            CHECK(dividers >= 1);
++
++            // Disabled: strip ink 10/255, selected ~25/255
++            [control setEnabled: NO];
++            [control setSelectedSegment: 1];
++            rep = bitmapRepOnePixelPerPoint([control bounds]);
++            [control cacheDisplayInRect: [control bounds] toBitmapImageRep: rep];
++            rgba(rep, 10, top + 4, c);
++            CHECK(c[3] >= 5 && c[3] <= 16 && abs(c[0] - ink) <= 10);
++            rgba(rep, (selFirst + selLast) / 2, top + 2, c);
++            CHECK(c[3] >= 18 && c[3] <= 34 && abs(c[0] - ink) <= 10);
++
++            [control removeFromSuperview];
+         }
+-        CHECK(blueFirst > 30 && blueFirst < 70);
+-        CHECK(blueLast - blueFirst > 35 && blueLast - blueFirst < 75);
+-        // blue gets darker towards the bottom
+-        rgba(rep, blueFirst + 3, top + 2, c);
+-        int upper = c[0];
+-        rgba(rep, blueFirst + 3, bottom - 2, c);
+-        CHECK(c[0] < upper && c[2] > 230);
+-        // the last segment is white again, and a divider separates it from the selected one only if they
+-        // do not touch (they do), so no gray line there
+-        rgba(rep, MIN(blueLast + 6, w - 3), top + 2, c);
+-        CHECK(c[0] > 200 && c[3] == 255);
+-        // outside the strip's vertical extent nothing but its shadow
+-        rgba(rep, 20, 0, c);
+-        CHECK(top == 0 || c[3] < 40);
+     }
+     if (failures)
+         return 1;
+diff --git a/tests/appkit-segmentedcell-narrow-frame.m b/tests/appkit-segmentedcell-narrow-frame.m
+index 47288588b4c5b51d4bbdbaa7ff6ce13578284ba5..8408010bad1fc40b2c79ac2a2f529d5359f308fb 100644
+--- a/tests/appkit-segmentedcell-narrow-frame.m
++++ b/tests/appkit-segmentedcell-narrow-frame.m
+@@ -50,21 +50,23 @@ int main(void) {
+         NSBitmapImageRep *rep = render(70, window);
+         int w = (int) [rep pixelsWide], h = (int) [rep pixelsHigh];
+         int ww = (int) [wideRep pixelsWide];
+-        // rows of the strip in a column inside the first segment
++        // rows of the strip in a column inside the first segment (macOS 27 strip ink is 20/255, selected ~50/255)
+         int top = -1, bottom = -1;
+         for (int y = 0; y < h; y++) {
+-            if (alphaAt(rep, 10, y) > 0 && top < 0)
+-                top = y;
+-            if (alphaAt(rep, 10, y) == 255)
++            int a = alphaAt(rep, 10, y);
++            if (a >= 14) {
++                if (top < 0)
++                    top = y;
+                 bottom = y;
++            }
+         }
+         CHECK(top >= 0 && bottom > top);
+         int mid = (top + bottom) / 2;
+         // the strip reaches the right edge of the frame at its middle row ...
+-        CHECK(alphaAt(rep, w - 2, mid) == 255);
++        CHECK(alphaAt(rep, w - 2, mid) >= 14 && alphaAt(rep, w - 2, mid) <= 26);
+         // ... and ends there with its rounded corner, instead of continuing past the frame cut off
+-        CHECK(alphaAt(rep, w - 1, top + 1) < 200);
+-        CHECK(alphaAt(rep, w - 1, bottom - 1) < 200);
++        CHECK(alphaAt(rep, w - 1, top + 1) < 10);
++        CHECK(alphaAt(rep, w - 1, bottom - 1) < 10);
+         // a wide frame is not stretched: the strip stops short of its right edge
+         CHECK(alphaAt(wideRep, ww - 2, mid) == 0);
+     }
+diff --git a/tests/appkit-tabview-aqua.m b/tests/appkit-tabview-aqua.m
+index 03984251214ec5872217a40ec4a8e27a9e20873b..3e9ab620ef47c1d60e068623c3f5f9d7745d8968 100644
+--- a/tests/appkit-tabview-aqua.m
++++ b/tests/appkit-tabview-aqua.m
+@@ -54,14 +54,14 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+     c[3] = lround([color alphaComponent] * 255);
+ }
+ 
+-// first and last coordinate of fully opaque pixels in a row (vertical == 0) or a column
+-static void opaqueSpan(NSBitmapImageRep *rep, int fixed, int vertical, int *first, int *last) {
++// first and last coordinate of pixels with alpha >= threshold in a row (vertical == 0) or a column
++static void inkSpan(NSBitmapImageRep *rep, int fixed, int vertical, int threshold, int *first, int *last) {
+     int n = vertical ? (int) [rep pixelsHigh] : (int) [rep pixelsWide];
+     *first = *last = -1;
+     for (int i = 0; i < n; i++) {
+         int c[4];
+         rgba(rep, vertical ? fixed : i, vertical ? i : fixed, c);
+-        if (c[3] == 255) {
++        if (c[3] >= threshold) {
+             if (*first < 0)
+                 *first = i;
+             *last = i;
+@@ -93,69 +93,70 @@ int main(void)
+                                                                 defer: NO];
+         [window makeKeyAndOrderFront: nil];
+         NSArray *labels = @[ @"Archive Formats", @"Extraction", @"Advanced" ];
+-        NSTabView *tabView = makeTabView(window, NSControlSizeRegular, labels, 0);
+-        NSBitmapImageRep *rep = snapshot(tabView);
+-        int c[4];
++        for (int dark = 0; dark < 2; dark++) {
++            int ink = dark ? 255 : 0;
++            [window setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++            NSTabView *tabView = makeTabView(window, NSControlSizeRegular, labels, 0);
++            NSBitmapImageRep *rep = snapshot(tabView);
++            int c[4];
+ 
+-        CHECK([rep pixelsWide] == 320 && [rep pixelsHigh] == 160); // the 320 x 160 point view, one pixel per point
++            CHECK([rep pixelsWide] == 320 && [rep pixelsHigh] == 160);
+ 
+-        // the strip is centred and straddles the box's top edge (the view is flipped, y grows downward).
+-        // Mojave: opaque from x 15 to 304 at the middle of the strip, from y 7 to 25 at x 160.
+-        int first, last;
+-        opaqueSpan(rep, 16, 0, &first, &last);
+-        // (the width depends on the label font, so only the position range is pinned)
+-        CHECK(first >= 8 && first <= 17);
+-        CHECK(abs(first - (319 - last)) <= 1);
+-        opaqueSpan(rep, 160, 1, &first, &last);
+-        CHECK(abs(first - 7) <= 1 && abs(last - 25) <= 1);
+-        CHECK(first < 16 && last > 16);
+-        CHECK(NSEqualRects([tabView contentRect], NSMakeRect(10, 33, 300, 114)));
++            // Strip is centred and straddles the box's top edge (macOS 27 flat translucent ink 20/255, selected ~50/255)
++            // Full un-inset strip spans down to x=7 (vs x=8 with the old 0.5pt outline inset).
++            int first, last;
++            inkSpan(rep, 14, 0, 14, &first, &last);
++            CHECK(first >= 7 && first <= 17);
++            CHECK(abs(first - (319 - last)) <= 1);
++            inkSpan(rep, 160, 1, 14, &first, &last);
++            CHECK(abs(first - 7) <= 1 && abs(last - 25) <= 1);
++            CHECK(first < 16 && last > 16);
++            CHECK(NSEqualRects([tabView contentRect], NSMakeRect(10, 33, 300, 114)));
+ 
+-        // selected tab: blue, darker towards the bottom
+-        rgba(rep, 20, 8, c);
+-        CHECK(c[3] == 255 && c[2] > 220 && c[0] > 60 && c[0] < 160 && c[1] > 120);
+-        rgba(rep, 20, 24, c);
+-        CHECK(c[3] == 255 && c[2] > 220 && c[0] < 60 && c[1] < 130);
+-        // an unselected tab is white
+-        rgba(rep, 200, 9, c);
+-        CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245 && c[3] == 255);
+-        // outside the box and the strip nothing is drawn; inside the box the tint is about 4% black
+-        rgba(rep, 3, 100, c);
+-        CHECK(c[3] == 0);
+-        rgba(rep, 20, 100, c);
+-        CHECK(c[3] >= 6 && c[3] <= 16 && c[0] < 20);
+-        rgba(rep, 160, 4, c);
+-        CHECK(c[3] == 0);
+-        // the box spans 7 points from each side and stops 10 points above the bottom
+-        rgba(rep, 6, 100, c);
+-        CHECK(c[3] < 5);
+-        rgba(rep, 7, 100, c);
+-        CHECK(c[3] > 10);
+-        rgba(rep, 160, 148, c);
+-        CHECK(c[3] >= 6);
+-        rgba(rep, 160, 155, c);
+-        CHECK(c[3] == 0);
++            // Selected tab: neutral ink ~50/255 (no blue); unselected tab: strip ink 20/255
++            rgba(rep, 20, 8, c);
++            CHECK(abs(c[0] - ink) <= 8 && abs(c[2] - ink) <= 8 && c[3] >= 40 && c[3] <= 62);
++            rgba(rep, 20, 24, c);
++            CHECK(abs(c[0] - ink) <= 8 && abs(c[2] - ink) <= 8 && c[3] >= 40 && c[3] <= 62);
++            rgba(rep, 200, 9, c);
++            CHECK(abs(c[0] - ink) <= 6 && abs(c[2] - ink) <= 6 && c[3] >= 14 && c[3] <= 26);
+ 
+-        // the selected tab is the one in the second position after selecting it: the first is white and
+-        // the second blue (it starts at x 137 in Mojave)
+-        [tabView selectTabViewItemAtIndex: 1];
+-        rep = snapshot(tabView);
+-        rgba(rep, 20, 9, c);
+-        CHECK(c[0] > 245 && c[1] > 245 && c[2] > 245);
+-        rgba(rep, 143, 9, c);
+-        CHECK(c[2] > 220 && c[0] < 160);
+-        [tabView removeFromSuperview];
++            // Box tint is ink 8/255 (with 0.5pt ring of 10/255); outside box and strip nothing is drawn
++            rgba(rep, 3, 100, c);
++            CHECK(c[3] == 0);
++            rgba(rep, 20, 100, c);
++            CHECK(c[3] >= 5 && c[3] <= 14 && abs(c[0] - ink) <= 15);
++            rgba(rep, 160, 4, c);
++            CHECK(c[3] == 0);
++            rgba(rep, 6, 100, c);
++            CHECK(c[3] < 5);
++            rgba(rep, 7, 100, c);
++            CHECK(c[3] >= 5);
++            rgba(rep, 160, 148, c);
++            CHECK(c[3] >= 5);
++            rgba(rep, 160, 155, c);
++            CHECK(c[3] == 0);
+ 
+-        // control sizes: strip height and box top follow the size (view y of the strip's top edge)
+-        static const struct { NSControlSize size; int top, bottom; } sizes[] = {
+-            { NSControlSizeSmall, 5, 20 }, { NSControlSizeMini, 3, 15 }
+-        };
+-        for (int i = 0; i < 2; i++) {
+-            tabView = makeTabView(window, sizes[i].size, @[ @"One", @"Two", @"Three" ], 0);
++            // Selecting the second tab moves the ~50/255 ink to the middle tab
++            [tabView selectTabViewItemAtIndex: 1];
+             rep = snapshot(tabView);
+-            opaqueSpan(rep, 160, 1, &first, &last);
+-            CHECK(abs(first - sizes[i].top) <= 1 && abs(last - sizes[i].bottom) <= 1);
++            rgba(rep, 20, 9, c);
++            CHECK(abs(c[0] - ink) <= 6 && c[3] >= 14 && c[3] <= 26);
++            rgba(rep, 143, 9, c);
++            CHECK(abs(c[0] - ink) <= 8 && abs(c[2] - ink) <= 8 && c[3] >= 40 && c[3] <= 62);
+             [tabView removeFromSuperview];
++
++            // Control sizes: strip height and box top follow the size
++            static const struct { NSControlSize size; int top, bottom; } sizes[] = {
++                { NSControlSizeSmall, 5, 20 }, { NSControlSizeMini, 3, 15 }
++            };
++            for (int i = 0; i < 2; i++) {
++                tabView = makeTabView(window, sizes[i].size, @[ @"One", @"Two", @"Three" ], 0);
++                rep = snapshot(tabView);
++                inkSpan(rep, 160, 1, 14, &first, &last);
++                CHECK(abs(first - sizes[i].top) <= 1 && abs(last - sizes[i].bottom) <= 1);
++                [tabView removeFromSuperview];
++            }
+         }
+     }
+     if (failures)
+diff --git a/tests/appkit-toolbar-controls-aqua.m b/tests/appkit-toolbar-controls-aqua.m
+index 52b81b91e557737c059fe2a0a4318569d48d920b..4d5133340cdee8acee19502d07976c6e92aefe6d 100644
+--- a/tests/appkit-toolbar-controls-aqua.m
++++ b/tests/appkit-toolbar-controls-aqua.m
+@@ -327,13 +327,13 @@ static NSSegmentedControl *segmented(NSSegmentStyle style, NSControlSize size) {
+     return sc;
+ }
+ 
+-// the columns of row y that are darker than the bezel's fill but not dark (separator lines)
++// the columns of row y that have divider ink (~75/255) over the strip (20/255)
+ static int separators(NSBitmapImageRep *rep, int y, int *first) {
+     int n = 0;
+     *first = -1;
+     for (int x = 3; x < [rep pixelsWide] - 3; x++) {
+         Px p = px(rep, x, y);
+-        if (p.white < 240 && p.white > 200 && px(rep, x - 1, y).white > 240 && px(rep, x + 1, y).white > 240) {
++        if (p.alpha >= 55 && px(rep, x - 1, y).alpha <= 28 && px(rep, x + 1, y).alpha <= 28) {
+             if (*first < 0)
+                 *first = x;
+             n++;
+@@ -353,9 +353,9 @@ static void test_quirk_textured_segments(void) {
+     NSSegmentedControl *small = segmented(NSSegmentStyleTexturedRounded, NSControlSizeSmall);
+     CHECK(NSHeight([small frame]) == 19 && NSHeight([mini frame]) == 16);
+ 
+-    // no selection: one bezel with two separators
++    // no selection: one macOS 27 ink-20 strip with two inset dividers (row 10 is inside the inset range)
+     NSBitmapImageRep *rep = render(sc);
+-    int first, n = separators(rep, 4, &first);
++    int first, n = separators(rep, 10, &first);
+     dump("segmented none", rep, 10);
+     printf("separators %d, first at %d\n", n, first);
+     CHECK(n == 2);
+@@ -364,33 +364,32 @@ static void test_quirk_textured_segments(void) {
+         failures++;
+         return;
+     }
+-    CHECK(NEAR(px(rep, 10, 0).alpha, 20, 9) && NEAR(px(rep, 10, 21).alpha, 44, 12) && px(rep, 10, 22).alpha <= 5);
+-    CHECK(NEAR(px(rep, 10, 10).gray, 250, 4) && NEAR(px(rep, 10, 10).alpha, 230, 10));
+-    // the separator spans the area between the outline lines
+-    CHECK(px(rep, first, 0).alpha < 40 && px(rep, first, 1).white < 245 && px(rep, first, 20).white < 245);
++    CHECK(NEAR(px(rep, 10, 0).alpha, 20, 6) && NEAR(px(rep, 10, 10).alpha, 20, 6) && NEAR(px(rep, 10, 22).alpha, 20, 6));
++    // divider is inset by floor(height / 4) at each end
++    CHECK(px(rep, first, 2).alpha <= 26 && px(rep, first, 10).alpha >= 55 && px(rep, first, 20).alpha <= 26);
+ 
+-    // select one: the selected segment is dark with a white label, the separator next to it is gone
++    // select one: selected segment is ink ~50 with dark controlTextColor label; dividers next to it are gone
+     [sc setSelectedSegment: 1];
+     rep = render(sc);
+     int mid = first + 10;
+     dump("segmented selected", rep, mid);
+-    CHECK(px(rep, mid, 3).gray <= 10 && NEAR(px(rep, mid, 3).alpha, 128, 12));
+-    CHECK(NEAR(px(rep, first - 3, 3).alpha, 230, 10)); // the first segment stays light
++    CHECK(px(rep, mid, 3).gray <= 5 && NEAR(px(rep, mid, 3).alpha, 50, 8));
++    CHECK(NEAR(px(rep, first - 3, 3).alpha, 20, 6)); // first segment stays at strip ink 20
+     int dark, bright;
+     extremes(rep, first + 2, 3, first + 30, 19, &dark, &bright);
+-    CHECK(bright >= 235);
+-    CHECK(separators(rep, 4, &n) == 0);
++    CHECK(dark <= 60);
++    CHECK(separators(rep, 10, &n) == 0);
+     [sc setEnabled: NO];
+     rep = render(sc);
+-    CHECK(NEAR(px(rep, mid, 3).alpha, 128, 12)); // still dark when disabled
++    CHECK(NEAR(px(rep, mid, 3).alpha, 25, 8)); // disabled selected segment is ~25/255
+     [sc setEnabled: YES];
+ 
+-    // select any: a selected segment keeps the light bezel and shows its label in the accent colour
++    // select any: a selected segment keeps the strip ink and shows its label in the accent colour
+     [[sc cell] setTrackingMode: NSSegmentSwitchTrackingSelectAny];
+     [sc setSelected: NO forSegment: 1];
+     [sc setSelected: YES forSegment: 0];
+     rep = render(sc);
+-    CHECK(NEAR(px(rep, 3, 3).alpha, 230, 10));
++    CHECK(NEAR(px(rep, 3, 3).alpha, 20, 6));
+     int blue = 0;
+     for (int y = 3; y < 19; y++)
+         for (int x = 3; x < first; x++) {
+@@ -404,16 +403,16 @@ static void test_quirk_textured_segments(void) {
+     [[sc cell] setTrackingMode: NSSegmentSwitchTrackingMomentary];
+     [sc setSelected: YES forSegment: 1];
+     rep = render(sc);
+-    CHECK(NEAR(px(rep, mid, 3).alpha, 230, 10));
++    CHECK(NEAR(px(rep, mid, 3).alpha, 20, 6));
+ 
+-    // in a taller frame the bezel is centred, the odd point going above
++    // in a taller frame the strip is centred, the odd point going below
+     [[sc cell] setTrackingMode: NSSegmentSwitchTrackingSelectOne];
+     [sc setSelectedSegment: -1];
+     [sc setFrameSize: NSMakeSize(NSWidth([sc frame]), 32)];
+     rep = render(sc);
+     dump("segmented in 32", rep, 10);
+-    CHECK(px(rep, 10, 3).alpha <= 5 && NEAR(px(rep, 10, 4).alpha, 20, 9) && NEAR(px(rep, 10, 25).alpha, 44, 12) &&
+-          px(rep, 10, 26).alpha <= 5);
++    CHECK(px(rep, 10, 3).alpha <= 5 && NEAR(px(rep, 10, 4).alpha, 20, 6) && NEAR(px(rep, 10, 26).alpha, 20, 6) &&
++          px(rep, 10, 27).alpha <= 5);
+ }
+ 
+ static void test_quirk_textured_popup(void) {
