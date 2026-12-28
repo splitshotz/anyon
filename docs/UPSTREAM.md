@@ -61,6 +61,7 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | Rounded push buttons use the same large and extra-large heights for drawing and layout | cocotron | `appkit-push-button-bezel-height.m` | candidate |
 | Rounded push buttons draw their bezel colour and choose contrasting plain titles and template images | cocotron | `appkit-button-aqua.m` | candidate |
+| Indeterminate progress indicators advance at a width-independent pace across all 12 spinner spokes and do not start animating on setAnimationDelay: while stopped | cocotron | `appkit-progress-animation-timing.m` | candidate |
 | Chromium: `-[_NSServicesMenuUpdater plugMenu:intoMenu:]` and entries that become items (it ends the program without the first); VoiceOver's state observed by the application object | cocotron | `appkit-services-menu-plug.m`, `appkit-application-observes-voiceover.m` | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
