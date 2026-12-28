@@ -950,7 +950,7 @@ index e10702a8e41ba9d9ca3f63048d60c5533a4b11b7..b7e86c6d186d3cd738c16171cfd3dc8b
  
  - (BOOL) hasDestructiveAction {
 diff --git a/AppKit/NSButtonCell.m b/AppKit/NSButtonCell.m
-index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c463f6e2f 100644
+index 201698c7766d61033f96f32a69f038d6ef957bb8..1a55ba98d2db0122ca1da00ec24b1cab28fc4718 100644
 --- a/AppKit/NSButtonCell.m
 +++ b/AppKit/NSButtonCell.m
 @@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
@@ -997,7 +997,137 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
  
          CGFloat standard = insets.top + bezel + insets.bottom;
          CGFloat top = floor((frame.size.height - standard) / 2) + insets.top;
-@@ -1486,7 +1477,6 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+@@ -1349,129 +1340,6 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+     return frame;
+ }
+ 
+-- (void) _drawTexturedBezelWithFrame: (NSRect) frame {
+-    BOOL highlighted = [self isHighlighted];
+-    BOOL pressed =
+-            [self state] && ([self showsStateBy] & NSChangeBackgroundCellMask);
+-
+-    BOOL renderDarkenBg = NO, renderOutlineShadow = NO;
+-    // CGFloat topGray=0.76, bottomGray=0.98, strokeGray=0.4;
+-    CGFloat topGray = 0.98, bottomGray = 0.76, strokeGray = 0.4;
+-    if (pressed) {
+-        topGray = 0.4;
+-        bottomGray = 0.30;
+-    }
+-    renderDarkenBg = highlighted;
+-    renderOutlineShadow = highlighted || pressed;
+-    // the dark look: translucent white over the window colour (lighter while highlighted or on) instead of the grays
+-    BOOL dark = _isDarkDrawingAppearance();
+-    CGFloat darkTopAlpha = 0.10, darkBottomAlpha = 0.14, darkStrokeAlpha = 0.25;
+-    if (dark) {
+-        if (pressed) {
+-            darkTopAlpha = 0.4;
+-            darkBottomAlpha = 0.3;
+-        } else if (highlighted) {
+-            darkTopAlpha = 0.18;
+-            darkBottomAlpha = 0.24;
+-        }
+-        renderDarkenBg = NO;
+-        renderOutlineShadow = NO;
+-    }
+-
+-    CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
+-    CGContextSaveGState(ctx);
+-
+-    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+-    CGContextSetFillColorSpace(ctx, colorSpace);
+-    CGContextSetStrokeColorSpace(ctx, colorSpace);
+-    CGColorSpaceRelease(colorSpace);
+-
+-    frame = NSInsetRect(frame, 1.5, 1.5);
+-    const CGFloat rounding = 1.5;
+-
+-    const CGFloat baseY = floor(frame.origin.y);
+-    const CGFloat maxY = baseY + frame.size.height - 1.0;
+-    CGRect r = CGRectMake(floor(frame.origin.x), baseY, ceil(frame.size.width),
+-                          1.0);
+-    while (r.origin.y <= maxY) {
+-        CGFloat g =
+-                bottomGray + (topGray - bottomGray) *
+-                                     ((r.origin.y - baseY) / (maxY - baseY));
+-        CGFloat components[4] = {g, g, g, 1.0};
+-        if (dark) {
+-            CGFloat t = (r.origin.y - baseY) / (maxY - baseY);
+-
+-            components[0] = components[1] = components[2] = 1.0;
+-            components[3] = darkBottomAlpha + (darkTopAlpha - darkBottomAlpha) * t;
+-        }
+-        CGContextSetFillColor(ctx, components);
+-
+-        if (r.origin.y < baseY + 1.0f || r.origin.y > maxY - 1.0f) {
+-            CGContextFillRect(ctx,
+-                              CGRectMake(r.origin.x + 1.0f, r.origin.y,
+-                                         r.size.width - 2.0f, r.size.height));
+-        } else {
+-            CGContextFillRect(ctx, r);
+-        }
+-        r.origin.y += 1.0f;
+-    }
+-
+-    const CGFloat lx = floor(frame.origin.x) + 0.5f;
+-    const CGFloat rx = floor(frame.origin.x + frame.size.width) + 0.5f;
+-    const CGFloat ty = floor(frame.origin.y) + 0.5f;
+-    const CGFloat by = floor(frame.origin.y + frame.size.height) + 0.5f;
+-    const CGFloat rlx = lx + rounding;
+-    const CGFloat rrx = rx - rounding;
+-    const CGFloat rty = ty + rounding;
+-    const CGFloat rby = by - rounding;
+-    CGContextBeginPath(ctx);
+-    CGContextMoveToPoint(ctx, rlx, ty);
+-    CGContextAddLineToPoint(ctx, rrx, ty);
+-    CGContextAddLineToPoint(ctx, rx, rty);
+-    CGContextAddLineToPoint(ctx, rx, rby);
+-    CGContextAddLineToPoint(ctx, rrx, by);
+-    CGContextAddLineToPoint(ctx, rlx, by);
+-    CGContextAddLineToPoint(ctx, lx, rby);
+-    CGContextAddLineToPoint(ctx, lx, rty);
+-    CGContextClosePath(ctx);
+-
+-    CGFloat components[4] = {strokeGray, strokeGray, strokeGray, 1.0};
+-    if (dark) {
+-        components[0] = components[1] = components[2] = 1.0;
+-        components[3] = darkStrokeAlpha;
+-    }
+-    CGContextSetStrokeColor(ctx, components);
+-    CGContextSetLineWidth(ctx, 1.0);
+-
+-    if (renderDarkenBg) {
+-        components[0] = components[1] = components[2] = 0.0;
+-        components[3] = 0.15;
+-        CGContextSetFillColor(ctx, components);
+-        CGContextDrawPath(ctx, kCGPathFillStroke);
+-    } else {
+-        CGContextStrokePath(ctx);
+-    }
+-
+-    if (renderOutlineShadow) { // a small interior shadow within the button's
+-                               // outline
+-        const CGFloat ins = 0.4f;
+-        CGContextBeginPath(ctx);
+-        CGContextMoveToPoint(ctx, lx + ins, ty + ins);
+-        CGContextAddLineToPoint(ctx, rx - ins, ty + ins);
+-        CGContextAddLineToPoint(ctx, rx - ins, by - ins);
+-        CGContextAddLineToPoint(ctx, lx + ins, by - ins);
+-        CGContextClosePath(ctx);
+-
+-        components[0] = components[1] = components[2] = 0.0;
+-        components[3] = 0.3;
+-        CGContextSetStrokeColor(ctx, components);
+-        CGContextSetLineWidth(ctx, 0.9);
+-        CGContextStrokePath(ctx);
+-    }
+-
+-    CGContextRestoreGState(ctx);
+-}
+-
+ /* Pop-up and pull-down buttons with a rounded bezel and an arrow are drawn whole by the graphics style (the
+    arrows are part of the end cap). Answers NO for every other button. */
+ - (BOOL) _drawsPopUpBezelInRect: (NSRect) frame {
+@@ -1486,7 +1354,6 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
                                                pullsDown: [(NSPopUpButtonCell *) self pullsDown]
                                                  pressed: pressed
                                                  enabled: [self isEnabled]
@@ -1005,7 +1135,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
                                              controlSize: [self controlSize]];
      return YES;
  }
-@@ -1609,19 +1599,15 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+@@ -1609,19 +1476,15 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
      switch (bezel) {
      case NSTexturedRoundedBezelStyle:
      case NSTexturedSquareBezelStyle:
@@ -1028,7 +1158,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
          break;
      }
      CGContextRestoreGState(context);
-@@ -1671,6 +1657,70 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+@@ -1671,6 +1534,70 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
      [path stroke];
  }
  
@@ -1099,7 +1229,56 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
  - (void) drawBezelWithFrame: (NSRect) frame inView: (NSView *) controlView {
      // The border is not drawn until the pointer is reported over the cell (see -[NSButton updateTrackingAreas]).
      // Observed on macOS 26.7.3: a button of a bordered style draws exactly what a button without a border does
-@@ -1787,15 +1837,18 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+@@ -1726,44 +1653,12 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+         break;
+ 
+     case NSRegularSquareBezelStyle:
+-        if ([self isBordered]) {
+-            BOOL highlighted = (([self highlightsBy] & NSPushInCellMask) &&
+-                                [self isHighlighted]);
+-            CGFloat topGray = highlighted ? 0.8 : 0.9;
+-            CGFloat bottomGray = highlighted ? 0.7 : 0.8;
+-
+-            NSRect top = frame, bottom = frame;
+-            top.size.height = floor(frame.size.height / 2);
+-            bottom.size.height = ceil(frame.size.height / 2);
+-            if ([controlView isFlipped])
+-                bottom.origin.y += top.size.height;
+-            else
+-                top.origin.y += bottom.size.height;
+-
+-            if (_isDarkDrawingAppearance()) {
+-                // translucent white over the window colour, lighter while pressed, with a dark frame
+-                [[NSColor colorWithCalibratedWhite: 1 alpha: highlighted ? 0.36 : 0.25] set];
+-                NSRectFillUsingOperation(top, NSCompositeSourceOver);
+-                NSRectFillUsingOperation(bottom, NSCompositeSourceOver);
+-                [[NSColor colorWithCalibratedWhite: 0 alpha: 0.2] set];
+-                NSFrameRectWithWidthUsingOperation(frame, 1, NSCompositeSourceOver);
+-            } else {
+-                [[NSColor colorWithCalibratedWhite: topGray alpha: 1] set];
+-                NSRectFill(top);
+-                [[NSColor colorWithCalibratedWhite: bottomGray alpha: 1] set];
+-                NSRectFill(bottom);
+-                [[NSColor lightGrayColor] set];
+-                NSFrameRectWithWidth(frame, 1);
+-            }
+-        }
+-        break;
+-
+-    case NSTexturedSquareBezelStyle:
+-    case NSTexturedRoundedBezelStyle:
+     case NSShadowlessSquareBezelStyle:
+-
+         if ([self isBordered]) {
+-            [self _drawTexturedBezelWithFrame: frame];
++            [[controlView graphicsStyle] drawTexturedBezelInRect: frame
++                                                         pressed: [self _aquaBezelPressed]
++                                                              on: [self _aquaBezelOn]
++                                                         enabled: [self isEnabled]];
+         }
+         break;
+ 
+@@ -1787,15 +1682,18 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
                      drawUnborderedButtonInRect: frame
                                       defaulted: defaulted];
          } else {
@@ -1123,7 +1302,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
          }
          if (mirror)
              CGContextRestoreGState(context);
-@@ -1852,21 +1905,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1852,21 +1750,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
          local.origin.x -= kImageMargin;
          local.size.width += kImageMargin;
          NSInteger state = [self state];
@@ -1145,7 +1324,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
                                                     controlSize: [self controlSize]];
          // the box, in the coordinates of the control (the drawing is translated to the image's rectangle and mirrored
          // in a flipped control)
-@@ -1917,7 +1967,6 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1917,7 +1812,6 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
          return nil;
  
      BOOL enabled = [self isEnabled], pressed = [self _aquaBezelPressed], on = [self _aquaBezelOn];
@@ -1153,7 +1332,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
  
      // QUIRK: on macOS 26 the title of a textured rounded button is black at 80% opacity (91% in the on state) in the
      // light appearance and white at 75% in the dark one, in both states; disabled titles were not measured and are
-@@ -1927,21 +1976,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1927,21 +1821,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
      // Test: tests/appkit-button-cell-textured-rounded-macos26.m
      if ([self _drawsMacOS26TexturedRoundedBezel])
          return [self _macOS26TexturedRoundedInkOn: on || pressed enabled: enabled];
@@ -1176,7 +1355,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
  }
  
  // QUIRK: the colour a template image is drawn in depends on the button. With the light appearance, black at
-@@ -1951,20 +1986,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1951,20 +1831,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
  // a suitable colour". Evidence: black-box renders of buttons with a template image on macOS 10.14.4 (tier 2).
  // Test: tests/appkit-template-image-tint.m (test_quirk_template_image_colours)
  - (NSColor *) _templateImageColor {
@@ -1202,7 +1381,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
      return [NSColor colorWithCalibratedWhite: white alpha: 0.8];
  }
  
-@@ -2051,30 +2084,21 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+@@ -2051,30 +1929,21 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
      NSAttributedString *title = [self titleForHighlight];
      NSImage *image = [self imageForHighlight];
  
@@ -1247,7 +1426,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
      }
      BOOL enabled = [self isEnabled] ? YES : ![self imageDimsWhenDisabled];
      BOOL mixed = ([self state] == NSMixedState) ? YES : NO;
-@@ -2426,6 +2450,9 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+@@ -2426,6 +2295,9 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
  
      frame = [self _bezelFrameForFrame: frame flipped: [controlView isFlipped]];
  
@@ -1257,7 +1436,7 @@ index 201698c7766d61033f96f32a69f038d6ef957bb8..ad7006b07a3082c6d68c197bb4c22e9c
      switch (NS_EXTRA(NSButtonCell, self)->_bezelStyle) {
      case NSDisclosureBezelStyle:
      case NSRecessedBezelStyle:
-@@ -2436,14 +2463,10 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+@@ -2436,14 +2308,10 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
      case NSShadowlessSquareBezelStyle:
          return [NSBezierPath bezierPathWithRect: frame];
      default: {
@@ -1729,7 +1908,7 @@ index 337fc972040ec669070910d84b16e41e71a7e2e9..9d5158d1625dcde72babc454b704cc34
  {
      if (_containerContentView == view)
 diff --git a/AppKit/NSGraphicsStyle.h b/AppKit/NSGraphicsStyle.h
-index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..c3a66b3e74a12a9a4cd6687e0aacafca6c14db3f 100644
+index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..a2e566946b4940f4d4075bf15fa65420f553cc88 100644
 --- a/AppKit/NSGraphicsStyle.h
 +++ b/AppKit/NSGraphicsStyle.h
 @@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
@@ -1806,7 +1985,7 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..c3a66b3e74a12a9a4cd6687e0aacafca
  - (void) drawTabDividerInRect: (NSRect) rect;
  @end
  
-@@ -246,52 +250,49 @@ typedef struct _Margins {
+@@ -246,52 +250,55 @@ typedef struct _Margins {
                        state: (NSInteger) state
                  highlighted: (BOOL) highlighted
                      enabled: (BOOL) enabled
@@ -1854,6 +2033,12 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..c3a66b3e74a12a9a4cd6687e0aacafca
                         pressed: (BOOL) pressed
                         enabled: (BOOL) enabled
 -                        active: (BOOL) active
++                   controlSize: (NSControlSize) controlSize;
++/* The up and down chevrons of a pop-up button (one down chevron for a pull-down) without drawing a bezel,
++   near the right edge of rect, in an unflipped coordinate system. */
++- (void) drawPopUpArrowsInRect: (NSRect) rect
++                     pullsDown: (BOOL) pullsDown
++                       enabled: (BOOL) enabled
                     controlSize: (NSControlSize) controlSize;
  @end
  
@@ -1871,7 +2056,7 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..c3a66b3e74a12a9a4cd6687e0aacafca
  /* The magnifying glass and the cancel button of a search field, sized for the control size. rect is the search or
     cancel button's rectangle, in a flipped or unflipped coordinate system; the handle of the glass points down on
     the screen either way. */
-@@ -302,26 +303,10 @@ typedef struct _Margins {
+@@ -302,26 +309,10 @@ typedef struct _Margins {
  @end
  
  @interface NSGraphicsStyle (NSTexturedControlsAqua)
@@ -1902,7 +2087,7 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..c3a66b3e74a12a9a4cd6687e0aacafca
  /* The up and down chevrons of a textured pop-up button (one down chevron for a pull-down), near the right edge of
     the artwork rectangle rect, in an unflipped coordinate system. */
  - (void) drawTexturedPopUpArrowsInRect: (NSRect) rect
-@@ -331,27 +316,18 @@ typedef struct _Margins {
+@@ -331,27 +322,18 @@ typedef struct _Margins {
  @end
  
  @interface NSGraphicsStyle (NSSliderAqua)
@@ -1936,7 +2121,7 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..c3a66b3e74a12a9a4cd6687e0aacafca
  - (void) drawAquaStepperInRect: (NSRect) rect
                     controlSize: (NSControlSize) controlSize
                         enabled: (BOOL) enabled
-@@ -360,9 +336,9 @@ typedef struct _Margins {
+@@ -360,9 +342,9 @@ typedef struct _Margins {
  @end
  
  @interface NSGraphicsStyle (NSProgressIndicatorAqua)
@@ -3899,7 +4084,7 @@ index 67082b0a3e9c10c427f12a2276e2af2efd2c57dc..511496cc5fe6f296438c33e91e31c1e6
 -    drawPlaceholder(box, line);
  }
 diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
-index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef113745ece9 100644
+index a55925f7c46dc416a08a9777ddd160254d358ef2..929f54fe52ead122a501981eccf9a9d176d9d03e 100644
 --- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
 +++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
 @@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
@@ -5189,7 +5374,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
  
          if (image != NULL) {
              CGRect target = CGRectMake(NSMinX(box) - NSAQUA_TOGGLE_PAD, NSMinY(box) - NSAQUA_TOGGLE_PAD,
-@@ -1729,255 +1623,138 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1729,255 +1623,149 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
              return;
          }
      }
@@ -5430,13 +5615,22 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
 -        CGGradientRelease(gradient);
 -        CGColorSpaceRelease(space);
 -    }
--
++    [self drawPushButtonInRect: rect prominent: NO pressed: pressed enabled: enabled color: nil controlSize: controlSize];
++    NSAquaDrawPopUpChevrons(rect, pullsDown, enabled, controlSize);
++}
+ 
 -    NSColor *mark = blue ? [NSColor whiteColor]
 -                         : [NSColor colorWithCalibratedWhite: dark ? 1 : 0 alpha: enabled ? (dark ? 0.85 : 0.55) : 0.3];
 -    CGFloat scale = capWidth / 16.5;
 -    CGFloat cx = NSMidX(cap), cy = NSMidY(cap) + 0.5;
 -    NSBezierPath *chevrons = [NSBezierPath bezierPath];
--
++- (void) drawPopUpArrowsInRect: (NSRect) rect
++                     pullsDown: (BOOL) pullsDown
++                       enabled: (BOOL) enabled
++                   controlSize: (NSControlSize) controlSize
++{
++    NSRect body = rect;
+ 
 -    if (!pullsDown) {
 -        [chevrons moveToPoint: NSMakePoint(cx - 3.2 * scale, cy + 2.2 * scale)];
 -        [chevrons lineToPoint: NSMakePoint(cx, cy + 5.4 * scale)];
@@ -5451,8 +5645,8 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
 -    [chevrons setLineCapStyle: NSRoundLineCapStyle];
 -    [chevrons setLineJoinStyle: NSRoundLineJoinStyle];
 -    [chevrons stroke];
-+    [self drawPushButtonInRect: rect prominent: NO pressed: pressed enabled: enabled color: nil controlSize: controlSize];
-+    NSAquaDrawPopUpChevrons(rect, pullsDown, enabled, controlSize);
++    body.size.width += controlSize == NSMiniControlSize ? 3 : 4;
++    NSAquaDrawPopUpChevrons(body, pullsDown, enabled, controlSize);
  }
  
  @end
@@ -5516,7 +5710,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
  static int NSAquaSizeIndex(NSControlSize controlSize) {
      return controlSize == NSSmallControlSize ? 1 : (controlSize == NSMiniControlSize ? 2 : 0);
  }
-@@ -1999,7 +1776,8 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
+@@ -1999,7 +1787,8 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
      NSBezierPath *handle = [NSBezierPath bezierPath];
      CGFloat start = (r + 0.5) * M_SQRT1_2, end = reach[index] * M_SQRT1_2;
  
@@ -5526,7 +5720,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
      [glass setLineWidth: 1];
      [glass stroke];
      [handle moveToPoint: NSMakePoint(center.x + start, center.y + down * start)];
-@@ -2021,13 +1799,13 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
+@@ -2021,13 +1810,13 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
      NSBezierPath *cross = [NSBezierPath bezierPath];
      CGFloat r = d * 3 / 14;
  
@@ -5542,7 +5736,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
      [cross setLineWidth: MAX(1, 1.25 * d / 14)];
      [cross setLineCapStyle: NSButtLineCapStyle];
      [cross stroke];
-@@ -2037,164 +1815,20 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
+@@ -2037,164 +1826,20 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
  
  @implementation NSGraphicsStyle (NSTexturedControlsAqua)
  
@@ -5662,8 +5856,10 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
 -- (void) drawTexturedSegmentSeparatorInRect: (NSRect) rect {
 -    [[NSColor colorWithCalibratedWhite: NSAquaDrawsDark() ? 1 : 0 alpha: 0.1] setFill];
 -    NSRectFillUsingOperation(rect, NSCompositeSourceOver);
--}
--
++    [NSAquaInk(!enabled ? NSAquaDisabledFillLevel : (pressed || on ? NSAquaSelectedFillLevel : NSAquaFillLevel)) setFill];
++    [NSAquaRoundedPath(rect, NSAquaCornerRadius(NSHeight(rect))) fill];
+ }
+ 
 -// QUIRK: a recessed button on macOS 10.14 (light appearance) is a rounded rectangle (radius 4, 3 at the mini size)
 -// of a near black at 32% opacity, 37% in the on state and 49% while pressed, and draws no bezel when disabled; a
 -// round-rect button is a one point outline (radius 4.5 outside) of black at 30% (15% disabled), with black at 10%
@@ -5688,10 +5884,8 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
 -
 -    [[NSColor colorWithCalibratedWhite: gray alpha: alpha] setFill];
 -    [[NSBezierPath bezierPathWithRoundedRect: body xRadius: radius yRadius: radius] fill];
-+    [NSAquaInk(!enabled ? NSAquaDisabledFillLevel : (pressed || on ? NSAquaSelectedFillLevel : NSAquaFillLevel)) setFill];
-+    [NSAquaRoundedPath(rect, NSAquaCornerRadius(NSHeight(rect))) fill];
- }
- 
+-}
+-
 -- (void) drawRoundRectBezelInRect: (NSRect) rect filled: (BOOL) filled enabled: (BOOL) enabled {
 -    NSRect body = NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, NSWidth(rect), NSHeight(rect) - 1);
 -    CGFloat radius = MIN(4.5, MIN(NSWidth(body), NSHeight(body)) / 2);
@@ -5718,7 +5912,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
  }
  
  // QUIRK: a textured pop-up button shows two dark chevrons (up over down) near its right edge and a pull-down one
-@@ -2209,148 +1843,59 @@ static void NSAquaFillGradient(NSBezierPath *path, NSRect rect, const CGFloat *t
+@@ -2209,148 +1854,59 @@ static void NSAquaFillGradient(NSBezierPath *path, NSRect rect, const CGFloat *t
                                 enabled: (BOOL) enabled
                             controlSize: (NSControlSize) controlSize
  {
@@ -5903,7 +6097,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
      [[NSBezierPath bezierPathWithOvalInRect: knobRect] fill];
  }
  
-@@ -2358,202 +1903,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
+@@ -2358,202 +1914,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
  
  @implementation NSGraphicsStyle (NSStepperAqua)
  
@@ -5970,13 +6164,13 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..c4b304d2f7d9374e116cbf62b0fcef11
 +    NSRect line = NSMakeRect(NSMinX(rect) + inset, floor(NSMidY(rect)), w - 2 * inset, 1);
 +    NSBezierPath *body = NSAquaRoundedPath(rect, MIN(NSAquaCornerRadius(h), w / 2.6));
 +    NSBezierPath *chevrons = [NSBezierPath bezierPath];
- 
++
 +    [NSAquaInk(enabled ? NSAquaFillLevel : NSAquaDisabledFillLevel) setFill];
 +    [body fill];
 +    if (enabled && (upHighlighted || downHighlighted)) {
 +        BOOL lower = upHighlighted == flipped; // the half with the smaller y
 +        NSRect part = NSMakeRect(NSMinX(rect), lower ? NSMinY(rect) : NSMidY(rect), w, h / 2);
-+
+ 
 +        [NSGraphicsContext saveGraphicsState];
 +        [NSBezierPath clipRect: part];
 +        [NSAquaInk(32.6) setFill];
@@ -7288,6 +7482,39 @@ index 287d69d5edb08625dffe50122a88cd3a73d08885..1ba4c092604d43b30bb4fcc2a2c70283
  
  #include <math.h>
  @interface NSOpenGLContext (DrawableScale)
+diff --git a/AppKit/NSPopUpButtonCell.m b/AppKit/NSPopUpButtonCell.m
+index 8528a01eb2be1d322acb1b2f8c1442c547ea610e..27dbc994a1a380912ef135063b2d265dbadcdee3 100644
+--- a/AppKit/NSPopUpButtonCell.m
++++ b/AppKit/NSPopUpButtonCell.m
+@@ -849,17 +849,18 @@ static void texturedPopUpTitleInsets(BOOL pullsDown, NSControlSize size, CGFloat
+         return;
+     }
+     if (NS_EXTRA(NSPopUpButtonCell, self)->_arrowPosition != NSPopUpNoArrow) {
+-        NSImage *arrowImage =
+-                (NS_EXTRA(NSPopUpButtonCell, self)->_arrowPosition != NSPopUpNoArrow) ? [self arrowImage] : NULL;
+-
+-        if (arrowImage == NULL)
+-            return;
++        CGContextRef context = [[NSGraphicsContext currentContext] graphicsPort];
+ 
+-        NSRect arrowFrame = [self _arrowRectForRect: frame];
+-        [[controlView graphicsStyle] drawButtonImage: arrowImage
+-                                              inRect: arrowFrame
+-                                             enabled: YES
+-                                               mixed: YES];
++        CGContextSaveGState(context);
++        if ([controlView isFlipped]) {
++            CGContextTranslateCTM(context, 0, 2 * frame.origin.y + frame.size.height);
++            CGContextScaleCTM(context, 1, -1);
++        }
++        [[controlView graphicsStyle] drawPopUpArrowsInRect: frame
++                                                 pullsDown: NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown
++                                                   enabled: [self isEnabled]
++                                               controlSize: [self controlSize]];
++        CGContextRestoreGState(context);
+     }
+ }
+ 
 diff --git a/AppKit/NSPopUpView.m b/AppKit/NSPopUpView.m
 index c99d93ccac1f1faa74dc0b4515eb79c8d2905d18..e8e8c15851bf7dec3acb7e2e80b47be0c74fb8d4 100644
 --- a/AppKit/NSPopUpView.m
@@ -14326,7 +14553,7 @@ index a4b3fb6e77ee5b40ba1992d48c869d72f4410d0d..4614a9de70a949810149b632ce9e16f2
  - (uint32_t) popupGrabSerial;
  // Whether the window is shown as a layer surface, as the menu bar is.
 diff --git a/AppKit/Wayland.backend/WaylandWindow.m b/AppKit/Wayland.backend/WaylandWindow.m
-index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74504c4ebc 100644
+index d0344079fdcb2ad233728c65131531b472f07aab..17edf6bcd7be0deb29eafb34963db649d72c79bd 100644
 --- a/AppKit/Wayland.backend/WaylandWindow.m
 +++ b/AppKit/Wayland.backend/WaylandWindow.m
 @@ -256,6 +256,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
@@ -14388,7 +14615,27 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
          .owned = owner != nil,
          .ownedRect = owner != nil ? [self surfaceRectForAttachment] : CGRectNull,
      };
-@@ -860,7 +872,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -806,11 +818,14 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+                      [(NSWindow *) _delegate _windowPresentation] != DarlingWindowPresentationApplication;
+     if (DarlingWindowRoleForLevel(_level) != DarlingWindowRoleTransient && !auxiliary)
+         return nil;
+-    for (WaylandWindow *candidate in [_display levelParentCandidatesForWindow: self]) {
+-        if ([(CGSWindowWayland *) _cgsWindow canShowAsSubsurfaceOf: candidate->_cgsWindow
+-                                                      surfaceRect: [self surfaceRectForAttachment]])
+-            return candidate;
+-    }
++    // Only attach to the window this one belongs in front of (its parent, sheet parent, key window, else main
++    // window). Falling through to a lower candidate when the primary owner cannot contain it would attach it as a
++    // subsurface of a window behind the primary owner.
++    WaylandWindow *owner = [[_display levelParentCandidatesForWindow: self] firstObject];
++    if (owner != nil &&
++        [(CGSWindowWayland *) _cgsWindow canShowAsSubsurfaceOf: owner->_cgsWindow
++                                                   surfaceRect: [self surfaceRectForAttachment]])
++        return owner;
+     return nil;
+ }
+ 
+@@ -860,7 +875,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
  - (BOOL) isPopupWaitingForParent { return _popupWaitingForParent && !_popupDismissed; }
  - (void) allowDismissedPopup { _popupDismissed = NO; }
  
@@ -14397,7 +14644,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
  // (-[WaylandDisplay mapPopupsWaitingForParent]).
  - (void) waitForParent {
      if (_mapped || _invalidated)
-@@ -905,6 +917,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -905,6 +920,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
      _surfaceCommitted = YES;
      _toplevel = _xdgSurface = _layerSurface = NULL;
      [_surfaceOutputs removeAllObjects];
@@ -14405,7 +14652,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
  
      _mapped = NO;
      [self updateIdleInhibitor];
-@@ -1394,6 +1407,83 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -1394,6 +1410,83 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
      }
  }
  
@@ -14489,7 +14736,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
  // The compositor's own shortcuts (switching workspaces, for instance) must not take keys away from a
  // fullscreen game; the protocol needs both the surface and the seat.
  - (void) updateShortcutsInhibitor {
-@@ -1414,7 +1504,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
+@@ -1414,7 +1507,7 @@ static void sendRequest(struct wl_proxy *proxy, uint32_t opcode, uint32_t flags)
  }
  
  - (void) updateTitle {
@@ -14498,7 +14745,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
      if (_toplevel == NULL)
          return;
      [self updateToplevelTags];
-@@ -1900,6 +1990,7 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
+@@ -1900,6 +1993,7 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
  - (void) flushBackingBuffer {
      if (_context == nil)
          return;
@@ -14506,7 +14753,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
      [self drawDecorations];
      if (_presentedCurrentContext && !_pendingDamageFull && CGRectIsNull(_pendingDamage))
          return;
-@@ -1950,6 +2041,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
+@@ -1950,6 +2044,10 @@ static int32_t WaylandToplevelLimit(CGFloat limit, CGFloat decoration) {
      case WaylandObjectSurface:
          if (opcode == WP_SURFACE_EV_ENTER) {
              [_surfaceOutputs addObject: [NSValue valueWithPointer: args[0].o]];
@@ -14517,7 +14764,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
              [self scheduleScaleUpdate];
          } else if (opcode == WP_SURFACE_EV_LEAVE) {
              [self outputRemoved: (struct wl_proxy *) args[0].o];
-@@ -2246,12 +2341,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
+@@ -2246,12 +2344,6 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
      }
      BOOL firstConfigure = !_configured;
      _configured = YES;
@@ -14530,7 +14777,7 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
  
      // Tell the delegate when the compositor's fullscreen state changes.
      BOOL fullscreenChanged = _pendingFullscreen != _fullscreenReported;
-@@ -2262,8 +2351,9 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
+@@ -2262,8 +2354,9 @@ static void WaylandWindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent
      BOOL sized = NO;
      BOOL moved = NO;
      if (_popupParent != nil) {
@@ -14542,6 +14789,51 @@ index d0344079fdcb2ad233728c65131531b472f07aab..1159cdffcca30c31a9323eb50889fb74
          NSPoint origin = NSMakePoint(parent.origin.x + _pendingPopupX - offset.x,
                  NSMaxY(parent) - _pendingPopupY + offset.y - _pendingHeight);
          moved = !NSEqualPoints(_frame.origin, origin);
+diff --git a/AppKit/Wayland.backend/tests/wayland-window-placement.sh b/AppKit/Wayland.backend/tests/wayland-window-placement.sh
+index 450036d7f45f425555c77fc4c35dbdd2cc920744..7bb75aa6ccd0f7ca5397a55a1b290cc262ed5604 100755
+--- a/AppKit/Wayland.backend/tests/wayland-window-placement.sh
++++ b/AppKit/Wayland.backend/tests/wayland-window-placement.sh
+@@ -20,6 +20,8 @@
+ #                  only toplevel; moving the child sends a new offset
+ #   owned-plasma   the same program with the plasma shell: every window is a toplevel told where it is, no subsurface
+ #   owned-no-subcompositor  no subcompositor and no placement: the windows are toplevels the compositor places
++#   nested         a modal panel extending past the main window opens a child window and another modal panel that fit
++#                  inside the main window but not inside the first modal: neither may attach to the main window behind it
+ # Needs wayland-scanner, wayland-protocols and a C compiler for wayland-server.
+ set -u
+ scenario=$1; shift
+@@ -59,6 +61,7 @@ plasma-origin) ;;
+ subsurface) mode=owned; server_args=(no-plasma output 1920 -100) ;;
+ owned-plasma) mode=owned; server_args=(output 1920 -100) ;;
+ owned-no-subcompositor) mode=owned; server_args=(no-plasma no-subcompositor output 1920 -100) ;;
++nested) mode=nested; server_args=(no-plasma output 1920 -100) ;;
+ no-plasma) server_args=(no-plasma output 1920 -100) ;;
+ *) echo "unknown scenario $scenario" >&2; exit 2 ;;
+ esac
+@@ -89,7 +92,7 @@ positions() { grep "^POSITION $1 " "$server_out" | sed 's/^POSITION [^ ]* //'; }
+ wait_for "$guest_out" '^SHOWN' || { echo "FAIL: the windows never appeared"; cat "$guest_out" "$server_out"; exit 1; }
+ if [ "$mode" = owned ]; then
+     wait_for "$guest_out" '^CROSSED' || fail "the program never got to the crossing"
+-else
++elif [ "$mode" = placement ]; then
+     wait_for "$guest_out" '^RESIZED' || fail "the program never got to the resize"
+ fi
+ sleep 1.5
+@@ -124,6 +127,14 @@ owned-no-subcompositor)
+         grep -q "^TOPLEVEL $title\$" "$server_out" && echo "PASS: $title is a toplevel" || fail "$title is not a toplevel"
+     done
+     ;;
++nested)
++    [ -z "$(subsurfaces)" ] && echo "PASS: nested dialogs did not attach to main window behind modal" || fail "nested dialog attached as subsurface of own-a: $(subsurfaces)"
++    for title in modal-b nested-child nested-modal; do
++        grep -q "^TOPLEVEL $title\$" "$server_out" && echo "PASS: $title is a toplevel" || fail "$title is not a toplevel"
++    done
++    expect "nested-child is parented to modal-b" '^PARENT nested-child modal-b$' "$(grep '^PARENT nested-child ' "$server_out" | head -1)"
++    expect "nested-modal is parented to modal-b" '^PARENT nested-modal modal-b$' "$(grep '^PARENT nested-modal ' "$server_out" | head -1)"
++    ;;
+ *)
+ if [ "$scenario" = no-plasma ]; then
+     [ -z "$(grep '^POSITION' "$server_out")" ] && echo "PASS: no position without the plasma shell" ||
 diff --git a/AppKit/X11.backend/X11Display.m b/AppKit/X11.backend/X11Display.m
 index f1609472796ac83bae81342b0490a87e637df76b..529f9642322a4b21e32d6c3213144d04a9b56c0f 100644
 --- a/AppKit/X11.backend/X11Display.m
@@ -20836,7 +21128,7 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
      }
  }
 diff --git a/tests/appkit-dark-bezels.m b/tests/appkit-dark-bezels.m
-index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e180215245d1fa92 100644
+index 94933590915ed49feee08150e757725f8333164e..9a6eefe21530a758350c6eee296f1fac3b1bc145 100644
 --- a/tests/appkit-dark-bezels.m
 +++ b/tests/appkit-dark-bezels.m
 @@ -10,6 +10,8 @@
@@ -20848,7 +21140,7 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
  // One pixel per point on any display: -bitmapImageRepForCachingDisplayInRect: sizes the bitmap in backing pixels
  // (twice the points with backing scale 2), and the checks below name pixels as points.
  static NSBitmapImageRep *bitmapRepOnePixelPerPoint(NSRect rect) {
-@@ -125,41 +127,54 @@ static void checkButton(const char *name, NSInteger bezel, NSInteger type, int s
+@@ -125,41 +127,68 @@ static void checkButton(const char *name, NSInteger bezel, NSInteger type, int s
  }
  
  static void testButtons(void) {
@@ -20878,10 +21170,10 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
 +        CHECK(fabs([c blueComponent] - [c redComponent]) < 0.05, "rounded pressed dark should be neutral ink, not blue");
 +        CHECK(s.maxLuma - s.bezel >= 0.25, "rounded pressed dark title not light (%.2f on %.2f)", s.maxLuma, s.bezel);
      }
-     checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.25, 0.50, 0.75, 1);
-     checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.30, 0.60, 0.65, 1);
-     checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.20, 0.50, 0.70, 1);
-     checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.25, 0.60, 0.45, 1);
+-    checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.25, 0.50, 0.75, 1);
+-    checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.30, 0.60, 0.65, 1);
+-    checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.20, 0.50, 0.70, 1);
+-    checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.25, 0.60, 0.45, 1);
 -    checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, Normal, 0.30, 0.55, 0.9, 1);
 -    checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, Pressed, 0.38, 0.65, 0.80, 1);
 -    checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, Disabled, 0.30, 0.55, 0.9, 0);
@@ -20892,14 +21184,30 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
 -    checkButton("recessed", NSRecessedBezelStyle, NSPushOnPushOffButton, Pressed, 0.38, 0.65, -1, 1);
 -    checkButton("recessed", NSRecessedBezelStyle, NSPushOnPushOffButton, On, 0.50, 0.80, -1, -1);
 -    // round rect: only an outline and a faint fill; the title is light
--    {
++    checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.23, 0.30, -1, 1);
++    checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.31, 0.41, -1, 1);
++    checkButton("regularsquare", NSRegularSquareBezelStyle, NSMomentaryPushInButton, Disabled, 0.21, 0.26, -1, 0);
+     {
 -        NSBitmapImageRep *d = render(dark, makeButton(NSRoundRectBezelStyle, NSPushOnPushOffButton, Normal, @"Push"));
 -        // the outline's left edge, at the control's left edge and 16 high
 -        double edgeDark = MAX(luma(d, 8, 8 + 16), luma(d, 8 + 1, 8 + 16));
 -        Sample s = measure(d, 96, 32);
--
++        NSBitmapImageRep *a = render(aqua, makeButton(NSRegularSquareBezelStyle, NSMomentaryPushInButton, Normal, @"Push"));
++        Sample sa = measure(a, 96, 32);
+ 
 -        CHECK(edgeDark > 50 / 255.0 + 0.1, "roundrect dark outline luma %.2f is not lighter than the backdrop", edgeDark);
 -        CHECK(s.maxLuma - s.bezel >= 0.25, "roundrect dark title not light");
++        CHECK(sa.bezel >= 0.14 && sa.bezel < 50 / 255.0 - 0.005, "regularsquare normal Aqua bezel luma %.3f (expected translucent black ink)", sa.bezel);
+     }
++    checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Normal, 0.23, 0.30, -1, 1);
++    checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Pressed, 0.31, 0.41, -1, 1);
++    checkButton("shadowless", NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Disabled, 0.21, 0.26, -1, 0);
++    {
++        NSBitmapImageRep *a = render(aqua, makeButton(NSShadowlessSquareBezelStyle, NSMomentaryPushInButton, Normal, @"Push"));
++        Sample sa = measure(a, 96, 32);
++
++        CHECK(sa.bezel >= 0.14 && sa.bezel < 50 / 255.0 - 0.005, "shadowless normal Aqua bezel luma %.3f (expected translucent black ink)", sa.bezel);
++    }
 +    if (dyld_get_program_sdk_version() >= 0x001a0000) {
 +        // SDK 26+ textured rounded buttons keep the measured macOS 26.1 flat 5% outline/fill look.
 +        checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, Normal, 0.18, 0.22, -1, 1);
@@ -20914,7 +21222,7 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
 +        checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, Pressed, 0.31, 0.41, -1, 1);
 +        checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, Disabled, 0.21, 0.26, -1, 0);
 +        checkButton("textured", NSTexturedRoundedBezelStyle, NSPushOnPushOffButton, On, 0.31, 0.41, -1, 1);
-     }
++    }
 +    checkButton("texturedsquare", NSTexturedSquareBezelStyle, NSPushOnPushOffButton, Normal, 0.23, 0.30, -1, 1);
 +    checkButton("texturedsquare", NSTexturedSquareBezelStyle, NSPushOnPushOffButton, On, 0.31, 0.41, -1, 1);
 +    checkButton("recessed", NSRecessedBezelStyle, NSPushOnPushOffButton, Normal, 0.23, 0.30, -1, 1);
@@ -20927,7 +21235,7 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
  }
  
  static void testToggles(void) {
-@@ -174,7 +189,7 @@ static void testToggles(void) {
+@@ -174,7 +203,7 @@ static void testToggles(void) {
              double l = luma(d, 8 + 2 + 3, 8 + 10);
  
              if (!on)
@@ -20936,7 +21244,7 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
              // the title is light in the dark appearance
              double maxTitle = 0;
              for (int x = 8 + 22; x < 8 + 60; x++)
-@@ -186,7 +201,8 @@ static void testToggles(void) {
+@@ -186,7 +215,8 @@ static void testToggles(void) {
                  [b2 setButtonType: radio ? NSRadioButton : NSSwitchButton];
                  [b2 setTitle: @"Title"];
                  NSBitmapImageRep *a = render(aqua, b2);
@@ -20946,7 +21254,7 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
              }
          }
  }
-@@ -195,24 +211,24 @@ static void testPopUp(void) {
+@@ -195,27 +225,37 @@ static void testPopUp(void) {
      NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 96, 26) pullsDown: NO];
      [p addItemsWithTitles: @[@"Pop", @"Two"]];
      NSBitmapImageRep *d = render(dark, p);
@@ -20978,7 +21286,20 @@ index 94933590915ed49feee08150e757725f8333164e..50c13e2b91f9e055400c92b6e1802152
          for (int y = 8 + 4; y < 8 + 22; y++)
              brightest = MAX(brightest, luma(d, x, y));
      CHECK(brightest - l > 0.3, "textured popup dark chevrons are not light on the bezel (%.2f on %.2f)", brightest, l);
-@@ -231,17 +247,17 @@ static void testSegments(void) {
++
++    NSPopUpButton *b = [[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 96, 26) pullsDown: NO];
++    [b setBordered: NO];
++    [b addItemsWithTitles: @[@"Pop", @"Two"]];
++    d = render(dark, b);
++    brightest = 0;
++    for (int x = 8 + 96 - 20; x < 8 + 96 - 2; x++)
++        for (int y = 8 + 4; y < 8 + 22; y++)
++            brightest = MAX(brightest, luma(d, x, y));
++    CHECK(brightest > 0.65, "borderless popup dark chevrons luma %.2f", brightest);
+ }
+ 
+ static void testSegments(void) {
+@@ -231,17 +271,17 @@ static void testSegments(void) {
      NSBitmapImageRep *d = render(dark, s);
      double unselected = luma(d, 8 + 4, 8 + 13), selected = luma(d, 8 + 48 + 6, 8 + 13);
  
@@ -23415,7 +23736,7 @@ index 0000000000000000000000000000000000000000..384d9a14add8e2ae75b1431e370e02bb
 +    }
 +}
 diff --git a/tests/appkit-popup-aqua.m b/tests/appkit-popup-aqua.m
-index b77023e733827cc4dec76c85dd5c8feb67fe7bed..444655289a7bf084d5885caa40ae37e6d9ad30ac 100644
+index b77023e733827cc4dec76c85dd5c8feb67fe7bed..e4bc23f51365fa340bccf1a246f8792211dea1de 100644
 --- a/tests/appkit-popup-aqua.m
 +++ b/tests/appkit-popup-aqua.m
 @@ -1,9 +1,9 @@
@@ -23469,7 +23790,7 @@ index b77023e733827cc4dec76c85dd5c8feb67fe7bed..444655289a7bf084d5885caa40ae37e6
              if (top < 0)
                  top = y;
              bottom = y;
-@@ -69,11 +78,22 @@ static void bezelExtent(NSBitmapImageRep *rep, int *right, int *midRow) {
+@@ -69,11 +78,63 @@ static void bezelExtent(NSBitmapImageRep *rep, int *right, int *midRow) {
      *midRow = (top + bottom) / 2;
      for (int x = 0; x < (int) [rep pixelsWide]; x++) {
          rgba(rep, x, *midRow, c);
@@ -23479,6 +23800,47 @@ index b77023e733827cc4dec76c85dd5c8feb67fe7bed..444655289a7bf084d5885caa40ae37e6
      }
  }
  
++static NSBitmapImageRep *renderBorderless(BOOL pullsDown, NSControlSize size, BOOL enabled) {
++    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame: NSMakeRect(0, 0, 120, 26) pullsDown: pullsDown];
++    [[window contentView] addSubview: popup];
++    [popup setBordered: NO];
++    if (pullsDown)
++        [popup addItemWithTitle: @"Action"];
++    [popup addItemsWithTitles: @[ @"First", @"Second" ]];
++    [[popup cell] setControlSize: size];
++    [popup setFont: [NSFont systemFontOfSize: [NSFont systemFontSizeForControlSize: size]]];
++    [popup sizeToFit];
++    [popup setFrameSize: NSMakeSize(120, [popup frame].size.height)];
++    [popup setEnabled: enabled];
++    NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                                     pixelsWide: (NSInteger) ceil(NSWidth([popup bounds]))
++                                                                     pixelsHigh: (NSInteger) ceil(NSHeight([popup bounds]))
++                                                                  bitsPerSample: 8
++                                                                samplesPerPixel: 4
++                                                                       hasAlpha: YES
++                                                                       isPlanar: NO
++                                                                 colorSpaceName: NSDeviceRGBColorSpace
++                                                                    bytesPerRow: 0
++                                                                   bitsPerPixel: 0] autorelease];
++    [popup cacheDisplayInRect: [popup bounds] toBitmapImageRep: rep];
++    [popup removeFromSuperview];
++    return rep;
++}
++
++static BOOL chevronInkMatches(NSBitmapImageRep *rep, int x0, int y0, int x1, int y1, int ink) {
++    int c[4], seen = 0;
++    for (int y = y0; y <= y1; y++)
++        for (int x = x0; x <= x1; x++) {
++            rgba(rep, x, y, c);
++            if (c[3] >= 35) {
++                seen++;
++                if (abs(c[0] - ink) > 10 || abs(c[1] - ink) > 10 || abs(c[2] - ink) > 10)
++                    return NO;
++            }
++        }
++    return seen > 0;
++}
++
 +static int maxAlpha(NSBitmapImageRep *rep, int x0, int y0, int x1, int y1) {
 +    int best = 0, c[4];
 +    for (int y = y0; y <= y1; y++)
@@ -23493,7 +23855,7 @@ index b77023e733827cc4dec76c85dd5c8feb67fe7bed..444655289a7bf084d5885caa40ae37e6
  int main(void)
  {
      @autoreleasepool {
-@@ -84,64 +104,80 @@ int main(void)
+@@ -84,64 +145,105 @@ int main(void)
                                                      backing: NSBackingStoreBuffered
                                                        defer: NO];
          [window makeKeyAndOrderFront: nil];
@@ -23621,6 +23983,31 @@ index b77023e733827cc4dec76c85dd5c8feb67fe7bed..444655289a7bf084d5885caa40ae37e6
 +                rgba(rep, right - 3, mid, c);
 +                CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
 +                CHECK(maxAlpha(rep, right - 18, mid - 6, right - 6, mid + 6) > 120);
++            }
++
++            // Borderless pop-up and pull-down draw dynamic chevrons without a bezel
++            for (int pullsDown = 0; pullsDown < 2; pullsDown++) {
++                NSBitmapImageRep *rep = renderBorderless(pullsDown, NSControlSizeRegular, YES);
++                int bmid = (int) [rep pixelsHigh] / 2;
++                rgba(rep, 60, bmid, c);
++                CHECK(c[3] == 0);
++                int upper = maxAlpha(rep, 96, bmid - 7, 118, bmid - 2);
++                int middle = maxAlpha(rep, 96, bmid - 1, 118, bmid);
++                int lower = maxAlpha(rep, 96, bmid + 1, 118, bmid + 6);
++                if (pullsDown) {
++                    int above = maxAlpha(rep, 96, bmid - 7, 118, bmid - 5);
++                    int below = maxAlpha(rep, 96, bmid + 4, 118, bmid + 6);
++                    CHECK(middle > 120 && above < 60 && below < 60);
++                } else {
++                    CHECK(upper > 120 && lower > 120 && middle < 60);
++                }
++                CHECK(chevronInkMatches(rep, 96, 0, 118, (int) [rep pixelsHigh] - 1, ink));
++
++                rep = renderBorderless(pullsDown, NSControlSizeRegular, NO);
++                bmid = (int) [rep pixelsHigh] / 2;
++                int disChevron = maxAlpha(rep, 96, bmid - 7, 118, bmid + 6);
++                CHECK(disChevron >= 35 && disChevron <= 100);
++                CHECK(chevronInkMatches(rep, 96, 0, 118, (int) [rep pixelsHigh] - 1, ink));
 +            }
 +        }
      }
@@ -28164,6 +28551,78 @@ index 75aa9e14eae1f4454ee7dc591c31351e98be4e6c..692ce10a2276d3919dc22d26032c610a
      }
      if (failures) {
          printf("FAIL: %d checks failed\n", failures);
+diff --git a/tests/appkit-window-placement.m b/tests/appkit-window-placement.m
+index 09af62f49c2270a2a17c3da45f0054c2c1c9ce18..f9c02eab4cfac7d6f21ce6669fb6af23e34cce44 100644
+--- a/tests/appkit-window-placement.m
++++ b/tests/appkit-window-placement.m
+@@ -119,11 +119,67 @@ static NSWindow *makeWindow(NSString *title, CGFloat left, CGFloat top, CGFloat
+ }
+ @end
+ 
++@interface NestedDriver : NSObject {
++@public
++    NSWindow *owner, *nestedChild;
++    NSPanel *modal, *nestedModal;
++    int stage;
++}
++- (void) step: (NSTimer *) timer;
++@end
++
++@implementation NestedDriver
++- (void) step: (NSTimer *) timer {
++    switch (stage++) {
++    case 0:
++        [owner makeKeyAndOrderFront: nil];
++        break;
++    case 2:
++        [modal makeKeyAndOrderFront: nil];
++        break;
++    case 4:
++        [modal addChildWindow: nestedChild ordered: NSWindowAbove];
++        [nestedChild orderFront: nil];
++        [nestedModal makeKeyAndOrderFront: nil];
++        puts("SHOWN");
++        break;
++    default:
++        break;
++    }
++    fflush(stdout);
++}
++@end
++
+ int main(int argc, char **argv) {
+     @autoreleasepool {
+         const char *mode = argc > 1 ? argv[1] : "placement";
+         double seconds = argc > 2 ? atof(argv[2]) : 10;
+         [NSApplication sharedApplication];
++        if (strcmp(mode, "nested") == 0) {
++            NestedDriver *driver = [NestedDriver new];
++            driver->owner = makeWindow(@"own-a", 100, 100, 700, 500, NSWindowStyleMaskTitled);
++            driver->modal = [[NSPanel alloc] initWithContentRect: [makeWindow(@"modal-b", 550, 200, 300, 200,
++                                                                              NSWindowStyleMaskTitled) frame]
++                                                       styleMask: NSWindowStyleMaskTitled
++                                                         backing: NSBackingStoreBuffered
++                                                           defer: NO];
++            [driver->modal setTitle: @"modal-b"];
++            [driver->modal setLevel: NSModalPanelWindowLevel];
++            driver->nestedChild = makeWindow(@"nested-child", 200, 150, 350, 250, NSWindowStyleMaskTitled);
++            driver->nestedModal = [[NSPanel alloc] initWithContentRect: [makeWindow(@"nested-modal", 220, 170, 350, 250,
++                                                                                    NSWindowStyleMaskTitled) frame]
++                                                             styleMask: NSWindowStyleMaskTitled
++                                                               backing: NSBackingStoreBuffered
++                                                                 defer: NO];
++            [driver->nestedModal setTitle: @"nested-modal"];
++            [driver->nestedModal setLevel: NSModalPanelWindowLevel];
++            [NSTimer scheduledTimerWithTimeInterval: 0.5 target: driver selector: @selector(step:) userInfo: nil
++                                            repeats: YES];
++            [NSTimer scheduledTimerWithTimeInterval: seconds target: NSApp selector: @selector(terminate:) userInfo: nil
++                                            repeats: NO];
++            [NSApp run];
++            return 0;
++        }
+         if (strcmp(mode, "owned") == 0) {
+             OwnedDriver *driver = [OwnedDriver new];
+             driver->owner = makeWindow(@"own-a", 100, 100, 400, 300, NSWindowStyleMaskTitled);
 diff --git a/tests/appkit-window-saved-frame-menu-strip.m b/tests/appkit-window-saved-frame-menu-strip.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..44193b2b900a20348418f0da3853de53a67aac92
