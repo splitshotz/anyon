@@ -79,7 +79,7 @@ index a30b0189a4abef6bf937c0238fb38e97375c031a..ee1a40ad300641d9357483fd7df1ac62
  
  /* Fills options with the defaults: stage inferred, local size 1/1/1, combined
 diff --git a/known-issues.md b/known-issues.md
-index 8156dff357923330c5344c5d07a412ce3ea4865a..2d0dfcd196297aabf6514f5e2618ba98c48e6b03 100644
+index 8156dff357923330c5344c5d07a412ce3ea4865a..d939c3822e6261555f9d1b007efdd1ee627ebdab 100644
 --- a/known-issues.md
 +++ b/known-issues.md
 @@ -1925,9 +1925,11 @@ the embedded sampler it names, which Apple would not record.
@@ -97,6 +97,16 @@ index 8156dff357923330c5344c5d07a412ce3ea4865a..2d0dfcd196297aabf6514f5e2618ba98
  each member is bound by an assignment `s.texture = &t;` (or a call that returns the address). A function that takes
  one by reference or by value is emitted once per set of descriptors it is given, and the struct is not a parameter
  of the SPIR-V function. A texture or sampler type is a template argument (`TextureEnv<texture2d<float>>`), and a
+@@ -1949,7 +1951,8 @@ nested struct or a fixed array of them) is a variable of its own, and the other
+ of resources only (textures, samplers, device and constant pointers) the pointers are variables too, as they are
+ separate parameters when such a struct is passed. A struct of device and constant pointers and data is an ordinary
+ value. Helpers may copy, pass, assign member by member and return these structs; `tests/probes/opaque_members/`.
+-A struct may be passed with a thread pointer that was never assigned, which then names a variable nothing else uses;
++A struct may be passed with a pointer that was never assigned: a thread one then names a variable nothing else uses,
++and a device or constant one (a leaf in a struct of resources only) is null;
+ an unassigned texture, sampler or threadgroup pointer is refused, and so is an unassigned thread pointer to an atomic
+ or to a struct whose default constructor is not trivial (Apple accepts the latter).
+ 
 diff --git a/sources.cmake b/sources.cmake
 index 22c2741a554bc1707c2381831df0383375e82b69..477dbcdda6d3f10b6827a0814f2d3c9e34679b6f 100644
 --- a/sources.cmake
@@ -7952,7 +7962,7 @@ index 258654136579ece55785804e0651491c0b776b17..7eeb43d28becc7eb877876ee22613b96
  		document += _reflection;
  		document += "\t\t\t],\n";
 diff --git a/src/sema/opaque_members.cpp b/src/sema/opaque_members.cpp
-index b7b5e958d8aac9818feff3e5c5b483b64fac12ce..7e3da4f760bafa9995a00423c9d97c1762a0068e 100644
+index b7b5e958d8aac9818feff3e5c5b483b64fac12ce..2151e366a1e9a117c0ef98942fb9f46345d73ea6 100644
 --- a/src/sema/opaque_members.cpp
 +++ b/src/sema/opaque_members.cpp
 @@ -85,7 +85,7 @@ std::string describe(const Shape& shape) {
@@ -8000,7 +8010,40 @@ index b7b5e958d8aac9818feff3e5c5b483b64fac12ce..7e3da4f760bafa9995a00423c9d97c17
  			&& std::all_of(decl.fields.begin(), decl.fields.end(), [&](const StructField& field) {
  				const Type& type = field.type;
  				if (field.unionId || field.attributes.id || type.arrayLength) {
-@@ -1216,7 +1218,7 @@ private:
+@@ -689,21 +691,28 @@ private:
+ 		_calls[&node] = chosen;
+ 	}
+ 
+-	// A struct may be passed with a thread pointer nothing was assigned to, as long as nothing reads it: it points at
+-	// a variable of its own. Empty where nothing can stand in for the leaf.
++	// A struct may be passed with a pointer nothing was assigned to, as long as nothing reads it: a thread one points
++	// at a variable of its own, a device or constant one is null. Empty where nothing can stand in for the leaf.
+ 	std::map<const Shape*, std::string> _unset;
+ 	std::vector<StatementPtr> _unsetDeclarations;
+ 	std::string unsetPointer(const Shape& leaf) {
+ 		const Type& type = leaf.type;
+ 		const StructDecl* decl = type.namedType.empty() ? nullptr : _unit.findStruct(type.namedType);
+-		if (type.resource != ResourceKind::None || type.addressSpace != AddressSpace::Thread || type.isAtomic
+-			|| (decl && !_unit.defaultConstructsTrivially(*decl))) {
++		const bool buffer = isBufferPointer(type);
++		if (!buffer && (type.resource != ResourceKind::None || type.addressSpace != AddressSpace::Thread || type.isAtomic
++			|| (decl && !_unit.defaultConstructsTrivially(*decl)))) {
+ 			return std::string();
+ 		}
+ 		std::string& name = _unset[&leaf];
+ 		if (!name.empty()) {
+ 			return name;
+ 		}
++		if (buffer) {
++			auto null = std::make_unique<Expression>();
++			null->kind = ExpressionKind::InitList;
++			name = declare(freshName("$leaf"), type, std::move(null), _unsetDeclarations);
++			return name;
++		}
+ 		Type pointee = type;
+ 		pointee.isPointer = false;
+ 		pointee.isConst = false;
+@@ -1216,7 +1225,7 @@ private:
  
  }
  
@@ -8009,7 +8052,7 @@ index b7b5e958d8aac9818feff3e5c5b483b64fac12ce..7e3da4f760bafa9995a00423c9d97c17
  	const bool any = std::any_of(unit.structs.begin(), unit.structs.end(), [&](const StructDecl& decl) {
  		return std::any_of(decl.fields.begin(), decl.fields.end(), [](const StructField& field) {
  			const Type& type = field.type;
-@@ -1225,7 +1227,7 @@ void splitOpaqueMembers(TranslationUnit& unit) {
+@@ -1225,7 +1234,7 @@ void splitOpaqueMembers(TranslationUnit& unit) {
  		});
  	});
  	if (any) {
@@ -11384,6 +11427,52 @@ index 0000000000000000000000000000000000000000..3cc5dacf9b542d3a880623ad3846571a
 +kernel void mem(device P *p [[buffer(0)]]) { set(&p->y); }
 +kernel void val(device uint *out [[buffer(0)]]) { P p; p.xy = 3; out[0] = p.y; }
 +kernel void plain(device uint *out [[buffer(0)]]) { out[0] = 1; }
+diff --git a/tests/probes/opaque_members/unset_buffer_pointer_member.metal b/tests/probes/opaque_members/unset_buffer_pointer_member.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..de0843a943fde80cdec9383004130a6c4a9e8e9f
+--- /dev/null
++++ b/tests/probes/opaque_members/unset_buffer_pointer_member.metal
+@@ -0,0 +1,25 @@
++// EXPECT: valid
++// A struct of resources is passed on with device and constant pointers that were never assigned. Dawn does so for a
++// fragment shader that has no use for the constant buffer of its vertex shader.
++#include <metal_stdlib>
++using namespace metal;
++struct Block { uint4 words[1]; };
++struct Io {
++	sampler smp;
++	texture2d<float> tex;
++	const constant Block* block;
++	device float* out;
++	device atomic_uint* count;
++};
++static float4 color(Io io, float2 at) { return io.tex.sample(io.smp, at); }
++static float4 shade(Io io, float2 at) { return color(io, at) * color(io, at.yx); }
++static float4 scaled(Io io, float2 at) { return color(io, at) * float4(io.block->words[0]); }
++fragment float4 f(float4 at [[position]], sampler smp [[sampler(0)]], texture2d<float> tex [[texture(0)]],
++	const constant Block* block [[buffer(0)]]) {
++	const Io none = Io{.smp = smp, .tex = tex};
++	Io some;
++	some.smp = smp;
++	some.tex = tex;
++	some.block = block;
++	return shade(none, at.xy) + scaled(some, at.xy);
++}
+diff --git a/tests/probes/opaque_members/unset_buffer_pointer_read_rejected.metal b/tests/probes/opaque_members/unset_buffer_pointer_read_rejected.metal
+new file mode 100644
+index 0000000000000000000000000000000000000000..a14eb84709ccc2de2eda9f5d5101693e70b3969e
+--- /dev/null
++++ b/tests/probes/opaque_members/unset_buffer_pointer_read_rejected.metal
+@@ -0,0 +1,9 @@
++// EXPECT: error is used before it is assigned
++#include <metal_stdlib>
++using namespace metal;
++struct Io { sampler smp; texture2d<float> tex; constant float4* tint; };
++static float4 color(Io io, float2 at) { return io.tex.sample(io.smp, at); }
++fragment float4 f(float4 at [[position]], sampler smp [[sampler(0)]], texture2d<float> tex [[texture(0)]]) {
++	const Io io = Io{.smp = smp, .tex = tex};
++	return color(io, at.xy) * *io.tint;
++}
 diff --git a/tests/probes/overloads/conditional_argument_taken_by_value.metal b/tests/probes/overloads/conditional_argument_taken_by_value.metal
 new file mode 100644
 index 0000000000000000000000000000000000000000..8334a138878811047d4fa75316cf68d2d8d73da2

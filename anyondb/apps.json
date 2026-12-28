@@ -157,7 +157,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page draws", "session": "Wayland (Hyprland)"},
     {"date": "2026-12-27", "rating": "mostly", "seen": "opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried", "session": "X11"},
-    {"date": "2026-12-28", "rating": "mostly", "seen": "Edited and saved a file with Ctrl+S in Restricted Mode. A fresh launch reopened a copy with the edits intact. The GPU process exited three times with code 133. Extensions and the terminal were not tested.", "session": "Wayland (Hyprland)", "version": "1.151.1"}]},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "Edited and saved a file with Ctrl+S in Restricted Mode. A fresh launch reopened a copy with the edits intact. The GPU process exited three times with code 133. Extensions and the terminal were not tested.", "session": "Wayland (Hyprland)", "version": "1.151.1"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried", "session": "Wayland (Hyprland)", "version": "1.151.1"}]},
   {"name": "Wireshark", "kind": "app", "made_with": "Qt", "site": "https://www.wireshark.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
