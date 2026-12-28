@@ -1255,6 +1255,35 @@ index 820ea8367f8ee9a47dd4e640ca601626ae47bc45..deacb0024704134f90aefb84cdc774a3
  }
  
  - (void) drawRect: (NSRect) rect {
+diff --git a/AppKit/NSComboBox.m b/AppKit/NSComboBox.m
+index 1410bb21f112ca6e214ada3e4a35ead6f009e7e7..b621c71517275ddc68dfd7147d225e65e33ef6a3 100644
+--- a/AppKit/NSComboBox.m
++++ b/AppKit/NSComboBox.m
+@@ -203,6 +203,11 @@ NSString *const NSComboBoxWillPopUpNotification =
+ }
+ 
+ - (void) mouseDown: (NSEvent *) event {
++    // The popup starts tracking before the inherited control handles the click.
++    // https://developer.apple.com/documentation/appkit/nscontrol/isenabled
++    if (![self isEnabled])
++        return;
++
+     if (![[self cell] trackMouse: event
+                           inRect: [self bounds]
+                           ofView: self
+diff --git a/AppKit/NSComboBoxCell.m b/AppKit/NSComboBoxCell.m
+index 2eb69450753ee323554e42cc929f403c44bf1af1..45fcb8fb51f67959206ff50559d36de64e5858e3 100644
+--- a/AppKit/NSComboBoxCell.m
++++ b/AppKit/NSComboBoxCell.m
+@@ -575,7 +575,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+     [[controlView graphicsStyle]
+             drawComboBoxButtonInRect: [self buttonRectForBounds: frame]
+-                             enabled: _buttonEnabled
++                             enabled: [self isEnabled] && _buttonEnabled
+                             bordered: _isButtonBordered
+                              pressed: _buttonPressed];
+ }
 diff --git a/AppKit/NSCursor.m b/AppKit/NSCursor.m
 index c1bdc70bc3d52e9f093e0e61c96222842250ca7c..60178935d68559fbaa395564abcf53b681ab26a1 100644
 --- a/AppKit/NSCursor.m
@@ -1569,10 +1598,18 @@ index 337fc972040ec669070910d84b16e41e71a7e2e9..9d5158d1625dcde72babc454b704cc34
  {
      if (_containerContentView == view)
 diff --git a/AppKit/NSGraphicsStyle.h b/AppKit/NSGraphicsStyle.h
-index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..ac331908e0bd55fa03691abae7b3ca48eb348c1e 100644
+index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..43282ef662ad9b4d07f3c7d27fc77d428afc4737 100644
 --- a/AppKit/NSGraphicsStyle.h
 +++ b/AppKit/NSGraphicsStyle.h
-@@ -42,6 +42,9 @@ typedef struct _Margins {
+@@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
++#import <AppKit/NSScroller.h>
+ #import <AppKit/NSSliderCell.h>
+ #import <AppKit/NSView.h>
+ #import <Foundation/NSGeometry.h>
+@@ -42,6 +43,9 @@ typedef struct _Margins {
  @interface NSGraphicsStyle (NSMenu)
  - (NSSize) menuItemSeparatorSize;
  - (CGFloat) menuItemRowHeight;
@@ -1582,7 +1619,7 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..ac331908e0bd55fa03691abae7b3ca48
  - (CGFloat) menuWindowCornerRadius;
  - (CGFloat) menuItemTrailingMargin;
  - (CGFloat) menuItemKeyEquivalentGap;
-@@ -117,6 +120,7 @@ typedef struct _Margins {
+@@ -117,6 +121,7 @@ typedef struct _Margins {
                               enabled: (BOOL) enabled
                              bordered: (BOOL) bordered
                                active: (BOOL) active;
@@ -1590,7 +1627,30 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..ac331908e0bd55fa03691abae7b3ca48
  @end
  
  @interface NSGraphicsStyle (Buttons)
-@@ -246,18 +250,19 @@ typedef struct _Margins {
+@@ -155,9 +160,9 @@ typedef struct _Margins {
+                         vertical: (BOOL) vertical
+                         upOrLeft: (BOOL) upOrLeft;
+ - (void) drawScrollerTrackInRect: (NSRect) rect vertical: (BOOL) vertical;
+-/* The knob of an overlay scroller: a dark capsule. rect is the knob rectangle across the full thickness of the
++/* The knob of an overlay scroller: a capsule in the requested knob style. rect is the knob rectangle across the full thickness of the
+    scroller artwork, in the scroller's flipped coordinates. */
+-- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical;
++- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical style: (NSScrollerKnobStyle) style;
+ /* The square between a vertical and a horizontal legacy scroller of a scroll view. */
+ - (void) drawScrollerCornerInRect: (NSRect) rect flipped: (BOOL) flipped;
+ @end
+@@ -187,8 +192,8 @@ typedef struct _Margins {
+ - (void) drawTableViewHeaderInRect: (NSRect) rect
+                        highlighted: (BOOL) highlighted;
+ - (void) drawTableViewCornerInRect: (NSRect) rect;
+-// An indicator image of a column (-[NSTableView setIndicatorImage:inTableColumn:]) in its header
+-- (void) drawTableViewHeaderIndicatorImage: (NSImage *) image inRect: (NSRect) rect;
++// The primary sort chevron uses full template coverage, a column indicator half.
++- (void) drawTableViewHeaderIndicatorImage: (NSImage *) image inRect: (NSRect) rect templateOpacity: (CGFloat) opacity;
+ @end
+ 
+ @interface NSGraphicsStyle (NSBox)
+@@ -246,18 +251,19 @@ typedef struct _Margins {
                        state: (NSInteger) state
                  highlighted: (BOOL) highlighted
                      enabled: (BOOL) enabled
@@ -1612,7 +1672,7 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..ac331908e0bd55fa03691abae7b3ca48
  @end
  
  @interface NSGraphicsStyle (NSPushButtonAqua)
-@@ -283,7 +288,7 @@ typedef struct _Margins {
+@@ -283,13 +289,12 @@ typedef struct _Margins {
  @end
  
  @interface NSGraphicsStyle (NSBoxAqua)
@@ -1621,6 +1681,13 @@ index 41d9204f41c610909b7ad788f8be9e4ef1d48c30..ac331908e0bd55fa03691abae7b3ca48
  - (void) drawAquaBoxInRect: (NSRect) rect;
  @end
  
+ @interface NSGraphicsStyle (NSSearchFieldAqua)
+-/* A rounded white bezel (a 4 point radius for search fields and rounded text fields). The outline is lighter when
+-   the field is disabled. */
++/* A rounded bezel in the text background color (a 4 point radius for search fields and rounded text fields). */
+ - (void) drawRoundedTextFieldBezelInRect: (NSRect) rect radius: (CGFloat) radius;
+ - (void) drawRoundedTextFieldBezelInRect: (NSRect) rect radius: (CGFloat) radius enabled: (BOOL) enabled;
+ /* The magnifying glass and the cancel button of a search field, sized for the control size. rect is the search or
 @@ -350,8 +355,7 @@ typedef struct _Margins {
  @end
  
@@ -3594,7 +3661,7 @@ index 67082b0a3e9c10c427f12a2276e2af2efd2c57dc..511496cc5fe6f296438c33e91e31c1e6
 -    drawPlaceholder(box, line);
  }
 diff --git a/AppKit/NSInterfacePart/NSGraphicsStyle.m b/AppKit/NSInterfacePart/NSGraphicsStyle.m
-index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8fe3e740cf 100644
+index a55925f7c46dc416a08a9777ddd160254d358ef2..830d41913c617a49ddba1d340072ad1398d44517 100644
 --- a/AppKit/NSInterfacePart/NSGraphicsStyle.m
 +++ b/AppKit/NSInterfacePart/NSGraphicsStyle.m
 @@ -16,6 +16,7 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
@@ -4201,7 +4268,278 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  }
  
  @end
-@@ -1390,10 +1429,6 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
+@@ -872,10 +911,21 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+         return;
+     CGFloat radius = MIN(capsule.size.width, capsule.size.height) / 2;
+ 
+-    [[NSColor colorWithCalibratedWhite: 0.76 alpha: 1] setFill];
++    // GUESS: keep similar contrast against a dark track. Legacy knobs ignore knobStyle.
++    [[NSColor colorWithCalibratedWhite: NSAquaDrawsDark() ? 0.42 : 0.76 alpha: 1] setFill];
+     [[NSBezierPath bezierPathWithRoundedRect: capsule xRadius: radius yRadius: radius] fill];
+ }
+ 
++// GUESS: a dark track with lighter edges, reversing the contrast of the
++// measured light track. The corner continues the same background and far edge.
++static NSColor *NSScrollerTrackColor(BOOL dark) {
++    return [NSColor colorWithCalibratedWhite: dark ? 0.17 : 0.98 alpha: 1];
++}
++
++static NSColor *NSScrollerFarEdgeColor(BOOL dark) {
++    return [NSColor colorWithCalibratedWhite: dark ? 0.22 : 0.93 alpha: 1];
++}
++
+ // The track is a very light gray with a darker line along each of its long edges; the line at the near edge
+ // (left, or top) is darker and has a lighter line inside it.
+ // QUIRK: same evidence as the knob. Test: tests/appkit-scroller-parts.m (test_quirk_scroller_drawing)
+@@ -883,32 +933,30 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+                         vertical: (BOOL) vertical
+                         upOrLeft: (BOOL) upOrLeft
+ {
+-    [[NSColor colorWithCalibratedWhite: 0.98 alpha: 1] setFill];
++    BOOL dark = NSAquaDrawsDark();
++    NSRect line = rect;
++    if (vertical)
++        line.size.width = 1;
++    else
++        line.size.height = 1;
++
++    [NSScrollerTrackColor(dark) setFill];
+     NSRectFill(rect);
+-    if (vertical) {
+-        [[NSColor colorWithCalibratedWhite: 0.91 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMinY(rect), 1, rect.size.height));
+-        [[NSColor colorWithCalibratedWhite: 0.973 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect) + 1, NSMinY(rect), 1, rect.size.height));
+-        [[NSColor colorWithCalibratedWhite: 0.93 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, rect.size.height));
+-    } else {
+-        [[NSColor colorWithCalibratedWhite: 0.91 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMinY(rect), rect.size.width, 1));
+-        [[NSColor colorWithCalibratedWhite: 0.973 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMinY(rect) + 1, rect.size.width, 1));
+-        [[NSColor colorWithCalibratedWhite: 0.93 alpha: 1] setFill];
+-        NSRectFill(NSMakeRect(NSMinX(rect), NSMaxY(rect) - 1, rect.size.width, 1));
+-    }
++    [[NSColor colorWithCalibratedWhite: dark ? 0.25 : 0.91 alpha: 1] setFill];
++    NSRectFill(line);
++    [[NSColor colorWithCalibratedWhite: dark ? 0.18 : 0.973 alpha: 1] setFill];
++    NSRectFill(NSOffsetRect(line, vertical ? 1 : 0, vertical ? 0 : 1));
++    [NSScrollerFarEdgeColor(dark) setFill];
++    NSRectFill(NSOffsetRect(line, vertical ? NSWidth(rect) - 1 : 0, vertical ? 0 : NSHeight(rect) - 1));
+ }
+ 
+-// The knob of an overlay scroller is a dark translucent capsule, 7 points wide in the 16 point regular
++// The default overlay knob is a dark translucent capsule, 7 points wide in the 16 point regular
+ // artwork and 5 points in the 14 point small artwork, ending 2 points before the far edge, and one point
+ // shorter at each end than its rectangle. Over white it is a gray of 0.49.
+ // QUIRK: not documented. Evidence: pixel measurement of overlay scroller knobs drawn by macOS 10.14.4 through
+ // -drawKnob (tier 2), probe mac-probes/aqua-scroller-divider.m. Test: tests/appkit-scroller-parts.m
+ // (test_quirk_overlay_scroller_drawing)
+-- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical {
++- (void) drawOverlayScrollerKnobInRect: (NSRect) rect vertical: (BOOL) vertical style: (NSScrollerKnobStyle) style {
+     CGFloat thickness = vertical ? rect.size.width : rect.size.height;
+     CGFloat across = thickness >= 16 ? 7 : 5;
+     NSRect capsule = vertical ? NSMakeRect(NSMaxX(rect) - 2 - across, NSMinY(rect) + 1, across, rect.size.height - 2)
+@@ -918,7 +966,13 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+         return;
+     CGFloat radius = MIN(capsule.size.width, capsule.size.height) / 2;
+ 
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.51] setFill];
++    // https://developer.apple.com/documentation/appkit/nsscroller/knobstyle-swift.enum/default
++    // Only the default knob has a light border. GUESS: a one-point translucent
++    // ring outside the measured dark area, and equal opacity for the light knob.
++    if (style == NSScrollerKnobStyleDefault)
++        NSAquaFillRing(NSInsetRect(capsule, -1, -1), radius + 1, 1,
++                       [NSColor colorWithCalibratedWhite: 1 alpha: 0.5]);
++    [[NSColor colorWithCalibratedWhite: style == NSScrollerKnobStyleLight ? 1 : 0 alpha: 0.51] setFill];
+     [[NSBezierPath bezierPathWithRoundedRect: capsule xRadius: radius yRadius: radius] fill];
+ }
+ 
+@@ -931,9 +985,10 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+ // QUIRK: same evidence as -drawScrollerTrackInRect:vertical:upOrLeft:. Test: tests/appkit-scroller-parts.m
+ // (test_quirk_scroll_view_corner)
+ - (void) drawScrollerCornerInRect: (NSRect) rect flipped: (BOOL) flipped {
+-    [[NSColor colorWithCalibratedWhite: 0.98 alpha: 1] setFill];
++    BOOL dark = NSAquaDrawsDark();
++    [NSScrollerTrackColor(dark) setFill];
+     NSRectFill(rect);
+-    [[NSColor colorWithCalibratedWhite: 0.93 alpha: 1] setFill];
++    [NSScrollerFarEdgeColor(dark) setFill];
+     NSRectFill(NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, rect.size.height));
+     NSRectFill(NSMakeRect(NSMinX(rect), flipped ? NSMaxY(rect) - 1 : NSMinY(rect), rect.size.width, 1));
+ }
+@@ -1109,58 +1164,50 @@ static void NSAquaDrawProgressTrack(NSRect bar) {
+ 
+ @implementation NSGraphicsStyle (NSTableView)
+ 
+-static void NSTableHeaderFill(NSRect rect, CGFloat white) {
+-    [[NSColor colorWithCalibratedWhite: white / 255.0 alpha: 1] setFill];
+-    NSRectFill(rect);
++static void NSTableHeaderFill(NSRect rect, NSColor *color) {
++    [color setFill];
++    NSRectFillUsingOperation(rect, NSCompositeSourceOver);
+ }
+ 
+-// QUIRK: the table header look of macOS 10.14 (light appearance). Not documented. Evidence: black-box renders of
+-// NSTableHeaderView and of NSTableHeaderCell drawn on its own on macOS 10.14.4 at 1x (tier 2;
+-// vd-upstream/mac-probes/aqua-table-header*.m):
+-//   - a white cell with a one point (214,214,214) line along its top and bottom edge;
+-//   - a one point (229,229,229) separator in the last column of points of every column, the last one included,
+-//     3 points shorter than the cell at each end;
+-//   - a highlighted (pressed) cell is (220,220,220) from below the top line to 2 points above the bottom edge,
+-//     keeps a white line above the bottom line and has no separator.
+-// Test: appkit-table-header-aqua.m (test_quirk_header_lines, test_quirk_pressed_cell)
++// macOS 27: the header and its empty remainder share the table background and a
++// one-point bottom rule. The separators stop a fifth of the height from each end.
++// QUIRK: each separator occupies the last point of its column, including the last
++// column. Evidence: black-box renders of NSTableHeaderView on macOS 10.14.4 at 1x
++// (tier 2, vd-upstream/mac-probes/aqua-table-header*.m).
++// Tests: test_quirk_header_lines, test_quirk_pressed_cell and test_dark_header in appkit-table-header-aqua.m
+ - (void) drawTableViewHeaderInRect: (NSRect) rect
+                        highlighted: (BOOL) highlighted
+ {
+-    BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+-    CGFloat top = flipped ? NSMinY(rect) : NSMaxY(rect) - 1;
+-    CGFloat bottom = flipped ? NSMaxY(rect) - 1 : NSMinY(rect);
+-
+-    NSTableHeaderFill(rect, 255);
+-    if (highlighted && NSHeight(rect) > 3)
+-        NSTableHeaderFill(NSMakeRect(NSMinX(rect), flipped ? NSMinY(rect) + 1 : NSMinY(rect) + 2, NSWidth(rect),
+-                                     NSHeight(rect) - 3), 220);
+-    NSTableHeaderFill(NSMakeRect(NSMinX(rect), top, NSWidth(rect), 1), 214);
+-    NSTableHeaderFill(NSMakeRect(NSMinX(rect), bottom, NSWidth(rect), 1), 214);
+-    if (!highlighted && NSHeight(rect) > 8 && NSWidth(rect) >= 1)
+-        NSTableHeaderFill(NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect) + 3, 1, NSHeight(rect) - 6), 229);
+-}
+-
+-// An empty stretch of header: the corner view, and the header right of its last column.
+-// QUIRK: both show the top and bottom lines of a header cell but no separator. Evidence: black-box renders on
+-// macOS 10.14.4 (tier 2): the header of three 103 point columns in a 330 point table has no separator from x 309
+-// to 329; next to a legacy vertical scroller the corner view is one point wider than the scroller (frame
+-// {315,0,16,17} in a 330 point scroll view), so that its own separator lies outside the scroll view. Darling's
+-// corner view is as wide as the scroller, so it draws no separator.
+-// Test: appkit-table-header-aqua.m (test_quirk_header_lines, test_quirk_corner_view)
++    [self drawTableViewCornerInRect: rect];
++    if (highlighted && NSHeight(rect) > 1) {
++        // GUESS: retain the 35/255 pressed shading and hidden separator of the
++        // 10.14.4 renders, extending the highlight up to the bottom rule.
++        BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
++        NSTableHeaderFill(NSMakeRect(NSMinX(rect), NSMinY(rect) + (flipped ? 0 : 1),
++                                     NSWidth(rect), NSHeight(rect) - 1), NSAquaInk(35));
++    } else if (NSHeight(rect) > 8 && NSWidth(rect) >= 1) {
++        NSRect separator = NSMakeRect(NSMaxX(rect) - 1, NSMinY(rect), 1, NSHeight(rect));
++        NSTableHeaderFill(NSInsetRect(separator, 0, floor(NSHeight(rect) / 5)), NSAquaInk(26));
++    }
++}
++
++// The empty space right of the last column and the corner over a legacy scroller
++// have no separator. Test: test_quirk_corner_view in appkit-table-header-aqua.m
+ - (void) drawTableViewCornerInRect: (NSRect) rect {
+     BOOL flipped = [[NSGraphicsContext currentContext] isFlipped];
+ 
+-    NSTableHeaderFill(rect, 255);
+-    NSTableHeaderFill(NSMakeRect(NSMinX(rect), flipped ? NSMinY(rect) : NSMaxY(rect) - 1, NSWidth(rect), 1), 214);
+-    NSTableHeaderFill(NSMakeRect(NSMinX(rect), flipped ? NSMaxY(rect) - 1 : NSMinY(rect), NSWidth(rect), 1), 214);
++    NSTableHeaderFill(rect, [NSColor controlBackgroundColor]);
++    NSTableHeaderFill(NSMakeRect(NSMinX(rect), flipped ? NSMaxY(rect) - 1 : NSMinY(rect),
++                                 NSWidth(rect), 1), NSAquaInk(26));
+ }
+ 
+ // QUIRK: an indicator image set with -[NSTableView setIndicatorImage:inTableColumn:] is drawn as it is, except a
+ // template image, whose coverage is drawn in black at half opacity. Evidence: black-box renders on macOS 10.14.4
+ // (tier 2): an opaque 9 x 9 template image draws (128,128,128) over the white header, a red or blue one that is
+ // not a template draws red or blue, NSAscendingSortIndicator draws its chevron half as dark as on its own.
+-// Test: appkit-table-header-aqua.m (test_quirk_indicator_image)
+-- (void) drawTableViewHeaderIndicatorImage: (NSImage *) image inRect: (NSRect) rect {
++// GUESS: use white ink at the same strength for templates on the dark background.
++// Test: appkit-table-header-aqua.m (test_quirk_indicator_image, test_dark_header)
++- (void) drawTableViewHeaderIndicatorImage: (NSImage *) image inRect: (NSRect) rect templateOpacity: (CGFloat) opacity {
+     if (![image isTemplate]) {
+         [image drawInRect: rect
+                  fromRect: NSZeroRect
+@@ -1181,7 +1228,7 @@ static void NSTableHeaderFill(NSRect rect, CGFloat white) {
+              fraction: 1.0
+        respectFlipped: YES
+                 hints: nil];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.5] setFill];
++    [NSAquaInk(255 * opacity) setFill];
+     NSRectFillUsingOperation(rect, NSCompositeSourceIn);
+     CGContextEndTransparencyLayer(context);
+     CGContextRestoreGState(context);
+@@ -1218,24 +1265,23 @@ static void NSTableHeaderFill(NSRect rect, CGFloat white) {
+                          bordered: (BOOL) bordered
+                           pressed: (BOOL) pressed
+ {
+-    NSImage *image = [NSImage imageNamed: @"NSComboBoxCellDown"];
+-    NSSize imageSize = [image size];
+-    NSRect imageRect;
+-
+-    if (pressed)
+-        NSInterfaceDrawDepressedButton(rect, rect);
+-    else
+-        NSDrawButton(rect, rect);
++    // GUESS: use the stepper's shading for the inset button and a single
++    // down chevron. Test: test_combo_box_button in appkit-small-controls-aqua.m.
++    NSRect body = NSInsetRect(rect, 3, 3);
++    if (NSWidth(body) < 4 || NSHeight(body) < 4)
++        return;
+ 
+-    imageRect.origin.x = rect.origin.x +
+-                         (rect.size.width - imageSize.width) / 2 +
+-                         (pressed ? 1 : 0);
+-    imageRect.origin.y = rect.origin.y +
+-                         (rect.size.height - imageSize.height) / 2 +
+-                         (pressed ? -1 : 0);
+-    imageRect.size = imageSize;
++    if (bordered || (enabled && pressed)) {
++        CGFloat level = !enabled ? NSAquaDisabledFillLevel : (pressed ? NSAquaSelectedFillLevel : NSAquaFillLevel);
++        [NSAquaInk(level) setFill];
++        [NSAquaRoundedPath(body, NSAquaCornerRadius(NSHeight(rect)) - 2) fill];
++    }
+ 
+-    [self drawButtonImage: image inRect: imageRect enabled: enabled mixed: NO];
++    CGFloat half = MIN(3.5, NSWidth(body) / 4);
++    CGFloat down = [[NSGraphicsContext currentContext] isFlipped] ? 1 : -1;
++    NSBezierPath *chevron = [NSBezierPath bezierPath];
++    NSAquaAddChevron(chevron, NSMakePoint(NSMidX(body), NSMidY(body) + down * half / 2), half, -down * half);
++    NSAquaStrokeGlyph(chevron, 1.5, enabled ? [NSColor controlTextColor] : NSAquaInk(NSAquaDisabledTextLevel));
+ }
+ 
+ @end
+@@ -1337,12 +1383,22 @@ static void NSTableHeaderFill(NSRect rect, CGFloat white) {
+     [self drawTextFieldBorderInRect: rect bezeledNotLine: bezeledNotLine enabled: YES];
+ }
+ 
++// Keep the light bezel metrics below. In Dark Aqua the macOS 27 outline is
++// white at 23/255, and the interior follows the same dynamic color as the cell.
++// https://developer.apple.com/documentation/appkit/nscolor/textbackgroundcolor
++// Test: checkAppearanceChange in appkit-textfield-aqua.m
++static NSColor *textFieldOutlineColor(BOOL enabled) {
++    if (NSAquaDrawsDark())
++        return [NSColor colorWithCalibratedWhite: 1 alpha: 23 / 255.0];
++    return [NSColor colorWithCalibratedWhite: 0 alpha: enabled ? 0.2 : 0.1];
++}
++
+ // The one point outline of a text field bezel, blended over what is under it (NSRectFill would replace the pixels,
+ // so that a window, which has no transparency, showed the outline as solid black).
+ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
+     if (NSWidth(rect) <= 0 || NSHeight(rect) <= 0)
+         return;
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: enabled ? 0.2 : 0.1] setFill];
++    [textFieldOutlineColor(enabled) setFill];
+     CGFloat sideH = MAX(0.0, NSHeight(rect) - 2);
+     NSRect outline[4] = {NSMakeRect(NSMinX(rect), NSMinY(rect), NSWidth(rect), 1),
+                          NSMakeRect(NSMinX(rect), NSMaxY(rect) - 1, NSWidth(rect), 1),
+@@ -1362,7 +1418,7 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
+         // one point outline of black at 20%, 10% when the field is disabled. Not documented. Evidence: black-box
+         // renders of NSTextField on macOS 10.14.4 at 1x (tier 2), probe mac-probes/aqua-toolbar.m of the
+         // research notes. Tests: appkit-textfield-aqua.m, appkit-toolbar-controls-aqua.m (test_quirk_field_bezels)
+-        [[NSColor whiteColor] setFill];
++        [[NSColor textBackgroundColor] setFill];
+         NSRectFill(NSInsetRect(rect, 1, 1));
+         textFieldBezelOutline(rect, enabled);
+     } else {
+@@ -1390,10 +1446,6 @@ static void textFieldBezelOutline(NSRect rect, BOOL enabled) {
  // Test: appkit-tabview-aqua.m
  static const CGFloat NSAquaTabCornerRadius = 4;
  
@@ -4212,7 +4550,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  - (void) drawTabViewBoxInRect: (NSRect) rect {
      NSBezierPath *path = NSAquaRoundedPath(NSInsetRect(rect, 0.5, 0.5), NSAquaTabCornerRadius);
  
-@@ -1494,13 +1529,9 @@ static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
+@@ -1494,13 +1546,9 @@ static NSBezierPath *NSAquaRoundedPath(NSRect rect, CGFloat radius) {
  
  @implementation NSGraphicsStyle (NSButtonAqua)
  
@@ -4229,7 +4567,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  static CGFloat NSAquaToggleBoxSize(BOOL radio, NSControlSize size) {
      static const CGFloat check[3] = {14, 12, 10}, round_[3] = {16, 14, 10};
      int index = size == NSSmallControlSize ? 1 : (size == NSMiniControlSize ? 2 : 0);
-@@ -1515,8 +1546,12 @@ static CGFloat NSAquaToggleBoxInset(BOOL radio, NSControlSize size) {
+@@ -1515,8 +1563,12 @@ static CGFloat NSAquaToggleBoxInset(BOOL radio, NSControlSize size) {
      return radio ? round_[index] : check[index];
  }
  
@@ -4243,7 +4581,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  static NSRect NSAquaSnapToDevicePixels(CGContextRef ctx, NSRect rect) {
      CGAffineTransform t = CGContextGetCTM(ctx);
  
-@@ -1543,128 +1578,64 @@ static NSRect NSAquaToggleBoxRect(NSRect rect, BOOL radio, NSControlSize control
+@@ -1543,128 +1595,64 @@ static NSRect NSAquaToggleBoxRect(NSRect rect, BOOL radio, NSControlSize control
  }
  
  static void NSAquaDrawToggleUncached(NSRect rect, BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
@@ -4273,7 +4611,9 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
 -
 -    // a disabled control is drawn at half strength (explicitly: not every context honours a global alpha)
 -    CGFloat alpha = enabled ? 1 : 0.5;
--
++    // a disabled button shows no pressed look
++    BOOL pressed = highlighted && enabled;
+ 
 -    CGContextSaveGState(ctx);
 -    if (blue) {
 -        [highlighted ? [NSColor colorWithCalibratedRed: 15 / 255.0 green: 98 / 255.0 blue: 253 / 255.0 alpha: alpha]
@@ -4289,14 +4629,6 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
 -        CGFloat top = highlighted ? 0.86 : 0.95;
 -        CGFloat comps[8] = {top, top, top, alpha, base, base, base, alpha};
 -        CGGradientRef gradient;
-+    // a disabled button shows no pressed look
-+    BOOL pressed = highlighted && enabled;
- 
--        if (dark) {
--            // the dark look is a translucent white box, lighter while pressed, darker towards its top edge, so
--            // that it shows the window colour through it
--            CGFloat fill = highlighted ? 0.36 : 0.25, shade = highlighted ? 0.30 : 0.18;
--            CGFloat darkComps[8] = {1, 1, 1, shade * alpha, 1, 1, 1, fill * alpha};
 +    if (marked && enabled)
 +        [NSAquaToggleAccent(pressed) setFill];
 +    else if (enabled)
@@ -4307,11 +4639,21 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
 +    if (!marked)
 +        return;
  
+-        if (dark) {
+-            // the dark look is a translucent white box, lighter while pressed, darker towards its top edge, so
+-            // that it shows the window colour through it
+-            CGFloat fill = highlighted ? 0.36 : 0.25, shade = highlighted ? 0.30 : 0.18;
+-            CGFloat darkComps[8] = {1, 1, 1, shade * alpha, 1, 1, 1, fill * alpha};
++    NSColor *mark = enabled ? [NSColor whiteColor] : NSAquaInk(NSAquaDisabledTextLevel);
++    NSBezierPath *path = [NSBezierPath bezierPath];
+ 
 -            memcpy(comps, darkComps, sizeof(comps));
 -        }
 -        gradient = CGGradientCreateWithColorComponents(space, comps, NULL, 2);
-+    NSColor *mark = enabled ? [NSColor whiteColor] : NSAquaInk(NSAquaDisabledTextLevel);
-+    NSBezierPath *path = [NSBezierPath bezierPath];
++    if (state == NSMixedState) {
++        CGFloat length = 8 * scale;
++        NSRect bar = NSAquaSnapToDevicePixels([[NSGraphicsContext currentContext] graphicsPort],
++                                              NSMakeRect(NSMidX(box) - length / 2, NSMidY(box) - 1, length, 2));
  
 -        if (dark)
 -            [[NSColor colorWithCalibratedWhite: 1 alpha: (highlighted ? 0.36 : 0.25) * alpha] setFill];
@@ -4330,11 +4672,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
 -        [outline setLineWidth: 1];
 -        [outline stroke];
 -    }
-+    if (state == NSMixedState) {
-+        CGFloat length = 8 * scale;
-+        NSRect bar = NSAquaSnapToDevicePixels([[NSGraphicsContext currentContext] graphicsPort],
-+                                              NSMakeRect(NSMidX(box) - length / 2, NSMidY(box) - 1, length, 2));
- 
+-
 -    if (marked) {
 -        NSColor *mark = (blue || dark) ? [NSColor colorWithCalibratedWhite: 1 alpha: alpha]
 -                                       : [NSColor colorWithCalibratedWhite: 0.25 alpha: alpha];
@@ -4414,7 +4752,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  
      @synchronized([NSGraphicsStyle class]) {
          if (cache == nil)
-@@ -1691,7 +1662,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
+@@ -1691,7 +1679,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
          CGFloat topOffset = NSAquaToggleBoxRect(NSMakeRect(0, 0, 18, 18), radio, controlSize).origin.y;
          NSRect rect = NSMakeRect(NSAQUA_TOGGLE_PAD - NSAquaToggleBoxInset(radio, controlSize),
                                   NSAQUA_TOGGLE_PAD - topOffset, 18, 18);
@@ -4423,7 +4761,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
          [NSGraphicsContext restoreGraphicsState];
          image = CGBitmapContextCreateImage(bitmap);
          CGContextRelease(bitmap);
-@@ -1707,7 +1678,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
+@@ -1707,7 +1695,7 @@ static CGImageRef NSAquaCachedToggleImage(BOOL radio, NSInteger state, BOOL high
  }
  
  static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL highlighted, BOOL enabled,
@@ -4432,7 +4770,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  {
      CGContextRef ctx = [[NSGraphicsContext currentContext] graphicsPort];
      CGAffineTransform t = CGContextGetCTM(ctx);
-@@ -1717,9 +1688,7 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1717,9 +1705,7 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
  
      if (t.b == 0 && t.c == 0 && sx == sy && sx >= 1 && sx <= 4 && sx == floor(sx)) {
          NSRect box = NSAquaSnapToDevicePixels(ctx, NSAquaToggleBoxRect(rect, radio, controlSize));
@@ -4443,7 +4781,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  
          if (image != NULL) {
              CGRect target = CGRectMake(NSMinX(box) - NSAQUA_TOGGLE_PAD, NSMinY(box) - NSAQUA_TOGGLE_PAD,
-@@ -1729,35 +1698,49 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1729,35 +1715,49 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
              return;
          }
      }
@@ -4478,9 +4816,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
 -    NSRect box = NSAquaToggleBoxRect(rect, radio, controlSize);
 +    return NSAquaToggleBoxPath(NSAquaToggleBoxRect(rect, radio, controlSize), radio);
 +}
- 
--    return radio ? [NSBezierPath bezierPathWithOvalInRect: box]
--                 : [NSBezierPath bezierPathWithRoundedRect: box xRadius: size * 3.5 / 14 yRadius: size * 3.5 / 14];
++
 +// macOS 27: the track of a switch is a capsule, the accent colour when it is on and an ink of 25 when it is off (on, in a
 +// window that is not active, 36), with a white capsule as its knob that is 2 points inside the track and 32 of 54 points
 +// of its length (21 of 36 at the mini size, 1.5 points inside).
@@ -4488,7 +4824,9 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
 +- (void) drawSwitchInRect: (NSRect) track on: (BOOL) on enabled: (BOOL) enabled active: (BOOL) active flipped: (BOOL) flipped {
 +    CGFloat strength = enabled ? 1 : 0.5, height = NSHeight(track), inset = height < 18 ? 1.5 : 2;
 +    NSRect knob = NSInsetRect(track, inset, inset);
-+
+ 
+-    return radio ? [NSBezierPath bezierPathWithOvalInRect: box]
+-                 : [NSBezierPath bezierPathWithRoundedRect: box xRadius: size * 3.5 / 14 yRadius: size * 3.5 / 14];
 +    knob.size.width = MAX(NSHeight(knob), round(NSWidth(track) * 0.59));
 +    if (on)
 +        knob.origin.x = NSMaxX(track) - inset - NSWidth(knob);
@@ -4502,7 +4840,7 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  }
  
  @end
-@@ -1930,23 +1913,10 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+@@ -1930,23 +1930,10 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
  
  @implementation NSGraphicsStyle (NSBoxAqua)
  
@@ -4529,7 +4867,48 @@ index a55925f7c46dc416a08a9777ddd160254d358ef2..36d2f8e34c5b0d3e28276c5dc4a08b8f
  }
  
  @end
-@@ -2358,202 +2328,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
+@@ -1969,11 +1956,11 @@ static void NSAquaDrawToggle(NSRect rect, BOOL radio, NSInteger state, BOOL high
+                                                             xRadius: radius - 0.5
+                                                             yRadius: radius - 0.5];
+ 
+-    // the edge is a translucent line over the background, so the white stops inside it
+-    [[NSColor whiteColor] setFill];
++    // the edge is a translucent line over the background, so the fill stops inside it
++    [[NSColor textBackgroundColor] setFill];
+     [[NSBezierPath bezierPathWithRoundedRect: NSInsetRect(rect, 1, 1) xRadius: MAX(radius - 1, 0)
+                                      yRadius: MAX(radius - 1, 0)] fill];
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: enabled ? 0.2 : 0.1] setStroke];
++    [textFieldOutlineColor(enabled) setStroke];
+     [outline setLineWidth: 1];
+     [outline stroke];
+ }
+@@ -1999,7 +1986,8 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
+     NSBezierPath *handle = [NSBezierPath bezierPath];
+     CGFloat start = (r + 0.5) * M_SQRT1_2, end = reach[index] * M_SQRT1_2;
+ 
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.7] setStroke];
++    // GUESS: mirror the light glyph opacities in the dark appearance.
++    [NSAquaInk(0.7 * 255) setStroke];
+     [glass setLineWidth: 1];
+     [glass stroke];
+     [handle moveToPoint: NSMakePoint(center.x + start, center.y + down * start)];
+@@ -2021,13 +2009,13 @@ static int NSAquaSizeIndex(NSControlSize controlSize) {
+     NSBezierPath *cross = [NSBezierPath bezierPath];
+     CGFloat r = d * 3 / 14;
+ 
+-    [[NSColor colorWithCalibratedWhite: 0 alpha: 0.5] setFill];
++    [NSAquaInk(0.5 * 255) setFill];
+     [[NSBezierPath bezierPathWithOvalInRect: disc] fill];
+     [cross moveToPoint: NSMakePoint(NSMidX(disc) - r, NSMidY(disc) - r)];
+     [cross lineToPoint: NSMakePoint(NSMidX(disc) + r, NSMidY(disc) + r)];
+     [cross moveToPoint: NSMakePoint(NSMidX(disc) - r, NSMidY(disc) + r)];
+     [cross lineToPoint: NSMakePoint(NSMidX(disc) + r, NSMidY(disc) - r)];
+-    [[NSColor whiteColor] setStroke];
++    [[NSColor textBackgroundColor] setStroke];
+     [cross setLineWidth: MAX(1, 1.25 * d / 14)];
+     [cross setLineCapStyle: NSButtLineCapStyle];
+     [cross stroke];
+@@ -2358,202 +2346,118 @@ static void NSAquaDrawKnobShape(CGContextRef ctx, NSRect rect, NSInteger pointin
  
  @implementation NSGraphicsStyle (NSStepperAqua)
  
@@ -6127,7 +6506,7 @@ index 049355c6d6fa37e7794cc9ae325916d252b37938..560746a045aa4a09bfea08392d355ba8
  // frame boundary and the granularity is one refresh interval.
  - (NSTimeInterval) displayUpdateGranularity {
 diff --git a/AppKit/NSScrollView.m b/AppKit/NSScrollView.m
-index 0d89803b10ea86d9353af705c4bc89220789113f..122e898437b730224be8e48e1539a3c02a1f8a6f 100644
+index 0d89803b10ea86d9353af705c4bc89220789113f..65368f220ff1ae7d8cd4ca0a68b7c8ea6a1d96cd 100644
 --- a/AppKit/NSScrollView.m
 +++ b/AppKit/NSScrollView.m
 @@ -364,6 +364,8 @@ static Class _rulerViewClass = nil;
@@ -6139,21 +6518,23 @@ index 0d89803b10ea86d9353af705c4bc89220789113f..122e898437b730224be8e48e1539a3c0
      if ([coder allowsKeyedCoding]) {
          NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
          unsigned flags = [keyed decodeIntForKey: @"NSsFlags"];
-@@ -827,6 +829,8 @@ static Class _rulerViewClass = nil;
+@@ -827,6 +829,9 @@ static Class _rulerViewClass = nil;
                  setAutoresizingMask: NSViewMinXMargin | NSViewHeightSizable];
          [_verticalScroller setTarget: self];
          [_verticalScroller setAction: @selector(_verticalScroll:)];
 +        // The style may have been set before there was a scroller.
 +        [_verticalScroller setScrollerStyle: [self scrollerStyle]];
++        [_verticalScroller setKnobStyle: [self scrollerKnobStyle]];
      }
  }
  
-@@ -838,12 +842,16 @@ static Class _rulerViewClass = nil;
+@@ -838,12 +843,17 @@ static Class _rulerViewClass = nil;
                  setAutoresizingMask: NSViewMaxYMargin | NSViewWidthSizable];
          [_horizontalScroller setTarget: self];
          [_horizontalScroller setAction: @selector(_horizontalScroll:)];
 +        // The style may have been set before there was a scroller.
 +        [_horizontalScroller setScrollerStyle: [self scrollerStyle]];
++        [_horizontalScroller setKnobStyle: [self scrollerKnobStyle]];
      }
  }
  
@@ -6165,6 +6546,19 @@ index 0d89803b10ea86d9353af705c4bc89220789113f..122e898437b730224be8e48e1539a3c0
      _clipView = [[NSClipView alloc] initWithFrame: [self clipViewFrame]];
      [_clipView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
  
+diff --git a/AppKit/NSScroller.m b/AppKit/NSScroller.m
+index 5a438322a326e9a4dbaad017b779cb7ad0be0b1a..dd32d79b3317854a87c763a970f018e4ec051a0a 100644
+--- a/AppKit/NSScroller.m
++++ b/AppKit/NSScroller.m
+@@ -786,7 +786,7 @@ static void scrollerKnobGeometry(CGFloat length, CGFloat proportion, CGFloat val
+         return;
+     knob = [self _knobArtworkRect: knob];
+     if ([self scrollerStyle] == NSScrollerStyleOverlay)
+-        [[self graphicsStyle] drawOverlayScrollerKnobInRect: knob vertical: [self isVertical]];
++        [[self graphicsStyle] drawOverlayScrollerKnobInRect: knob vertical: [self isVertical] style: [self knobStyle]];
+     else
+         [[self graphicsStyle] drawScrollerKnobInRect: knob
+                                             vertical: [self isVertical]
 diff --git a/AppKit/NSServicesMenuUpdater.m b/AppKit/NSServicesMenuUpdater.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..33ddae53f74f5bf20023820260dd004bdde67d3b
@@ -6707,6 +7101,47 @@ index 476e14aa13da3594fc35c0d9afcb84804bdf4c76..bef083978dda0e8e94fe15613e79d0fb
  }
  
  - (void) _toggle {
+diff --git a/AppKit/NSTableHeaderCell.m b/AppKit/NSTableHeaderCell.m
+index 3899726d331bc38527a8e8011673f4cd4caf86c7..519accdf696080293410498b2ea9d2d4591bbf46 100644
+--- a/AppKit/NSTableHeaderCell.m
++++ b/AppKit/NSTableHeaderCell.m
+@@ -61,12 +61,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+     NSImage *image = [NSImage imageNamed: ascending ? @"NSAscendingSortIndicator" : @"NSDescendingSortIndicator"];
+     NSRect rect = NSOffsetRect([self sortIndicatorRectForBounds: frame], 1.0, 0.0);
+ 
+-    [image drawInRect: rect
+-             fromRect: NSZeroRect
+-            operation: NSCompositeSourceOver
+-             fraction: 1.0
+-       respectFlipped: YES
+-                hints: nil];
++    NSGraphicsStyle *style = [controlView graphicsStyle];
++    if (style == nil)
++        style = [[[NSGraphicsStyle alloc] initWithView: nil] autorelease];
++    [style drawTableViewHeaderIndicatorImage: image inRect: rect templateOpacity: 1.0];
+ }
+ 
+ // The title and the drawing area are the whole cell (macOS 10.14.4 returns the bounds for both); the insets of the
+diff --git a/AppKit/NSTableHeaderView.m b/AppKit/NSTableHeaderView.m
+index 7e0ec8ebc63a872f2b9de4e6ab04ada5b19355f9..0f164b8432abf672cd698ce58ca8dd553d7a124f 100644
+--- a/AppKit/NSTableHeaderView.m
++++ b/AppKit/NSTableHeaderView.m
+@@ -196,12 +196,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ 
+             if (indicator != nil && [cell respondsToSelector: @selector(sortIndicatorRectForBounds:)])
+                 [[self graphicsStyle] drawTableViewHeaderIndicatorImage: indicator
+-                                                                  inRect: [cell sortIndicatorRectForBounds: columnRect]];
++                                                                  inRect: [cell sortIndicatorRectForBounds: columnRect]
++                                                         templateOpacity: 0.5];
+         }
+         columnRect.origin.x += [column width] + spacing.width;
+     }
+ 
+-    // Right of the last column the header continues, with its lines but without a separator (macOS 10.14.4)
++    // Right of the last column the bottom rule continues without a separator
+     if (NSMinX(columnRect) < NSMaxX(_bounds)) {
+         columnRect.size.width = NSMaxX(_bounds) - NSMinX(columnRect);
+         [[self graphicsStyle] drawTableViewCornerInRect: columnRect];
 diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
 index 7511742c9c7b6d2502160b251772c0c2d99c0242..ed23e14e45e369fc4f10e04dd48da53aa99bf612 100644
 --- a/AppKit/NSTextInput.m
@@ -18588,6 +19023,46 @@ index c4980874f69c84642dd84c6d3d137a8165eba57d..79da1cf1220f8afda5ac10603e792f8e
      }
      printf("%s\n", failures ? "FAIL" : "PASS");
      return failures ? 1 : 0;
+diff --git a/tests/appkit-combobox-cell.m b/tests/appkit-combobox-cell.m
+index 17da588c4c0799f9027202c3cafbe5f2ad23b349..06a4f439f70aa32c23a249e632358d54312a40c6 100644
+--- a/tests/appkit-combobox-cell.m
++++ b/tests/appkit-combobox-cell.m
+@@ -17,6 +17,18 @@ static void expect(BOOL condition, const char *what) {
+     }
+ }
+ 
++// https://developer.apple.com/documentation/appkit/nscontrol/isenabled
++// Observe dispatch to the cell without starting the popup's modal event loop.
++static int tracks;
++@interface TrackingComboCell : NSComboBoxCell
++@end
++@implementation TrackingComboCell
++- (BOOL) trackMouse: (NSEvent *) event inRect: (NSRect) bounds ofView: (NSView *) view untilMouseUp: (BOOL) flag {
++    tracks++;
++    return YES;
++}
++@end
++
+ int main(void) {
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+@@ -36,6 +48,16 @@ int main(void) {
+         [cell addItemWithObjectValue: @"a"];
+         expect([cell numberOfItems] == 1, "a cell made with initTextCell: accepts items");
+         [cell release];
++        [box setCell: [[[TrackingComboCell alloc] initTextCell: @""] autorelease]];
++        NSEvent *click = [NSEvent mouseEventWithType: NSLeftMouseDown location: NSMakePoint(105, 12)
++                                      modifierFlags: 0 timestamp: 1 windowNumber: 0 context: nil
++                                        eventNumber: 1 clickCount: 1 pressure: 1];
++        [box setEnabled: NO];
++        [box mouseDown: click];
++        expect(tracks == 0, "a disabled combo box does not start tracking");
++        [box setEnabled: YES];
++        [box mouseDown: click];
++        expect(tracks == 1, "the re-enabled combo box forwards the click once");
+         [box release];
+     }
+     printf("combo box cell: %s\n", failures ? "FAIL" : "PASS");
 diff --git a/tests/appkit-control-acts-as-command-wayland.sh b/tests/appkit-control-acts-as-command-wayland.sh
 index 94d6a12c590d6834f76e0f56ce1b171794e1821a..b05d78d96b4314ad6dfc2da7360d5f18350bf4ac 100755
 --- a/tests/appkit-control-acts-as-command-wayland.sh
@@ -21746,10 +22221,10 @@ index abc8891a57daff01177fdcdac831d162e30414b0..f53a1bcc5df971607c5bcc2b71d5f697
              expect(NSNumberOfColorComponents(NSColorSpaceFromDepth(depth)) == 3, "the depth is RGB");
 diff --git a/tests/appkit-scroller-created-after-style.m b/tests/appkit-scroller-created-after-style.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f75a59a16
+index 0000000000000000000000000000000000000000..f26c6005ded265a48ccf8f62b0f48c6f2517e33c
 --- /dev/null
 +++ b/tests/appkit-scroller-created-after-style.m
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,41 @@
 +// A scroll view that is given its scroller style first and its scrollers afterwards creates them in that style: overlay
 +// scrollers lie on the content and take no room from it. Terminals set their scroll views up in this order.
 +// Expected values from Apple's documentation of -[NSScrollView scrollerStyle]; not run on a Mac.
@@ -21763,6 +22238,7 @@ index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f
 +static void checkStyle(NSScrollerStyle style) {
 +    NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)] autorelease];
 +    [scroll setScrollerStyle: style];
++    [scroll setScrollerKnobStyle: NSScrollerKnobStyleLight];
 +    [scroll setHasVerticalScroller: YES];
 +    [scroll setHasHorizontalScroller: YES];
 +    [scroll setDocumentView: [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 600, 600)] autorelease]];
@@ -21772,6 +22248,11 @@ index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f
 +            ? 0 : [NSScroller scrollerWidthForControlSize: NSControlSizeRegular scrollerStyle: style];
 +    CHECK([[scroll verticalScroller] scrollerStyle] == style);
 +    CHECK([[scroll horizontalScroller] scrollerStyle] == style);
++    CHECK([[scroll verticalScroller] knobStyle] == NSScrollerKnobStyleLight);
++    CHECK([[scroll horizontalScroller] knobStyle] == NSScrollerKnobStyleLight);
++    [scroll setScrollerKnobStyle: NSScrollerKnobStyleDark];
++    CHECK([[scroll verticalScroller] knobStyle] == NSScrollerKnobStyleDark);
++    CHECK([[scroll horizontalScroller] knobStyle] == NSScrollerKnobStyleDark);
 +    CHECK([[scroll contentView] frame].size.width == 200 - room);
 +    CHECK([[scroll contentView] frame].size.height == 100 - room);
 +}
@@ -21785,6 +22266,85 @@ index 0000000000000000000000000000000000000000..5f0e425ecd1aadcb0a06ac884f02ce4f
 +    [pool release];
 +    return failures ? 1 : 0;
 +}
+diff --git a/tests/appkit-scroller-parts.m b/tests/appkit-scroller-parts.m
+index 0605b6913d8bca402a8a133da65dd265869e450a..b28da7e8e5982b7793d33053c3b282852188a1f6 100644
+--- a/tests/appkit-scroller-parts.m
++++ b/tests/appkit-scroller-parts.m
+@@ -213,6 +213,50 @@ static void test_quirk_overlay_scroller_drawing(void) {
+     }
+ }
+ 
++// https://developer.apple.com/documentation/appkit/nsscroller/knobstyle-swift.property
++// The explicit styles choose a light or dark overlay. The default has a dark
++// center and light border. Legacy scrollers ignore the knob style.
++static void test_knob_styles(void) {
++    NSScroller *s = [[NSScroller alloc] initWithFrame:NSMakeRect(0, 0, 16, 120)];
++    [s setScrollerStyle:NSScrollerStyleOverlay];
++    [s setEnabled:YES];
++    [s setKnobProportion:0.3];
++    [s setDoubleValue:0.5];
++    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:120
++            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
++            bytesPerRow:0 bitsPerPixel:0];
++    NSScrollerKnobStyle styles[] = {NSScrollerKnobStyleLight, NSScrollerKnobStyleDark, NSScrollerKnobStyleDefault};
++    for (int i = 0; i < 3; i++) {
++        [s setKnobStyle:styles[i]];
++        [NSGraphicsContext saveGraphicsState];
++        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
++        [[NSColor colorWithCalibratedWhite:0.5 alpha:1] setFill];
++        NSRectFill(NSMakeRect(0, 0, 16, 120));
++        [s drawKnob];
++        [NSGraphicsContext restoreGraphicsState];
++        CGFloat center = [pixel(rep, 10, 60) whiteComponent], edge = [pixel(rep, 14, 60) whiteComponent];
++        CHECK(styles[i] == NSScrollerKnobStyleLight ? center > 0.65 : center < 0.35);
++        CHECK(styles[i] == NSScrollerKnobStyleDefault ? edge > 0.55 : fabs(edge - 0.5) < 0.02);
++        CHECK(fabs([pixel(rep, 1, 60) whiteComponent] - 0.5) < 0.02);
++    }
++
++    [s setScrollerStyle:NSScrollerStyleLegacy];
++    [s setFrameSize:NSMakeSize(15, 120)];
++    [s setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
++    for (int i = 0; i < 3; i++) {
++        [s setKnobStyle:styles[i]];
++        rep = render(s);
++        CGFloat track = [pixel(rep, 7, 20) whiteComponent];
++        CHECK(track < 0.25);
++        CHECK([pixel(rep, 0, 20) whiteComponent] > track + 0.04);
++        CHECK([pixel(rep, 14, 20) whiteComponent] > track + 0.02);
++        CHECK(fabs([pixel(rep, 7, 60) whiteComponent] - 0.42) < 0.04);
++    }
++    [s setEnabled:NO];
++    rep = render(s);
++    CHECK(fabs([pixel(rep, 7, 60) whiteComponent] - [pixel(rep, 7, 20) whiteComponent]) < 0.01);
++}
++
+ static void test_quirk_scroll_view_corner(void) {
+     NSScrollView *view = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 120, 100)];
+     [view setHasVerticalScroller:YES];
+@@ -227,6 +271,15 @@ static void test_quirk_scroll_view_corner(void) {
+     CHECK(fabs([pixel(rep, 112, 92) whiteComponent] - 0.98) < 0.012);
+     CHECK(fabs([pixel(rep, 119, 92) whiteComponent] - 0.93) < 0.03);
+     CHECK(fabs([pixel(rep, 112, 99) whiteComponent] - 0.93) < 0.03);
++
++    [view setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
++    rep = render(view);
++    CGFloat corner = [pixel(rep, 112, 92) whiteComponent];
++    CHECK(corner < 0.25);
++    CHECK(fabs([pixel(rep, 112, 40) whiteComponent] - corner) < 0.02);
++    CHECK(fabs([pixel(rep, 60, 92) whiteComponent] - corner) < 0.02);
++    CHECK([pixel(rep, 119, 92) whiteComponent] > corner + 0.02);
++    CHECK([pixel(rep, 112, 99) whiteComponent] > corner + 0.02);
+ }
+ 
+ int main(void) {
+@@ -238,6 +291,7 @@ int main(void) {
+         test_quirk_scroller_control_sizes();
+         test_quirk_overlay_scroller_drawing();
+         test_quirk_scroll_view_corner();
++        test_knob_styles();
+     }
+     if (failures) return 1;
+     printf("PASS\n");
 diff --git a/tests/appkit-services-menu-plug.m b/tests/appkit-services-menu-plug.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..821fe8b3988e6c11799a77333204dc4cb5302468
@@ -21943,7 +22503,7 @@ index 0000000000000000000000000000000000000000..9c9dede904435f7b1b4e0baaa7983736
 +    return failures != 0;
 +}
 diff --git a/tests/appkit-small-controls-aqua.m b/tests/appkit-small-controls-aqua.m
-index c71f4435a757b86fd85d0f05b8516c0e931620c9..70bec25287d63186a96e8d3f690cc33aa0421b4f 100644
+index c71f4435a757b86fd85d0f05b8516c0e931620c9..d87c06a7ad6a8da0f0447f9230e6bb4043f8ee35 100644
 --- a/tests/appkit-small-controls-aqua.m
 +++ b/tests/appkit-small-controls-aqua.m
 @@ -244,12 +244,23 @@ static void test_quirk_toggle_placement(void) {
@@ -22035,7 +22595,7 @@ index c71f4435a757b86fd85d0f05b8516c0e931620c9..70bec25287d63186a96e8d3f690cc33a
      CHECK(alphaAt(rep, 14, 20) < 10);
  
      // discrete: one rounded segment per unit, filled ones green
-@@ -408,27 +421,27 @@ static void test_quirk_color_well(void) {
+@@ -408,30 +421,64 @@ static void test_quirk_color_well(void) {
      NSBitmapImageRep *rep = snap(w);
      int c[5];
  
@@ -22079,6 +22639,51 @@ index c71f4435a757b86fd85d0f05b8516c0e931620c9..70bec25287d63186a96e8d3f690cc33a
      CHECK(c[0] > 240 && c[1] < 20);
  }
  
++// A combo box button keeps a visible down chevron in both appearances.
++// A borderless button has no backing, and a disabled one has less contrast.
++static void test_combo_box_button(void) {
++    NSComboBox *box = [[[NSComboBox alloc] initWithFrame: NSMakeRect(0, 0, 130, 28)] autorelease];
++    [box addItemWithObjectValue: @"one"];
++    for (int dark = 0; dark <= 1; dark++) {
++        [box setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++        [box setEnabled: YES];
++        [box setButtonBordered: YES];
++        NSBitmapImageRep *rep = snap(box);
++        int bg[5], body[5], tip[5], arm[5], gap[5];
++        rgba(rep, 90, 13, bg);
++        rgba(rep, 108, 6, body);
++        rgba(rep, 113, 14, tip);
++        rgba(rep, 110, 11, arm);
++        rgba(rep, 113, 11, gap);
++        int sign = dark ? 1 : -1;
++        CHECK(sign * (body[0] - bg[0]) >= 12 && sign * (body[0] - bg[0]) <= 25);
++        CHECK(sign * (tip[0] - body[0]) > 90);
++        CHECK(sign * (arm[0] - body[0]) > 70);
++        CHECK(near(gap[0], body[0], 5));
++        [box setButtonBordered: NO];
++        rep = snap(box);
++        rgba(rep, 108, 6, body);
++        CHECK(near(body[0], bg[0], 2));
++        rgba(rep, 113, 14, tip);
++        CHECK(sign * (tip[0] - bg[0]) > 90);
++        [box setEnabled: NO];
++        rep = snap(box);
++        rgba(rep, 113, 14, tip);
++        CHECK(sign * (tip[0] - bg[0]) > 20 && sign * (tip[0] - bg[0]) < 85);
++    }
++}
++
+ int main(void)
+ {
+     @autoreleasepool {
+@@ -455,6 +502,7 @@ int main(void)
+         test_quirk_level_indicator_colors();
+         test_quirk_level_indicator();
+         test_quirk_color_well();
++        test_combo_box_button();
+     }
+     if (failures) {
+         fprintf(stderr, "%d failures\n", failures);
 diff --git a/tests/appkit-stack-view-center-constrained.m b/tests/appkit-stack-view-center-constrained.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..3cd2018baf92800313f6aa7d74f5380ce2d81b45
@@ -23098,6 +23703,127 @@ index 0000000000000000000000000000000000000000..97fd6f94d626e948d49afcfef5ceaa10
 +        printf("PASS\n");
 +    return failures ? 1 : 0;
 +}
+diff --git a/tests/appkit-table-header-aqua.m b/tests/appkit-table-header-aqua.m
+index 5aeec810da3bea5f3aa2feb5ac083f8536cc3cf9..bbf755adcf035f07a398d5c1068cbb6ece914448 100644
+--- a/tests/appkit-table-header-aqua.m
++++ b/tests/appkit-table-header-aqua.m
+@@ -1,15 +1,13 @@
+ // Copyright (C) 2026 Lubos Dolezel
+ //
+-// Table headers look like the Aqua ones of macOS 10.14 in the light appearance. The expected values are from
+-// renders of a 330 x 17 header with three 100 point columns (103 with the intercell spacing) on Mac OS X 10.14.4
+-// (black-box observation, probes mac-probes/aqua-table-header*.m; QUIRK-tagged code in NSGraphicsStyle
+-// (NSTableView), NSTableHeaderCell, NSTableHeaderView, NSImageSystemTemplates and DarlingDisplay).
+-//  - test_header_basics: white inside, light gray lines along the top and bottom edge.
+-//  - test_quirk_header_lines: the separator is in the last column of points of every column, the last one too,
+-//    3 points shorter than the header at each end, (229,229,229); right of the last column the header has its
+-//    lines but no separator.
+-//  - test_quirk_pressed_cell: a highlighted header cell is (220,220,220) between the top line and a white line
+-//    above the bottom line, and has no separator.
++// Table header colors and line placement follow the public macOS 27.0.1 renders cited in NSGraphicsStyle.m.
++// The 330 x 17 fixture, cell metrics and image checks come from black-box observations on macOS 10.14.4
++// (mac-probes/aqua-table-header*.m). The one-point bottom rule and inset separators use 26/255 ink.
++//  - test_header_basics: white inside, no top rule, light gray bottom rule.
++//  - test_quirk_header_lines: the separator is in the last point of each column, inset by a fifth of the height.
++//  - test_quirk_pressed_cell: the pressed background reaches the bottom rule and has no separator.
++//  - test_dark_header: check title, dividers, template image, primary sort and trailing background after switching.
++//    The tint and pressed values are estimates as marked in NSGraphicsStyle.m.
+ //  - test_quirk_header_cell_defaults: a new header cell has the 11 point system font, headerTextColor, tail
+ //    truncation, and title and drawing rects equal to its bounds.
+ //  - test_quirk_header_colors: headerColor is gray 0.667 and headerTextColor black at alpha 0.847 (sRGB).
+@@ -121,9 +119,9 @@ static void test_header_basics(void) {
+     CHECK(c[3] == 255 && c[0] >= 250 && c[1] >= 250 && c[2] >= 250);
+     for (int x = 0; x < 2; x++) {
+         rgba(rep, 1 + x * 150, 0, c);
+-        CHECK(c[3] == 255 && abs(c[0] - 214) <= 3);
++        CHECK(c[3] == 255 && c[0] == 255);
+         rgba(rep, 1 + x * 150, h - 1, c);
+-        CHECK(c[3] == 255 && abs(c[0] - 214) <= 3);
++        CHECK(c[3] == 255 && abs(c[0] - 229) <= 3);
+     }
+     // no separator at the left edge of the first column
+     CHECK(gray(rep, 0, 8) > 245);
+@@ -139,7 +137,7 @@ static void test_quirk_header_lines(void) {
+         // 102 and 205 for the first two columns; the last one may be widened to the header's width
+         int x = (int) NSMaxX([header headerRectOfColumn: col]) - 1;
+         CHECK(col == 2 || x == 103 * col + 102);
+-        CHECK(gray(rep, x, 0) == 214 && gray(rep, x, 16) == 214);
++        CHECK(gray(rep, x, 0) == 255 && gray(rep, x, 16) == 229);
+         CHECK(gray(rep, x, 1) > 250 && gray(rep, x, 2) > 250);
+         for (int y = 3; y <= 13; y++)
+             CHECK(abs(gray(rep, x, y) - 229) <= 3);
+@@ -151,7 +149,7 @@ static void test_quirk_header_lines(void) {
+     // the header is drawn on to its right edge, without a separator after the last column
+     int last = (int) NSMaxX([header headerRectOfColumn: 2]);
+     for (int x = last; x < (int) NSWidth([header bounds]); x++) {
+-        CHECK(gray(rep, x, 0) == 214 && gray(rep, x, 16) == 214);
++        CHECK(gray(rep, x, 0) == 255 && gray(rep, x, 16) == 229);
+         for (int y = 1; y <= 15; y++)
+             CHECK(gray(rep, x, y) > 250);
+     }
+@@ -167,10 +165,10 @@ static void test_quirk_pressed_cell(void) {
+     NSBitmapImageRep *rep = renderCell(header, cell, 0);
+     [cell setHighlighted: NO];
+ 
+-    CHECK(gray(rep, 1, 0) == 214 && gray(rep, 1, 16) == 214);
++    CHECK(gray(rep, 1, 0) == 220 && gray(rep, 1, 16) == 229);
+     for (int y = 1; y <= 14; y++)
+         CHECK(abs(gray(rep, 1, y) - 220) <= 3);
+-    CHECK(gray(rep, 1, 15) > 250);
++    CHECK(abs(gray(rep, 1, 15) - 220) <= 3);
+     // no separator
+     CHECK(abs(gray(rep, 102, 8) - 220) <= 3);
+ 
+@@ -403,12 +401,40 @@ static void test_quirk_corner_view(void) {
+     CHECK(h == 17);
+     CHECK(right >= 312 && right <= 318);
+     for (int x = right; x < 330; x++) {
+-        CHECK(abs(gray(rep, x, 0) - 214) <= 3 && abs(gray(rep, x, h - 1) - 214) <= 3);
++        CHECK(gray(rep, x, 0) == 255 && abs(gray(rep, x, h - 1) - 229) <= 3);
+         for (int y = 1; y < h - 1; y++)
+             CHECK(gray(rep, x, y) > 250);
+     }
+ }
+ 
++static void test_dark_header(void) {
++    NSTableView *table;
++    makeTable(&table);
++    NSTableHeaderView *header = (NSTableHeaderView *) [table headerView];
++    NSTableColumn *first = [[table tableColumns] objectAtIndex: 0];
++    NSTableColumn *second = [[table tableColumns] objectAtIndex: 1];
++    [first setSortDescriptorPrototype: [NSSortDescriptor sortDescriptorWithKey: @"name" ascending: YES]];
++    [table setSortDescriptors: @[[first sortDescriptorPrototype]]];
++    [table setIndicatorImage: [NSImage imageNamed: @"NSAscendingSortIndicator"] inTableColumn: second];
++    [header setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua]];
++    NSBitmapImageRep *rep = render(header);
++    int bg = gray(rep, 55, 8), title = 0;
++    CHECK(bg < 70 && gray(rep, 55, 0) == bg && gray(rep, 325, 8) == bg);
++    CHECK(abs(gray(rep, 55, 16) - bg - 23) <= 3);
++    CHECK(gray(rep, 102, 2) == bg && abs(gray(rep, 102, 3) - bg - 23) <= 3);
++    for (int y = 2; y < 15; y++)
++        for (int x = 2; x < 50; x++)
++            if (gray(rep, x, y) > bg + 100)
++                title++;
++    CHECK(title > 10);
++    // The primary sort uses full coverage, the template image half. Keep the chevron pointing up.
++    CHECK(gray(rep, 95, 6) > bg + 130 && gray(rep, 95, 9) == bg);
++    CHECK(gray(rep, 197, 6) > bg + 55 && gray(rep, 197, 6) < bg + 115);
++    [header setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++    rep = render(header);
++    CHECK(gray(rep, 55, 8) == 255 && gray(rep, 95, 6) < 100);
++}
++
+ int main(void) {
+     @autoreleasepool {
+         [NSApplication sharedApplication];
+@@ -423,6 +449,7 @@ int main(void) {
+         test_quirk_sorted_column();
+         test_quirk_title_position();
+         test_quirk_corner_view();
++        test_dark_header();
+     }
+     if (failures) {
+         printf("FAIL (%d)\n", failures);
 diff --git a/tests/appkit-terminate-after-last-window.m b/tests/appkit-terminate-after-last-window.m
 index 0fec6e5711730b824421c83d2022da704c894923..b6ed0d17ac56ea5a3e73022b0a5b421fc1e81120 100644
 --- a/tests/appkit-terminate-after-last-window.m
@@ -23213,6 +23939,70 @@ index 0000000000000000000000000000000000000000..4126a12b873bb903d7dddb15b326fd55
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-textfield-aqua.m b/tests/appkit-textfield-aqua.m
+index 83ceaff69639bf053ca38d9a6e429896bf47e19e..1ccb519a229c32066aa1e1920ce69b973da1e706 100644
+--- a/tests/appkit-textfield-aqua.m
++++ b/tests/appkit-textfield-aqua.m
+@@ -40,6 +40,47 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+     c[3] = lround([color alphaComponent] * 255);
+ }
+ 
++// https://developer.apple.com/documentation/appkit/nscolor/textbackgroundcolor
++// A field must keep its text and search symbols readable after a live appearance change.
++// Check contrast against the actual bezel rather than assuming a particular font raster.
++static int contrastingPixels(NSBitmapImageRep *rep, int left, int right, int background, int dark) {
++    int count = 0, c[4];
++    for (int x = left; x < right; x++)
++        for (int y = 4; y < 18; y++) {
++            rgba(rep, x, y, c);
++            if (c[3] > 200 && (dark ? c[0] - background : background - c[0]) > 80)
++                count++;
++        }
++    return count;
++}
++
++static void checkAppearanceChange(NSTextField *field, BOOL search) {
++    [field setStringValue: @"query"];
++    for (int dark = 1; dark >= 0; dark--) {
++        [field setAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
++        NSBitmapImageRep *rep = render(field);
++        int bg[4], edge[4], inner[4];
++        rgba(rep, 95, 11, bg);
++        rgba(rep, 95, 0, edge);
++        rgba(rep, 95, 1, inner);
++        CHECK(bg[3] == 255 && (dark ? bg[0] < 80 : bg[0] > 240));
++        CHECK(inner[3] == 255 && inner[0] == bg[0]);
++        CHECK(edge[3] > 10 && edge[3] < 70 && (dark ? edge[0] > 240 : edge[0] < 15));
++        CHECK(contrastingPixels(rep, search ? 24 : 6, 85, bg[0], dark) >= 20);
++        if (search) {
++            CHECK(contrastingPixels(rep, 4, 20, bg[0], dark) >= 8);
++            CHECK(contrastingPixels(rep, 120, 136, bg[0], dark) >= 50);
++            int disc[4], cross[4];
++            rgba(rep, 129, 5, disc);
++            rgba(rep, 129, 11, cross);
++            CHECK(dark ? disc[0] - cross[0] > 60 : cross[0] - disc[0] > 60);
++            [field setStringValue: @""];
++            CHECK(contrastingPixels(render(field), 120, 136, bg[0], dark) == 0);
++            [field setStringValue: @"query"];
++        }
++    }
++}
++
+ int main(void)
+ {
+     @autoreleasepool {
+@@ -96,6 +137,11 @@ int main(void)
+                 gray += c[0] < 170 && c[0] > 90 && c[3] == 255;
+             }
+         CHECK(gray > 60);
++
++        checkAppearanceChange(field, NO);
++        [field setBezelStyle: NSTextFieldRoundedBezel];
++        checkAppearanceChange(field, NO);
++        checkAppearanceChange(search, YES);
+     }
+     if (failures)
+         return 1;
 diff --git a/tests/appkit-textview-api-defaults.m b/tests/appkit-textview-api-defaults.m
 index 305e2d6ad49550608d002c23e1a58785069598ec..dd2fa1150eb25edf6d48c223aa03be5f10d70a78 100644
 --- a/tests/appkit-textview-api-defaults.m
