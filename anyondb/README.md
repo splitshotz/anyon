@@ -7,8 +7,8 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 15 | Usable; what is missing or was not tried is named |
-| Opens | 37 | The first screen is right. Nobody has used it further |
-| Faulty | 6 | Something shows, but it cannot be used as it should |
+| Opens | 36 | The first screen is right. Nobody has used it further |
+| Faulty | 7 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -29,11 +29,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Cemu | wxWidgets | X11 | Opens | its window, no game tried |
 | Chrome | Chromium | Wayland | Opens | the same |
 | Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
-| Clash Verge | Tauri (WebKit) | X11 | Opens | home page draws, a click opens the profiles page |
+| Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
-| DBeaver | Java, SWT | X11 | Faulty | settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried |
+| DBeaver | Java, SWT | X11 | Faulty | double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | its window, no game tried |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
@@ -73,11 +73,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | OpenCode |  | X11 | Opens | first window draws |
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
 | osu!(lazer) | .NET, SDL | Wayland | Opens | first-run setup draws |
-| osu!(lazer) | .NET, SDL | X11 | Opens | first-run setup draws |
+| osu!(lazer) | .NET, SDL | X11 | Faulty | first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s) |
 | PCSX2 | Qt | X11 | Opens | its window, no game tried |
 | Postman | Electron | X11 | Opens | first window draws; asks to be moved to the Applications folder |
 | Rectangle | AppKit | X11 | Faulty | starts into the tray; moving windows is not expected to work |
-| RetroArch | Metal | X11 | Opens | the arrow keys move in its menu, no game tried |
+| RetroArch | Metal | X11 | Opens | navigated Settings and User Interface, toggled Pause Content When Menu Is Active across a clean Quit and restart (persisted); no core or ROM tried |
 | Ruffle | winit, wgpu | X11 | Mostly works | opened and animated a 400x300 SWF with a moving vector shape at 6 fps over Metal; logs missing unicode font warnings; ActionScript and sound not tried |
 | Signal | Electron | Wayland | Opens | page with the code for linking draws |
 | Signal | Electron | X11 | Opens | page with the code for linking draws |

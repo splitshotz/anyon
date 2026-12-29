@@ -27,7 +27,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "new tab page and its question about restoring pages draw, no other page opened", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "the same", "session": "Wayland (Hyprland)"}]},
   {"name": "Clash Verge", "kind": "app", "made_with": "Tauri (WebKit)", "site": "https://github.com/clash-verge-rev/clash-verge-rev", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "home page draws, a click opens the profiles page", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "home page draws, a click opens the profiles page", "session": "X11"},
+    {"date": "2026-12-28", "rating": "opens", "seen": "Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried", "session": "X11"}]},
   {"name": "Claude", "kind": "app", "made_with": "Electron", "site": "https://claude.ai/download", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws, nobody signed in", "session": "X11"}]},
   {"name": "cmux", "kind": "app", "made_with": "", "site": "https://www.cmux.dev", "reports": [
@@ -36,7 +37,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "3D scene and setup screen, no game files tried", "session": "X11"}]},
   {"name": "DBeaver", "kind": "app", "made_with": "Java, SWT", "site": "https://dbeaver.io", "reports": [
     {"date": "2026-12-26", "rating": "faulty", "seen": "splash and settings wizard draw; a label is missing and a button is white", "session": "X11"},
-    {"date": "2026-12-28", "rating": "faulty", "seen": "settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried", "session": "X11"}]},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried", "session": "X11"},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried", "session": "X11"}]},
   {"name": "Discord", "kind": "app", "made_with": "Electron", "site": "https://discord.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
@@ -118,7 +120,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "\"Install Content\" draws, no game data installed", "session": "X11"}]},
   {"name": "osu!(lazer)", "kind": "game", "made_with": ".NET, SDL", "site": "https://osu.ppy.sh", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "Wayland (Hyprland)"},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"}]},
   {"name": "PCSX2", "kind": "app", "made_with": "Qt", "site": "https://pcsx2.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
   {"name": "Postman", "kind": "app", "made_with": "Electron", "site": "https://www.postman.com", "reports": [
@@ -126,7 +129,8 @@
   {"name": "Rectangle", "kind": "app", "made_with": "AppKit", "site": "https://rectangleapp.com", "reports": [
     {"date": "2026-12-26", "rating": "faulty", "seen": "starts into the tray; moving windows is not expected to work", "session": "X11"}]},
   {"name": "RetroArch", "kind": "game", "made_with": "Metal", "site": "https://www.retroarch.com", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "the arrow keys move in its menu, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the arrow keys move in its menu, no game tried", "session": "X11"},
+    {"date": "2026-12-28", "rating": "opens", "seen": "navigated Settings and User Interface, toggled Pause Content When Menu Is Active across a clean Quit and restart (persisted); no core or ROM tried", "session": "X11"}]},
   {"name": "Ruffle", "kind": "app", "made_with": "winit, wgpu", "site": "https://ruffle.rs", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no Flash file tried", "session": "X11"},
     {"date": "2026-12-28", "rating": "mostly", "seen": "opened and animated a 400x300 SWF with a moving vector shape at 6 fps over Metal; logs missing unicode font warnings; ActionScript and sound not tried", "session": "X11"}]},
