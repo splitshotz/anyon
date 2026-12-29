@@ -38,11 +38,13 @@
   {"name": "DBeaver", "kind": "app", "made_with": "Java, SWT", "site": "https://dbeaver.io", "reports": [
     {"date": "2026-12-26", "rating": "faulty", "seen": "splash and settings wizard draw; a label is missing and a button is white", "session": "X11"},
     {"date": "2026-12-28", "rating": "faulty", "seen": "settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried", "session": "X11"},
-    {"date": "2026-12-28", "rating": "faulty", "seen": "double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried", "session": "X11"}]},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried", "session": "X11"}]},
   {"name": "Discord", "kind": "app", "made_with": "Electron", "site": "https://discord.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "main window, toolbar, Options menu, and Config dialog (General, Graphics showing Metal/AMD adapter, Enhancements, Interface) open and switch tabs cleanly and Close returns to main window; disabled Depth/Convergence sliders in Enhancements clip to half-circles; checkboxes did not toggle under X11 play.sh (pointer jumped on mouseup); no GameCube/Wii ISO tried", "session": "X11"}]},
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
@@ -52,7 +54,8 @@
   {"name": "Firefox", "kind": "app", "made_with": "Gecko", "site": "https://www.mozilla.org/firefox/", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "opens", "seen": "relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried", "session": "X11"}]},
+    {"date": "2026-12-27", "rating": "opens", "seen": "relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "recovery dialog's Open button renders crisply in accent blue while ☰ still overlaps the first line; clicking Open launches the browser and loads a local HTTP page behind the Welcome Terms of Use modal (not accepted); browsing/sound not tried", "session": "X11"}]},
   {"name": "Ghostty", "kind": "app", "made_with": "SwiftUI, AppIntents", "site": "https://ghostty.org", "reports": [
     {"date": "2026-12-26", "rating": "no", "seen": "51 system functions are missing", "session": "X11"},
     {"date": "2026-12-27", "rating": "mostly", "seen": "the shell starts, typing and commands work; tabs, splits and settings not tried", "session": "X11"},
@@ -121,7 +124,8 @@
   {"name": "osu!(lazer)", "kind": "game", "made_with": ".NET, SDL", "site": "https://osu.ppy.sh", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"}]},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "first-run setup, main menu and Play -> Solo song select open cleanly via keyboard (Texture2D/Ghost compiles, /dev/nvidia0 fds steady at 48, no EMFILE); no beatmaps installed, mouse cursor stayed at (0,0) in gamescope X11, audio not checked", "session": "X11"}]},
   {"name": "PCSX2", "kind": "app", "made_with": "Qt", "site": "https://pcsx2.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
   {"name": "Postman", "kind": "app", "made_with": "Electron", "site": "https://www.postman.com", "reports": [

@@ -7,8 +7,8 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 15 | Usable; what is missing or was not tried is named |
-| Opens | 36 | The first screen is right. Nobody has used it further |
-| Faulty | 7 | Something shows, but it cannot be used as it should |
+| Opens | 38 | The first screen is right. Nobody has used it further |
+| Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -33,14 +33,14 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
-| DBeaver | Java, SWT | X11 | Faulty | double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried |
+| DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
-| Dolphin | Qt | X11 | Opens | its window, no game tried |
+| Dolphin | Qt | X11 | Opens | main window, toolbar, Options menu, and Config dialog (General, Graphics showing Metal/AMD adapter, Enhancements, Interface) open and switch tabs cleanly and Close returns to main window; disabled Depth/Convergence sliders in Enhancements clip to half-circles; checkboxes did not toggle under X11 play.sh (pointer jumped on mouseup); no GameCube/Wii ISO tried |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
 | DuckStation | Qt | X11 | Opens | its window, no game tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
-| Firefox | Gecko | X11 | Opens | relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried |
+| Firefox | Gecko | X11 | Opens | recovery dialog's Open button renders crisply in accent blue while ☰ still overlaps the first line; clicking Open launches the browser and loads a local HTTP page behind the Welcome Terms of Use modal (not accepted); browsing/sound not tried |
 | Ghostty | SwiftUI, AppIntents | Wayland | Mostly works | the same |
 | Ghostty | SwiftUI, AppIntents | X11 | Mostly works | the shell starts, typing and commands work; tabs, splits and settings not tried |
 | Godot | own engine, Metal | Wayland | Mostly works | opens a project in the 4.8 editor (scene tree, filesystem, 3D viewport) and runs a minimal 2D scene; MoltenVK indirect-command shader warning; exporting, GDScript editing and sound not tried |
@@ -73,7 +73,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | OpenCode |  | X11 | Opens | first window draws |
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
 | osu!(lazer) | .NET, SDL | Wayland | Opens | first-run setup draws |
-| osu!(lazer) | .NET, SDL | X11 | Faulty | first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s) |
+| osu!(lazer) | .NET, SDL | X11 | Opens | first-run setup, main menu and Play -> Solo song select open cleanly via keyboard (Texture2D/Ghost compiles, /dev/nvidia0 fds steady at 48, no EMFILE); no beatmaps installed, mouse cursor stayed at (0,0) in gamescope X11, audio not checked |
 | PCSX2 | Qt | X11 | Opens | its window, no game tried |
 | Postman | Electron | X11 | Opens | first window draws; asks to be moved to the Applications folder |
 | Rectangle | AppKit | X11 | Faulty | starts into the tray; moving windows is not expected to work |
