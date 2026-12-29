@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 13 | Usable; what is missing or was not tried is named |
-| Opens | 39 | The first screen is right. Nobody has used it further |
+| Mostly works | 15 | Usable; what is missing or was not tried is named |
+| Opens | 37 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -33,7 +33,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
-| DBeaver | Java, SWT | X11 | Faulty | splash and settings wizard draw; a label is missing and a button is white |
+| DBeaver | Java, SWT | X11 | Faulty | settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | its window, no game tried |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
@@ -61,7 +61,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | LibreOffice | own toolkit | Wayland | Opens | start screen draws |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
-| LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
+| LocalSend | Flutter, Metal | X11 | Opens | all three pages answer clicks, toggling Animations persists across a restart and the local HTTPS server starts on port 53317; no transfer tried |
 | LÖVE | SDL | Wayland | Mostly works | Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested. |
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
@@ -78,7 +78,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Postman | Electron | X11 | Opens | first window draws; asks to be moved to the Applications folder |
 | Rectangle | AppKit | X11 | Faulty | starts into the tray; moving windows is not expected to work |
 | RetroArch | Metal | X11 | Opens | the arrow keys move in its menu, no game tried |
-| Ruffle | winit, wgpu | X11 | Opens | its window, no Flash file tried |
+| Ruffle | winit, wgpu | X11 | Mostly works | opened and animated a 400x300 SWF with a moving vector shape at 6 fps over Metal; logs missing unicode font warnings; ActionScript and sound not tried |
 | Signal | Electron | Wayland | Opens | page with the code for linking draws |
 | Signal | Electron | X11 | Opens | page with the code for linking draws |
 | Slack | Electron | X11 | Opens | sign-in page draws, nobody signed in |
@@ -86,7 +86,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Stats | AppKit | X11 | Mostly works | gauges in the tray, network speeds missing |
 | Sublime Text | own toolkit, OpenGL | Wayland | Mostly works | Opened a text file, edited it and saved with Ctrl+S. A fresh launch reopened a copy with the edits intact. Plugins were not tested. |
 | Sublime Text | own toolkit, OpenGL | X11 | Mostly works | opens, edits and saves files |
-| Taisei | SDL | X11 | Opens | story scene draws |
+| Taisei | SDL | X11 | Mostly works | fast-forwarded the intro, selected a character and played Stage 1 at 60 fps (moved, fired, scored 518 and continued after game over); sound not tried |
 | Telegram | Qt | Wayland | Opens | welcome page |
 | Telegram | Qt | X11 | Opens | welcome page |
 | Thrive | Godot, .NET | X11 | Faulty | main menu and setup of a new game, then it stays at loading shaders |

@@ -35,7 +35,8 @@
   {"name": "Daggerfall Unity", "kind": "game", "made_with": "Unity", "site": "https://www.dfworkshop.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "3D scene and setup screen, no game files tried", "session": "X11"}]},
   {"name": "DBeaver", "kind": "app", "made_with": "Java, SWT", "site": "https://dbeaver.io", "reports": [
-    {"date": "2026-12-26", "rating": "faulty", "seen": "splash and settings wizard draw; a label is missing and a button is white", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "faulty", "seen": "splash and settings wizard draw; a label is missing and a button is white", "session": "X11"},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried", "session": "X11"}]},
   {"name": "Discord", "kind": "app", "made_with": "Electron", "site": "https://discord.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
@@ -91,7 +92,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "Wayland (Hyprland)"}]},
   {"name": "LocalSend", "kind": "app", "made_with": "Flutter, Metal", "site": "https://localsend.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "all three pages draw and answer to clicks, no transfer tried", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "first page draws, not used further", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "first page draws, not used further", "session": "Wayland (Hyprland)"},
+    {"date": "2026-12-28", "rating": "opens", "seen": "all three pages answer clicks, toggling Animations persists across a restart and the local HTTPS server starts on port 53317; no transfer tried", "session": "X11"}]},
   {"name": "LÖVE", "kind": "game", "made_with": "SDL", "site": "https://love2d.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "\"no game\" screen draws", "session": "Wayland (Hyprland)"},
@@ -126,7 +128,8 @@
   {"name": "RetroArch", "kind": "game", "made_with": "Metal", "site": "https://www.retroarch.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "the arrow keys move in its menu, no game tried", "session": "X11"}]},
   {"name": "Ruffle", "kind": "app", "made_with": "winit, wgpu", "site": "https://ruffle.rs", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no Flash file tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no Flash file tried", "session": "X11"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "opened and animated a 400x300 SWF with a moving vector shape at 6 fps over Metal; logs missing unicode font warnings; ActionScript and sound not tried", "session": "X11"}]},
   {"name": "Signal", "kind": "app", "made_with": "Electron", "site": "https://signal.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "page with the code for linking draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "page with the code for linking draws", "session": "Wayland (Hyprland)"}]},
@@ -141,7 +144,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"},
     {"date": "2026-12-28", "rating": "mostly", "seen": "Opened a text file, edited it and saved with Ctrl+S. A fresh launch reopened a copy with the edits intact. Plugins were not tested.", "session": "Wayland (Hyprland)", "version": "Build 4215"}]},
   {"name": "Taisei", "kind": "game", "made_with": "SDL", "site": "https://taisei-project.org", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "story scene draws", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "story scene draws", "session": "X11"},
+    {"date": "2026-12-28", "rating": "mostly", "seen": "fast-forwarded the intro, selected a character and played Stage 1 at 60 fps (moved, fired, scored 518 and continued after game over); sound not tried", "session": "X11"}]},
   {"name": "Telegram", "kind": "app", "made_with": "Qt", "site": "https://desktop.telegram.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "Wayland (Hyprland)"}]},
