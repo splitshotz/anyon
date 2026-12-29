@@ -15319,7 +15319,7 @@ index 9873e74b8d78d0c00741925373423a2f7509d6c1..038e27048a91c20556ed9c13b0c64f85
          }
      }
 diff --git a/AppKit/X11.backend/X11Window.m b/AppKit/X11.backend/X11Window.m
-index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a855023dc 100644
+index f12755056cb8406cc29726f7d8efd0ccf30f78bb..5ea5e39d135ef201a19bab6f475275a08d4c2202 100644
 --- a/AppKit/X11.backend/X11Window.m
 +++ b/AppKit/X11.backend/X11Window.m
 @@ -41,6 +41,7 @@
@@ -15338,7 +15338,22 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
  #import <X11/Xatom.h>
  #import <X11/Xutil.h>
  #include <math.h>
-@@ -780,9 +782,7 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+@@ -242,6 +244,14 @@ static NSArray<NSData *> *windowIconImages(X11Display *display) {
+                       NSBorderlessWindowMask;
+     BOOL unmanaged = borderless && !_dock &&
+                      (isMenuWindow || (!isPanel && ![delegate canBecomeKeyWindow]));
++    // ICCCM 4.1.10: keep short-lived popups out of the window manager's
++    // focus policy. A panel can also be a popup, and a resize handle alone
++    // does not give it a title bar. A managed popup can move the pointer
++    // away from its owner even when WM_HINTS says it takes no input.
++    if (!_dock && _level >= NSPopUpMenuWindowLevel &&
++        !(_styleMask & NSWindowStyleMaskTitled) && ![delegate canBecomeKeyWindow] &&
++        ![delegate isSheet] && [NSApp modalWindow] != delegate)
++        unmanaged = YES;
+     if (isSheetPanel)
+         unmanaged = YES;
+     _overrideRedirect = unmanaged;
+@@ -780,9 +790,7 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
      if (_appliedAlpha < 1.0)
          [self setAlphaValue: _appliedAlpha];
  
@@ -15349,7 +15364,7 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
      [self updateLayerPresentationHints];
  }
  
-@@ -1021,8 +1021,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+@@ -1021,8 +1029,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
  
  - (void) setTitle: (NSString *) title {
      // The title is the window's _NET_WM_NAME (UTF8_STRING, as EWMH has it) and WM_NAME for a window manager
@@ -15360,7 +15375,7 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
  }
  
  - (void) setFrame: (O2Rect) frame {
-@@ -1345,6 +1345,82 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+@@ -1345,6 +1353,82 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
                            object: self];
  }
  
@@ -30221,6 +30236,64 @@ index 636ec06b2fdc29352a3a2369ca493c251bdc35ce..e1acae7d267e4f8ed259fdc9068bbc16
          // Default applications.
          dispatch_semaphore_t done = dispatch_semaphore_create(0);
          __block NSError *result = nil;
+diff --git a/tests/appkit-x11-hover-panel.m b/tests/appkit-x11-hover-panel.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..9791d2a4e8581c5da6d06a29b3c85950b9750d9b
+--- /dev/null
++++ b/tests/appkit-x11-hover-panel.m
+@@ -0,0 +1,52 @@
++// A panel which cannot become key must leave keyboard focus with the window
++// underneath when ordered to the front. No pointer input occurs in this test.
++// Public NSWindow canBecomeKeyWindow, orderFront: and NSEvent mouseLocation.
++// Run under headless Gamescope on X11, where mapping a managed window can
++// recenter the pointer even with WM_HINTS.input disabled.
++// CFLAGS: -framework AppKit
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static void settle(void) {
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:0.5];
++    while ([end timeIntervalSinceNow] > 0) {
++        NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:end
++                                               inMode:NSDefaultRunLoopMode dequeue:YES];
++        if (event) [NSApp sendEvent:event];
++    }
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp finishLaunching];
++        NSWindow *owner = [[NSWindow alloc] initWithContentRect:NSMakeRect(160,120,720,480)
++            styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
++        [owner makeKeyAndOrderFront:nil];
++        [NSApp activateIgnoringOtherApps:YES];
++        settle();
++        NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(220,180,180,80)
++            styleMask:NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
++            backing:NSBackingStoreBuffered defer:NO];
++        [panel setLevel:NSScreenSaverWindowLevel];
++        if ([panel canBecomeKeyWindow] || ![owner isKeyWindow]) {
++            puts("FAIL preconditions");
++            return 2;
++        }
++        NSPoint start = [NSEvent mouseLocation];
++        [panel orderFront:nil];
++        settle();
++        NSPoint shown = [NSEvent mouseLocation];
++        BOOL keptKey = [owner isKeyWindow] && [panel isVisible] && ![panel isKeyWindow];
++        [panel orderOut:nil];
++        settle();
++        NSPoint end = [NSEvent mouseLocation];
++        printf("pointer %.0f,%.0f -> %.0f,%.0f -> %.0f,%.0f keptKey=%d\n",
++               start.x,start.y,shown.x,shown.y,end.x,end.y,keptKey);
++        if (!keptKey || ![owner isKeyWindow] || !NSEqualPoints(start,shown) || !NSEqualPoints(start,end)) {
++            puts("FAIL panel disturbed focus or pointer");
++            return 1;
++        }
++        puts("PASS");
++    }
++}
 diff --git a/tests/cg-event-post-window-system.m b/tests/cg-event-post-window-system.m
 index fad272159401de1f809f6ad2206a85dc8580c5cf..b03125461cc06dc2c49e97dcfb37dfc4967388c5 100644
 --- a/tests/cg-event-post-window-system.m

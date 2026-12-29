@@ -39,3 +39,15 @@ cameras (`fake_camera.py`) only: no real camera was connected to the PC this was
 - The answer to the permission question is not kept between starts by us; whether the desktop asks again is up to its portal.
 - `VTPixelTransferSession` converts 8-bit formats only, and between color matrices but not between primaries or transfer curves. `VTPixelRotationSession` is
   not implemented.
+
+## Hover windows can steal focus under Gamescope (open)
+In a headless X11 run, hovering over a checkbox for about 300 ms opened a small transient window. Gamescope moved
+focus and the pointer to that window, then returned focus to the dialog with the pointer in a different place.
+The jump happened even without a button press. A click before the hover window appeared toggled the checkbox.
+
+Reproduced without AppKit using Xlib. With a dialog focused, map a transient window beside the pointer with
+`WM_HINTS.input = False`, then destroy it. The pointer moved from (403, 250) to (538, 331) to (340, 132) for both
+`_NET_WM_WINDOW_TYPE_UTILITY` and `_NET_WM_WINDOW_TYPE_TOOLTIP`. With an override-redirect tooltip it stayed at
+(403, 250) and the dialog kept focus. Changing the type alone was insufficient. Ordinary panels may need the
+window manager for keyboard focus, so the distinction between a panel and a tooltip matters. Other compositors
+were not checked.

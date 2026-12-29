@@ -44,7 +44,7 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
-    {"date": "2026-12-29", "rating": "opens", "seen": "main window, toolbar, Options menu, and Config dialog (General, Graphics showing Metal/AMD adapter, Enhancements, Interface) open and switch tabs cleanly and Close returns to main window; disabled Depth/Convergence sliders in Enhancements clip to half-circles; checkboxes did not toggle under X11 play.sh (pointer jumped on mouseup); no GameCube/Wii ISO tried", "session": "X11"}]},
+    {"date": "2026-12-29", "rating": "opens", "seen": "Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. A quick click toggled V-Sync. Under Gamescope, hovering until the tooltip appeared moved the pointer off the checkbox before the click. No game tried.", "session": "X11"}]},
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
