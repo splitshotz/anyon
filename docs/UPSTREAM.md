@@ -138,6 +138,7 @@ person who opens it must be able to explain every line and answers questions per
 | Regular square and shadowless square buttons draw with macOS 27 flat translucent ink; borderless pop-up and pull-down buttons draw dynamic stroked chevrons that adapt to DarkAqua and disabled state | cocotron | `appkit-popup-aqua.m`, `appkit-dark-bezels.m` (59/59 PASS X11 & Hyprland) | candidate |
 | Wayland `-ownerForAttachment` only considers the primary owner candidate (`parentWindow`, `sheetParent`, `keyWindow`, else `mainWindow`) so nested dialogs never attach as subsurfaces behind a modal window | cocotron | `wayland-window-placement.sh nested` (FAIL before, PASS after; all 6 scenarios PASS) | candidate |
 | `NSImage` treats non-positive explicit sizes (such as `{-1, -1}` used by Eclipse SWT before attaching reps) as unset and falls back to the first positive-sized rep; `NSButtonCell`/`NSImageCell` guard non-positive sizes when scaling | cocotron | `appkit-image-unset-size.m` (8 fails -> PASS; 12/12 image/button tests PASS; live DBeaver toolbar & Download button fixed) | candidate |
+| `NSSliderCell` honors `frame`/`flipped` in `drawBarInside:flipped:` and `knobRectFlipped:`, falls back to `[_controlView bounds]` and a default `NSGraphicsStyle` for direct/standalone callers, and clears stale `_lastRect` on resize | cocotron | `appkit-slider-aqua.m` (15 fails -> PASS on X11 & Hyprland; 11/11 slider tests PASS); live Dolphin verification pending | candidate |
 
 ## Only for Anyon
 

@@ -8245,10 +8245,14 @@ index 208716cecf4e4e5860639981ff17cf13291f69f7..d35ffcb0e517773d984fc41896fb0950
      if ((self = [super initWithFrame: frame]) == nil)
          return nil;
 diff --git a/AppKit/NSSliderCell.m b/AppKit/NSSliderCell.m
-index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e376d1b0248 100644
+index 09a290b161374514d474292926a8aefad8936651..9d9634a3164f18ebf754799f19cca38647e9a9ae 100644
 --- a/AppKit/NSSliderCell.m
 +++ b/AppKit/NSSliderCell.m
-@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -22,9 +22,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <AppKit/NSControl.h>
+ #import <AppKit/NSGradient.h>
+ #import <AppKit/NSGraphics.h>
++#import <AppKit/NSGraphicsContext.h>
  #import <AppKit/NSGraphicsStyle.h>
  #import <AppKit/NSMatrix.h>
  #import <AppKit/NSRaise.h>
@@ -8256,7 +8260,16 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
  #import <AppKit/NSSliderCell.h>
  #import <AppKit/NSWindow.h>
  #import <Foundation/NSKeyedArchiver.h>
-@@ -333,33 +334,35 @@ enum { kVerticalSet = 2 };
+@@ -270,6 +272,8 @@ enum { kVerticalSet = 2 };
+ 
+ // Follows the slider's frame unless the orientation was set with -setVertical:.
+ - (void) _setVerticalForSize: (NSSize) size {
++    if (!NSEqualSizes(_lastRect.size, size))
++        _lastRect = NSZeroRect;
+     if (_isVertical >= 0 && (_isVertical & kVerticalSet))
+         return;
+     _isVertical = size.height > size.width ? 1 : 0;
+@@ -333,44 +337,68 @@ enum { kVerticalSet = 2 };
  //   vertical one.
  // Test: test_quirk_slider_geometry in tests/appkit-small-controls-aqua.m
  typedef struct {
@@ -8303,7 +8316,68 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
      return g;
  }
  
-@@ -409,13 +412,17 @@ typedef struct {
++// Direct callers (such as Qt's QMacStyle) may invoke drawBarInside:flipped:, drawKnob, or
++// knobRectFlipped: without calling drawWithFrame:inView: first, or after resizing the view.
++// Public API reference:
++//   https://developer.apple.com/documentation/appkit/nsslidercell/drawbarinside(_:flipped:)
++//   https://developer.apple.com/documentation/appkit/nsslidercell/knobrect(flipped:)
++- (NSRect) _cellFrame {
++    if (!NSIsEmptyRect(_lastRect))
++        return _lastRect;
++    return _controlView != nil ? [_controlView bounds] : NSZeroRect;
++}
++
++- (NSGraphicsStyle *) _graphicsStyleInView: (NSView *) view {
++    NSView *target = view != nil ? view : _controlView;
++    NSGraphicsStyle *style = [target graphicsStyle];
++
++    return style != nil ? style : [[[NSGraphicsStyle alloc] initWithView: nil] autorelease];
++}
++
+ - (BOOL) _drawsFlipped {
+-    return _controlView == nil ? NO : [_controlView isFlipped];
++    return _controlView != nil ? [_controlView isFlipped] : [[NSGraphicsContext currentContext] isFlipped];
+ }
+ 
+ // A rectangle in the cell frame given from its top left corner on the screen for a horizontal slider; for a
+ // vertical one x is across the slider (from the left) and y along it (from the top).
+-- (NSRect) _aquaRectAcross: (CGFloat) across along: (CGFloat) along thickness: (CGFloat) thickness length: (CGFloat) length {
+-    NSRect frame = _lastRect;
++- (NSRect) _aquaRectInFrame: (NSRect) frame
++                    flipped: (BOOL) flipped
++                     across: (CGFloat) across
++                      along: (CGFloat) along
++                  thickness: (CGFloat) thickness
++                     length: (CGFloat) length {
+     BOOL vertical = [self isVertical] == 1;
+     NSAquaSliderGeometry g = [self _aquaGeometry];
+     CGFloat crossSize = vertical ? NSWidth(frame) : NSHeight(frame);
+@@ -389,71 +417,105 @@ typedef struct {
+         w = length;
+         h = thickness;
+     }
+-    if ([self _drawsFlipped])
++    if (flipped)
+         return NSMakeRect(NSMinX(frame) + x, NSMinY(frame) + y, w, h);
+     return NSMakeRect(NSMinX(frame) + x, NSMaxY(frame) - y - h, w, h);
+ }
+ 
+-- (CGFloat) _aquaLength {
+-    return [self isVertical] == 1 ? NSHeight(_lastRect) : NSWidth(_lastRect);
++- (CGFloat) _aquaLengthInFrame: (NSRect) frame {
++    return [self isVertical] == 1 ? NSHeight(frame) : NSWidth(frame);
+ }
+ 
+ // The position of a point along the slider, in points from its top (vertical) or left end, for a value fraction
+ // or a tick mark position.
+-- (CGFloat) _aquaPositionForFraction: (double) fraction {
++- (CGFloat) _aquaPositionForFraction: (double) fraction inFrame: (NSRect) frame {
+     NSAquaSliderGeometry g = [self _aquaGeometry];
+-    CGFloat length = [self _aquaLength];
++    CGFloat length = [self _aquaLengthInFrame: frame];
+     CGFloat p = floor(g.k / 2 + fraction * (length - g.k));
+ 
+     // the minimum of a vertical slider is at the bottom
      return [self isVertical] == 1 ? length - 1 - p : p;
  }
  
@@ -8323,40 +8397,67 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
  - (double) _tickMarkFractionAtIndex: (NSInteger) index {
      return (_numberOfTickMarks == 1) ? 0.5 : (double) index / (double) (_numberOfTickMarks - 1);
  }
-@@ -426,22 +433,22 @@ typedef struct {
+ 
+ - (NSRect) rectOfTickMarkAtIndex: (NSInteger) index {
+     NSAquaSliderGeometry g = [self _aquaGeometry];
++    NSRect frame = [self _cellFrame];
+ 
      if (index < 0 || index >= _numberOfTickMarks)
          return NSZeroRect;
-     return [self _aquaRectAcross: g.tickTop
+-    return [self _aquaRectAcross: g.tickTop
 -                           along: [self _aquaPositionForFraction: [self _tickMarkFractionAtIndex: index]]
-+                           along: [self _aquaPositionForFraction: [self _tickMarkFractionAtIndex: index]] - 1
-                        thickness: g.tickLength
+-                       thickness: g.tickLength
 -                          length: 1];
-+                          length: 2];
++    return [self _aquaRectInFrame: frame
++                          flipped: [self _drawsFlipped]
++                           across: g.tickTop
++                            along: [self _aquaPositionForFraction: [self _tickMarkFractionAtIndex: index] inFrame: frame] - 1
++                        thickness: g.tickLength
++                           length: 2];
  }
  
- - (NSRect) _knobBodyRect {
+-- (NSRect) _knobBodyRect {
++- (NSRect) _knobBodyRectInFrame: (NSRect) frame flipped: (BOOL) flipped {
      NSAquaSliderGeometry g = [self _aquaGeometry];
-     CGFloat centre = [self _aquaPositionForFraction: [self _valueFraction]];
+-    CGFloat centre = [self _aquaPositionForFraction: [self _valueFraction]];
++    CGFloat centre = [self _aquaPositionForFraction: [self _valueFraction] inFrame: frame];
  
 -    return [self _aquaRectAcross: g.knobTop along: centre - (g.d - 1) / 2 thickness: g.knobLength length: g.d];
-+    return [self _aquaRectAcross: g.knobTop along: centre - floor(g.d / 2) thickness: g.knobLength length: g.d];
++    return [self _aquaRectInFrame: frame
++                          flipped: flipped
++                           across: g.knobTop
++                            along: centre - floor(g.d / 2)
++                        thickness: g.knobLength
++                           length: g.d];
  }
  
- - (NSRect) _trackRect {
+-- (NSRect) _trackRect {
++- (NSRect) _trackRectInFrame: (NSRect) frame flipped: (BOOL) flipped {
      NSAquaSliderGeometry g = [self _aquaGeometry];
  
 -    return [self _aquaRectAcross: g.trackTop along: g.inset thickness: 3 length: [self _aquaLength] - 2 * g.inset];
-+    return [self _aquaRectAcross: g.trackTop along: g.inset thickness: g.trackThickness length: [self _aquaLength] - 2 * g.inset];
++    return [self _aquaRectInFrame: frame
++                          flipped: flipped
++                           across: g.trackTop
++                            along: g.inset
++                        thickness: g.trackThickness
++                           length: [self _aquaLengthInFrame: frame] - 2 * g.inset];
  }
  
  - (void) drawBarInside: (NSRect) frame flipped: (BOOL) isFlipped {
-@@ -449,11 +456,19 @@ typedef struct {
+-    NSRect track = [self _trackRect];
++    if (!(_isVertical >= 0 && (_isVertical & kVerticalSet)) && !NSIsEmptyRect(frame))
++        _isVertical = (frame.size.height > frame.size.width) ? 1 : 0;
++    _lastRect = frame;
++
++    NSRect track = [self _trackRectInFrame: frame flipped: isFlipped];
      NSRect fill = NSZeroRect;
  
      if (_numberOfTickMarks <= 0 && [self sliderType] == NSSliderTypeLinear) {
 -        // the blue part runs from the minimum to the middle of the knob
+-        NSRect body = [self _knobBodyRect];
 +        // the accent part runs from the minimum, or the neutral value, to the middle of the knob
-         NSRect body = [self _knobBodyRect];
++        NSRect body = [self _knobBodyRectInFrame: frame flipped: isFlipped];
 +        double neutral = [_controlView isKindOfClass: [NSSlider class]]
 +                ? [self _fractionOfValue: [(NSSlider *) _controlView neutralValue]] : 0;
  
@@ -8364,41 +8465,141 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
 -        if ([self isVertical] == 1) {
 +        if (neutral > 0) {
 +            NSAquaSliderGeometry g = [self _aquaGeometry];
-+            CGFloat from = [self _aquaPositionForFraction: neutral];
-+            CGFloat to = [self _aquaPositionForFraction: [self _valueFraction]];
++            CGFloat from = [self _aquaPositionForFraction: neutral inFrame: frame];
++            CGFloat to = [self _aquaPositionForFraction: [self _valueFraction] inFrame: frame];
 +
-+            fill = [self _aquaRectAcross: g.trackTop along: MIN(from, to) thickness: g.trackThickness length: fabs(to - from)];
++            fill = [self _aquaRectInFrame: frame
++                                  flipped: isFlipped
++                                   across: g.trackTop
++                                    along: MIN(from, to)
++                                thickness: g.trackThickness
++                                   length: fabs(to - from)];
 +        } else if ([self isVertical] == 1) {
              BOOL minAtLowY = !isFlipped;
              if (minAtLowY)
                  fill.size.height = MAX(0, NSMidY(body) - NSMinY(track));
-@@ -466,8 +481,7 @@ typedef struct {
+@@ -464,10 +526,9 @@ typedef struct {
+         } else
+             fill.size.width = MAX(0, NSMidX(body) - NSMinX(track));
      }
-     [[_controlView graphicsStyle] drawAquaSliderTrackInRect: track
-                                                    fillRect: fill
+-    [[_controlView graphicsStyle] drawAquaSliderTrackInRect: track
+-                                                   fillRect: fill
 -                                                    enabled: [self isEnabled]
 -                                                     active: [[_controlView window] isKeyWindow]];
-+                                                    enabled: [self isEnabled]];
++    [[self _graphicsStyleInView: nil] drawAquaSliderTrackInRect: track
++                                                       fillRect: fill
++                                                        enabled: [self isEnabled]];
  }
  
  // QUIRK: the knob rectangle is -knobThickness long along the slider and, across it, as thick as the knob without
-@@ -529,16 +543,8 @@ typedef struct {
-     // the knob is drawn where -knobRectFlipped: puts it, moved along with the given rectangle
-     NSRect own = [self knobRectFlipped: [_controlView isFlipped]];
-     NSRect body = NSOffsetRect([self _knobBodyRect], NSMinX(rect) - NSMinX(own), NSMinY(rect) - NSMinY(own));
--    NSInteger pointing = -1;
+@@ -479,7 +540,7 @@ typedef struct {
+ - (NSRect) knobRectFlipped: (BOOL) flipped {
+     int z = [self controlSize] == NSSmallControlSize ? 1 : ([self controlSize] == NSMiniControlSize ? 2 : 0);
+     BOOL vertical = [self isVertical] == 1;
+-    NSRect body = [self _knobBodyRect];
++    NSRect body = [self _knobBodyRectInFrame: [self _cellFrame] flipped: flipped];
+     CGFloat along = [self knobThickness], across;
  
+     if (_numberOfTickMarks <= 0)
+@@ -507,7 +568,7 @@ typedef struct {
+     static const int offsets[2][3][3][2] = {
+         {{{5, 5}, {5, 5}, {5, 5}}, {{0, 10}, {0, 10}, {1, 7}}, {{12, -2}, {10, 0}, {7, 1}}},
+         {{{4, 4}, {4, 4}, {2, 2}}, {{11, 11}, {9, 9}, {6, 6}}, {{-3, -3}, {-1, -1}, {0, 0}}}};
+-    NSRect frame = NSIsEmptyRect(_lastRect) && _controlView != nil ? [_controlView bounds] : _lastRect;
++    NSRect frame = [self _cellFrame];
+     int z = [self controlSize] == NSSmallControlSize ? 1 : ([self controlSize] == NSMiniControlSize ? 2 : 0);
+     int v = [self isVertical] == 1;
+     int t = _numberOfTickMarks <= 0 ? 0 : (_tickMarkPosition == NSTickMarkBelow ? 1 : 2);
+@@ -522,29 +583,24 @@ typedef struct {
+ }
+ 
+ - (void) drawKnob {
+-    [self drawKnob: [self knobRectFlipped: [[self controlView] isFlipped]]];
++    [self drawKnob: [self knobRectFlipped: [self _drawsFlipped]]];
+ }
+ 
+ - (void) drawKnob: (NSRect) rect {
+     // the knob is drawn where -knobRectFlipped: puts it, moved along with the given rectangle
+-    NSRect own = [self knobRectFlipped: [_controlView isFlipped]];
+-    NSRect body = NSOffsetRect([self _knobBodyRect], NSMinX(rect) - NSMinX(own), NSMinY(rect) - NSMinY(own));
+-    NSInteger pointing = -1;
+-
 -    if (_numberOfTickMarks > 0) {
 -        if ([self isVertical] == 1)
 -            pointing = _tickMarkPosition == NSTickMarkRight ? NSMaxXEdge : NSMinXEdge;
 -        else
 -            pointing = _tickMarkPosition == NSTickMarkBelow ? NSMinYEdge : NSMaxYEdge;
 -    }
-     [[_controlView graphicsStyle] drawAquaSliderKnobInRect: body
+-    [[_controlView graphicsStyle] drawAquaSliderKnobInRect: body
 -                                                  pointing: pointing
-                                                    enabled: [self isEnabled]
-                                                    flipped: [self _drawsFlipped]];
+-                                                   enabled: [self isEnabled]
+-                                                   flipped: [self _drawsFlipped]];
++    BOOL flipped = [self _drawsFlipped];
++    NSRect own = [self knobRectFlipped: flipped];
++    NSRect body = NSOffsetRect([self _knobBodyRectInFrame: [self _cellFrame] flipped: flipped],
++                               NSMinX(rect) - NSMinX(own),
++                               NSMinY(rect) - NSMinY(own));
++
++    [[self _graphicsStyleInView: nil] drawAquaSliderKnobInRect: body
++                                                       enabled: [self isEnabled]
++                                                       flipped: flipped];
  }
+ 
+ - (void) drawTickMarks {
+-    NSGraphicsStyle *style = [_controlView graphicsStyle];
++    NSGraphicsStyle *style = [self _graphicsStyleInView: nil];
+     NSInteger i;
+ 
+     for (i = 0; i < _numberOfTickMarks; i++)
+@@ -558,6 +614,7 @@ typedef struct {
+         _isVertical = (frame.size.height > frame.size.width) ? 1 : 0;
+ 
+     [self drawBarInside: frame flipped: [controlView isFlipped]];
++    _lastRect = frame;
+     [self drawTickMarks];
+     [self drawKnob];
+ }
+@@ -581,7 +638,7 @@ typedef struct {
+     NSPoint centre = NSMakePoint(NSMidX(disc) + dx, NSMidY(disc) + (flipped ? dyDown : -dyDown));
+     NSRect knob = NSMakeRect(centre.x - 3, centre.y - 3, 6, 6);
+ 
+-    [[controlView graphicsStyle] drawAquaCircularSliderInRect: disc knobRect: knob enabled: [self isEnabled] flipped: flipped];
++    [[self _graphicsStyleInView: controlView] drawAquaCircularSliderInRect: disc knobRect: knob enabled: [self isEnabled] flipped: flipped];
+ }
+ 
+ // QUIRK: -cellSize is 40000 points along a linear slider and 19, 15 or 13 points across it (24, 18 or 15 with tick
+@@ -667,16 +724,17 @@ typedef struct {
+ //	2. test hit in bar. if hit, move knob to click location
+ //	3. track knob.
+ - (void) _setLinearDoubleValueFromPoint: (NSPoint) point {
+-    // the inverse of -_aquaPositionForFraction:, so that the knob follows the mouse
++    // the inverse of -_aquaPositionForFraction:inFrame:, so that the knob follows the mouse
++    NSRect frame = [self _cellFrame];
+     NSAquaSliderGeometry g = [self _aquaGeometry];
+-    CGFloat length = [self _aquaLength] - g.k;
++    CGFloat length = [self _aquaLengthInFrame: frame] - g.k;
+     CGFloat position;
+ 
+     if ([self isVertical] == 1) {
+         // from the bottom on the screen
+-        position = [_controlView isFlipped] ? NSMaxY(_lastRect) - point.y : point.y - NSMinY(_lastRect);
++        position = [_controlView isFlipped] ? NSMaxY(frame) - point.y : point.y - NSMinY(frame);
+     } else
+-        position = point.x - NSMinX(_lastRect);
++        position = point.x - NSMinX(frame);
+ 
+     double percentPixels = length > 0 ? (position - g.k / 2) / length : 0;
+ 
+@@ -695,7 +753,8 @@ typedef struct {
+ - (void) _setCircularDoubleValueFromPoint: (NSPoint) point
+                                   flipped: (BOOL) flipped
+ {
+-    NSPoint center = NSMakePoint(NSMidX(_lastRect), NSMidY(_lastRect));
++    NSRect frame = [self _cellFrame];
++    NSPoint center = NSMakePoint(NSMidX(frame), NSMidY(frame));
+ 
+     if (flipped == NO) {
+         point.y = center.y - (point.y - center.y);
 diff --git a/AppKit/NSStackView.m b/AppKit/NSStackView.m
 index edb6e8271f48a7b4312c1df881ca540ee07ae5c6..0b4d23943085d06f50669041fce139f9dd564806 100644
 --- a/AppKit/NSStackView.m
@@ -26003,10 +26204,10 @@ index 0000000000000000000000000000000000000000..821fe8b3988e6c11799a77333204dc4c
 +	return failures != 0;
 +}
 diff --git a/tests/appkit-slider-aqua.m b/tests/appkit-slider-aqua.m
-index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab541641463180 100644
+index cf2242c38bb2d482c5f3d81cd606a130d94f213d..02356d1a03036dc3f011ebfb21a3b2c1fb5426c9 100644
 --- a/tests/appkit-slider-aqua.m
 +++ b/tests/appkit-slider-aqua.m
-@@ -1,10 +1,10 @@
+@@ -1,12 +1,13 @@
  // Copyright (C) 2026 Lubos Dolezel
  //
 -// A slider without tick marks looks like the Aqua one of macOS 10.14 in the light appearance: a 3 point track,
@@ -26021,8 +26222,11 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
 +// Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m.
  #import <AppKit/AppKit.h>
  #include <stdio.h>
++#include <string.h>
  
-@@ -25,17 +25,26 @@ static BOOL gActive = YES;
+ static int failures;
+ #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+@@ -25,17 +26,26 @@ static BOOL gActive = YES;
  - (BOOL) isActive { return gActive; }
  @end
  
@@ -26053,7 +26257,7 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
      [slider cacheDisplayInRect: [slider bounds] toBitmapImageRep: rep];
      if (sliderOut)
          *sliderOut = slider;
-@@ -44,6 +53,8 @@ static NSBitmapImageRep *render(NSControlSize size, BOOL enabled, NSSlider **sli
+@@ -44,6 +54,8 @@ static NSBitmapImageRep *render(NSControlSize size, BOOL enabled, NSSlider **sli
      return rep;
  }
  
@@ -26062,10 +26266,56 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
  static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
      NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
      if (pw <= 0 || ph <= 0) {
-@@ -67,6 +78,14 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+@@ -67,6 +79,60 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
      c[3] = lround([color alphaComponent] * 255);
  }
  
++static void rgbaRaw(NSBitmapImageRep *rep, int px, int py, int *c) {
++    NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
++    if (pw <= 0 || ph <= 0 || px < 0 || px >= pw || py < 0 || py >= ph) {
++        c[0] = c[1] = c[2] = c[3] = -1;
++        return;
++    }
++    NSColor *color = [[rep colorAtX: px y: py] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    if (color == nil) {
++        c[0] = c[1] = c[2] = c[3] = -1;
++        return;
++    }
++    c[0] = lround([color redComponent] * 255);
++    c[1] = lround([color greenComponent] * 255);
++    c[2] = lround([color blueComponent] * 255);
++    c[3] = lround([color alphaComponent] * 255);
++}
++
++static NSBitmapImageRep *drawDirect(NSSliderCell *cell, int width, int height, BOOL flipped) {
++    NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                                     pixelsWide: width
++                                                                     pixelsHigh: height
++                                                                  bitsPerSample: 8
++                                                                samplesPerPixel: 4
++                                                                       hasAlpha: YES
++                                                                       isPlanar: NO
++                                                                 colorSpaceName: NSDeviceRGBColorSpace
++                                                                    bytesPerRow: 0
++                                                                   bitsPerPixel: 0] autorelease];
++    memset([rep bitmapData], 0, [rep bytesPerRow] * [rep pixelsHigh]);
++    NSGraphicsContext *base = [NSGraphicsContext graphicsContextWithBitmapImageRep: rep];
++    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithGraphicsPort: [base graphicsPort] flipped: flipped];
++    [NSGraphicsContext saveGraphicsState];
++    [NSGraphicsContext setCurrentContext: ctx];
++    CGContextRef cg = (CGContextRef) [ctx graphicsPort];
++    CGContextSaveGState(cg);
++    if (flipped) {
++        CGContextTranslateCTM(cg, 0, height);
++        CGContextScaleCTM(cg, 1, -1);
++    }
++    [cell drawBarInside: NSMakeRect(0, 0, width, height) flipped: flipped];
++    [cell drawKnob];
++    CGContextRestoreGState(cg);
++    [NSGraphicsContext restoreGraphicsState];
++    return rep;
++}
++
 +static void expectedToggleAccent(BOOL dark, int *out) {
 +    NSColor *rgb = [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
 +    CGFloat ink = dark ? 1.0 : 0.0;
@@ -26077,7 +26327,7 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
  int main(void)
  {
      @autoreleasepool {
-@@ -77,62 +96,79 @@ int main(void)
+@@ -77,51 +143,73 @@ int main(void)
                                                     backing: NSBackingStoreBuffered
                                                       defer: NO];
          [window makeKeyAndOrderFront: nil];
@@ -26188,14 +26438,118 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
          render(NSControlSizeSmall, YES, &slider);
          CHECK([[slider cell] knobRectFlipped: NO].size.width == 15);
          [slider removeFromSuperview];
-         render(NSControlSizeMini, YES, &slider);
+@@ -129,10 +217,110 @@ int main(void)
          CHECK([[slider cell] knobRectFlipped: NO].size.width == 12);
          [slider removeFromSuperview];
--
+ 
 -        // disabled: no blue
 -        rep = render(NSControlSizeRegular, NO, NULL);
 -        rgba(rep, 30, 11, c);
 -        CHECK(c[3] < 200 || c[2] < 200 || c[0] > 140);
++        // Direct drawBarInside:flipped: + drawKnob without prior drawWithFrame:inView:
++        {
++            int accent[3], ink = 0, knobWhite = 255;
++            expectedToggleAccent(NO, accent);
++            for (int enabled = 1; enabled >= 0; enabled--) {
++                NSSlider *direct = [[[NSSlider alloc] initWithFrame: NSZeroRect] autorelease];
++                [direct setMinValue: 0];
++                [direct setMaxValue: 10];
++                [direct setDoubleValue: 4];
++                [direct setEnabled: enabled];
++                [[window contentView] addSubview: direct];
++                NSBitmapImageRep *rep = drawDirect([direct cell], 160, 24, YES);
++                [direct removeFromSuperview];
++
++                int top = -1, bottom = -1;
++                for (int y = 0; y < 24; y++) {
++                    rgbaRaw(rep, 30, y, c);
++                    if (c[3] > (enabled ? 200 : 25)) {
++                        if (top < 0)
++                            top = y;
++                        bottom = y;
++                    }
++                }
++                CHECK(top == 8 && bottom == 13);
++                rgbaRaw(rep, 30, 11, c);
++                if (enabled)
++                    CHECK(c[3] == 255 && abs(c[0] - accent[0]) <= 10 && abs(c[1] - accent[1]) <= 10 && abs(c[2] - accent[2]) <= 10);
++                else
++                    CHECK(c[3] >= 30 && c[3] <= 45 && abs(c[2] - c[0]) <= 10);
++                rgbaRaw(rep, 120, 11, c);
++                if (enabled)
++                    CHECK(c[3] >= 18 && c[3] <= 32 && abs(c[0] - ink) <= 8);
++                else
++                    CHECK(c[3] >= 8 && c[3] <= 19 && abs(c[0] - ink) <= 10);
++
++                int first = -1, last = -1;
++                for (int x = 40; x < 100; x++) {
++                    rgbaRaw(rep, x, 11, c);
++                    if (c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12) {
++                        if (first < 0)
++                            first = x;
++                        last = x;
++                    }
++                }
++                CHECK(first >= 0 && last - first + 1 >= 18 && last - first + 1 <= 21);
++                CHECK(first >= 0 && abs((first + last) / 2 - 66) <= 2);
++
++                int knobTop = -1, knobBottom = -1;
++                for (int y = 0; y < 24; y++) {
++                    rgbaRaw(rep, 66, y, c);
++                    if (c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12) {
++                        if (knobTop < 0)
++                            knobTop = y;
++                        knobBottom = y;
++                    }
++                }
++                CHECK(knobTop >= 0 && knobTop <= 5 && knobBottom >= 17);
++            }
++
++            // Reusing/resizing an NSSlider from 160x24 to 240x24 after an earlier draw
++            NSSlider *resized = NULL;
++            render(NSControlSizeRegular, YES, &resized);
++            [resized setFrameSize: NSMakeSize(240, 24)];
++            CHECK([[resized cell] knobRectFlipped: YES].origin.x > 80);
++            NSBitmapImageRep *rrep = drawDirect([resized cell], 240, 24, YES);
++            [resized removeFromSuperview];
++            int rfirst = -1, rlast = -1;
++            for (int x = 60; x < 140; x++) {
++                rgbaRaw(rrep, x, 11, c);
++                if (c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12) {
++                    if (rfirst < 0)
++                        rfirst = x;
++                    rlast = x;
++                }
++            }
++            CHECK(rfirst >= 0 && abs((rfirst + rlast) / 2 - 98) <= 2);
++            rgbaRaw(rrep, 210, 11, c);
++            CHECK(c[3] >= 18 && c[3] <= 32 && abs(c[0] - ink) <= 8);
++
++            // knobRectFlipped: before any draw honors flipped parameter
++            NSSlider *ticked = [[[NSSlider alloc] initWithFrame: NSMakeRect(0, 0, 160, 24)] autorelease];
++            [ticked setMinValue: 0];
++            [ticked setMaxValue: 10];
++            [ticked setDoubleValue: 4];
++            [ticked setNumberOfTickMarks: 5];
++            [ticked setTickMarkPosition: NSTickMarkBelow];
++            NSRect kUnflipped = [[ticked cell] knobRectFlipped: NO];
++            NSRect kFlipped = [[ticked cell] knobRectFlipped: YES];
++            CHECK(isfinite(kUnflipped.origin.x) && isfinite(kUnflipped.origin.y));
++            CHECK(isfinite(kFlipped.origin.x) && isfinite(kFlipped.origin.y));
++            CHECK(kUnflipped.origin.y > kFlipped.origin.y);
++            CHECK(fabs(kUnflipped.origin.x - 57) <= 2 && fabs(kFlipped.origin.x - 57) <= 2);
++
++            // Standalone NSSliderCell (controlView == nil)
++            NSSliderCell *standalone = [[[NSSliderCell alloc] init] autorelease];
++            [standalone setMinValue: 0];
++            [standalone setMaxValue: 10];
++            [standalone setDoubleValue: 4];
++            NSBitmapImageRep *srep = drawDirect(standalone, 160, 24, YES);
++            rgbaRaw(srep, 30, 11, c);
++            CHECK(c[3] == 255 && abs(c[0] - accent[0]) <= 10 && abs(c[1] - accent[1]) <= 10 && abs(c[2] - accent[2]) <= 10);
++            rgbaRaw(srep, 66, 11, c);
++            CHECK(c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12);
++        }
      }
      if (failures)
          return 1;
