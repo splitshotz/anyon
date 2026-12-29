@@ -43,7 +43,8 @@
   {"name": "Discord", "kind": "app", "made_with": "Electron", "site": "https://discord.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "main window, toolbar, Options menu, and Config dialog (General, Graphics showing Metal/AMD adapter, Enhancements, Interface) open and switch tabs cleanly and Close returns to main window; disabled Depth/Convergence sliders in Enhancements clip to half-circles; checkboxes did not toggle under X11 play.sh (pointer jumped on mouseup); no GameCube/Wii ISO tried", "session": "X11"}]},
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
@@ -53,7 +54,8 @@
   {"name": "Firefox", "kind": "app", "made_with": "Gecko", "site": "https://www.mozilla.org/firefox/", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-27", "rating": "opens", "seen": "relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried", "session": "X11"}]},
+    {"date": "2026-12-27", "rating": "opens", "seen": "relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "recovery dialog's Open button renders crisply in accent blue while ☰ still overlaps the first line; clicking Open launches the browser and loads a local HTTP page behind the Welcome Terms of Use modal (not accepted); browsing/sound not tried", "session": "X11"}]},
   {"name": "Ghostty", "kind": "app", "made_with": "SwiftUI, AppIntents", "site": "https://ghostty.org", "reports": [
     {"date": "2026-12-26", "rating": "no", "seen": "51 system functions are missing", "session": "X11"},
     {"date": "2026-12-27", "rating": "mostly", "seen": "the shell starts, typing and commands work; tabs, splits and settings not tried", "session": "X11"},
