@@ -1,0 +1,186 @@
+diff --git a/test/guest/mtl_many_textures_fd_limit.m b/test/guest/mtl_many_textures_fd_limit.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..13c0692a3ca7b5e15df58188caf9f3ade0b84d04
+--- /dev/null
++++ b/test/guest/mtl_many_textures_fd_limit.m
+@@ -0,0 +1,180 @@
++// Creating many live Metal textures must not allocate a host semaphore / file
++// descriptor per texture, and cross-queue texture ordering must still hold.
++#import <Metal/Metal.h>
++#import <Foundation/Foundation.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <unistd.h>
++
++static int count_fds(void) {
++    int n = 0;
++    for (int fd = 0; fd < 4096; fd++) {
++        if (fcntl(fd, F_GETFD) != -1)
++            n++;
++    }
++    return n;
++}
++
++static int lowest_fd(void) {
++    int fd = open("/dev/null", O_RDONLY);
++    if (fd >= 0) close(fd);
++    return fd;
++}
++
++int main(void) {
++    int failures = 0;
++    @autoreleasepool {
++        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
++        if (!dev) {
++            printf("FAIL: no MTLDevice\n");
++            return 1;
++        }
++        printf("device: %s\n", [[dev name] UTF8String]);
++
++        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
++                                                                                      width:64
++                                                                                     height:64
++                                                                                  mipmapped:NO];
++        td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
++
++        int before_n = count_fds();
++        int before_l = lowest_fd();
++
++        NSMutableArray *textures = [NSMutableArray arrayWithCapacity:1200];
++        for (int i = 0; i < 1200; i++) {
++            @autoreleasepool {
++                id<MTLTexture> t = [dev newTextureWithDescriptor:td];
++                if (!t) {
++                    printf("FAIL: newTextureWithDescriptor returned nil at i=%d\n", i);
++                    failures++;
++                    break;
++                }
++                [textures addObject:t];
++                [t release];
++            }
++        }
++
++        int probe_fd = open("/dev/null", O_RDONLY);
++        int probe_err = probe_fd < 0 ? errno : 0;
++        if (probe_fd >= 0) close(probe_fd);
++
++        int after_n = count_fds();
++        int after_l = lowest_fd();
++        int delta_n = after_n - before_n;
++        int delta_l = after_l - before_l;
++        printf("1200 textures: count %d -> %d (delta %+d) | low %d -> %d (delta %+d) | open(/dev/null)=%d errno=%d\n",
++               before_n, after_n, delta_n, before_l, after_l, delta_l, probe_fd, probe_err);
++
++        if (probe_fd < 0) {
++            printf("FAIL: open(/dev/null) failed with errno=%d\n", probe_err);
++            failures++;
++        }
++        if (delta_n >= 64 || delta_l >= 64) {
++            printf("FAIL: fd growth too large (delta_n=%d, delta_l=%d)\n", delta_n, delta_l);
++            failures++;
++        }
++
++        // Cross-queue texture ordering check: q1 clears T green (async), q2 blits T -> buffer.
++        id<MTLCommandQueue> q1 = [dev newCommandQueue];
++        id<MTLCommandQueue> q2 = [dev newCommandQueue];
++        MTLTextureDescriptor *rtDesc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
++                                                                                          width:8
++                                                                                         height:8
++                                                                                      mipmapped:NO];
++        rtDesc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
++        id<MTLTexture> tex = [dev newTextureWithDescriptor:rtDesc];
++        id<MTLBuffer> buf = [dev newBufferWithLength:8 * 8 * 4 options:MTLResourceStorageModeShared];
++
++        {
++            id<MTLCommandBuffer> cb1 = [q1 commandBuffer];
++            MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
++            rp.colorAttachments[0].texture = tex;
++            rp.colorAttachments[0].loadAction = MTLLoadActionClear;
++            rp.colorAttachments[0].storeAction = MTLStoreActionStore;
++            rp.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 1.0, 0.0, 1.0);
++            id<MTLRenderCommandEncoder> enc = [cb1 renderCommandEncoderWithDescriptor:rp];
++            [enc endEncoding];
++            [cb1 commit];
++
++            id<MTLCommandBuffer> cb2 = [q2 commandBuffer];
++            id<MTLBlitCommandEncoder> bl = [cb2 blitCommandEncoder];
++            [bl copyFromTexture:tex
++                    sourceSlice:0
++                    sourceLevel:0
++                   sourceOrigin:MTLOriginMake(0, 0, 0)
++                     sourceSize:MTLSizeMake(8, 8, 1)
++                       toBuffer:buf
++              destinationOffset:0
++         destinationBytesPerRow:8 * 4
++       destinationBytesPerImage:8 * 8 * 4];
++            [bl endEncoding];
++            [cb2 commit];
++            [cb2 waitUntilCompleted];
++            [cb1 waitUntilCompleted];
++
++            const uint8_t *px = (const uint8_t *)[buf contents];
++            printf("cross-queue pixel BGRA=(%u,%u,%u,%u)\n", px[0], px[1], px[2], px[3]);
++            if (px[0] > 5 || px[1] < 250 || px[2] > 5 || px[3] < 250) {
++                printf("FAIL: cross-queue clear->blit expected green (0,255,0,255)\n");
++                failures++;
++            }
++        }
++
++        // TextureView forwarding check: q1 clears view blue (async), q2 reads back base texture.
++        {
++            id<MTLTexture> view = [tex newTextureViewWithPixelFormat:MTLPixelFormatBGRA8Unorm];
++            if (!view) {
++                printf("FAIL: newTextureViewWithPixelFormat returned nil\n");
++                failures++;
++            } else {
++                id<MTLCommandBuffer> cb1 = [q1 commandBuffer];
++                MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
++                rp.colorAttachments[0].texture = view;
++                rp.colorAttachments[0].loadAction = MTLLoadActionClear;
++                rp.colorAttachments[0].storeAction = MTLStoreActionStore;
++                rp.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 1.0, 1.0);
++                id<MTLRenderCommandEncoder> enc = [cb1 renderCommandEncoderWithDescriptor:rp];
++                [enc endEncoding];
++                [cb1 commit];
++
++                id<MTLCommandBuffer> cb2 = [q2 commandBuffer];
++                id<MTLBlitCommandEncoder> bl = [cb2 blitCommandEncoder];
++                [bl copyFromTexture:tex
++                        sourceSlice:0
++                        sourceLevel:0
++                       sourceOrigin:MTLOriginMake(0, 0, 0)
++                         sourceSize:MTLSizeMake(8, 8, 1)
++                           toBuffer:buf
++                  destinationOffset:0
++             destinationBytesPerRow:8 * 4
++           destinationBytesPerImage:8 * 8 * 4];
++                [bl endEncoding];
++                [cb2 commit];
++                [cb2 waitUntilCompleted];
++                [cb1 waitUntilCompleted];
++
++                const uint8_t *px = (const uint8_t *)[buf contents];
++                printf("texture-view pixel BGRA=(%u,%u,%u,%u)\n", px[0], px[1], px[2], px[3]);
++                if (px[0] < 250 || px[1] > 5 || px[2] > 5 || px[3] < 250) {
++                    printf("FAIL: texture-view clear->blit expected blue (255,0,0,255)\n");
++                    failures++;
++                }
++                [view release];
++            }
++        }
++
++        [buf release];
++        [tex release];
++        [q2 release];
++        [q1 release];
++        [textures removeAllObjects];
++    }
++    if (failures == 0) {
++        printf("PASS: mtl_many_textures_fd_limit\n");
++        return 0;
++    }
++    printf("FAILED: %d failure(s)\n", failures);
++    return 1;
++}
