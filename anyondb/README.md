@@ -35,7 +35,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
 | DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
-| Dolphin | Qt | X11 | Opens | Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. A quick click toggled V-Sync. Under Gamescope, hovering until the tooltip appeared moved the pointer off the checkbox before the click. No game tried. |
+| Dolphin | Qt | X11 | Opens | Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. Hovering until the tooltip appears leaves the pointer and focus where they are, and clicks after it switch V-Sync on and off. No game tried. |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
 | DuckStation | Qt | X11 | Opens | its window, no game tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |

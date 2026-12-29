@@ -15319,7 +15319,7 @@ index 9873e74b8d78d0c00741925373423a2f7509d6c1..038e27048a91c20556ed9c13b0c64f85
          }
      }
 diff --git a/AppKit/X11.backend/X11Window.m b/AppKit/X11.backend/X11Window.m
-index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a855023dc 100644
+index f12755056cb8406cc29726f7d8efd0ccf30f78bb..557ad063647ea4dc651286f71afcb4d4642945b2 100644
 --- a/AppKit/X11.backend/X11Window.m
 +++ b/AppKit/X11.backend/X11Window.m
 @@ -41,6 +41,7 @@
@@ -15338,7 +15338,124 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
  #import <X11/Xatom.h>
  #import <X11/Xutil.h>
  #include <math.h>
-@@ -780,9 +782,7 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+@@ -207,15 +209,38 @@ static NSArray<NSData *> *windowIconImages(X11Display *display) {
+     return self;
+ }
+ 
++// Whether the window is one the window manager must leave alone (override-redirect), from what it is now;
++// see -createXWindow.
++- (BOOL) wantsUnmanaged {
++    NSWindow *delegate = _delegate;
++    BOOL isPanel = [delegate isKindOfClass: [NSPanel class]];
++    if (isPanel && ([delegate styleMask] & NSDocModalWindowMask))
++        return YES; // a sheet
++    if (_dock)
++        return NO;
++    // Borderless means no frame of any kind; a miniaturizable or closable bit alone does not give a
++    // window a frame, so a pop-up created with such a mask is as borderless as one with none.
++    BOOL borderless = (_styleMask & ~(NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskClosable)) ==
++                      NSBorderlessWindowMask;
++    if (borderless && _menuWindow)
++        return YES;
++    if ([delegate canBecomeKeyWindow])
++        return NO;
++    if (borderless && !isPanel)
++        return YES;
++    // ICCCM 4.1.10: short-lived popups stay out of the window manager's focus policy. A panel can also be a
++    // popup, and a resize handle alone does not give it a title bar. A managed popup can take the focus and
++    // move the pointer away from its owner even when WM_HINTS says it takes no input (Gamescope).
++    return _level >= NSPopUpMenuWindowLevel && !(_styleMask & NSWindowStyleMaskTitled) &&
++           ![delegate isSheet] && [NSApp modalWindow] != delegate;
++}
++
+ // Creates the X window for the current _frame, _styleMask and _hasAlpha, and
+ // everything attached to it. Without an alpha surface for the alpha visual
+ // the window is created opaque instead.
+ - (BOOL) createXWindow {
+     NSWindow *delegate = _delegate;
+     X11Display *x11disp = (X11Display *) [NSDisplay currentDisplay];
+-    BOOL isPanel = [delegate isKindOfClass: [NSPanel class]];
+-    BOOL isSheetPanel =
+-            isPanel && ([delegate styleMask] & NSDocModalWindowMask);
+ 
+     // Only windows that must stay out of the window manager's hands are
+     // unmanaged: menus, popups, sheets and anything that cannot become key
+@@ -236,14 +261,7 @@ static NSArray<NSData *> *windowIconImages(X11Display *display) {
+     BOOL isMenuWindow = [delegate isKindOfClass: [NSMenuWindow class]] ||
+                         [delegate isKindOfClass: [NSPopUpWindow class]];
+     _menuWindow = isMenuWindow;
+-    // Borderless means no frame of any kind; a miniaturizable or closable bit alone does not give a
+-    // window a frame, so a pop-up created with such a mask is as borderless as one with none.
+-    BOOL borderless = (_styleMask & ~(NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskClosable)) ==
+-                      NSBorderlessWindowMask;
+-    BOOL unmanaged = borderless && !_dock &&
+-                     (isMenuWindow || (!isPanel && ![delegate canBecomeKeyWindow]));
+-    if (isSheetPanel)
+-        unmanaged = YES;
++    BOOL unmanaged = [self wantsUnmanaged];
+     _overrideRedirect = unmanaged;
+ 
+     // The window system's window is CoreGraphics': made once, and made again (keeping its children) when
+@@ -458,7 +476,11 @@ static NSArray<NSData *> *windowIconImages(X11Display *display) {
+ - (void) updateSizeHints: (NSUInteger) mask widenedToFrame: (BOOL) widenToFrame {
+     // The limits CoreGraphics hints to the window manager (ICCCM 4.1.2.3): for a resizable window those NSWindow
+     // derives from minSize, maxSize, contentMinSize and contentMaxSize (a zero or unset extent is no limit), for
+-    // any other the window's size.
++    // any other the window's size. No window manager resizes an unmanaged window, whatever its style mask says, so
++    // it is of the second kind. Gamescope needs to be told: it takes an unmanaged window without a fixed size that
++    // has one child window (a layer's or an OpenGL view's) for the frame of an old full screen game and gives it
++    // the focus (get_size_hints in its src/steamcompmgr.cpp).
++    BOOL resizable = (mask & NSWindowStyleMaskResizable) && !_overrideRedirect;
+     NSSize minimum = NSZeroSize, maximum = NSZeroSize;
+ 
+     // A window that cannot be resized keeps the size it has had before full screen: hinting the full screen size
+@@ -467,7 +489,7 @@ static NSArray<NSData *> *windowIconImages(X11Display *display) {
+     if (!(mask & NSWindowStyleMaskResizable) && (mask & NSWindowStyleMaskFullScreen))
+         return;
+ 
+-    if (mask & NSWindowStyleMaskResizable) {
++    if (resizable) {
+         if (_delegate != nil) {
+             minimum = [_delegate _minFrameSize];
+             maximum = [_delegate _maxFrameSize];
+@@ -729,19 +751,22 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+ }
+ 
+ // The visual of an X window is fixed when it is created, which is usually
+-// before the application makes the window non-opaque. Until the window is
+-// first mapped, replace it with one of the right visual, keeping its children.
+-- (void) settleVisual {
++// before the application makes the window non-opaque, and the window manager
++// looks at override-redirect when the window is mapped, which may be after the
++// application gave the window the level of a popup. Until the window is first
++// mapped, replace it with one that is right, keeping its children.
++- (void) settleXWindow {
+     if (_wasMapped || _window == 0 || _delegate == nil)
+         return;
+     BOOL alpha = [self wantsAlphaVisual];
+-    if (alpha != _hasAlpha)
++    if (alpha != _hasAlpha || [self wantsUnmanaged] != _overrideRedirect)
+         [self recreateXWindowWithAlpha: alpha];
+ }
+ 
+ - (void) recreateXWindowWithAlpha: (BOOL) alpha {
+     Window oldWindow = _window;
+     XVisualInfo *oldVisualInfo = _visualInfo;
++    BOOL oldAlpha = _hasAlpha, oldOverrideRedirect = _overrideRedirect;
+ 
+     [_caContext release];
+     _caContext = nil;
+@@ -764,7 +789,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+         // No usable visual: keep the old window rather than none.
+         _window = oldWindow;
+         _visualInfo = oldVisualInfo;
+-        _hasAlpha = !alpha;
++        _hasAlpha = oldAlpha;
++        _overrideRedirect = oldOverrideRedirect;
+         _cglWindow = _hasAlpha ? CGLGetWindowWithAlpha((void *) _window,
+                                                        _visualInfo->visualid)
+                                : CGLGetWindow((void *) _window);
+@@ -780,9 +806,7 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
      if (_appliedAlpha < 1.0)
          [self setAlphaValue: _appliedAlpha];
  
@@ -15349,7 +15466,24 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
      [self updateLayerPresentationHints];
  }
  
-@@ -1021,8 +1021,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+@@ -793,6 +817,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+         return;
+     }
+     if (!_mapped) {
++        // Before the window manager is told anything: the hints below are for the window that is mapped.
++        [self settleXWindow];
+         // What the window is can have changed since it was created or last shown.
+         [self updateWindowManagerHints];
+         // A withdrawn window loses _NET_WM_STATE (EWMH), so the window has to say
+@@ -801,7 +827,6 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+         [self requestFullscreen: [self wantsFullscreenWithStyleMask: _styleMask
+                                                               frame: [self frame]]
+                           force: NO];
+-        [self settleVisual];
+         if (_dock)
+             [self publishDockHints];
+         [_cgsWindow orderWindow: kCGSOrderIn relativeTo: nil];
+@@ -1021,8 +1046,8 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
  
  - (void) setTitle: (NSString *) title {
      // The title is the window's _NET_WM_NAME (UTF8_STRING, as EWMH has it) and WM_NAME for a window manager
@@ -15360,7 +15494,7 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
  }
  
  - (void) setFrame: (O2Rect) frame {
-@@ -1345,6 +1345,82 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
+@@ -1345,6 +1370,82 @@ static const int X11ChromelessCornerRadius = (int) kCGSToplevelHiddenTitlebarCor
                            object: self];
  }
  
@@ -15443,6 +15577,15 @@ index f12755056cb8406cc29726f7d8efd0ccf30f78bb..bea6509158dfc5035cd41b79b66ed59a
  - (O2ImageRef) createBackingImageInDeviceRect: (O2Rect) rect {
      if (_context == nil)
          return NULL;
+@@ -1564,7 +1665,7 @@ static void X11WindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *ev
+ 
+ - (X11SubWindow *) createSubWindowWithFrame: (CGRect) frame {
+     // Subwindows take this window's visual, so settle it before they exist.
+-    [self settleVisual];
++    [self settleXWindow];
+     return [[[X11SubWindow alloc] initWithParentWindow: self
+                                                  frame: frame] autorelease];
+ }
 diff --git a/AppKit/include/AppKit/NSButton.h b/AppKit/include/AppKit/NSButton.h
 index 4116eacdd2ee16d6ca97bb810adda94d1cd0c86f..fea8ff6cfefe1b76bd7a64c2d894570f58dcc14b 100644
 --- a/AppKit/include/AppKit/NSButton.h
@@ -30221,6 +30364,84 @@ index 636ec06b2fdc29352a3a2369ca493c251bdc35ce..e1acae7d267e4f8ed259fdc9068bbc16
          // Default applications.
          dispatch_semaphore_t done = dispatch_semaphore_create(0);
          __block NSError *result = nil;
+diff --git a/tests/appkit-x11-hover-panel.m b/tests/appkit-x11-hover-panel.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a29b493c65c5fc962c745f3e3beaef50f3e4e22
+--- /dev/null
++++ b/tests/appkit-x11-hover-panel.m
+@@ -0,0 +1,72 @@
++// A panel which cannot become key must leave keyboard focus with the window
++// underneath when ordered to the front. No pointer input occurs in this test.
++// Public NSWindow canBecomeKeyWindow, orderFront: and NSEvent mouseLocation.
++// The level may be set before or after the window system's window is made: a frame that is displayed makes
++// it, and a program may raise the level only then, before it shows the panel.
++// Run under headless Gamescope on X11, where mapping a managed window can
++// recenter the pointer even with WM_HINTS.input disabled.
++// A panel that draws in a child window of the window system's (a view with a layer here) is no different.
++// CFLAGS: -framework AppKit -framework QuartzCore
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++#include <stdio.h>
++
++static void settle(void) {
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:0.5];
++    while ([end timeIntervalSinceNow] > 0) {
++        NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:end
++                                               inMode:NSDefaultRunLoopMode dequeue:YES];
++        if (event) [NSApp sendEvent:event];
++    }
++}
++
++static int check(NSWindow *owner, BOOL levelLast, BOOL layer) {
++    NSRect content = NSMakeRect(220,180,180,80);
++    NSPanel *panel = [[NSPanel alloc] initWithContentRect:content
++        styleMask:NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
++        backing:NSBackingStoreBuffered defer:NO];
++    if (layer) {
++        NSView *view = [panel contentView];
++        [view setWantsLayer:YES];
++        [[view layer] setBackgroundColor:[[NSColor yellowColor] CGColor]];
++        [panel display];
++        [CATransaction flush];
++    }
++    if (levelLast) {
++        [panel setFrame:NSOffsetRect([panel frame],10,10) display:YES];
++        settle();
++    }
++    [panel setLevel:NSScreenSaverWindowLevel];
++    if ([panel canBecomeKeyWindow] || ![owner isKeyWindow]) {
++        puts("FAIL preconditions");
++        return 1;
++    }
++    NSPoint start = [NSEvent mouseLocation];
++    [panel orderFront:nil];
++    settle();
++    NSPoint shown = [NSEvent mouseLocation];
++    BOOL keptKey = [owner isKeyWindow] && [panel isVisible] && ![panel isKeyWindow];
++    [panel orderOut:nil];
++    settle();
++    NSPoint end = [NSEvent mouseLocation];
++    BOOL ok = keptKey && [owner isKeyWindow] && NSEqualPoints(start,shown) && NSEqualPoints(start,end);
++    printf("%s%s level set %s: pointer %.0f,%.0f -> %.0f,%.0f -> %.0f,%.0f keptKey=%d\n", ok ? "ok" : "FAIL", layer ? " layer," : "",
++           levelLast ? "after the window was made" : "first",
++           start.x,start.y,shown.x,shown.y,end.x,end.y,keptKey);
++    return ok ? 0 : 1;
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp finishLaunching];
++        NSWindow *owner = [[NSWindow alloc] initWithContentRect:NSMakeRect(160,120,720,480)
++            styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
++        [owner makeKeyAndOrderFront:nil];
++        [NSApp activateIgnoringOtherApps:YES];
++        settle();
++        int failures = check(owner, NO, NO) + check(owner, YES, NO) + check(owner, NO, YES) + check(owner, YES, YES);
++        puts(failures ? "FAIL panel disturbed focus or pointer" : "PASS");
++        return failures ? 1 : 0;
++    }
++}
 diff --git a/tests/cg-event-post-window-system.m b/tests/cg-event-post-window-system.m
 index fad272159401de1f809f6ad2206a85dc8580c5cf..b03125461cc06dc2c49e97dcfb37dfc4967388c5 100644
 --- a/tests/cg-event-post-window-system.m

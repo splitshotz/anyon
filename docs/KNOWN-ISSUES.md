@@ -40,14 +40,12 @@ cameras (`fake_camera.py`) only: no real camera was connected to the PC this was
 - `VTPixelTransferSession` converts 8-bit formats only, and between color matrices but not between primaries or transfer curves. `VTPixelRotationSession` is
   not implemented.
 
-## Hover windows can steal focus under Gamescope (open)
-In a headless X11 run, hovering over a checkbox for about 300 ms opened a small transient window. Gamescope moved
-focus and the pointer to that window, then returned focus to the dialog with the pointer in a different place.
-The jump happened even without a button press. A click before the hover window appeared toggled the checkbox.
+## Hover windows under Gamescope
+Gamescope gives the focus to every window it manages that appears, also with `WM_HINTS.input = False`, and moves the
+pointer to it. Its type (`_NET_WM_WINDOW_TYPE_TOOLTIP`, `_UTILITY`) makes no difference. Only an override-redirect window
+is left alone, and that only if its size hints are fixed or it does not have exactly one child window
+(`get_size_hints` in Gamescope's `src/steamcompmgr.cpp`, a rule for old full screen games).
 
-Reproduced without AppKit using Xlib. With a dialog focused, map a transient window beside the pointer with
-`WM_HINTS.input = False`, then destroy it. The pointer moved from (403, 250) to (538, 331) to (340, 132) for both
-`_NET_WM_WINDOW_TYPE_UTILITY` and `_NET_WM_WINDOW_TYPE_TOOLTIP`. With an override-redirect tooltip it stayed at
-(403, 250) and the dialog kept focus. Changing the type alone was insufficient. Ordinary panels may need the
-window manager for keyboard focus, so the distinction between a panel and a tooltip matters. Other compositors
-were not checked.
+So windows at the pop-up menu level or above without a title bar that cannot become key are override-redirect with a fixed
+size hint (`appkit-x11-hover-panel.m`). An untitled panel that cannot become key at a lower level, such as the floating
+one, is still managed and still takes the focus under Gamescope when it is shown.
