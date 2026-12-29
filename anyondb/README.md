@@ -7,8 +7,8 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 15 | Usable; what is missing or was not tried is named |
-| Opens | 37 | The first screen is right. Nobody has used it further |
-| Faulty | 6 | Something shows, but it cannot be used as it should |
+| Opens | 38 | The first screen is right. Nobody has used it further |
+| Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -33,7 +33,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
-| DBeaver | Java, SWT | X11 | Faulty | double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried |
+| DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | its window, no game tried |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |

@@ -38,7 +38,8 @@
   {"name": "DBeaver", "kind": "app", "made_with": "Java, SWT", "site": "https://dbeaver.io", "reports": [
     {"date": "2026-12-26", "rating": "faulty", "seen": "splash and settings wizard draw; a label is missing and a button is white", "session": "X11"},
     {"date": "2026-12-28", "rating": "faulty", "seen": "settings wizard labels and buttons now draw cleanly and completing it opens the main workspace with the sample SQLite entry; the wizard header logo background shows uninitialized pixels and workspace toolbar icons are clipped; no query tried", "session": "X11"},
-    {"date": "2026-12-28", "rating": "faulty", "seen": "double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried", "session": "X11"}]},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried", "session": "X11"}]},
   {"name": "Discord", "kind": "app", "made_with": "Electron", "site": "https://discord.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Dolphin", "kind": "app", "made_with": "Qt", "site": "https://dolphin-emu.org", "reports": [
