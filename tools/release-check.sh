@@ -113,7 +113,8 @@ apps >"$O/1-apps.txt" &
     engine/src/external/foundation/tests/nstask-nil-current-directory.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/tests/src/{metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
-  timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"; } >"$O/3-desktop.txt" 2>&1 &
+  timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"
+  bash engine/src/external/xnu/darling/tests/run-fsgetpath-volumes-host.sh >"$O/fsgetpath-volumes-host.txt" 2>&1 && echo "PASS fsgetpath_volumes_host" || echo "FAIL fsgetpath_volumes_host"; } >"$O/3-desktop.txt" 2>&1 &
 { quits; proxies; javascript; camera; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait

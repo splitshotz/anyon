@@ -47,7 +47,7 @@ index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de344
 +A
 \ No newline at end of file
 diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
-index 8710c71d1d497fae730e52f0a3644a0e0a55fb92..8e84a512ecb592b6a75bb85943810821fc2b7c6d 100644
+index ff61103c180a0a5c605dfef9d47992133315583a..1a5eb44bcb6c4552b42910ef77190ee975c5bc4a 100644
 --- a/THIRD-PARTY-NOTICES.md
 +++ b/THIRD-PARTY-NOTICES.md
 @@ -32,8 +32,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
@@ -258,7 +258,7 @@ index f7a50b6c8d8f57338a1935d889f051079f94fcb8..3d25c3860b9c767201d235a2895127fc
  		set(my_name "${name}")
  	else (FRAMEWORK_CURRENT_VERSION)
 diff --git a/cmake/darling_ppc.cmake b/cmake/darling_ppc.cmake
-index fee61f942d66d5a5b2e339b5d4a36c64aa81b7a4..8df6f544de0b1b2948049832c62134933287aa0c 100644
+index 633e4215877ef637fb51eae649708cc3a0f33dc0..7703694ac0faf6c07d2d0d2aeb90f1c5700f41fd 100644
 --- a/cmake/darling_ppc.cmake
 +++ b/cmake/darling_ppc.cmake
 @@ -123,7 +123,7 @@ if (DARLING_PPC_PYTHON3)
@@ -279,10 +279,10 @@ index 0000000000000000000000000000000000000000..c8520df6c7af77b1f9529b751e62dfd0
 +../Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
 \ No newline at end of file
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index eda0484765328e9e577cf4d3158127ff2fff036b..5990f58304bf4fdbe2bcb4c4d876000148241d81 100644
+index c18ef42be1472657c27c720b25e2964c6031f852..57b94ab6b22d7470005f12cea53ad693cf9496de 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -609,6 +609,7 @@ if (COMPONENT_cli)
+@@ -625,6 +625,7 @@ if (COMPONENT_cli)
  	add_subdirectory(ArchiveUtility)
  	add_subdirectory(DiskImageMounter)
  	add_subdirectory(HostBrowser)
@@ -473,75 +473,11 @@ index acff4ad45354616cbd4701eedf825f1dead30c22..b2d9857362ff6783e804de4844a87301
  
  	return status;
  }
-diff --git a/src/CoreAudio/AudioToolbox/AudioConverter.cpp b/src/CoreAudio/AudioToolbox/AudioConverter.cpp
-index ffc49f4b1edc998b1f04da83414d7c4b32ea0365..24f644ceb5008fb3ee823f38d975df47f19d0455 100644
---- a/src/CoreAudio/AudioToolbox/AudioConverter.cpp
-+++ b/src/CoreAudio/AudioToolbox/AudioConverter.cpp
-@@ -100,6 +100,59 @@ OSStatus AudioConverterFillComplexBuffer(AudioConverterRef inAudioConverter, Aud
- 	return ((AudioConverter*)inAudioConverter)->fillComplex(inInputDataProc, inInputDataProcUserData, ioOutputDataPacketSize, outOutputData, outPacketDescription);
- }
- 
-+// The older form of AudioConverterFillComplexBuffer: sizes in bytes and one buffer, so packets of a fixed size only
-+OSStatus AudioConverterFillBuffer(AudioConverterRef inAudioConverter, AudioConverterInputDataProc inInputDataProc, void *inInputDataProcUserData, UInt32 *ioOutputDataSize, void *outOutputData)
-+{
-+	if (!inAudioConverter || !inInputDataProc || !ioOutputDataSize || !outOutputData)
-+		return paramErr;
-+
-+	const AudioStreamBasicDescription& source = ((AudioConverter*)inAudioConverter)->sourceFormat();
-+	const AudioStreamBasicDescription& destination = ((AudioConverter*)inAudioConverter)->destinationFormat();
-+	auto oneBuffer = [](const AudioStreamBasicDescription& format) {
-+		return format.mFormatID != kAudioFormatLinearPCM || !(format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) || format.mChannelsPerFrame == 1;
-+	};
-+
-+	if (!source.mBytesPerPacket || !destination.mBytesPerPacket)
-+		return kAudioConverterErr_RequiresPacketDescriptionsError;
-+	if (!oneBuffer(source) || !oneBuffer(destination))
-+		return kAudioConverterErr_FormatNotSupported;
-+
-+	struct Input
-+	{
-+		AudioConverterInputDataProc proc;
-+		void* userData;
-+		UInt32 bytesPerPacket;
-+	} input = { inInputDataProc, inInputDataProcUserData, source.mBytesPerPacket };
-+
-+	AudioConverterComplexInputDataProc proc = [](AudioConverterRef converter, UInt32* ioPackets, AudioBufferList* ioData, AudioStreamPacketDescription** outDescriptions, void* userData) -> OSStatus
-+	{
-+		const Input* input = static_cast<const Input*>(userData);
-+		UInt32 size = *ioPackets * input->bytesPerPacket;
-+		void* data = nullptr;
-+		const OSStatus status = input->proc(converter, &size, &data, input->userData);
-+
-+		if (!data)
-+			size = 0;
-+		*ioPackets = size / input->bytesPerPacket;
-+		ioData->mBuffers[0].mData = data;
-+		ioData->mBuffers[0].mDataByteSize = size;
-+		if (outDescriptions)
-+			*outDescriptions = nullptr;
-+		return status;
-+	};
-+
-+	UInt32 packets = *ioOutputDataSize / destination.mBytesPerPacket;
-+	AudioBufferList output;
-+	output.mNumberBuffers = 1;
-+	output.mBuffers[0].mNumberChannels = destination.mChannelsPerFrame;
-+	output.mBuffers[0].mDataByteSize = packets * destination.mBytesPerPacket;
-+	output.mBuffers[0].mData = outOutputData;
-+
-+	const OSStatus status = AudioConverterFillComplexBuffer(inAudioConverter, proc, &input, &packets, &output, nullptr);
-+	*ioOutputDataSize = output.mBuffers[0].mDataByteSize;
-+	return status;
-+}
-+
- OSStatus AudioConverterConvertComplexBuffer(AudioConverterRef inAudioConverter, UInt32 inNumberPCMFrames, const AudioBufferList *inInputData, AudioBufferList *outOutputData)
- {
- 	OSStatus status;
 diff --git a/src/CoreAudio/AudioToolbox/AudioConverterImpl.h b/src/CoreAudio/AudioToolbox/AudioConverterImpl.h
-index 25ba6d4915413bf6e23b371849f98da9a615345e..bd9915650f7c7c5f12c78be80da4ef5a2ab03088 100644
+index ebbbc37cca4ed2f9ebac8fb3b8fa6f187c453ada..329d524d34d09116dbf5829dd4954e2fb70b6c31 100644
 --- a/src/CoreAudio/AudioToolbox/AudioConverterImpl.h
 +++ b/src/CoreAudio/AudioToolbox/AudioConverterImpl.h
-@@ -25,6 +25,9 @@ public:
+@@ -27,6 +27,9 @@ public:
  
  	// Linear PCM to linear PCM is converted without FFmpeg
  	PCMConverter* nativeConverter() const { return m_pcm; }
@@ -861,10 +797,10 @@ index 0000000000000000000000000000000000000000..74dd9cb0f101e1b9b7ec8b19f36afd20
 +	return noErr;
 +}
 diff --git a/src/CoreAudio/CoreAudio/AudioHardware.cpp b/src/CoreAudio/CoreAudio/AudioHardware.cpp
-index bdd2af156d812a5b3123119d78df6be3c2e65c69..1ec509ed29466b471523c19b8328386fcd1d0c50 100644
+index ba11e38d8a3dc858c8268e2d8dd813634cf2437d..67be615f9f2bdde22bc199f28a614496c2f647bc 100644
 --- a/src/CoreAudio/CoreAudio/AudioHardware.cpp
 +++ b/src/CoreAudio/CoreAudio/AudioHardware.cpp
-@@ -498,6 +498,84 @@ OSStatus AudioHardwareRemovePropertyListener(AudioHardwarePropertyID inPropertyI
+@@ -508,6 +508,84 @@ OSStatus AudioHardwareRemovePropertyListener(AudioHardwarePropertyID inPropertyI
  	return kAudioHardwareNoError;
  }
  
@@ -949,39 +885,6 @@ index bdd2af156d812a5b3123119d78df6be3c2e65c69..1ec509ed29466b471523c19b8328386f
  OSStatus AudioHardwareUnload(void)
  {
  	return noErr;
-@@ -537,6 +615,32 @@ OSStatus AudioDeviceGetProperty(AudioDeviceID inDevice, UInt32 inChannel, Boolea
- 	return AudioObjectGetPropertyData(inDevice, &aopa, 0, nullptr, ioPropertyDataSize, outPropertyData);
- }
- 
-+extern "C" OSStatus AudioStreamGetProperty(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
-+		UInt32* ioPropertyDataSize, void* outPropertyData)
-+{
-+	const AudioObjectPropertyAddress address = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
-+	return AudioObjectGetPropertyData(inStream, &address, 0, nullptr, ioPropertyDataSize, outPropertyData);
-+}
-+
-+extern "C" OSStatus AudioStreamGetPropertyInfo(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
-+		UInt32* outSize, Boolean* outWritable)
-+{
-+	const AudioObjectPropertyAddress address = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
-+	OSStatus status = noErr;
-+	if (outSize)
-+		status = AudioObjectGetPropertyDataSize(inStream, &address, 0, nullptr, outSize);
-+	if (status == noErr && outWritable)
-+		status = AudioObjectIsPropertySettable(inStream, &address, outWritable);
-+	return status;
-+}
-+
-+extern "C" OSStatus AudioStreamSetProperty(AudioStreamID inStream, const AudioTimeStamp* inWhen, UInt32 inChannel,
-+		AudioDevicePropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData)
-+{
-+	const AudioObjectPropertyAddress address = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
-+	return AudioObjectSetPropertyData(inStream, &address, 0, nullptr, inPropertyDataSize, inPropertyData);
-+}
-+
- OSStatus AudioDeviceGetPropertyInfo(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput, AudioDevicePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable)
- {
- 	AudioObjectPropertyAddress aopa = {
 diff --git a/src/CoreAudio/CoreAudioComponent/AUHAL.cpp b/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
 index 637ddf38eb03a1cc29b3eda0b27876b605437a9f..a55763ccafefef2743c2e2ac4be19a1793673501 100644
 --- a/src/CoreAudio/CoreAudioComponent/AUHAL.cpp
@@ -1179,17 +1082,17 @@ index 82006f548945af96e3acdcd3802b098caf51d4e7..29feccdd038dc783dc97bc4fed0e620a
  @interface AUAudioUnitV2Bridge : AUAudioUnit
  @property (nonatomic, readonly) AudioUnit audioUnit;
 diff --git a/src/CoreAudio/include/AudioToolbox/AudioToolbox.h b/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
-index 2d88b6f05b13cbd7f03edf68ae3aea155dbf6036..94eae82760fc9098388ce9017024bc7a33ae844b 100644
+index 9cbfc04822e6fe4ae8891e19b9b997bfef1a8f2a..ffaf46ec5d672bee775d9ed5fa24217fef29b1c7 100644
 --- a/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
 +++ b/src/CoreAudio/include/AudioToolbox/AudioToolbox.h
-@@ -15,6 +15,7 @@
+@@ -16,6 +16,7 @@
  #include <AudioToolbox/MusicDevice.h>
  #include <AudioToolbox/MusicPlayer.h>
  #include <AudioToolbox/AudioCodec.h>
 +#include <AudioToolbox/CoreAudioClock.h>
- #include <AudioToolbox/AudioHardwareService.h>
  #include <AudioToolbox/AUParameters.h>
  #include <AudioToolbox/AUAudioUnit.h>
+ 
 diff --git a/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h b/src/CoreAudio/include/AudioToolbox/CoreAudioClock.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..b6af317b08f7a9816930b73bec71b2aa5270cf6c
@@ -1499,10 +1402,10 @@ index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da
  endif ()
  
 diff --git a/src/frameworks/AVFoundation/constants.m b/src/frameworks/AVFoundation/constants.m
-index 03e324739f1a293676489db685523511da177c69..6ef668192206588220843d64c054d0fa0fa3ab0c 100644
+index 896a8feb4d9fcb8f0ecedcd45a37d9f1c326b4d5..faebeb63a91afd12ba18cc6a8cc865802d3ad046 100644
 --- a/src/frameworks/AVFoundation/constants.m
 +++ b/src/frameworks/AVFoundation/constants.m
-@@ -1124,30 +1124,6 @@ NSString *const AVCaptureDeviceTypeExternal = @"AVCaptureDeviceTypeExternal";
+@@ -1125,30 +1125,6 @@ NSString *const AVCaptureDeviceTypeExternal = @"AVCaptureDeviceTypeExternal";
  NSString *const AVCaptureDeviceTypeContinuityCamera = @"AVCaptureDeviceTypeContinuityCamera";
  NSString *const AVCaptureDeviceTypeDeskViewCamera = @"AVCaptureDeviceTypeDeskViewCamera";
  
@@ -1578,7 +1481,7 @@ index c6a492321e5d2531e412118b547d03c4ccd86d71..2ad00fb153ab3e2438da6010b1a3f40c
  
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h
-index 44eed5e1301e5ca0b7ae1b5330fd06528b3717e3..ee3c9b8c15b5cb9dba50ad54c03dde7922dad619 100644
+index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92ff4767ec 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h
 @@ -20,6 +20,7 @@
@@ -1642,17 +1545,15 @@ index 44eed5e1301e5ca0b7ae1b5330fd06528b3717e3..ee3c9b8c15b5cb9dba50ad54c03dde79
  
  + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType;
  + (void)requestAccessForMediaType:(AVMediaType)mediaType completionHandler:(void (^)(BOOL granted))handler;
-@@ -98,6 +138,45 @@ extern const float AVCaptureISOCurrent;
+@@ -100,6 +140,43 @@ extern const float AVCaptureISOCurrent;
  @property(nonatomic, readonly) NSArray<AVCaptureDeviceFormat *> *formats;
  @property(nonatomic, retain) AVCaptureDeviceFormat *activeFormat;
  
-+@property(nonatomic, readonly) NSString *modelID;
 +@property(nonatomic, readonly) NSString *manufacturer;
 +@property(nonatomic, readonly) int32_t transportType;
 +@property(nonatomic, readonly) AVCaptureDevicePosition position;
 +@property(nonatomic, readonly, getter=isConnected) BOOL connected;
 +@property(nonatomic, readonly, getter=isSuspended) BOOL suspended;
-+@property(nonatomic, readonly, getter=isInUseByAnotherApplication) BOOL inUseByAnotherApplication;
 +
 +/* kCMTimeInvalid brings back the format's own. */
 +@property(nonatomic) CMTime activeVideoMinFrameDuration;
@@ -1858,10 +1759,10 @@ index 0000000000000000000000000000000000000000..8156829f4e9fc05c8b61b0439670b18a
 +
 +@end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureSession.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureSession.h
-index e1908d8cc6e0438a43a1bc3dc8a8270abf9e4bda..927afb666045feb12df7887a7908ce6237797c44 100644
+index 5f53c1fe2930a672c8cacfcde331f762972a9f44..71eb3e1cbb6bac3d22f65bae5fd40281f8de52c3 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureSession.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureSession.h
-@@ -56,6 +56,14 @@ extern NSNotificationName const AVCaptureSessionWasInterruptedNotification API_A
+@@ -57,6 +57,14 @@ extern NSNotificationName const AVCaptureSessionWasInterruptedNotification API_A
  @property(nonatomic, readonly, getter=isRunning) BOOL running;
  @property(nonatomic, copy) AVCaptureSessionPreset sessionPreset;
  
@@ -2008,7 +1909,7 @@ index 0ecc83ba82086ef79dde680ef9b89475c076242d..88ae7762cc07924a071cf4a946cbae90
  {
  	id value = objc_getAssociatedObject(self, &kDarlingCameraEnabledKey);
 diff --git a/src/frameworks/AVFoundation/src/AVCaptureDevice.m b/src/frameworks/AVFoundation/src/AVCaptureDevice.m
-index 57246a99087e02ce6f3d4bd9ce0e7dedc4bcc20c..11f52c1daa521cb53c116ca24181c97c827149ab 100644
+index ae03af3f1148d0d25b7ff7798f07d4c72dda4e81..52e5da324babc20e6574c0e7ad422ebf7ca2e340 100644
 --- a/src/frameworks/AVFoundation/src/AVCaptureDevice.m
 +++ b/src/frameworks/AVFoundation/src/AVCaptureDevice.m
 @@ -27,6 +27,8 @@
@@ -2049,7 +1950,7 @@ index 57246a99087e02ce6f3d4bd9ce0e7dedc4bcc20c..11f52c1daa521cb53c116ca24181c97c
  + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType
  {
  	if (![mediaType isEqualToString: AVMediaTypeAudio] && ![mediaType isEqualToString: AVMediaTypeVideo])
-@@ -260,9 +284,168 @@ static BOOL hasDefaultInputDevice(void)
+@@ -270,9 +294,166 @@ static BOOL hasDefaultInputDevice(void)
  
  - (void)setActiveFormat:(AVCaptureDeviceFormat *)format
  {
@@ -2148,7 +2049,6 @@ index 57246a99087e02ce6f3d4bd9ce0e7dedc4bcc20c..11f52c1daa521cb53c116ca24181c97c
 +
 +/* PipeWire says nothing about a camera's maker or place that programs could use; a camera on a PC faces its user, but Macs do
 + * not say so of theirs either. */
-+- (NSString *)modelID { return [self localizedName] ?: @""; }
 +- (NSString *)manufacturer { return @""; }
 +/* Not known. For a camera in the computer or on USB, programs read its maker's numbers from the end of the uniqueID. */
 +- (int32_t)transportType { return 0; }
@@ -2157,7 +2057,6 @@ index 57246a99087e02ce6f3d4bd9ce0e7dedc4bcc20c..11f52c1daa521cb53c116ca24181c97c
 +- (AVCaptureDevicePosition)position { return AVCaptureDevicePositionUnspecified; }
 +- (BOOL)isConnected { return [[AVCaptureDevice darling_cameraDevices] containsObject: self]; }
 +- (BOOL)isSuspended { return NO; }
-+- (BOOL)isInUseByAnotherApplication { return NO; }
 +- (NSArray *)linkedDevices { return @[]; }
 +- (NSArray *)inputSources { return @[]; }
 +- (id)activeInputSource { return nil; }
@@ -2221,7 +2120,7 @@ index 57246a99087e02ce6f3d4bd9ce0e7dedc4bcc20c..11f52c1daa521cb53c116ca24181c97c
  }
  
  - (BOOL)hasMediaType:(AVMediaType)mediaType
-@@ -287,3 +470,27 @@ static BOOL hasDefaultInputDevice(void)
+@@ -297,3 +478,27 @@ static BOOL hasDefaultInputDevice(void)
  }
  
  @end
@@ -4574,7 +4473,7 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index 1dbefae61405ff609b4cf21f1d73ed3f11257c4f..556e17ea1c61212a4032c595d4dc35f3ab43e498 100644
+index b0f02a77d2c88a15b09a8fc7e0edb1446d019c08..18d59d5720986930a1236a97117d5da2eb1f6e14 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
 @@ -14,6 +14,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
@@ -4600,10 +4499,10 @@ index e893be2f0dc3b2bf6e11ae79d7c14014b00bacfa..c5505e5842d311bd2b87e74b6b3606b5
  
 diff --git a/src/frameworks/AppIntents/src/Donations.swift b/src/frameworks/AppIntents/src/Donations.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd02a7779e6a2c958a68b8d319842fcde757fcd5
+index 0000000000000000000000000000000000000000..13c50463a7ec440c987637c75a57c84893921e86
 --- /dev/null
 +++ b/src/frameworks/AppIntents/src/Donations.swift
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,95 @@
 +//
 +// This file is part of Darling.
 +//
@@ -4625,15 +4524,6 @@ index 0000000000000000000000000000000000000000..cd02a7779e6a2c958a68b8d319842fcd
 +// Source: https://developer.apple.com/documentation/appintents/intentdonationmanager and the pages below it.
 +
 +import Foundation
-+
-+/// An intent that takes the place of one from an Intents extension.
-+public protocol CustomIntentMigratedAppIntent: AppIntent {
-+    static var intentClassName: String { get }
-+}
-+
-+extension CustomIntentMigratedAppIntent {
-+    public static var persistentIdentifier: String { intentClassName }
-+}
 +
 +/// Names a donated intent.
 +public struct IntentDonationIdentifier: Sendable, Hashable {
@@ -4722,27 +4612,27 @@ index fade32a3453cf05db95507c695ef078eec2a253d..af9c94a370c98cf979f0f7408312dd1a
      public var name: LocalizedStringResource
  
 diff --git a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
-index d4f62a4093b605e497d6bc7b6a746671520d721d..f48d46fb3e2beb1fb405b18bca08858b41ffd270 100644
+index b39b897f3dbc335b786016a37ee3dc9e8db5a911..887f26f25dfda64784daf7b5194884653f3990c3 100644
 --- a/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
 +++ b/src/frameworks/ApplicationServices/HIServices/CMakeLists.txt
-@@ -26,6 +26,7 @@ add_framework(HIServices
-         src/AXTextAttributes.c
-         src/AXUIElement.c
+@@ -29,6 +29,7 @@ add_framework(HIServices
+         src/AXRequests.c
+         src/AXTransport.c
          src/AXValue.c
 +        src/AXObserver.c
          src/Icons.c
          src/IconRefs.c
  
-@@ -43,7 +44,7 @@ add_framework(HIServices
+@@ -46,7 +47,7 @@ add_framework(HIServices
  if (DARLING_PPC)
  	set(hiservices_ppc_sources "")
  	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c Icons.c
--			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c)
-+			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c AXObserver.c)
+-			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c
++			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c AXObserver.c
+ 			AXCodec.c AXRequests.c AXTransport.c)
  		list(APPEND hiservices_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
  	endforeach ()
- 	set_source_files_properties(src/Processes.cpp PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
-@@ -66,3 +67,6 @@ if (DARLING_PPC)
+@@ -70,3 +71,6 @@ if (DARLING_PPC)
  	add_dependencies(HIServices_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
  	darling_ppc_merge(HIServices HIServices)
  endif ()
@@ -4865,30 +4755,32 @@ index 0000000000000000000000000000000000000000..e5d17eff9d4daf011b81cfecff41ee47
 +	AXError error = observer == NULL || name == NULL ? kAXErrorIllegalArgument : check(e);
 +	return error != kAXErrorAPIDisabled ? error : kAXErrorNotificationNotRegistered;
 +}
-diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
-index 1e6eab4b2336ec8d55683d39f014b74d2cb7acf8..06ddbc546aff62303848a49822f896395b30e573 100644
---- a/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
-+++ b/src/frameworks/ApplicationServices/HIServices/src/AXUIElement.c
-@@ -18,7 +18,9 @@
- */
- #include <HIServices/AXUIElement.h>
- #include <CoreFoundation/CFRuntime.h>
+diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c b/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c
+index 47dd92261062d31e563b6c88b48cbabbd18d2e93..612f19290c87bc0c82a313e2fd3094e3f3ed2b47 100644
+--- a/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c
++++ b/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c
+@@ -23,8 +23,10 @@
+ #include <CoreGraphics/CoreGraphics.h>
+ #include <LaunchServices/LaunchServicesPriv.h>
+ #include <mach/mach_time.h>
 +#include <errno.h>
+ #include <math.h>
  #include <pthread.h>
 +#include <signal.h>
+ #include <stdlib.h>
  #include <unistd.h>
  
- struct __AXUIElement {
-@@ -130,6 +132,9 @@ static AXError sendRequest(AXUIElementRef element)
+@@ -451,6 +453,10 @@ AXError axRequest(AXUIElementRef element, AXOperation operation, CFStringRef nam
+ 	*result = NULL;
+ 	if (CFGetTypeID(element) != AXUIElementGetTypeID() || (!element->systemWide && element->pid <= 0))
  		return kAXErrorInvalidUIElement;
- 	if (!element->systemWide && element->pid == getpid())
- 		return kAXErrorNotImplemented;
-+	// the elements of others are for trusted processes only
-+	if (!AXIsProcessTrusted() && (element->systemWide || kill(element->pid, 0) == 0 || errno == EPERM))
++	// The elements of others are for trusted processes only.
++	if (!AXIsProcessTrusted() && (element->systemWide || (element->pid != getpid() &&
++			(kill(element->pid, 0) == 0 || errno == EPERM))))
 +		return kAXErrorAPIDisabled;
- 	return kAXErrorCannotComplete;
- }
- 
+ 	// Nothing is sent to other processes yet
+ 	if (element->systemWide || element->pid != getpid())
+ 		return kAXErrorCannotComplete;
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
 index 263b38e5668e3cd205d4e41c061fdc38cccb9237..455ac6f0cf9afd866d44ca0fc00255922da03d76 100644
 --- a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
@@ -5031,7 +4923,7 @@ index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb9
  
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
-index 2bd03f2fea9c9be26dc15f53590a3c4124e57beb..6a564863ccc99b368973c390d978096b3f6e7a42 100644
+index 1fa98bfdbe621734a1e1014f9c620486ea26d094..20f36187ceb0240584d758e5182beace4bb7e6f8 100644
 --- a/src/frameworks/CMakeLists.txt
 +++ b/src/frameworks/CMakeLists.txt
 @@ -97,6 +97,7 @@ if (COMPONENT_dev_gui_stubs_common)
@@ -5191,10 +5083,10 @@ index 53b3fc36570f3746c8f3c4018048b3696d8a8302..e9484215eb41bb2e5da09a4f9a7106cb
 +	return 0;
 +};
 diff --git a/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h b/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
-index 49e8fcede12b653e6816d8bb9352674c7a58a68b..3cf38e2a9871fe8e420674d42b5c6290161eb169 100644
+index e6bffe9e19b48c96b34eb97c4bd94948de2e9f5b..92075513ec4dff84636fcac931a741ab9d2a21d5 100644
 --- a/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
 +++ b/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
-@@ -157,6 +157,8 @@ CV_EXPORT size_t CVPixelBufferGetHeight(CVPixelBufferRef pixelBuffer);
+@@ -159,6 +159,8 @@ CV_EXPORT size_t CVPixelBufferGetHeight(CVPixelBufferRef pixelBuffer);
  CV_EXPORT size_t CVPixelBufferGetBytesPerRow(CVPixelBufferRef pixelBuffer);
  CV_EXPORT OSType CVPixelBufferGetPixelFormatType(CVPixelBufferRef pixelBuffer);
  CV_EXPORT size_t CVPixelBufferGetDataSize(CVPixelBufferRef pixelBuffer);
@@ -5204,7 +5096,7 @@ index 49e8fcede12b653e6816d8bb9352674c7a58a68b..3cf38e2a9871fe8e420674d42b5c6290
  CV_EXPORT size_t CVPixelBufferGetPlaneCount(CVPixelBufferRef pixelBuffer);
  CV_EXPORT Boolean CVPixelBufferIsPlanar(CVPixelBufferRef pixelBuffer);
 diff --git a/src/frameworks/CoreVideo/src/CVPixelBuffer.c b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
-index 6539c4c8db5dc851aeed991f38002e8cb11bb011..9c3e60621122a949a3b668efbde95ef7199b74f2 100644
+index 9cb985fc89dd71fb9d9979ad809620709a40af48..a40b95a0b0cd663e39e054145167f24d24876b2f 100644
 --- a/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 +++ b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 @@ -9,7 +9,8 @@
@@ -5217,7 +5109,7 @@ index 6539c4c8db5dc851aeed991f38002e8cb11bb011..9c3e60621122a949a3b668efbde95ef7
  // with CVPixelBufferCreateWithIOSurface; the surface then holds the pixels, which are shared
  // with other processes and with OpenGL through the surface. All other buffers are in memory.
  // Rows start on 64-byte boundaries (or the kCVPixelBufferBytesPerRowAlignmentKey value), the
-@@ -231,6 +232,29 @@ Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType)
+@@ -250,6 +251,29 @@ Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType)
  	return false;
  }
  
@@ -5247,9 +5139,9 @@ index 6539c4c8db5dc851aeed991f38002e8cb11bb011..9c3e60621122a949a3b668efbde95ef7
  CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t height, OSType pixelFormatType,
  	CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef* pixelBufferOut)
  {
-@@ -269,8 +293,7 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
- 	buffer->dataSize = total;
+@@ -289,8 +313,7 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
  
+ #if !defined(__ppc__)
  	CFTypeRef surfaceProperties = pixelBufferAttributes ? CFDictionaryGetValue(pixelBufferAttributes, kCVPixelBufferIOSurfacePropertiesKey) : NULL;
 -	if (pixelBufferAttributes && CFDictionaryContainsKey(pixelBufferAttributes, kCVPixelBufferIOSurfacePropertiesKey)) {
 -		// The key makes the buffer IOSurface-backed, also with an empty dictionary.
@@ -5257,7 +5149,7 @@ index 6539c4c8db5dc851aeed991f38002e8cb11bb011..9c3e60621122a949a3b668efbde95ef7
  		CFDictionaryRef properties = createSurfaceProperties(
  			(surfaceProperties && CFGetTypeID(surfaceProperties) == CFDictionaryGetTypeID()) ? (CFDictionaryRef) surfaceProperties : NULL,
  			buffer, format);
-@@ -433,6 +456,20 @@ size_t CVPixelBufferGetDataSize(CVPixelBufferRef buffer)
+@@ -461,6 +484,20 @@ size_t CVPixelBufferGetDataSize(CVPixelBufferRef buffer)
  	return buffer ? buffer->dataSize : 0;
  }
  
@@ -5560,7 +5452,7 @@ index c6137c37dd162d878805de371bc071006e9564cf..917c0100a4440d63462d42fcbd36ec4a
  
  #endif
 diff --git a/src/frameworks/ImageIO/src/CGImageSource.m b/src/frameworks/ImageIO/src/CGImageSource.m
-index e47d94593f2af3dadfba2c55b000ca48ac94555e..5a35af27664dade1741a4b3435be0fc0121525da 100644
+index eb8f0d07401830ac3cf44ea9ccdb9ef5eb75be5b..4c489437ad977d8e5bed0033c8a3d7cd49593b67 100644
 --- a/src/frameworks/ImageIO/src/CGImageSource.m
 +++ b/src/frameworks/ImageIO/src/CGImageSource.m
 @@ -9,6 +9,7 @@
@@ -5571,7 +5463,7 @@ index e47d94593f2af3dadfba2c55b000ca48ac94555e..5a35af27664dade1741a4b3435be0fc0
  #include <pthread.h>
  #include <CarbonCore/MacErrors.h>
  #include <string.h>
-@@ -222,7 +223,12 @@ size_t CGImageSourceGetCount(CGImageSourceRef self) {
+@@ -223,7 +224,12 @@ size_t CGImageSourceGetCount(CGImageSourceRef self) {
  }
  
  CGImageRef CGImageSourceCreateImageAtIndex(CGImageSourceRef self,size_t index,CFDictionaryRef options) {
@@ -6992,13 +6884,13 @@ index 0000000000000000000000000000000000000000..754cf8224c7505e58211eccbcab70a6d
 +
 +@end
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
-index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc87828aed01d0 100644
+index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d9f431cc7 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
 +++ b/src/frameworks/OpenGL/OpenGL.c
-@@ -2504,14 +2504,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
-     int attr_idx = 0;
-     GLint profile = 0;
-     if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
+@@ -2854,14 +2854,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+         context_attribs[attr_idx++] = EGL_CONTEXT_CLIENT_VERSION;
+         context_attribs[attr_idx++] = 3;
+     } else if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
 -        if (profile == kCGLOGLPVersion_3_2_Core) {
 -            context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
 -            context_attribs[attr_idx++] = 3;
@@ -7011,7 +6903,7 @@ index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc8782
              context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
              context_attribs[attr_idx++] = 4;
              context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
-@@ -2528,6 +2521,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+@@ -2878,6 +2871,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
      // and a share context the new one cannot share with is an error.
      EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                  egl_share, attr_idx > 0 ? context_attribs : NULL);
@@ -7024,10 +6916,10 @@ index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc8782
 +        egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
 +                                         egl_share, context_attribs);
 +    }
-     if (egl_context == EGL_NO_CONTEXT) {
-         return egl_share != EGL_NO_CONTEXT ? kCGLBadMatch : kCGLBadContext;
-     }
-@@ -3756,6 +3758,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
+     if (egl_context == EGL_NO_CONTEXT && cgl_gles_mode) {
+         EGLint es2_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+         egl_context = p_eglCreateContext(owner, owner_config, egl_share, es2_attribs);
+@@ -4152,6 +4154,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
      return strings;
  }
  
@@ -7054,9 +6946,9 @@ index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc8782
 +}
 +
  const GLubyte *override_glGetString(GLenum name) {
-     if (name == GL_VERSION || name == GL_SHADING_LANGUAGE_VERSION || name == GL_EXTENSIONS) {
-         struct cgl_profile_strings *strings = currentProfileStrings();
-@@ -4969,6 +4993,9 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
+     if (cgl_gles_mode)
+         return gles_compat_glGetString(name);
+@@ -5384,6 +5408,9 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
          // that memory: a driver that orders its own contexts on the buffer
          // does not order this read, so do what a lock does.
          waitForFlushedWork(ioSurface);
@@ -7066,7 +6958,7 @@ index b6c18a219f14a2c8f77c07f43879f0cdae157149..3151ca5cb91454278d58edc58ffc8782
          // A failed import may have emptied the texture. A texture that used
          // other memory gets storage of its own, so that the upload does not
          // write into that memory.
-@@ -6098,6 +6125,7 @@ static void refreshBoundTexture(CGLContextObj context, GLenum target, GLuint tex
+@@ -6823,6 +6850,7 @@ static void refreshBoundTexture(CGLContextObj context, GLenum target, GLuint tex
              // Rendering that other contexts of this process flushed into the
              // memory is waited for, as when the texture was specified.
              waitForFlushedWork(binding.surface);
@@ -7873,10 +7765,10 @@ index 0000000000000000000000000000000000000000..3df8a2ae6fdc50f03f9b826723eb5a1e
 +
 +@end
 diff --git a/src/frameworks/VideoToolbox/CMakeLists.txt b/src/frameworks/VideoToolbox/CMakeLists.txt
-index eea7248702cda6b850a6e0b47b003e9ff7eac980..84facc8fb5b0e19c01171570177f684443f33a54 100644
+index 6fc681939c21cababddaabfa8ea83db76a214f9b..667082f4e47503801aa8dbfdeb3a8384d04b0254 100644
 --- a/src/frameworks/VideoToolbox/CMakeLists.txt
 +++ b/src/frameworks/VideoToolbox/CMakeLists.txt
-@@ -31,6 +31,7 @@ add_framework(VideoToolbox
+@@ -32,6 +32,7 @@ add_framework(VideoToolbox
          src/VTDecompressionProperties.c
          src/VTPixelRotationSession.c
          src/VTPixelTransferProperties.c
@@ -8478,18 +8370,18 @@ index 0000000000000000000000000000000000000000..880c7d421f2fb835bb15a36401bc3a6d
 +	return status;
 +}
 diff --git a/src/frameworks/VideoToolbox/src/VTSessions.c b/src/frameworks/VideoToolbox/src/VTSessions.c
-index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c938923473a14 100644
+index f7ec560b700372f6f6e87a84eb8f94ca24fb8598..fd3695de48a0214b3c1ad443c808daa5502bbab7 100644
 --- a/src/frameworks/VideoToolbox/src/VTSessions.c
 +++ b/src/frameworks/VideoToolbox/src/VTSessions.c
-@@ -19,6 +19,7 @@
- 
+@@ -20,6 +20,7 @@
  #include <VideoToolbox/VideoToolbox.h>
+ #include "VTHEVCReferences.h"
  #include "VTCompressionInternal.h"
 +#include "VTPixelTransferInternal.h"
  #include <CoreFoundation/CoreFoundation.h>
  #include <CoreFoundation/CFRuntime.h>
  #include <CoreMedia/CoreMedia.h>
-@@ -1058,6 +1059,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
+@@ -1102,6 +1103,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
  		return VTDecompressionSessionSetProperty((VTDecompressionSessionRef)session, propertyKey, propertyValue);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionSetPropertyInternal(session, propertyKey, propertyValue);
@@ -8498,7 +8390,7 @@ index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c9389
  	return kVTInvalidSessionErr;
  }
  
-@@ -1069,6 +1072,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
+@@ -1113,6 +1116,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
  		return VTDecompressionSessionSetProperties((VTDecompressionSessionRef)session, propertyDictionary);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionSetPropertiesInternal(session, propertyDictionary);
@@ -8507,7 +8399,7 @@ index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c9389
  	return kVTInvalidSessionErr;
  }
  
-@@ -1083,6 +1088,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
+@@ -1127,6 +1132,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
  		return VTDecompressionSessionCopyProperty((VTDecompressionSessionRef)session, propertyKey, allocator, propertyValueOut);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
@@ -8516,7 +8408,7 @@ index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c9389
  	return kVTInvalidSessionErr;
  }
  
-@@ -1096,6 +1103,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
+@@ -1140,6 +1147,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
  		return VTDecompressionSessionCopySupportedPropertyDictionary((VTDecompressionSessionRef)session, supportedPropertyDictionaryOut);
  	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
  		return VTCompressionSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
@@ -8525,7 +8417,7 @@ index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c9389
  	return kVTInvalidSessionErr;
  }
  
-@@ -1873,21 +1882,3 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
+@@ -2185,21 +2194,3 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
  void VTApplyRestrictions(int restrictions)
  {
  }
@@ -8548,55 +8440,88 @@ index 4c56769d1a9c8c0b4fe8ebb344dacce05d2cb015..0c038b3e734e8e5887e8842d180c9389
 -	return kVTInvalidSessionErr;
 -}
 diff --git a/src/frameworks/WidgetKit/CMakeLists.txt b/src/frameworks/WidgetKit/CMakeLists.txt
-index d6ab0ed3307b27fc5e168a33767d3f7ea10e0446..3e3eefabe2cb8bea67c7816e4c78166424342dcd 100644
+index 82539098a75c264028575214978a2896c533fa27..1719dbbc8b1f439925672adf9e4c87f83133880c 100644
 --- a/src/frameworks/WidgetKit/CMakeLists.txt
 +++ b/src/frameworks/WidgetKit/CMakeLists.txt
-@@ -7,20 +7,32 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
- 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
- 	set(DARLING_SWIFT_RUNTIME_DIR "${DARLING_TOP_DIRECTORY}/src/external/swift")
+@@ -9,19 +9,21 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
  
-+	# The widget definition side is written in terms of SwiftUI, which a build can lack (DARLING_BUILD_OPENSWIFTUI);
-+	# WidgetCenter alone is built then. -package-name is SwiftUI's, for ContainerBackgroundPlacement.widget. The flags for importing SwiftUI are in the file external/swift writes for its tests.
-+	set(widgetkit_definition)
-+	set(widgetkit_swiftui)
-+	set(widgetkit_flags -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap)
-+	if (TARGET swiftSwiftUI)
-+		set(widgetkit_definition src/WidgetDefinition.swift)
-+		set(widgetkit_swiftui SwiftUI Combine)
-+		set(widgetkit_flags -package-name darling_private_swiftui "@${CMAKE_BINARY_DIR}/src/external/swift/openswiftui-test-flags.rsp")
-+	endif()
+ 	set(widgetkit_sources
+ 		src/ControlCenter.swift
+-		src/Timeline.swift
+ 		src/WidgetAccentedRenderingMode.swift
+ 		src/WidgetKit.swift
+ 		src/WidgetRenderingMode.swift
+ 	)
+ 	set(widgetkit_modules Foundation ObjectiveC Darwin)
+ 	set(widgetkit_flags -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap)
++	# -package-name is SwiftUI's, for ContainerBackgroundPlacement.widget.
+ 	# A Mac Catalyst process loads this same binary and finds its own SwiftUI in /System/iOSSupport.
+ 	if (TARGET swiftSwiftUI)
+ 		get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_RUNTIME_DIR}" DEFINITION osui_swiftui_test_flags)
+-		list(APPEND widgetkit_sources src/SwiftUI.swift)
+-		list(APPEND widgetkit_modules SwiftUI)
+-		list(APPEND widgetkit_flags ${swiftui_flags})
++		list(APPEND widgetkit_sources src/SwiftUI.swift src/WidgetDefinition.swift)
++		list(APPEND widgetkit_modules SwiftUI Combine)
++		list(APPEND widgetkit_flags -package-name darling_private_swiftui ${swiftui_flags})
++	else()
++		list(APPEND widgetkit_sources src/Timeline.swift)
+ 	endif()
+ 
  	add_darling_swift_library(WidgetKit
- 		FRAMEWORK
- 		SOURCES
- 			src/ControlCenter.swift
- 			src/WidgetKit.swift
-+			${widgetkit_definition}
- 			src/WidgetRenderingMode.swift
- 		MODULES
- 			Foundation
- 			ObjectiveC
- 			Darwin
-+			${widgetkit_swiftui}
- 		NATIVE_SOURCES
- 			src/WGWidgetUserInfoKeys.m
- 		FLAGS
--			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
-+			${widgetkit_flags}
- 		LINK_FLAGS
- 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
- 		LIBRARIES Foundation
+diff --git a/src/frameworks/WidgetKit/src/SwiftUI.swift b/src/frameworks/WidgetKit/src/SwiftUI.swift
+index 1d3507e1a96f6bdead5a1a04f6d6915237601802..eeb9e035676ced1a230323711fe770ace2bc5167 100644
+--- a/src/frameworks/WidgetKit/src/SwiftUI.swift
++++ b/src/frameworks/WidgetKit/src/SwiftUI.swift
+@@ -1,33 +1,13 @@
+ import Foundation
+ import SwiftUI
+ 
+-// What WidgetKit adds to SwiftUI. Darling draws no widgets: the environment keeps what is written to it, and the
+-// modifiers return the view as it is.
++// What WidgetKit adds to SwiftUI. The rest is in WidgetDefinition.swift. Darling draws no
++// widgets, so the modifier returns the image as it is.
+ 
+ extension EnvironmentValues {
+-    private struct WidgetRenderingModeKey: EnvironmentKey {
+-        static var defaultValue: WidgetRenderingMode { .fullColor }
+-    }
+-
+     public struct ShowsWidgetBackgroundKey: EnvironmentKey {
+         public static var defaultValue: Bool { true }
+     }
+-
+-    public var widgetRenderingMode: WidgetRenderingMode {
+-        get { self[WidgetRenderingModeKey.self] }
+-        set { self[WidgetRenderingModeKey.self] = newValue }
+-    }
+-
+-    public var widgetContentMargins: EdgeInsets { EdgeInsets() }
+-
+-    // The default on macOS 26. Only a widget host gives a view another family.
+-    public var widgetFamily: WidgetFamily { .systemMedium }
+-}
+-
+-extension View {
+-    nonisolated public func widgetAccentable(_ accentable: Bool) -> some View { self }
+-
+-    nonisolated public func widgetURL(_ url: URL?) -> some View { self }
+ }
+ 
+ extension Image {
 diff --git a/src/frameworks/WidgetKit/src/WidgetDefinition.swift b/src/frameworks/WidgetKit/src/WidgetDefinition.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..05b9b2907d9beeab21be0dcc5c819a3c2a0dfbf2
+index 0000000000000000000000000000000000000000..053c0d919391836df14c682ad4f5410481ff98c2
 --- /dev/null
 +++ b/src/frameworks/WidgetKit/src/WidgetDefinition.swift
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,234 @@
 +// The widget definition side of WidgetKit: timelines, their providers, and the configurations a widget's body returns,
 +// from the public documentation. Nothing asks a provider for a timeline, because Darling has no widget host: a
 +// configuration keeps what the program gave it, and a widget extension that is started ends as it does without a host.
 +
 +import Foundation
 +@_exported import SwiftUI
++@_spi(ForOpenSwiftUIOnly) import SwiftUI
 +
 +// MARK: - Timelines
 +
@@ -8688,6 +8613,11 @@ index 0000000000000000000000000000000000000000..05b9b2907d9beeab21be0dcc5c819a3c
 +    }
 +}
 +
++// The older form of the same. Nothing here reads it, so it holds nothing.
++public struct WidgetRelevances<Intent> {
++    init() {}
++}
++
 +public protocol TimelineProvider {
 +    associatedtype Entry: TimelineEntry
 +    typealias Context = TimelineProviderContext
@@ -8695,10 +8625,13 @@ index 0000000000000000000000000000000000000000..05b9b2907d9beeab21be0dcc5c819a3c
 +    func placeholder(in context: Context) -> Entry
 +    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void)
 +    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void)
++    func relevances() async -> WidgetRelevances<Void>
 +    func relevance() async -> WidgetRelevance<Void>
 +}
 +
 +extension TimelineProvider {
++    public func relevances() async -> WidgetRelevances<Void> { WidgetRelevances() }
++
 +    public func relevance() async -> WidgetRelevance<Void> { WidgetRelevance([]) }
 +}
 +
@@ -8808,7 +8741,7 @@ index 0000000000000000000000000000000000000000..05b9b2907d9beeab21be0dcc5c819a3c
 +}
 +
 +extension ContainerBackgroundPlacement {
-+    public static var widget: ContainerBackgroundPlacement { ContainerBackgroundPlacement(.widget) }
++    public static var widget: ContainerBackgroundPlacement { ContainerBackgroundPlacement(name: "widget") }
 +}
 +
 +extension View {
@@ -8817,14 +8750,16 @@ index 0000000000000000000000000000000000000000..05b9b2907d9beeab21be0dcc5c819a3c
 +    public func widgetAccentable(_ accentable: Bool = true) -> some View { self }
 +}
 diff --git a/src/frameworks/WidgetKit/src/WidgetKit.swift b/src/frameworks/WidgetKit/src/WidgetKit.swift
-index f973f6ca2ee0e9a37ef0b36e3d5bf44b101d52ef..1127db3fc22f58d74e35860aa97dce55173e8676 100644
+index ec7ee95ff670cdad47f2620ad14548a85be5c94a..1127db3fc22f58d74e35860aa97dce55173e8676 100644
 --- a/src/frameworks/WidgetKit/src/WidgetKit.swift
 +++ b/src/frameworks/WidgetKit/src/WidgetKit.swift
-@@ -3,7 +3,7 @@ import Foundation
+@@ -2,8 +2,8 @@ import Foundation
+ 
  // Darling has no widget host: no widget extension is ever installed, so the center knows no widgets. The reload
  // requests and the invalidations have nothing to act on and return. The surface here is the part of the public
- // WidgetKit API that an application drives through WidgetCenter (and the value types it returns); the widget
--// definition side (Widget, TimelineProvider, the SwiftUI configuration types) is not provided.
+-// WidgetKit API that an application drives through WidgetCenter (and the value types it returns), and the timeline
+-// types; Widget and the SwiftUI configuration types are not provided.
++// WidgetKit API that an application drives through WidgetCenter (and the value types it returns); the widget
 +// definition side (TimelineProvider and the configuration types) is in WidgetDefinition.swift.
  
  @_silgen_name("dyld_get_active_platform")
@@ -9048,10 +8983,10 @@ index fb461d1fbd6389824d150fb57c814774d22e316e..b34baf78ca7673b81a0cd9afd67f2fa3
  int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint32_t max);
  
 diff --git a/src/libpipewire/pipe_client.c b/src/libpipewire/pipe_client.c
-index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd006b0d4d7 100644
+index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336bcfb1afc 100644
 --- a/src/libpipewire/pipe_client.c
 +++ b/src/libpipewire/pipe_client.c
-@@ -223,10 +223,20 @@ int darling_pw_can_connect(void)
+@@ -228,10 +228,20 @@ int darling_pw_can_connect(void)
  	return connected;
  }
  
@@ -9072,7 +9007,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  	uint32_t max;
  	uint32_t count;
  	int done;
-@@ -238,12 +248,134 @@ static const char* dict_value(const struct spa_dict* dict, const char* key)
+@@ -243,12 +253,134 @@ static const char* dict_value(const struct spa_dict* dict, const char* key)
  	return item ? item->value : NULL;
  }
  
@@ -9207,7 +9142,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  
  	(void) permissions; (void) version;
  	if (!type || strcmp(type, PW_TYPE_INTERFACE_Node) != 0 || !props)
-@@ -251,17 +383,30 @@ static void source_global(void* data, uint32_t id, uint32_t permissions,
+@@ -256,17 +388,30 @@ static void source_global(void* data, uint32_t id, uint32_t permissions,
  	media_class = dict_value(props, PW_KEY_MEDIA_CLASS);
  	if (!media_class || strcmp(media_class, "Video/Source") != 0)
  		return;
@@ -9245,7 +9180,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  }
  
  static const struct pw_registry_events source_registry_events = {
-@@ -273,7 +418,7 @@ static void source_done(void* data, uint32_t id, int seq)
+@@ -278,7 +423,7 @@ static void source_done(void* data, uint32_t id, int seq)
  {
  	struct source_probe* probe = data;
  	(void) id; (void) seq;
@@ -9254,7 +9189,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  	pw_thread_loop_signal(probe->loop, false);
  }
  
-@@ -287,18 +432,25 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
+@@ -292,18 +437,25 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  	struct pw_thread_loop* loop;
  	struct pw_context* context;
  	struct pw_core* core;
@@ -9282,7 +9217,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  	context = pw_context_new(pw_thread_loop_get_loop(loop), NULL, 0);
  	if (!context)
  		goto fail_thread;
-@@ -306,15 +458,14 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
+@@ -311,15 +463,14 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  	if (!core)
  		goto fail_context;
  
@@ -9301,7 +9236,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  
  	pw_thread_loop_lock(loop);
  	if (pw_thread_loop_start(loop) < 0)
-@@ -323,29 +474,38 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
+@@ -328,29 +479,38 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  		result = -ENOMEM;
  		goto fail_registry;
  	}
@@ -9347,7 +9282,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  	return result;
  }
  
-@@ -1081,9 +1241,20 @@ static const uint32_t video_formats[] = {
+@@ -1086,9 +1246,20 @@ static const uint32_t video_formats[] = {
  	SPA_VIDEO_FORMAT_P010_10LE,
  };
  
@@ -9369,7 +9304,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  static int is_rgb_video_format(uint32_t format)
  {
  	switch (format)
-@@ -1101,7 +1272,7 @@ static int is_rgb_video_format(uint32_t format)
+@@ -1106,7 +1277,7 @@ static int is_rgb_video_format(uint32_t format)
  }
  
  static const struct spa_pod* build_video_param(struct spa_pod_builder* builder,
@@ -9378,7 +9313,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  {
  	struct spa_pod_frame frame;
  	struct spa_rectangle size, minimum, maximum;
-@@ -1123,11 +1294,16 @@ static const struct spa_pod* build_video_param(struct spa_pod_builder* builder,
+@@ -1128,11 +1299,16 @@ static const struct spa_pod* build_video_param(struct spa_pod_builder* builder,
  	spa_pod_builder_push_object(builder, &frame, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
  	spa_pod_builder_add(builder,
  		SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
@@ -9398,7 +9333,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  	if (config->allow_hdr && format == SPA_VIDEO_FORMAT_P010_10LE)
  	{
  		spa_pod_builder_add(builder,
-@@ -1198,6 +1374,18 @@ int darling_pw_runtime_supports_hdr(void)
+@@ -1203,6 +1379,18 @@ int darling_pw_runtime_supports_hdr(void)
  	return major > 1 || (major == 1 && minor >= 6);
  }
  
@@ -9417,7 +9352,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  static void on_param_changed(void* data, uint32_t id, const struct spa_pod* param)
  {
  	struct darling_pw_stream* stream = data;
-@@ -1209,6 +1397,26 @@ static void on_param_changed(void* data, uint32_t id, const struct spa_pod* para
+@@ -1214,6 +1402,26 @@ static void on_param_changed(void* data, uint32_t id, const struct spa_pod* para
  		stream->events.param_changed(stream->user_data, id, param);
  	if (spa_format_parse(param, &media_type, &media_subtype) < 0)
  		return;
@@ -9444,7 +9379,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  	if (media_type != SPA_MEDIA_TYPE_video || media_subtype != SPA_MEDIA_SUBTYPE_raw)
  		return;
  
-@@ -1390,7 +1598,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
+@@ -1414,7 +1622,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
  	}
  	else
  	{
@@ -9453,7 +9388,7 @@ index a053aee6def4393f74b1c09af5f7031f150f225e..9beb6321a6f3ccb1b227e669cb02cfd0
  		{
  			if (config->rgb_only && !is_rgb_video_format(video_formats[i]))
  				continue;
-@@ -1399,7 +1607,16 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
+@@ -1423,7 +1631,16 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
  				continue;
  			builder = SPA_POD_BUILDER_INIT(video_param_area + i * DARLING_VIDEO_PARAM_SIZE,
  				DARLING_VIDEO_PARAM_SIZE);
@@ -10363,10 +10298,10 @@ index 0000000000000000000000000000000000000000..bc850c00f58fb6046d31f141f4f2f872
 +
 +@end
 diff --git a/src/startup/darling.c b/src/startup/darling.c
-index 9a6963a1a465f77a23d9d073c45455743efd1812..5c19decc6f781789a1966e43e4d70f43a2b2a75e 100644
+index 25a3afb4492842eeb62eebf095259ae6c99a9fb3..80977dc4b4fbeeb272b411c7328a1db86fb257c1 100644
 --- a/src/startup/darling.c
 +++ b/src/startup/darling.c
-@@ -439,6 +439,7 @@ int main(int argc, char ** argv)
+@@ -458,6 +458,7 @@ int main(int argc, char ** argv)
  	}
  	unsetenv("DPREFIX");
  	unsetenv("DARLING_PROFILE");
@@ -10374,7 +10309,7 @@ index 9a6963a1a465f77a23d9d073c45455743efd1812..5c19decc6f781789a1966e43e4d70f43
  	getcwd(g_workingDirectory, sizeof(g_workingDirectory));
  
  	// Before anything looks at the prefix: it is usually gone already
-@@ -1111,6 +1112,16 @@ static bool resolveProgramArgument(int argc, char** argv)
+@@ -1143,6 +1144,16 @@ static bool resolveProgramArgument(int argc, char** argv)
  		return false;
  	}
  
@@ -10447,10 +10382,10 @@ index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d4
 +
  #endif
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index ada6dd9452d948feb034d685beee2ae4fb60b7b0..76ba2a402f2d435f724b7a2d0244b5b1a26bf938 100644
+index 5cfc8504c6c48c97b22f9ff9b92e4ef94aaadfbd..a3b51c642eb085c2147f83a8704aee77965c7955 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
-@@ -33,6 +33,7 @@ set(mldr_sources
+@@ -34,6 +34,7 @@ set(mldr_sources
  	tsd_rewrite.c
  	elfcalls/elfcalls.c
  	elfcalls/dlopen_host.c
@@ -10953,7 +10888,7 @@ index 0000000000000000000000000000000000000000..25ee5b38fd40e8c11a5796eec80cc5ad
 +	return id_for((uid_t) syscall(SYS_geteuid), __builtin_return_address(0));
 +}
 diff --git a/src/startup/mldr/loader.h b/src/startup/mldr/loader.h
-index 5a770ce314282ed213b5c97d6bdd88c267a480d3..e2085351382f00f7b9d8615e17862a3d932140f8 100644
+index 38ed34328553790799294ed7921cd705ecefbec6..416449857fa17dc0f985a149a07cb4e3ef54d062 100644
 --- a/src/startup/mldr/loader.h
 +++ b/src/startup/mldr/loader.h
 @@ -328,6 +328,8 @@ struct load_results {
@@ -10966,10 +10901,10 @@ index 5a770ce314282ed213b5c97d6bdd88c267a480d3..e2085351382f00f7b9d8615e17862a3d
  	unsigned long stack_map_size;
  	char* socket_path;
 diff --git a/src/startup/mldr/mldr.c b/src/startup/mldr/mldr.c
-index f326452d3a4afb9511f1abad72473fd9dac312d5..5fc4930440e89d39b96e0c0a6c22490d0db6bdb8 100644
+index b5928467182d1e10a180eda2f7c0b2e90ef1b887..c32f402f30cd8c31235fb87ba6cc9b8d017e911c 100644
 --- a/src/startup/mldr/mldr.c
 +++ b/src/startup/mldr/mldr.c
-@@ -428,7 +428,8 @@ int main(int argc, char** argv, char** envp)
+@@ -429,7 +429,8 @@ int main(int argc, char** argv, char** envp)
  		exit(1);
  	}
  
@@ -10979,7 +10914,7 @@ index f326452d3a4afb9511f1abad72473fd9dac312d5..5fc4930440e89d39b96e0c0a6c22490d
  
  	start_thread(&mldr_load_results);
  
-@@ -1221,11 +1222,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
+@@ -1359,11 +1360,16 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
  static void setup_space(struct load_results* lr, bool is_64_bit) {
  	struct rlimit limit;
  	getrlimit(RLIMIT_STACK, &limit);
@@ -10999,7 +10934,7 @@ index f326452d3a4afb9511f1abad72473fd9dac312d5..5fc4930440e89d39b96e0c0a6c22490d
  
  #if DARLING_EMU_GUEST_ARM64
  	if (lr->emulated_arm64) {
-@@ -1273,7 +1279,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1411,7 +1417,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	mldr_apply_exec_policy(lr, false, 0);
  
  	lr->stack_map_size = size;
@@ -11008,7 +10943,7 @@ index f326452d3a4afb9511f1abad72473fd9dac312d5..5fc4930440e89d39b96e0c0a6c22490d
  		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
  		exit(1);
  	}
-@@ -1285,6 +1291,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
+@@ -1423,6 +1429,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
  	}
  #endif
  
@@ -11018,7 +10953,7 @@ index f326452d3a4afb9511f1abad72473fd9dac312d5..5fc4930440e89d39b96e0c0a6c22490d
  
  	lr->kernfd = __mldr_create_rpc_socket();
 diff --git a/src/usernoted/usernoted.m b/src/usernoted/usernoted.m
-index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534e88cef61 100644
+index 382dd70689327fb812bb984c8f834697b2b1825b..aa7749b346e91dd482015106e8c26a19e4f4f031 100644
 --- a/src/usernoted/usernoted.m
 +++ b/src/usernoted/usernoted.m
 @@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
@@ -11029,7 +10964,7 @@ index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534
  #include <sys/wait.h>
  #include <unistd.h>
  #include "usernoted_protocol.h"
-@@ -167,6 +168,42 @@ static void setup_dbus(void)
+@@ -191,6 +192,20 @@ static void setup_dbus(void)
  #endif
  }
  
@@ -11047,38 +10982,15 @@ index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534
 +	return name ? name : r.bundleID;
 +}
 +
-+/* The path of a file of the prefix as the desktop sees it; nil when it can't. */
-+static NSString* host_path(NSString* path)
-+{
-+	NSString* const host_root = @"/Volumes/SystemRoot/";
-+	char resolved[PATH_MAX];
-+	const char* prefix = getenv("DARLING_HOST_PREFIX");
-+
-+	if (path == nil || realpath([path fileSystemRepresentation], resolved) == NULL)
-+		return nil;
-+	path = [[NSFileManager defaultManager] stringWithFileSystemRepresentation:resolved length:strlen(resolved)];
-+	if ([path hasPrefix:host_root])
-+		return [path substringFromIndex:[host_root length] - 1];
-+	/* The host's own directory of that name, as /home is */
-+	NSString* top = [@"/" stringByAppendingString:[path pathComponents][1]];
-+	struct stat guest, host;
-+	if (stat([top fileSystemRepresentation], &guest) == 0
-+		&& stat([[@"/Volumes/SystemRoot" stringByAppendingString:top] fileSystemRepresentation], &host) == 0
-+		&& guest.st_dev == host.st_dev && guest.st_ino == host.st_ino)
-+		return path;
-+	return prefix != NULL ? [[NSString stringWithUTF8String:prefix] stringByAppendingString:path] : nil;
-+}
-+
  static void launch_app(const char* bundle_path, const char* exec_path, const char* bundle_id)
  {
  	pid_t pid;
-@@ -324,16 +361,19 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
+@@ -364,12 +379,14 @@ static void show_record_on_desktop(UNRecord* r, BOOL with_sound)
  	}
  
  	uint32_t host_id = 0;
 +	/* The program's icon as a file or an icon name of the desktop, as the one who started the prefix gives it. */
 +	const char* icon = r.appIcon ? [r.appIcon UTF8String] : getenv("DARLING_DESKTOP_ICON");
-+	NSString* image = host_path(r.imagePath);
  	if (s_dbus_ready && s_dbus_conn != NULL)
  	{
  		host_id = _UNHostDBusNotify(&s_dbus_api, s_dbus_conn,
@@ -11090,12 +11002,7 @@ index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534
  			[summary UTF8String],
  			r.body ? [r.body UTF8String] : "",
  			actions_c, action_count,
--			r.imagePath ? [r.imagePath UTF8String] : NULL,
-+			[image fileSystemRepresentation],
- 			(with_sound && r.soundFile) ? [r.soundFile UTF8String] : NULL,
- 			r.urgency, -1);
- 
-@@ -538,7 +578,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+@@ -583,7 +600,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
  		UNRecord* r = [[UNRecord alloc] init];
  		r.identifier = ident ? [NSString stringWithUTF8String:ident] : [[NSUUID UUID] UUIDString];
  		r.bundleID = bundle_id ? [NSString stringWithUTF8String:bundle_id] : @"";
@@ -11104,7 +11011,7 @@ index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534
  		r.execPath = exec_path ? [NSString stringWithUTF8String:exec_path] : nil;
  		r.title = title ? [NSString stringWithUTF8String:title] : nil;
  		r.subtitle = subtitle ? [NSString stringWithUTF8String:subtitle] : nil;
-@@ -802,6 +842,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
+@@ -862,6 +879,36 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
  	}
  }
  
@@ -11141,7 +11048,7 @@ index 899414b073869bcde2d8cb155682930c81dd5bc0..d8a2a477f5dd88325a681cff2c95d534
  int main(int argc, const char** argv)
  {
  	@autoreleasepool {
-@@ -821,7 +891,7 @@ int main(int argc, const char** argv)
+@@ -881,7 +928,7 @@ int main(int argc, const char** argv)
  		dispatch_source_set_event_handler(dbus_timer, ^{
  			if (s_dbus_ready && s_dbus_conn != NULL)
  			{
@@ -13113,7 +13020,7 @@ index 0000000000000000000000000000000000000000..f76cf9cbe15185c07ac3f85163571c3d
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
-index 0a824a6d854130af9c854597009fb7f6ecac53fd..819bd3e014da2d65e00ed07b595252e5e5028393 100644
+index 062c9b75ec14a807a30bec8fd9314b9a3d929c94..0a0704e05f46ebb7597e9ecaa07a2d226fc0f32e 100644
 --- a/tools/ci/frameworks.json
 +++ b/tools/ci/frameworks.json
 @@ -126,6 +126,7 @@

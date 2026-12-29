@@ -6,9 +6,9 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 11 | Usable; what is missing or was not tried is named |
-| Opens | 41 | The first screen is right. Nobody has used it further |
-| Faulty | 6 | Something shows, but it cannot be used as it should |
+| Mostly works | 15 | Usable; what is missing or was not tried is named |
+| Opens | 36 | The first screen is right. Nobody has used it further |
+| Faulty | 7 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -16,7 +16,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | App | Made with | On | Rating | Seen |
 |---|---|---|---|---|
 | AltTab | AppKit | X11 | Faulty | permission window draws, with a grey band; not used further |
-| Audacity | Qt | Wayland | Opens | the same question over the main window |
+| Audacity | Qt | Wayland | Mostly works | dismissed plugin, getting started and welcome dialogs and imported a WAV file into the timeline with track controls; applying effects, saving, exporting and sound not tried |
 | Audacity | Qt | X11 | Opens | up to its question about plugins |
 | BetterDisplay |  | X11 | Does not start | ends at the start: CoreBrightness is missing |
 | Bitwarden | Electron | X11 | Opens | login page draws, nobody signed in |
@@ -29,11 +29,11 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Cemu | wxWidgets | X11 | Opens | its window, no game tried |
 | Chrome | Chromium | Wayland | Opens | the same |
 | Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
-| Clash Verge | Tauri (WebKit) | X11 | Opens | home page draws, a click opens the profiles page |
+| Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
-| DBeaver | Java, SWT | X11 | Faulty | splash and settings wizard draw; a label is missing and a button is white |
+| DBeaver | Java, SWT | X11 | Faulty | double-clicking the sample SQLite entry opens the Download driver files dialog, but its default Download button fills with garbled bitmap pixels; header logo background and clipped toolbar icons remain broken; no query tried |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | its window, no game tried |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
@@ -43,7 +43,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Firefox | Gecko | X11 | Opens | relaunches after updater, opens local HTTP URL and runs inline JS; recovery dialog's ☰ overlaps text and right button label is blank; first-run modal not dismissed, browsing/sound not tried |
 | Ghostty | SwiftUI, AppIntents | Wayland | Mostly works | the same |
 | Ghostty | SwiftUI, AppIntents | X11 | Mostly works | the shell starts, typing and commands work; tabs, splits and settings not tried |
-| Godot | own engine, Metal | Wayland | Opens | first window draws |
+| Godot | own engine, Metal | Wayland | Mostly works | opens a project in the 4.8 editor (scene tree, filesystem, 3D viewport) and runs a minimal 2D scene; MoltenVK indirect-command shader warning; exporting, GDScript editing and sound not tried |
 | Godot | own engine, Metal | X11 | Mostly works | opens a project in the 4.8 editor (scene tree, filesystem, 3D viewport) and runs a minimal 2D scene; exporting, GDScript editing and sound not tried |
 | GravityMark | own engine, Metal | X11 | Faulty | draws its start screen; needs draw commands written by the GPU |
 | Grok Build |  | X11 | Opens | first window draws |
@@ -56,29 +56,29 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | iTerm2 | AppKit, Metal | Wayland | Mostly works | Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested. |
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
-| KeePassXC | Qt | Wayland | Opens | first-start question |
+| KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
 | KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
 | LibreOffice | own toolkit | Wayland | Opens | start screen draws |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
-| LocalSend | Flutter, Metal | X11 | Opens | all three pages draw and answer to clicks, no transfer tried |
+| LocalSend | Flutter, Metal | X11 | Opens | all three pages answer clicks, toggling Animations persists across a restart and the local HTTPS server starts on port 53317; no transfer tried |
 | LÖVE | SDL | Wayland | Mostly works | Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested. |
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
 | OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
-| Obsidian | Electron | Wayland | Opens | start screen draws |
+| Obsidian | Electron | Wayland | Mostly works | opens the local vault, edits and saves a Markdown note to disk, and renders Graph view over WebGL/Metal |
 | Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk, and renders Graph view over WebGL/Metal |
 | Ollama |  | X11 | Opens | welcome page draws |
 | OpenCode |  | X11 | Opens | first window draws |
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
 | osu!(lazer) | .NET, SDL | Wayland | Opens | first-run setup draws |
-| osu!(lazer) | .NET, SDL | X11 | Opens | first-run setup draws |
+| osu!(lazer) | .NET, SDL | X11 | Faulty | first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s) |
 | PCSX2 | Qt | X11 | Opens | its window, no game tried |
 | Postman | Electron | X11 | Opens | first window draws; asks to be moved to the Applications folder |
 | Rectangle | AppKit | X11 | Faulty | starts into the tray; moving windows is not expected to work |
-| RetroArch | Metal | X11 | Opens | the arrow keys move in its menu, no game tried |
-| Ruffle | winit, wgpu | X11 | Opens | its window, no Flash file tried |
+| RetroArch | Metal | X11 | Opens | navigated Settings and User Interface, toggled Pause Content When Menu Is Active across a clean Quit and restart (persisted); no core or ROM tried |
+| Ruffle | winit, wgpu | X11 | Mostly works | opened and animated a 400x300 SWF with a moving vector shape at 6 fps over Metal; logs missing unicode font warnings; ActionScript and sound not tried |
 | Signal | Electron | Wayland | Opens | page with the code for linking draws |
 | Signal | Electron | X11 | Opens | page with the code for linking draws |
 | Slack | Electron | X11 | Opens | sign-in page draws, nobody signed in |
@@ -86,14 +86,14 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Stats | AppKit | X11 | Mostly works | gauges in the tray, network speeds missing |
 | Sublime Text | own toolkit, OpenGL | Wayland | Mostly works | Opened a text file, edited it and saved with Ctrl+S. A fresh launch reopened a copy with the edits intact. Plugins were not tested. |
 | Sublime Text | own toolkit, OpenGL | X11 | Mostly works | opens, edits and saves files |
-| Taisei | SDL | X11 | Opens | story scene draws |
+| Taisei | SDL | X11 | Mostly works | fast-forwarded the intro, selected a character and played Stage 1 at 60 fps (moved, fired, scored 518 and continued after game over); sound not tried |
 | Telegram | Qt | Wayland | Opens | welcome page |
 | Telegram | Qt | X11 | Opens | welcome page |
 | Thrive | Godot, .NET | X11 | Faulty | main menu and setup of a new game, then it stays at loading shaders |
 | Transmission | AppKit | Wayland | Opens | welcome question draws |
 | Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
-| Visual Studio Code | Electron | Wayland | Mostly works | Edited and saved a file with Ctrl+S in Restricted Mode. A fresh launch reopened a copy with the edits intact. The GPU process exited three times with code 133. Extensions and the terminal were not tested. |
+| Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
 | YARG | Unity 6 | X11 | Opens | main menu |

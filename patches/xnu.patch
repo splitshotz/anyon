@@ -63,25 +63,8 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
  int vchroot_fdpath(struct vchroot_fdpath_args* args)
  {
  #ifndef TEST
-diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
-index 4de01c13f5570b3741bf17898521fa2e011a969a..f2ab00c510d381ba2ed1d783e2b4807413fbe798 100644
---- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
-+++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
-@@ -67,6 +67,12 @@ static void guest_mount_name(const struct guest_root* root, const char* mnton, c
- 		strlcpy(name, "/", name_size);
- 		*listed = 1;
- 	}
-+	else if (strncmp(mnton, root->path, root->length) == 0 && strncmp(mnton + root->length, "/Applications/", 14) == 0)
-+	{
-+		// the application that darlingserver mounts there (DARLING_APPLICATION); on a Mac it is on the startup volume
-+		strlcpy(name, "/", name_size);
-+		*listed = 0;
-+	}
- 	else if (strncmp(mnton, root->path, root->length) == 0 && mnton[root->length] == '/')
- 	{
- 		strlcpy(name, mnton + root->length, name_size);
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
-index 3fd619a98447123fde21611a6daa609ad9b8d08b..2e7d678c549c293d58ad6527706e051c0fc6b054 100644
+index 32c5756766e1aa7181180a7aa1e2d941baa9e4e1..9c6fc6c1e5d06f9a616908b99546eb74b99087d7 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 @@ -55,12 +55,15 @@
@@ -107,10 +90,10 @@ index 3fd619a98447123fde21611a6daa609ad9b8d08b..2e7d678c549c293d58ad6527706e051c
  extern __SIZE_TYPE__ strlen(const char *s);
  extern void *memset(void *s, int c, __SIZE_TYPE__ n);
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
-index e02a0885e6a9742d5e49c9571e68fc5353d6456c..12abdd251f8f4fe77f640ecb9e231801ad5639a5 100644
+index 5259c72c0313916823e8e08e44fa1d66683e33db..1f75769e67a32cfc102384d5afaf07de3f88c039 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
-@@ -35,6 +35,9 @@
+@@ -36,6 +36,9 @@
  
  extern _libkernel_functions_t _libkernel_functions;
  
@@ -120,7 +103,7 @@ index e02a0885e6a9742d5e49c9571e68fc5353d6456c..12abdd251f8f4fe77f640ecb9e231801
  extern void ksyn_block_signals(unsigned long long* old);
  extern void ksyn_restore_signals(const unsigned long long* old);
  
-@@ -128,6 +131,9 @@ long sys_fork(void)
+@@ -129,6 +132,9 @@ long sys_fork(void)
  	else if (ret == 0)
  	{
  		// in the child
@@ -130,6 +113,328 @@ index e02a0885e6a9742d5e49c9571e68fc5353d6456c..12abdd251f8f4fe77f640ecb9e231801
  		libsimple_lock_init(&fork_sync_lock);
  		LINUX_SYSCALL(__NR_close, sync_pipe[0]);
  		for (struct fork_sync_node* n = fork_sync_readers; n != NULL; n = n->next)
+diff --git a/darling/tests/fsgetpath-volumes-host.c b/darling/tests/fsgetpath-volumes-host.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..6527eeeaae1274f3cbc36f797c96b8b3ac8fc81c
+--- /dev/null
++++ b/darling/tests/fsgetpath-volumes-host.c
+@@ -0,0 +1,316 @@
++// Tests fsgetpath() volume lookup against a large mount table under a bounded allocator matching dyld's initial pool.
++// Runs the production mount_table.c, guest_mount.c and fsgetpath.c against a synthetic /proc/self/mounts.
++#define _GNU_SOURCE
++#include <errno.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++#include <darling/emulation/common/guarded/table.h>
++#define __kernel_ulong_t darling_kernel_ulong_t
++#define __kernel_long_t darling_kernel_long_t
++#include <darling/emulation/conversion/stat/common.h>
++#undef __kernel_ulong_t
++#undef __kernel_long_t
++#include <darling/emulation/linux_premigration/linux-syscalls/linux.h>
++#include <darling/emulation/linux_premigration/vchroot_expand.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/misc/readline.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/stat/guest_mount.h>
++#include <darling/emulation/xnu_syscall/bsd/helper/stat/id_paths.h>
++#include <darling/emulation/xnu_syscall/bsd/impl/misc/fsgetpath.h>
++
++// Matches DYLD_POOL_CHUNK_SIZE on 64-bit in darling-dyld's src/dyldNew.cpp.
++#define DYLD_POOL_CHUNK_SIZE (200u * 1024u)
++
++struct fake_mount
++{
++	char path[64];
++	unsigned long long dev;
++	unsigned long long ino;
++};
++
++static struct fake_mount fake_mounts[300];
++static size_t fake_mount_count;
++static int mounts_fd = -1;
++static int table_changed;
++static size_t max_alloc;
++static int large_alloc_failures;
++static int failures;
++
++void* capped_malloc(size_t size)
++{
++	if (size > max_alloc)
++		max_alloc = size;
++	if (size > DYLD_POOL_CHUNK_SIZE)
++	{
++		large_alloc_failures++;
++		return NULL;
++	}
++	return malloc(size);
++}
++
++void capped_free(void* ptr)
++{
++	free(ptr);
++}
++
++static const struct fake_mount* find_mount(const char* path)
++{
++	for (size_t i = 0; i < fake_mount_count; i++)
++	{
++		if (strcmp(fake_mounts[i].path, path) == 0)
++			return &fake_mounts[i];
++	}
++	return NULL;
++}
++
++int errno_linux_to_bsd(int error) { return error; }
++int guard_table_add(int fd, guard_flags_t flags, guard_entry_options_t* options)
++{
++	(void)fd;
++	(void)flags;
++	(void)options;
++	return 0;
++}
++int guard_table_remove(int fd) { (void)fd; return 0; }
++long close_internal(int fd) { return close(fd); }
++
++long sys_open_nocancel(const char* path, int flags, unsigned int mode)
++{
++	(void)flags;
++	(void)mode;
++	if (strcmp(path, "/proc/self/mounts") == 0)
++		return dup(mounts_fd);
++	return -ENOENT;
++}
++
++void* sys_mmap(void* a, unsigned long n, int prot, int flags, int fd, long off)
++{
++	(void)a;
++	(void)flags;
++	(void)off;
++	return mmap(NULL, n, prot, MAP_ANONYMOUS | MAP_PRIVATE, fd, 0);
++}
++
++long sys_munmap(void* a, unsigned long n) { return munmap(a, n); }
++
++int vchroot_expand(struct vchroot_expand_args* args)
++{
++	// Match vchroot itself before vchroot_set_root(): guest "/" is the host root.
++	(void)args;
++	return 0;
++}
++
++int vchroot_unexpand(struct vchroot_unexpand_args* args) { (void)args; return -ENOENT; }
++int vchroot_fdpath(struct vchroot_fdpath_args* args) { (void)args; return -ENOENT; }
++bool darling_id_paths_get(uint32_t dev, uint64_t ino, char* out)
++{
++	(void)dev;
++	(void)ino;
++	(void)out;
++	return false;
++}
++
++unsigned int stat_uid_linux_to_bsd(unsigned int uid) { return uid; }
++int mount_options_fuse_user_id(const char* options, unsigned int* uid)
++{
++	(void)options;
++	(void)uid;
++	return 0;
++}
++
++void statfs_linux_to_bsd64(const struct linux_statfs64* lstat, struct bsd_statfs64* stat)
++{
++	(void)lstat;
++	memset(stat, 0, sizeof(*stat));
++}
++
++void statfs_bsd64_to_bsd(const struct bsd_statfs64* wide, struct bsd_statfs* stat)
++{
++	(void)wide;
++	(void)stat;
++}
++
++void _readline_init(struct rdline_buffer* buf) { memset(buf, 0, sizeof(*buf)); }
++const char* _readline(int fd, struct rdline_buffer* buf)
++{
++	(void)fd;
++	(void)buf;
++	return NULL;
++}
++
++unsigned long long __simple_atoi(const char* str, const char** endp)
++{
++	char* end = NULL;
++	unsigned long long val = strtoull(str, &end, 10);
++	if (endp)
++		*endp = end;
++	return val;
++}
++
++long sys_lstat64(const char* path, darling_stat64_t* st)
++{
++	const struct fake_mount* m = find_mount(path);
++	if (!m)
++		return -ENOENT;
++	memset(st, 0, sizeof(*st));
++	st->st_dev = m->dev;
++	st->st_ino = m->ino;
++	return 0;
++}
++
++long sys_fstat64(int fd, darling_stat64_t* st)
++{
++	(void)fd;
++	(void)st;
++	return -EBADF;
++}
++
++long linux_syscall(long a1, long a2, long a3, long a4, long a5, long a6, int nr)
++{
++	(void)a4;
++	(void)a5;
++	(void)a6;
++	if (nr == __NR_ppoll
++#ifdef __NR_poll
++		|| nr == __NR_poll
++#endif
++	)
++	{
++		short* revents = (short*)((char*)a1 + 6);
++		*revents = table_changed ? 0x002 | 0x008 : 0;
++		table_changed = 0;
++		return *revents != 0;
++	}
++#ifdef __NR_newfstatat
++	if (nr == __NR_newfstatat)
++	{
++		const struct fake_mount* m = find_mount((const char*)a2);
++		struct linux_stat* st = (struct linux_stat*)a3;
++		if (!m)
++			return -ENOENT;
++		memset(st, 0, sizeof(*st));
++		st->st_dev = m->dev;
++		st->st_ino = m->ino;
++		return 0;
++	}
++#endif
++#ifdef __NR_fstatat64
++	if (nr == __NR_fstatat64)
++	{
++		const struct fake_mount* m = find_mount((const char*)a2);
++		struct linux_stat* st = (struct linux_stat*)a3;
++		if (!m)
++			return -ENOENT;
++		memset(st, 0, sizeof(*st));
++		st->st_dev = m->dev;
++		st->st_ino = m->ino;
++		return 0;
++	}
++#endif
++#ifdef __NR_statfs
++	if (nr == __NR_statfs)
++	{
++		const struct fake_mount* m = find_mount((const char*)a1);
++		struct linux_statfs64* st = (struct linux_statfs64*)a2;
++		if (!m)
++			return -ENOENT;
++		memset(st, 0, sizeof(*st));
++		return 0;
++	}
++#endif
++#ifdef __NR_statfs64
++	if (nr == __NR_statfs64)
++	{
++		const struct fake_mount* m = find_mount((const char*)a1);
++		struct linux_statfs64* st = (struct linux_statfs64*)a3;
++		if (!m)
++			return -ENOENT;
++		memset(st, 0, sizeof(*st));
++		return 0;
++	}
++#endif
++	if (nr == __NR_lgetxattr)
++		return -ENODATA;
++	return syscall(nr, a1, a2, a3, a4, a5, a6);
++}
++
++static void add_mount(char* text, size_t cap, size_t* used, const char* path,
++	unsigned long long dev, unsigned long long ino)
++{
++	struct fake_mount* m = &fake_mounts[fake_mount_count++];
++	snprintf(m->path, sizeof(m->path), "%s", path);
++	m->dev = dev;
++	m->ino = ino;
++	int n = snprintf(text + *used, cap - *used, "src %s tmpfs rw 0 0\n", path);
++	if (n < 0 || (size_t)n >= cap - *used)
++		abort();
++	*used += (size_t)n;
++}
++
++static void check(int ok, const char* name)
++{
++	printf("%s %s\n", ok ? "PASS" : "FAIL", name);
++	failures += !ok;
++}
++
++int main(void)
++{
++	char text[32768];
++	size_t used = 0;
++
++	add_mount(text, sizeof(text), &used, "/", 10, 2);
++	for (int i = 0; i < 248; i++)
++	{
++		char path[32];
++		snprintf(path, sizeof(path), "/m/%d", i);
++		add_mount(text, sizeof(text), &used, path, 100 + (unsigned long long)i, 5000 + (unsigned long long)i);
++	}
++	add_mount(text, sizeof(text), &used, "/same/first", 900, 7001);
++	add_mount(text, sizeof(text), &used, "/same/second", 900, 7002);
++
++	mounts_fd = memfd_create("mounts", 0);
++	if (mounts_fd < 0 || pwrite(mounts_fd, text, used, 0) != (ssize_t)used)
++		abort();
++	table_changed = 1;
++
++	char buf[4096];
++	uint32_t root_fsid[2] = { 10, 0 };
++	uint32_t m247_fsid[2] = { 347, 0 };
++	uint32_t same_fsid[2] = { 900, 0 };
++	uint32_t unknown_fsid[2] = { 99999, 0 };
++
++	long ret = sys_fsgetpath(buf, sizeof(buf), root_fsid, 2);
++	check(ret == 2 && strcmp(buf, "/") == 0, "root volume resolves to /");
++	check(large_alloc_failures == 0, "root lookup does not exceed dyld initial pool");
++
++	ret = sys_fsgetpath(buf, sizeof(buf), m247_fsid, 2);
++	check(ret == (long)(strlen("/m/247") + 1) && strcmp(buf, "/m/247") == 0,
++		"248th mount resolves by root sentinel objid");
++	check(large_alloc_failures == 0, "last mount lookup does not exceed dyld initial pool");
++
++	ret = sys_fsgetpath(buf, sizeof(buf), m247_fsid, 5247);
++	check(ret == (long)(strlen("/m/247") + 1) && strcmp(buf, "/m/247") == 0,
++		"248th mount resolves by its real inode");
++
++	ret = sys_fsgetpath(buf, sizeof(buf), same_fsid, 7002);
++	check(ret == (long)(strlen("/same/second") + 1) && strcmp(buf, "/same/second") == 0,
++		"matching fsid skips non-matching inode and finds the second mount");
++
++	ret = sys_fsgetpath(buf, sizeof(buf), m247_fsid, 999999);
++	check(ret == -ENOENT, "known volume with missing object returns ENOENT");
++
++	ret = sys_fsgetpath(buf, sizeof(buf), unknown_fsid, 2);
++	check(ret == -ENOTSUP, "unknown volume returns ENOTSUP");
++
++	check(guest_mount_list(NULL, 0) == 251, "guest_mount_list still reports all 251 mounts");
++	check(large_alloc_failures == 0, "no allocation exceeded dyld initial pool");
++	printf("max_alloc=%zu large_alloc_failures=%d\n", max_alloc, large_alloc_failures);
++	return failures != 0;
++}
 diff --git a/darling/tests/posix-spawn-child-pid.c b/darling/tests/posix-spawn-child-pid.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..d437e24283dab7e3ac73707884dc5141f6e35eef
@@ -185,6 +490,44 @@ index 0000000000000000000000000000000000000000..d437e24283dab7e3ac73707884dc5141
 +	puts(ok ? "PASS" : "FAIL");
 +	return !ok;
 +}
+diff --git a/darling/tests/run-fsgetpath-volumes-host.sh b/darling/tests/run-fsgetpath-volumes-host.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..d32e95d70b21d0823d41ddde74adb96d35cd05a1
+--- /dev/null
++++ b/darling/tests/run-fsgetpath-volumes-host.sh
+@@ -0,0 +1,32 @@
++#!/bin/bash
++# Usage: darling/tests/run-fsgetpath-volumes-host.sh [source-root]
++# Runs the production fsgetpath.c, guest_mount.c and mount_table.c with a synthetic 251-mount table
++# and a 200 KiB allocator cap matching dyld's initial pool chunk size.
++set -eu
++here=$(cd "$(dirname "$0")" && pwd)
++root=$(cd "${1:-$here/../..}" && pwd)
++emu=$root/darling/src/libsystem_kernel/emulation
++work=$(mktemp -d)
++trap 'rm -rf "$work"' EXIT
++arch=
++case "$(uname -s):$(uname -m)" in
++	Linux:x86_64) ;;
++	Linux:aarch64) arch=-D__arm64__ ;;
++	*) echo "fsgetpath-volumes: requires Linux x86_64 or aarch64" >&2; exit 2 ;;
++esac
++mkdir -p "$work/inc/darling" "$work/inc/os" "$work/inc/libsimple"
++ln -s "$emu/include" "$work/inc/darling/emulation"
++: > "$work/inc/os/tsd.h"
++cat > "$work/inc/libsimple/lock.h" <<'LOCK'
++typedef int libsimple_lock_t;
++#define LIBSIMPLE_LOCK_INITIALIZER 0
++#define libsimple_lock_init(lock) ((void)(lock))
++#define libsimple_lock_lock(lock) ((void)(lock))
++#define libsimple_lock_unlock(lock) ((void)(lock))
++LOCK
++flags="-std=gnu11 ${CFLAGS:--O2 -g} -Wall -Wextra -Werror -D_LARGEFILE64_SOURCE -DENOTCAPABLE=107 $arch -I$work/inc"
++"${CC:-cc}" $flags -c "$emu/src/xnu_syscall/bsd/impl/stat/mount_table.c" -o "$work/mount_table.o"
++"${CC:-cc}" $flags -Wno-maybe-uninitialized -c "$emu/src/xnu_syscall/bsd/helper/stat/guest_mount.c" -o "$work/guest_mount.o"
++"${CC:-cc}" $flags -Dmalloc=capped_malloc -Dfree=capped_free -c "$emu/src/xnu_syscall/bsd/impl/misc/fsgetpath.c" -o "$work/fsgetpath.o"
++"${CC:-cc}" $flags ${LDFLAGS:-} "$here/fsgetpath-volumes-host.c" "$work/mount_table.o" "$work/guest_mount.o" "$work/fsgetpath.o" -o "$work/test"
++"$work/test"
 diff --git a/darling/tests/thread-name-minimum-stack.c b/darling/tests/thread-name-minimum-stack.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..224553bdde095ba512bf1659ef50fb1b2df5f4e2

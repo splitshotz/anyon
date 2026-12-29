@@ -11,10 +11,10 @@ index 4122ce92df036686217104130ca8e9aa27db049e..e629e4d52a092a25e9e74741d611a9fd
  @property SSLProtocol TLSMaximumSupportedProtocol;
  @property BOOL HTTPShouldUsePipelining;
 diff --git a/src/NSTask.m b/src/NSTask.m
-index 645f471926a00f17b41b3623553d613fa9301ee6..2795b53929e0ca7f7ea9e397f13931f0aee46d66 100644
+index 56d5ce397817c6080ee0a6fe97c397e833f5ff98..ad1b9e5f271778d9e2e71f57cf62c96de185d4a6 100644
 --- a/src/NSTask.m
 +++ b/src/NSTask.m
-@@ -920,12 +920,14 @@ static void waiterCallback(void* info) {
+@@ -941,12 +941,14 @@ static void waiterCallback(void* info) {
  
  - (NSURL*)currentDirectoryURL
  {

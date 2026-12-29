@@ -35,7 +35,7 @@ index 18c3c4c380de2d0949066ecc7ac3f2195514faa8..b3ce7733969d314bdd6de54ba71f4c2a
      nonisolated public func accessibilityAction<S: StringProtocol>(
          named name: S,
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
-index 1e0b2aea40d7311696390db243346d3eb2ece306..88f1343e0c89ad413b1c2d5ce8ae3ff353cc0670 100644
+index 1232ddae7a60cca13cca74bc3271ab9c7d787ab7..bb4adde942cf85bce07d777b9c598e48631a652d 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
 @@ -59,6 +59,7 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
@@ -46,10 +46,10 @@ index 1e0b2aea40d7311696390db243346d3eb2ece306..88f1343e0c89ad413b1c2d5ce8ae3ff3
          Update.begin()
          defer { Update.end() }
          AppWindowsController.shared = windowsController
-@@ -87,22 +88,29 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
+@@ -85,24 +86,32 @@ class AppDelegate: NSResponder, NSApplicationDelegate {
+         appDelegate?.applicationShouldTerminateAfterLastWindowClosed?(sender) ?? primarySceneIsWindow
+     }
  
-     /// Installs the main menu once there is something for it, and brings its
-     /// command menus up to date.
 +    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
 +        if let answer = appDelegate?.applicationShouldHandleReopen?(sender, hasVisibleWindows: flag) {
 +            return answer
@@ -57,15 +57,16 @@ index 1e0b2aea40d7311696390db243346d3eb2ece306..88f1343e0c89ad413b1c2d5ce8ae3ff3
 +        return flag || !AppWindowsController.openPrimaryScene()
 +    }
 +
+     /// Installs the main menu, and brings its menus up to date.
      private func updateMainMenu() {
--        commandMenus.update()
--        let settings = graph.rootSceneList?.settingsItem
--        if mainMenu == nil, settings != nil || commandMenus.hasCommands {
--            let application = NSApplication.shared
 +        let application = NSApplication.shared
-+        if mainMenu == nil {
+         commandMenus.update()
+         if mainMenu == nil {
+-            let application = NSApplication.shared
              guard application.mainMenu == nil else {
-                 Log.runtimeIssues("The app has its own main menu, so its commands and Settings scene aren't in it")
+                 if graph.rootSceneList?.settingsItem != nil || commandMenus.hasCommands {
+                     Log.runtimeIssues("The app has its own main menu, so its commands and Settings scene aren't in it")
+                 }
                  return
              }
 -            let menu = NSMenu()
@@ -73,13 +74,12 @@ index 1e0b2aea40d7311696390db243346d3eb2ece306..88f1343e0c89ad413b1c2d5ce8ae3ff3
 -            application.mainMenu = menu
 -            mainMenu = menu
 +            mainMenu = NSMenu()
++        }
++        guard let mainMenu else {
++            return
          }
 -        if let mainMenu {
 -            commandMenus.show(in: mainMenu)
-+        guard let mainMenu else {
-+            return
-+        }
-+        commandMenus.update()
 +        commandMenus.show(in: mainMenu)
 +        if application.mainMenu == nil {
 +            application.mainMenu = mainMenu
@@ -87,10 +87,10 @@ index 1e0b2aea40d7311696390db243346d3eb2ece306..88f1343e0c89ad413b1c2d5ce8ae3ff3
      }
  
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift
-index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b760354c0fede7 100644
+index 2abd26a323be0ad6060bd51baf72f046243bf1b9..00513a08f974e5ff07898d3b49784ed8a0396ff3 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift
-@@ -24,125 +24,63 @@ struct StandardMenuItem: View {
+@@ -24,84 +24,23 @@ struct StandardMenuItem: View {
      }
  }
  
@@ -167,10 +167,10 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
 -    private let appName: String
 +    private let standardMenus: AppKitStandardMenus
      private(set) var menus: [AppKitCommandMenu] = []
--    /// Whether there is anything for the main menu but the default items of the app menu.
--    private(set) var hasCommands = false
+     /// Whether the app changes the standard items or adds any.
+     private(set) var hasCommands = false
 -    private var shownTitles: [String] = []
-+    private var lastEvent: NSEvent?
+     private var searchedEvent: NSEvent?
  
 -    init(graph: AppGraph, appName: String) {
 +    init(graph: AppGraph, appName: String = currentAppName()) {
@@ -179,6 +179,8 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
 +        standardMenus = AppKitStandardMenus(graph: graph, appName: appName)
      }
  
+     /// A search asks every menu in turn, and one update is for all of them.
+@@ -115,43 +54,45 @@ final class AppKitCommandMenus {
      /// Reads the app's commands again. A menu that stays keeps its items, its
      /// state and its place; `show(in:)` adds and removes whole menus.
      func update() {
@@ -187,11 +189,14 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
 +        let sceneList = Update.ensure {
              // A change of the app's state may not have reached the commands yet.
              graph.flushTransactions()
--            initializeAppMenu(of: &resolved)
--            let commands = graph.rootCommandsList
--            commands?.resolveOperations(into: &resolved)
--            hasCommands = commands?.items.contains { if case .operation = $0.value { true } else { false } } ?? false
+-            initializeStandardItems(of: &resolved)
 +            return graph.rootSceneList
++        }
++        var resolved = standardMenus.resolvedCommands(for: sceneList?.items ?? [])
++        Update.ensure {
+             let commands = graph.rootCommandsList
+             commands?.resolveOperations(into: &resolved)
+             hasCommands = commands?.items.contains { if case .operation = $0.value { true } else { false } } ?? false
          }
 -        let previous = menus
 -        menus = []
@@ -203,10 +208,6 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
 -            }
 -            guard !contents.isEmpty else {
 -                return
-+        var resolved = standardMenus.resolvedCommands(for: sceneList?.items ?? [])
-+        Update.ensure {
-+            graph.rootCommandsList?.resolveOperations(into: &resolved)
-+        }
 +        let custom = resolved.topLevelCommands.compactMap { box in
 +            resolved.storage[box].map {
 +                AppKitCommandMenu.Content(
@@ -251,15 +252,29 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
          let removed = previous.filter { old in !menus.contains { $0 === old } }
          removed.forEach { $0.detach() }
          // This may run inside a callback of a removed menu.
-@@ -151,39 +89,26 @@ final class AppKitCommandMenus {
+@@ -160,81 +101,16 @@ final class AppKitCommandMenus {
          }
      }
  
--    /// The items that the groups of the app menu have before the app's commands change them.
--    private func initializeAppMenu(of resolved: inout _ResolvedCommands) {
--        func initialize(_ placement: CommandGroupPlacement, _ item: StandardMenuItem) {
--            let operation = CommandOperation(mutation: .initialize, placement: placement, content: item)
+-    /// The items that the standard groups have before the app's commands change them.
+-    ///
+-    /// Hide Others, Show All and Bring All to Front are missing: Darling's AppKit does nothing for them yet.
+-    private func initializeStandardItems(of resolved: inout _ResolvedCommands) {
+-        func initialize(_ placement: CommandGroupPlacement, _ content: some View) {
+-            let operation = CommandOperation(mutation: .initialize, placement: placement, content: content)
 -            operation.resolver?(operation, &resolved)
+-        }
+-        func item(
+-            _ title: String,
+-            _ selector: String,
+-            _ key: KeyEquivalent? = nil,
+-            _ modifiers: EventModifiers = .command
+-        ) -> StandardMenuItem {
+-            StandardMenuItem(
+-                title: title,
+-                shortcut: key.map { KeyboardShortcut($0, modifiers: modifiers) },
+-                action: .send(Selector((selector)))
+-            )
 -        }
 -        initialize(.appInfo, StandardMenuItem(
 -            title: "About \(appName)",
@@ -271,21 +286,42 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
 -                shortcut: KeyboardShortcut(","),
 -                action: .perform { AppWindowsController.openSettings() }
 -            ))
-+    /// The same, once for each event: AppKit asks every menu in the bar about a pressed key.
-+    func updateForCurrentEvent() {
-+        let event = NSApplication.shared.currentEvent
-+        guard event == nil || event !== lastEvent else {
-+            return
-         }
+-        }
+-        initialize(.appVisibility, item("Hide \(appName)", "hide:", "h"))
 -        initialize(.appTermination, StandardMenuItem(
 -            title: "Quit \(appName)",
 -            shortcut: KeyboardShortcut("q"),
 -            action: .send(#selector(NSApplication.terminate(_:)))
 -        ))
-+        lastEvent = event
-+        update()
-     }
- 
+-        // GUESS: with several window groups the item opens the first. The others would need the titles that no group has yet.
+-        if let group = graph.rootSceneList?.items.first(where: {
+-            if case .windowGroup = $0.value { !$0.options.contains(.commandsRemoved) } else { false }
+-        }) {
+-            initialize(.newItem, StandardMenuItem(
+-                title: "New Window",
+-                shortcut: KeyboardShortcut("n"),
+-                action: .perform { AppWindowsController.openNew(group.id) }
+-            ))
+-        }
+-        initialize(.saveItem, item("Close", "performClose:", "w"))
+-        initialize(.undoRedo, Group {
+-            item("Undo", "undo:", "z")
+-            item("Redo", "redo:", "z", [.command, .shift])
+-        })
+-        initialize(.pasteboard, Group {
+-            item("Cut", "cut:", "x")
+-            item("Copy", "copy:", "c")
+-            item("Paste", "paste:", "v")
+-            item("Paste and Match Style", "pasteAsPlainText:", "v", [.command, .option, .shift])
+-            item("Delete", "delete:")
+-            item("Select All", "selectAll:", "a")
+-        })
+-        initialize(.windowSize, Group {
+-            item("Minimize", "performMiniaturize:", "m")
+-            item("Zoom", "performZoom:")
+-        })
+-    }
+-
 +    /// Puts the menus into the bar.
      func show(in mainMenu: NSMenu) {
          let items = menus.map(\.item)
@@ -303,7 +339,7 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
          for item in items {
              mainMenu.addItem(item)
          }
-@@ -192,33 +117,55 @@ final class AppKitCommandMenus {
+@@ -243,35 +119,55 @@ final class AppKitCommandMenus {
  
  // MARK: - AppKitCommandMenu
  
@@ -330,13 +366,13 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
  
 -    init(id: UUID, menus: AppKitCommandMenus, autoenablesItems: Bool) {
 -        self.id = id
--        content = AppKitEntriesMenu(autoenablesItems: autoenablesItems) { [unowned menus] _ in menus.update() }
--        item.submenu = content.menu
+-        content = AppKitEntriesMenu(autoenablesItems: autoenablesItems) { [unowned menus] reader in
 +    init(content: Content, menus: AppKitCommandMenus) {
 +        id = content.id
-+        entries = AppKitEntriesMenu(autoenablesItems: content.autoenablesItems) { [unowned menus] _ in
-+            menus.updateForCurrentEvent()
-+        }
++        entries = AppKitEntriesMenu(autoenablesItems: content.autoenablesItems) { [unowned menus] reader in
+             menus.update(searchedFor: reader.searchedEvent)
+         }
+-        item.submenu = content.menu
 +        item.submenu = entries.menu
      }
  
@@ -371,7 +407,7 @@ index 7e1c6201f10d01ed1318373a3179490d735ad5af..d9b75c31ac38309442c4bd5c42b76035
      }
  }
  
-@@ -233,6 +180,24 @@ func makeMenuItem(_ entry: MenuEntry, tag: Int, target: AnyObject, action: Selec
+@@ -286,6 +182,24 @@ func makeMenuItem(_ entry: MenuEntry, tag: Int, target: AnyObject, action: Selec
          item.isEnabled = isEnabled
          return item
      }
@@ -432,10 +468,10 @@ index ef171bcc32a25414a51c34dee3e5b8bff17c4a01..d788eeb8ebfdb004fa71972336baf521
  }
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitStandardMenus.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitStandardMenus.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..c39269799c04395857cac5c791f16cd7b0722dc4
+index 0000000000000000000000000000000000000000..eaba5b9aafe59b6168b686042ca5999c5cad6763
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppKitStandardMenus.swift
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,208 @@
 +//
 +//  AppKitStandardMenus.swift
 +//  OpenSwiftUI
@@ -585,6 +621,7 @@ index 0000000000000000000000000000000000000000..c39269799c04395857cac5c791f16cd7
 +                send("Cut", Selector(("cut:")), "x"),
 +                send("Copy", Selector(("copy:")), "c"),
 +                send("Paste", Selector(("paste:")), "v"),
++                send("Paste and Match Style", Selector(("pasteAsPlainText:")), "v", [.command, .option, .shift]),
 +                send("Delete", Selector(("delete:"))),
 +                send("Select All", Selector(("selectAll:")), "a"),
 +            ]),
@@ -644,10 +681,10 @@ index 0000000000000000000000000000000000000000..c39269799c04395857cac5c791f16cd7
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
-index cbbcbd2473711eec596baa977148366eaa3f186a..a54929f9a80105662bdff0803500b976f1ce82ef 100644
+index 6d01a630ffdda2ef6d6e19d6fb82ed63a1b06ce0..4b2028d33ac888a03d6e9dfa13cc260a6d7aa564 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
-@@ -76,10 +76,10 @@ final class AppWindowsController {
+@@ -85,10 +85,10 @@ final class AppWindowsController {
          }
      }
  
@@ -660,7 +697,7 @@ index cbbcbd2473711eec596baa977148366eaa3f186a..a54929f9a80105662bdff0803500b976
                  return
              }
              let value = AnyHashable(value)
-@@ -95,6 +95,54 @@ final class AppWindowsController {
+@@ -104,6 +104,54 @@ final class AppWindowsController {
          }
      }
  
@@ -715,7 +752,7 @@ index cbbcbd2473711eec596baa977148366eaa3f186a..a54929f9a80105662bdff0803500b976
      private static func afterUpdate(_ body: @escaping @MainActor (AppWindowsController) -> Void) {
          // Calls arrive from view bodies and under the update lock, where building another view graph is re-entrant.
          DispatchQueue.main.async {
-@@ -372,14 +420,22 @@ final class WindowController<Content>: NSWindowController where Content: View {
+@@ -381,14 +429,22 @@ final class WindowController<Content>: NSWindowController where Content: View {
              window.titlebarAppearsTransparent = true
              window.titleVisibility = .hidden
          }
@@ -744,7 +781,7 @@ index cbbcbd2473711eec596baa977148366eaa3f186a..a54929f9a80105662bdff0803500b976
          if let level = item.windowLevel {
              window.level = level.windowLevel
          }
-@@ -393,6 +449,14 @@ final class WindowController<Content>: NSWindowController where Content: View {
+@@ -402,6 +458,14 @@ final class WindowController<Content>: NSWindowController where Content: View {
              return
          }
          let proposal = item.defaultSize.map { _ProposedSize($0) } ?? WindowSizeConstants.defaultProposedSize
@@ -830,7 +867,7 @@ index 0000000000000000000000000000000000000000..3d396251a71cbdfbc9cdc19168ae558e
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift b/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift
-index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2a76691ab 100644
+index 1a309a4777a06184e6113ab7056869ad48fe2cd9..4f7cb9aec0eafba19ec158e1dbe57716e8617ba3 100644
 --- a/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift
 +++ b/Sources/OpenSwiftUI/App/Commands/AppKitMenuItems.swift
 @@ -26,6 +26,35 @@ enum MenuEntry {
@@ -869,7 +906,7 @@ index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2
  }
  
  struct MenuEntriesKey: HostPreferenceKey {
-@@ -116,9 +145,9 @@ final class AppKitEntriesMenu: NSObject, NSMenuDelegate {
+@@ -118,9 +147,9 @@ final class AppKitEntriesMenu: NSObject, NSMenuDelegate {
      }
  
      private func add(_ entries: [MenuEntry], to menu: NSMenu) {
@@ -881,7 +918,7 @@ index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2
              case let .item(_, _, enabled, action):
                  actions.append(action)
                  isEnabled.append(enabled)
-@@ -127,7 +156,7 @@ final class AppKitEntriesMenu: NSObject, NSMenuDelegate {
+@@ -129,7 +158,7 @@ final class AppKitEntriesMenu: NSObject, NSMenuDelegate {
                  submenu.autoenablesItems = false
                  add(children, to: submenu)
                  item.submenu = submenu
@@ -890,7 +927,7 @@ index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2
                  break
              }
              menu.addItem(item)
-@@ -217,20 +246,63 @@ private struct MenuItemCollection: PrimitiveViewModifier, _GraphInputsModifier {
+@@ -221,20 +250,63 @@ private struct MenuItemCollection: PrimitiveViewModifier, _GraphInputsModifier {
      }
  }
  
@@ -960,7 +997,7 @@ index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2
  // MARK: - Submenu
  
  /// A Menu inside a menu: its items are those of its content.
-@@ -311,6 +383,8 @@ struct MenuButtonModifier<Label: View>: MultiViewModifier, PrimitiveViewModifier
+@@ -315,6 +387,8 @@ struct MenuButtonModifier<Label: View>: MultiViewModifier, PrimitiveViewModifier
      var label: Label
      /// nil for a Menu, whose items are those of the view this modifies.
      var action: (() -> Void)?
@@ -969,7 +1006,7 @@ index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2
  
      nonisolated static func _makeView(
          modifier: _GraphValue<Self>,
-@@ -354,7 +428,8 @@ private struct MenuButtonEntry<Label: View>: Rule {
+@@ -358,7 +432,8 @@ private struct MenuButtonEntry<Label: View>: Rule {
          guard let action = modifier.action else {
              return [.submenu(title: title, isEnabled: isEnabled, entries: items ?? [])]
          }
@@ -979,7 +1016,7 @@ index c37d2fa42b2678da75d9abbae212336994ee5771..25019e0545784612d5f34b38748da4c2
      }
  }
  
-@@ -376,17 +451,57 @@ private struct MenuDividerRepresentation: PlatformDividerRepresentable {
+@@ -380,17 +455,57 @@ private struct MenuDividerRepresentation: PlatformDividerRepresentable {
  
  // MARK: - Picker
  
@@ -1862,7 +1899,7 @@ index 0000000000000000000000000000000000000000..5b294da6482613982c081bc50f6675d3
 +    }
 +}
 diff --git a/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift b/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
-index 31d3ac11918e05ff5b10f4b3b05b263156601a3f..f92106c28666bf2b2d37cf41eb3ceac0df161d0d 100644
+index b0d563f7a99ea383a33f4948804215ccadd7ae46..1b3069c65833e07de2d690809a0c66167836d57a 100644
 --- a/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
 +++ b/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
 @@ -760,6 +760,13 @@ open class NSHostingView<Content>: NSView, NSUserInterfaceValidations, XcodeView
@@ -5408,10 +5445,10 @@ index 1088500694e51364549a4cb65e700157631026eb..12fddc9e048a93e069b369c90d9b6d89
  private struct SheetDismissKey: EnvironmentKey {
      static let defaultValue = DismissAction(action: {})
 diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
-index 3254c326896e87a3a1fa4046281d29f7f1745327..1348603878e4ba24fecd16b3aed09a4ac9838d50 100644
+index 8b5c4f490b13548379a98b5af13c6bef70b0ab6c..b4cff3b8b293f703185406007e53fa16464a977e 100644
 --- a/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
 +++ b/Sources/OpenSwiftUI/View/Scroll/ScrollIndicatorVisibility.swift
-@@ -76,6 +76,21 @@ extension EnvironmentValues {
+@@ -81,6 +81,21 @@ extension EnvironmentValues {
      }
  }
  
@@ -5605,102 +5642,65 @@ index 96709f804db73a84ca82300b8f0138c2a80a1a38..c0c2fad98a529b095038439d402e2992
          // FIXME
          ResolvedToggleStyle(
              configuration: ToggleStyleConfiguration(
-diff --git a/Sources/OpenSwiftUI/Widget/ContainerBackground.swift b/Sources/OpenSwiftUI/Widget/ContainerBackground.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..b2af4c23273208c1b3db4c5ca37f05946df7e49f
---- /dev/null
-+++ b/Sources/OpenSwiftUI/Widget/ContainerBackground.swift
-@@ -0,0 +1,52 @@
-+// Darling: containerBackground(_:for:), from SwiftUI's public interface.
+diff --git a/Sources/OpenSwiftUI/Widget/ContainerBackgroundPlacement.swift b/Sources/OpenSwiftUI/Widget/ContainerBackgroundPlacement.swift
+index 368c82d69b3a5b0b9d3321591928dac5e1387589..e3fb445ff1ac03e30a4862f76f7ed6dbe8a92a19 100644
+--- a/Sources/OpenSwiftUI/Widget/ContainerBackgroundPlacement.swift
++++ b/Sources/OpenSwiftUI/Widget/ContainerBackgroundPlacement.swift
+@@ -12,6 +12,8 @@ import OpenSwiftUICore
+ public struct ContainerBackgroundPlacement: Sendable, Hashable {
+     private let name: String
+ 
++    fileprivate var isWindow: Bool { name == "window" }
 +
-+public import OpenSwiftUICore
-+
-+/// The placement of a container background.
-+///
-+/// Each value is a kind of container that can show a background set by a view inside it.
-+@available(OpenSwiftUI_v5_0, *)
-+public struct ContainerBackgroundPlacement: Hashable, Sendable {
-+    // WidgetKit, built as part of this package, adds the `widget` placement.
-+    package enum Role: Hashable, Sendable {
-+        case widget
-+        case window
-+        case tabView
-+        case navigation
-+        case navigationSplitView
-+    }
-+
-+    package let role: Role
-+
-+    package init(_ role: Role) {
-+        self.role = role
-+    }
-+
-+    /// The background of the window that holds the view.
-+    @available(OpenSwiftUI_v6_0, *)
-+    public static let window = ContainerBackgroundPlacement(.window)
-+}
-+
-+@available(OpenSwiftUI_v5_0, *)
-+extension View {
+     /// Frameworks with containers of their own, such as WidgetKit, add placements with this.
+     @_spi(ForOpenSwiftUIOnly)
+     public init(name: String) {
+@@ -47,26 +49,24 @@ public struct ContainerBackgroundPlacement: Sendable, Hashable {
+ 
+ @available(OpenSwiftUI_v5_0, *)
+ extension View {
+-    /// Gives the container this view is in a background.
+-    ///
+-    /// No container shows one yet, so the view is returned as it is.
 +    /// Sets the container background of the enclosing container using a style.
-+    nonisolated public func containerBackground<S>(
-+        _ style: S,
-+        for container: ContainerBackgroundPlacement
-+    ) -> some View where S: ShapeStyle {
+     nonisolated public func containerBackground<S>(
+         _ style: S,
+         for container: ContainerBackgroundPlacement
+     ) -> some View where S: ShapeStyle {
+-        _openSwiftUIUnimplementedWarning()
+-        return self
 +        containerBackground(for: container) { Rectangle().fill(style) }
-+    }
-+
+     }
+ 
+-    /// Gives the container this view is in a view as its background.
 +    /// Sets the container background of the enclosing container using a view.
-+    ///
+     ///
+-    /// No container shows one yet, so `content` is not called and the view is returned as it is.
 +    /// Without such a container the modifier has no effect, which is what happens for every placement but `window`.
-+    nonisolated public func containerBackground<V>(
-+        for container: ContainerBackgroundPlacement,
-+        alignment: Alignment = .center,
-+        @ViewBuilder content: () -> V
-+    ) -> some View where V: View {
+     nonisolated public func containerBackground<V>(
+         for container: ContainerBackgroundPlacement,
+         alignment: Alignment = .center,
+         @ViewBuilder content: () -> V
+     ) -> some View where V: View {
+-        _openSwiftUIUnimplementedWarning()
+-        return self
 +        // GUESS: a window's container background is drawn behind the view and extends under the title bar. It is not
 +        // handed to the window, so a view that does not fill its window leaves the rest of it as it was.
-+        background(alignment: alignment) { container.role == .window ? content().ignoresSafeArea() : nil }
-+    }
-+}
++        background(alignment: alignment) { container.isWindow ? content().ignoresSafeArea() : nil }
+     }
+ }
 diff --git a/Sources/OpenSwiftUI/Widget/Widget.swift b/Sources/OpenSwiftUI/Widget/Widget.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..13a405405e78c6508edd358cb37df69f392d9231
+index 0000000000000000000000000000000000000000..e5ea4b3a134149945de3d9440aba4e122f55343e
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/Widget/Widget.swift
-@@ -0,0 +1,140 @@
-+// Darling: the widget definition protocols of SwiftUI's public interface. Their configurations and entry points are in
+@@ -0,0 +1,97 @@
++// Darling: the widget bundle types of SwiftUI's public interface. Widget, WidgetConfiguration, and
++// EmptyWidgetConfiguration live in WidgetConfiguration.swift. Their configurations and entry points are in
 +// WidgetKit. No widget host exists here, so nothing evaluates a widget's body; the types let a program that defines
 +// widgets (an application and its widget extension usually share the code) load, build and inspect them.
 +
 +public import OpenSwiftUICore
-+
-+/// The configuration and content of a widget to display on the Home screen or in Notification Center.
-+@available(OpenSwiftUI_v2_0, *)
-+@MainActor
-+@preconcurrency
-+public protocol Widget {
-+    /// The type of configuration representing the content of the widget.
-+    associatedtype Body: WidgetConfiguration
-+
-+    /// Creates a widget using a configuration that provides its content.
-+    init()
-+
-+    /// The content and behavior of the widget.
-+    var body: Body { get }
-+}
-+
-+/// A type that describes a widget's content.
-+@available(OpenSwiftUI_v2_0, *)
-+@MainActor
-+@preconcurrency
-+public protocol WidgetConfiguration {
-+    /// The type of widget configuration representing the body of this configuration.
-+    associatedtype Body: WidgetConfiguration
-+
-+    /// The content and behavior of this widget.
-+    var body: Body { get }
-+}
 +
 +/// A container used to expose multiple widgets from a single widget extension.
 +@available(OpenSwiftUI_v2_0, *)
@@ -5716,23 +5716,6 @@ index 0000000000000000000000000000000000000000..13a405405e78c6508edd358cb37df69f
 +    /// Declares the group of widgets that an app supports.
 +    @WidgetBundleBuilder
 +    var body: Body { get }
-+}
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension Never: WidgetConfiguration {}
-+
-+/// An empty widget configuration.
-+@available(OpenSwiftUI_v2_0, *)
-+public struct EmptyWidgetConfiguration: WidgetConfiguration {
-+    nonisolated public init() {}
-+
-+    public var body: Never { widgetBodyError() }
-+}
-+
-+extension WidgetConfiguration {
-+    fileprivate func widgetBodyError() -> Never {
-+        preconditionFailure("body() should not be called on \(Self.self).")
-+    }
 +}
 +
 +/// The widgets that a bundle builder joined.
@@ -6695,38 +6678,42 @@ index 7fb9058665cc9fb11c8cd33f5c8a48ccab025eaf..14437177d5d79969d8197d088510e078
 +    #endif
  }
 diff --git a/Tests/OpenSwiftUITests/App/CommandGroupTests.swift b/Tests/OpenSwiftUITests/App/CommandGroupTests.swift
-index 7d8e579048fc1b56f14ec99c4d11314ff2fdc1ae..f4322f27d34b173531a6b37ca48d1d71680e234d 100644
+index 3fdd2575786b8ad6a46ac0901528c4d12b2a9d7b..b5438727ebc0ed1f2d62d895010c6cde58bfc3be 100644
 --- a/Tests/OpenSwiftUITests/App/CommandGroupTests.swift
 +++ b/Tests/OpenSwiftUITests/App/CommandGroupTests.swift
-@@ -35,13 +35,13 @@ struct CommandGroupTests {
-         menus.update()
+@@ -36,17 +36,13 @@ struct CommandGroupTests {
          let mainMenu = NSMenu()
          menus.show(in: mainMenu)
--        #expect(menus.hasCommands)
--        #expect(mainMenu.items.map(\.title) == ["Fonts", "Edit", "Tools", "Help"])
+         #expect(menus.hasCommands)
+-        #expect(mainMenu.items.map(\.title) == ["Fonts", "File", "Edit", "Tools", "Window", "Help"])
 -        #expect(mainMenu.items.map { $0.submenu?.items.map(\.title) } == [
--            ["Info", "After", "", "Before", "Quit Fonts"],
--            ["History", "", "Copy Link"],
+-            ["Info", "After", "", "Hide Fonts", "", "Before", "Quit Fonts"],
+-            ["Close"],
+-            [
+-                "Undo", "Redo", "History", "",
+-                "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All", "Copy Link",
+-            ],
 +        #expect(mainMenu.items.map(\.title) == ["Fonts", "File", "Edit", "View", "Tools", "Window", "Help"])
 +        // File, View and Window have only their standard items.
 +        #expect([0, 2, 4, 6].map { mainMenu.items[$0].submenu?.items.map(\.title) } == [
 +            ["Info", "After", "", "Services", "", "Hide Fonts", "Hide Others", "Show All", "", "Before", "Quit Fonts"],
-+            ["Undo", "Redo", "History", "", "Cut", "Copy", "Paste", "Delete", "Select All", "Copy Link"],
++            ["Undo", "Redo", "History", "", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All", "Copy Link"],
              ["Tool"],
+-            ["Minimize", "Zoom"],
 -            ["Guide"],
 +            ["Fonts Help", "Guide"],
          ])
      }
  }
 diff --git a/Tests/OpenSwiftUITests/App/MainMenuTests.swift b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
-index ec1570022c98eec03caee6277f535fe6f0264a9a..4f579265d3492fcc09ec6ed4b922dced5606281d 100644
+index 42cc4ac333859fdaa172043a0541db2709596962..4f579265d3492fcc09ec6ed4b922dced5606281d 100644
 --- a/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 +++ b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 @@ -77,7 +77,7 @@ struct MainMenuTests {
  
          // What AppKit does before it shows the first command menu.
          func openFirstMenu() throws -> NSMenu {
--            let menu = try #require(mainMenu.items[1].submenu)
+-            let menu = try #require(mainMenu.items[3].submenu)
 +            let menu = try #require(mainMenu.items[4].submenu)
              menu.delegate?.menuNeedsUpdate?(menu)
              return menu
@@ -6738,7 +6725,7 @@ index ec1570022c98eec03caee6277f535fe6f0264a9a..4f579265d3492fcc09ec6ed4b922dced
 -    func commandMenusFollowTheAppMenuInOrder() {
 +    func commandMenusFollowTheViewMenuInOrder() {
          let fixture = Fixture()
--        #expect(fixture.titles == ["Fonts", "Tools", "Debug"])
+-        #expect(fixture.titles == ["Fonts", "File", "Edit", "Tools", "Debug", "Window"])
 +        #expect(fixture.titles == ["Fonts", "File", "Edit", "View", "Tools", "Debug", "Window", "Help"])
 +        #expect(fixture.mainMenu.items[0].submenu?.items.map(\.title).contains("Settings\u{2026}") == true)
      }
@@ -6748,14 +6735,14 @@ index ec1570022c98eec03caee6277f535fe6f0264a9a..4f579265d3492fcc09ec6ed4b922dced
      @Test
      func menuAndItsStateSurviveANewAppBody() throws {
          let fixture = Fixture()
--        let item = fixture.mainMenu.items[1]
+-        let item = fixture.mainMenu.items[3]
 +        let item = fixture.mainMenu.items[4]
          try fixture.openFirstMenu().performActionForItem(at: 1)
          #expect(try fixture.openFirstMenu().items[1].title == "Count 1")
          try #require(Self.name).wrappedValue = "Gadgets"
          fixture.update()
--        #expect(fixture.mainMenu.items[1] === item)
--        #expect(fixture.titles == ["Fonts", "Gadgets", "Debug"])
+-        #expect(fixture.mainMenu.items[3] === item)
+-        #expect(fixture.titles == ["Fonts", "File", "Edit", "Gadgets", "Debug", "Window"])
 +        #expect(fixture.mainMenu.items[4] === item)
 +        #expect(fixture.titles == ["Fonts", "File", "Edit", "View", "Gadgets", "Debug", "Window", "Help"])
          #expect(try fixture.openFirstMenu().items[1].title == "Count 1")
@@ -6765,104 +6752,91 @@ index ec1570022c98eec03caee6277f535fe6f0264a9a..4f579265d3492fcc09ec6ed4b922dced
          let fixture = Fixture()
          try #require(Self.showsTools).wrappedValue = false
          fixture.update()
--        #expect(fixture.titles == ["Fonts", "Debug"])
+-        #expect(fixture.titles == ["Fonts", "File", "Edit", "Debug", "Window"])
 +        #expect(fixture.titles == ["Fonts", "File", "Edit", "View", "Debug", "Window", "Help"])
      }
  
      @Test
      func aRemovedMenuDropsItsDelegateBeforeTheBarFollows() throws {
          let fixture = Fixture()
--        let submenu = try #require(fixture.mainMenu.items[1].submenu)
+-        let submenu = try #require(fixture.mainMenu.items[3].submenu)
 +        let submenu = try #require(fixture.mainMenu.items[4].submenu)
          try #require(Self.showsTools).wrappedValue = false
          // The search reads the commands again; nothing updated the bar.
          fixture.press("k")
 diff --git a/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift b/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift
-index c3682f1f79fc104aee582efa7b03355860954e58..315d898f9006d9f067a782b96c305c4f6f331eb4 100644
+index e3d7a9dccb1b05f24fb8407a2a5d270ddc759a6d..b9b37a39d9ddf5fc68f4adf37d499578542e2276 100644
 --- a/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift
-@@ -103,8 +103,11 @@ extension AppWindowsControllerSuites.SettingsLaunchTests {
+@@ -103,9 +103,11 @@ extension AppWindowsControllerSuites.SettingsLaunchTests {
          application.mainMenu = nil
          _ = launch(RemovedCommandsApp())
          let appMenu = try #require(application.mainMenu?.items.first?.submenu)
 -        #expect(appMenu.items.compactMap(\.action) == [
 +        #expect(appMenu.items.filter { $0.submenu == nil }.compactMap(\.action) == [
              #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-+            #selector(NSApplication.hide(_:)),
+             #selector(NSApplication.hide(_:)),
 +            #selector(NSApplication.hideOtherApplications(_:)),
 +            #selector(NSApplication.unhideAllApplications(_:)),
              #selector(NSApplication.terminate(_:)),
          ])
      }
 diff --git a/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift b/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
-index 731e47f01b4fb0150581a046c41866acb87718ab..f6617fc060734caa308cba4f5c9f39d01005c429 100644
+index 71158e9769878077a4a3073582a48737376eefbe..a19c9936e4fee6d018e8bf10a28f99f567bb89a3 100644
 --- a/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
-@@ -59,25 +59,25 @@ struct SettingsSceneTests {
+@@ -66,7 +66,6 @@ struct SettingsSceneTests {
          graph.instantiate()
          let menus = AppKitCommandMenus(graph: graph, appName: "Fonts")
          menus.update()
--        #expect(menus.menus.count == 1)
--        #expect(!menus.hasCommands)
-         return try #require(menus.menus.first?.item.submenu)
+-        #expect(menus.menus.map(\.item.title) == ["Fonts", "File", "Edit", "Window"])
+         #expect(!menus.hasCommands)
+         return try #require(menus.menus[index].item.submenu)
      }
- 
+@@ -74,17 +73,19 @@ struct SettingsSceneTests {
      @Test
      func appMenuShowsSettingsAndQuits() throws {
-         let appMenu = try appMenu(of: SettingsApp())
--        #expect(appMenu.items.map(\.title) == ["About Fonts", "", "Settings\u{2026}", "", "Quit Fonts"])
+         let appMenu = try menu(0, of: SettingsApp())
+-        #expect(appMenu.items.map(\.title) == ["About Fonts", "", "Settings\u{2026}", "", "Hide Fonts", "", "Quit Fonts"])
 +        #expect(appMenu.items.map(\.title) == [
 +            "About Fonts", "", "Settings\u{2026}", "", "Services", "", "Hide Fonts", "Hide Others", "Show All", "", "Quit Fonts",
 +        ])
          #expect(appMenu.items[2].keyEquivalent == ",")
          #expect(appMenu.items[2].keyEquivalentModifierMask == .command)
--        #expect(appMenu.items[4].action == #selector(NSApplication.terminate(_:)))
--        #expect(appMenu.items[4].keyEquivalent == "q")
+-        #expect(appMenu.items[6].action == #selector(NSApplication.terminate(_:)))
+-        #expect(appMenu.items[6].keyEquivalent == "q")
 +        #expect(appMenu.items[10].action == #selector(NSApplication.terminate(_:)))
 +        #expect(appMenu.items[10].keyEquivalent == "q")
      }
  
      @Test
      func appMenuWithoutASettingsSceneHasNoSettingsItem() throws {
-         let appMenu = try appMenu(of: WindowApp())
--        #expect(appMenu.items.map(\.title) == ["About Fonts", "", "Quit Fonts"])
+         let appMenu = try menu(0, of: WindowApp())
+-        #expect(appMenu.items.map(\.title) == ["About Fonts", "", "Hide Fonts", "", "Quit Fonts"])
 +        #expect(appMenu.items.map(\.title) == ["About Fonts", "", "Services", "", "Hide Fonts", "Hide Others", "Show All", "", "Quit Fonts"])
      }
- }
- #endif
+ 
+     @Test
 diff --git a/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift b/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
-index e1886366326d2b5abcf96ad4fb184897657bc756..214a5ddfce89a294ad12ce0ecd2f9555adaae337 100644
+index 79cd64da68d1e9e271bfb9294d5ccda4c7f344bb..214a5ddfce89a294ad12ce0ecd2f9555adaae337 100644
 --- a/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
 @@ -97,10 +97,10 @@ struct SidebarCommandsTests {
      func theViewMenuComesBeforeTheCommandMenus() throws {
          let menus = commandMenus(SidebarApp())
          let mainMenu = mainMenu(menus)
--        #expect(mainMenu.items.dropFirst().map(\.title) == ["View", "Tools"])
--        let viewMenu = try #require(mainMenu.items[1].submenu)
+-        #expect(mainMenu.items.dropFirst().map(\.title) == ["File", "Edit", "View", "Tools", "Window"])
 +        #expect(mainMenu.items.map(\.title) == ["Fonts", "File", "Edit", "View", "Tools", "Window", "Help"])
-+        let viewMenu = try #require(mainMenu.items[3].submenu)
+         let viewMenu = try #require(mainMenu.items[3].submenu)
          let item = try #require(viewMenu.items.first)
 -        #expect(viewMenu.items.count == 1)
 +        #expect(viewMenu.items.map(\.title) == ["Toggle Sidebar", "", "Enter Full Screen"])
          #expect(item.title == "Toggle Sidebar")
          #expect(item.action == Selector(("toggleSidebar:")))
          #expect(item.target == nil)
-@@ -117,7 +117,7 @@ struct SidebarCommandsTests {
-         application.delegate = nil
-         let menus = commandMenus(SidebarApp())
-         let mainMenu = mainMenu(menus)
--        let viewMenu = try #require(mainMenu.items[1].submenu)
-+        let viewMenu = try #require(mainMenu.items[3].submenu)
-         viewMenu.update()
-         #expect(viewMenu.items.first?.isEnabled == false)
- 
-@@ -134,24 +134,26 @@ struct SidebarCommandsTests {
-     @Test
-     func buttonsInTheViewMenuKeepTheirState() throws {
+@@ -136,8 +136,8 @@ struct SidebarCommandsTests {
          let menus = commandMenus(ViewButtonsApp())
--        let viewMenu = try #require(mainMenu(menus).items[1].submenu)
-+        let viewMenu = try #require(mainMenu(menus).items[3].submenu)
+         let viewMenu = try #require(mainMenu(menus).items[3].submenu)
          viewMenu.update()
 -        #expect(viewMenu.items.map(\.title) == ["Toggle Sidebar", "On", "Off"])
 -        #expect(viewMenu.items.dropFirst().map(\.isEnabled) == [true, false])
@@ -6871,19 +6845,18 @@ index e1886366326d2b5abcf96ad4fb184897657bc756..214a5ddfce89a294ad12ce0ecd2f9555
          withExtendedLifetime(menus) {}
      }
  
-     @Test
+@@ -145,13 +145,15 @@ struct SidebarCommandsTests {
      func twoScenesWithSidebarCommandsGiveOneItem() throws {
          let menus = commandMenus(TwoScenesApp())
--        let viewMenu = try #require(mainMenu(menus).items[1].submenu)
+         let viewMenu = try #require(mainMenu(menus).items[3].submenu)
 -        #expect(viewMenu.items.map(\.title) == ["Toggle Sidebar"])
-+        let viewMenu = try #require(mainMenu(menus).items[3].submenu)
 +        #expect(viewMenu.items.map(\.title) == ["Toggle Sidebar", "", "Enter Full Screen"])
          withExtendedLifetime(menus) {}
      }
  
      @Test
 -    func commandsRemovedRemovesTheViewMenu() {
--        #expect(commandMenus(RemovedApp()).menus.map(\.item.title) == ["Fonts"])
+-        #expect(commandMenus(RemovedApp()).menus.map(\.item.title) == ["Fonts", "File", "Edit", "Window"])
 +    func commandsRemovedLeavesTheStandardMenus() {
 +        let menus = commandMenus(RemovedApp()).menus.map(\.item)
 +        #expect(menus.map(\.title) == ["Fonts", "File", "Edit", "View", "Window", "Help"])
@@ -6891,3 +6864,34 @@ index e1886366326d2b5abcf96ad4fb184897657bc756..214a5ddfce89a294ad12ce0ecd2f9555
      }
  }
  #endif
+diff --git a/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift b/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift
+index 02d5b4e90b8936dcbb87a4eea54c8f499fed6bb7..43ea33c4a9caffc7ce4f522036e75b5b5096243d 100644
+--- a/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift
++++ b/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift
+@@ -90,9 +90,22 @@ struct WidgetConfigurationTests {
+ 
+     @Test
+     func containerBackgroundKeepsTheView() {
+-        let view = EmptyView().containerBackground(Color.red, for: ContainerBackgroundPlacement(name: "widget"))
+-        #expect(view is EmptyView)
+-        let other = EmptyView().containerBackground(for: ContainerBackgroundPlacement(name: "widget")) { Color.red }
+-        #expect(other is EmptyView)
++        _ = EmptyView().containerBackground(Color.red, for: ContainerBackgroundPlacement(name: "widget"))
++        var widgetCalled = false
++        _ = EmptyView().containerBackground(for: ContainerBackgroundPlacement(name: "widget")) {
++            widgetCalled = true
++            return Color.red
++        }
++        #expect(!widgetCalled)
++        #if os(macOS)
++        if #available(macOS 15.0, *) {
++            var windowCalled = false
++            _ = EmptyView().containerBackground(for: .window) {
++                windowCalled = true
++                return Color.red
++            }
++            #expect(windowCalled)
++        }
++        #endif
+     }
+ }

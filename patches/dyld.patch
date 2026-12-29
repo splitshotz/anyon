@@ -1,5 +1,5 @@
 diff --git a/dyld3/DarlingCollectMissing.cpp b/dyld3/DarlingCollectMissing.cpp
-index 6fa3b1c2450734e4f6274543d92d132e35eb7dcf..da56e1fb047228a8096efbd3536a0a9822c160e5 100644
+index c075a3cdd815cd9dc6150c3da087ab6a2893a3a5..49847b478511051996cda92db00a58c045c70b1e 100644
 --- a/dyld3/DarlingCollectMissing.cpp
 +++ b/dyld3/DarlingCollectMissing.cpp
 @@ -8,6 +8,7 @@
@@ -10,7 +10,7 @@ index 6fa3b1c2450734e4f6274543d92d132e35eb7dcf..da56e1fb047228a8096efbd3536a0a98
  }
  
  // Design (DARLING_DYLD_COLLECT_MISSING):
-@@ -192,13 +193,26 @@ static void collectedMissingTrap(uintptr_t slot)
+@@ -193,13 +194,26 @@ static void collectedMissingTrap(uintptr_t slot)
  	char* msg = (char*)malloc(need);
  	if ( msg == nullptr )
  		dyld::halt("a collected missing symbol was called");
@@ -44,7 +44,7 @@ index 6fa3b1c2450734e4f6274543d92d132e35eb7dcf..da56e1fb047228a8096efbd3536a0a98
  	msg[n] = '\0';
  	dyld::halt(msg);
  }
-@@ -222,7 +236,8 @@ static void makeRegions()
+@@ -223,7 +237,8 @@ static void makeRegions()
  #endif
  	if ( mprotect(sThunks, kThunkRegionBytes, PROT_READ | PROT_EXEC) != 0 )
  		dyld::halt("DARLING_DYLD_COLLECT_MISSING: cannot protect its thunk region");
@@ -54,7 +54,7 @@ index 6fa3b1c2450734e4f6274543d92d132e35eb7dcf..da56e1fb047228a8096efbd3536a0a98
  }
  
  static uintptr_t newThunk(const MissingImport& import)
-@@ -432,5 +447,36 @@ uintptr_t collectMissingBind(const MissingImport& import)
+@@ -460,5 +475,36 @@ uintptr_t collectMissingBind(const MissingImport& import)
  	return address;
  }
  
@@ -92,7 +92,7 @@ index 6fa3b1c2450734e4f6274543d92d132e35eb7dcf..da56e1fb047228a8096efbd3536a0a98
  } // namespace darling
  } // namespace dyld3
 diff --git a/dyld3/DarlingCollectMissing.h b/dyld3/DarlingCollectMissing.h
-index 2a1d722cda14357b39a7fa66fc696138cd819abe..f2bc8d17806893dfa7f0668dedffa952acd25e11 100644
+index 9acf2c590a3439a974f248a62ff1e8b76eacb6d5..82d1885eeb30b3cc038775df73629d772124d2d0 100644
 --- a/dyld3/DarlingCollectMissing.h
 +++ b/dyld3/DarlingCollectMissing.h
 @@ -33,6 +33,16 @@ bool collectMissingEnabled();
@@ -109,46 +109,31 @@ index 2a1d722cda14357b39a7fa66fc696138cd819abe..f2bc8d17806893dfa7f0668dedffa952
 +bool standInsAllowed(bool linkingMainExecutable, const char* libraryPath);
 +uintptr_t standInBind(const MissingImport& import);
 +
- // The name test that picks the guard region (a bind records no type: the Swift endings we know, else a guess; see the .cpp).
- bool collectMissingNameLooksLikeData(const char* symbol);
- 
+ // Records one library that could not be loaded; the caller then goes on without it even when it is a required one (not weak).
+ // `notFound` is false when a file was there but could not be used (wrong architecture, malformed). One line per referrer and
+ // library.
 diff --git a/src/ImageLoader.cpp b/src/ImageLoader.cpp
-index 4b27b0f1ebd0c56b55c6475d17e41324ae4b2e10..acfa4c3bee5762e85f58745accc5454fe04b9d1a 100644
+index 99da41fc5ef383ad797c2683f06a9fc6f483bb86..7269d137711e8c4208a1e99a4c6b26abfacc292a 100644
 --- a/src/ImageLoader.cpp
 +++ b/src/ImageLoader.cpp
-@@ -44,6 +44,9 @@
- #include "Tracing.h"
- 
- #include "ImageLoader.h"
-+#ifdef DARLING
-+#include "DarlingCollectMissing.h"
-+#endif
- #include "TrieWalkInline.h"
- 
- 
-@@ -809,7 +812,16 @@ void ImageLoader::recursiveLoadLibraries(const LinkContext& context, bool prefli
- 			catch (const char* msg) {
- 				//if ( context.verbosePrebinding )
- 				//	fprintf(stderr, "dyld: exception during processing for %s referencing %s\n", this->getPath(), dependentLib->getPath());		
--				if ( requiredLibInfo.required ) {
-+				bool required = requiredLibInfo.required;
-+#ifdef DARLING
+@@ -821,6 +821,12 @@ void ImageLoader::recursiveLoadLibraries(const LinkContext& context, bool prefli
+ 					dyld3::darling::collectMissingLibrary(referrer, requiredLibInfo.name, i + 1, !required, strstr(msg, "image not found") != NULL);
+ 					required = false;
+ 				}
 +				// A library of the system that is missing here: what the program imports from it gets stand-ins.
-+				if ( required && (strstr(msg, "image not found") != NULL)
++				else if ( required && (strstr(msg, "image not found") != NULL)
 +					&& dyld3::darling::standInsAllowed(context.linkingMainExecutable, requiredLibInfo.name) ) {
 +					dyld::warn("the library %s is missing (for %s)\n", requiredLibInfo.name, this->getPath());
 +					required = false;
 +				}
-+#endif
-+				if ( required ) {
+ #endif
+ 				if ( required ) {
  					fState = dyld_image_state_mapped;
- 					// record values for possible use by CrashReporter or Finder
- 					if ( strstr(msg, "Incompatible library version") != NULL )
 diff --git a/src/ImageLoaderMachOCompressed.cpp b/src/ImageLoaderMachOCompressed.cpp
-index d0cabdee410b6b2c0e14f5074e28584e8d150f81..61d3122914a53d1e9287f3bdf2f04f62a9e017c3 100644
+index 2d7c9f2ae9ef08122b36836e92667e50b2fe2ff2..97d9d1a89bb75a5ae481ba86cb4d38e6c75f4d41 100644
 --- a/src/ImageLoaderMachOCompressed.cpp
 +++ b/src/ImageLoaderMachOCompressed.cpp
-@@ -852,6 +852,9 @@ uintptr_t ImageLoaderMachOCompressed::resolveTwolevel(const LinkContext& context
+@@ -855,6 +855,9 @@ uintptr_t ImageLoaderMachOCompressed::resolveTwolevel(const LinkContext& context
  		// the ordinal is signed (-1 is the main executable): resolve() passed it through an unsigned parameter
  		return darlingCollectMissing(this, symbolName, expectedIn, (long)(int)requestorOrdinalOfDef, weak_import);
  	}
@@ -158,7 +143,7 @@ index d0cabdee410b6b2c0e14f5074e28584e8d150f81..61d3122914a53d1e9287f3bdf2f04f62
  #endif
  	if ( weak_import ) {
  		// definition can't be found anywhere, ok because it is weak, just return 0
-@@ -927,6 +930,15 @@ uintptr_t ImageLoaderMachOCompressed::resolve(const LinkContext& context, const
+@@ -937,6 +940,15 @@ uintptr_t ImageLoaderMachOCompressed::resolve(const LinkContext& context, const
  				// if target library not loaded and reference is weak or library is weak return 0
  				symbolAddress = 0;
  			}
