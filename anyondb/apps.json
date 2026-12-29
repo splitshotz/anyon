@@ -121,7 +121,8 @@
   {"name": "osu!(lazer)", "kind": "game", "made_with": ".NET, SDL", "site": "https://osu.ppy.sh", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first-run setup draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"}]},
+    {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"},
+    {"date": "2026-12-29", "rating": "opens", "seen": "first-run setup, main menu and Play -> Solo song select open cleanly via keyboard (Texture2D/Ghost compiles, /dev/nvidia0 fds steady at 48, no EMFILE); no beatmaps installed, mouse cursor stayed at (0,0) in gamescope X11, audio not checked", "session": "X11"}]},
   {"name": "PCSX2", "kind": "app", "made_with": "Qt", "site": "https://pcsx2.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
   {"name": "Postman", "kind": "app", "made_with": "Electron", "site": "https://www.postman.com", "reports": [
