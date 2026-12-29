@@ -82,10 +82,10 @@ index 00908b1a6784d8a27aca4d325bf8a1a9865a3c41..463b9369d5af7aa2d0b84484a09c3958
  {
      dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC));
 diff --git a/NSURL.m b/NSURL.m
-index 7b355fa16c64bd759fbd066ca2dcabc3454798c0..a64df943cb99a6951744ef0ab098d64d26936c03 100644
+index 3842e9949fa52ebd855a7c96ae8d6cfb29a74f45..32882db63325dac67224ff1be54e7fb720eec3d0 100644
 --- a/NSURL.m
 +++ b/NSURL.m
-@@ -290,6 +290,16 @@ static Boolean CFURLGetIsVolumeRoot(CFURLRef url, Boolean *isRoot)
+@@ -318,6 +318,16 @@ static Boolean CFURLGetIsVolumeRoot(CFURLRef url, Boolean *isRoot)
          return true;
      }
  
@@ -102,7 +102,7 @@ index 7b355fa16c64bd759fbd066ca2dcabc3454798c0..a64df943cb99a6951744ef0ab098d64d
      strlcat((char *)path, "/..", sizeof(path));
      if (stat((const char *)path, &parent) == -1)
      {
-@@ -991,6 +1001,28 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, CFErro
+@@ -1034,6 +1044,28 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
              resourceReadError(error);
          }
      }
@@ -131,16 +131,16 @@ index 7b355fa16c64bd759fbd066ca2dcabc3454798c0..a64df943cb99a6951744ef0ab098d64d
      else if (CFEqual(key, kCFURLIsVolumeKey))
      {
          Boolean isRoot = false;
-@@ -1098,7 +1130,7 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, CFErro
+@@ -1141,7 +1173,7 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
      {
-         if (CFURLStat(url, &info))
+         if (CFURLStatItem(url, item, &info))
          {
 -            value = CFDateCreate(kCFAllocatorDefault, _CFAbsoluteTimeFromFileTimeSpec(info.st_mtimespec));
 +            value = CFDateCreate(kCFAllocatorDefault, _CFAbsoluteTimeFromFileTimeSpec(info.st_ctimespec));
          }
          else
          {
-@@ -1289,10 +1321,6 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, CFErro
+@@ -1332,10 +1364,6 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
      {
          value = kCFBooleanTrue;
      }

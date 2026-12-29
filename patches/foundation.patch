@@ -1,8 +1,8 @@
 diff --git a/include/Foundation/NSURLSession.h b/include/Foundation/NSURLSession.h
-index 4122ce92df036686217104130ca8e9aa27db049e..e629e4d52a092a25e9e74741d611a9fd5b5a4c36 100644
+index 27cda084ddd2c364326176f6a0bdd4ebc7aa1de3..60a76859ddb05cc9fc23af6f68916c9f4f4d103b 100644
 --- a/include/Foundation/NSURLSession.h
 +++ b/include/Foundation/NSURLSession.h
-@@ -220,6 +220,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionMultipathServiceType) {
+@@ -225,6 +225,7 @@ typedef NS_ENUM(NSInteger, NSURLSessionMultipathServiceType) {
  @property (getter=isDiscretionary) BOOL discretionary;
  @property BOOL sessionSendsLaunchEvents;
  @property (nullable, copy) NSDictionary *connectionProxyDictionary;
