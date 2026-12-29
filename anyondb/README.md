@@ -35,7 +35,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
 | DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
-| Dolphin | Qt | X11 | Opens | main window, toolbar, Options menu, and Config dialog (General, Graphics showing Metal/AMD adapter, Enhancements, Interface) open and switch tabs cleanly and Close returns to main window; disabled Depth/Convergence sliders in Enhancements clip to half-circles; checkboxes did not toggle under X11 play.sh (pointer jumped on mouseup); no GameCube/Wii ISO tried |
+| Dolphin | Qt | X11 | Opens | Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. In a separate X11 test the pointer jumped on release and checkboxes did not toggle. No game tried. |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
 | DuckStation | Qt | X11 | Opens | its window, no game tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
