@@ -912,6 +912,57 @@ index 227d6dbdbecfc07b4552834c0546a3eb01e5495d..a5675b2abfd12587ce546de20c9e39ba
          // An app that declares no NSMainNibFile (a SwiftUI app, or one that builds its UI in code)
          // has no main nib to load.
          nibFile = [nibFile stringByDeletingPathExtension];
+diff --git a/AppKit/NSBitmapImageRep.m b/AppKit/NSBitmapImageRep.m
+index 6883c8310f2c4d5d26ab87679c6932ab272cfc9a..3a4652c5458948ba0fded78daa2246791233893e 100644
+--- a/AppKit/NSBitmapImageRep.m
++++ b/AppKit/NSBitmapImageRep.m
+@@ -1211,7 +1211,45 @@ static int64_t bytesForRow(int64_t bits, int64_t width) {
+     if (NS_EXTRA(NSBitmapImageRep, self)->_cgImage != NULL)
+         return NS_EXTRA(NSBitmapImageRep, self)->_cgImage;
+ 
+-    return (CGImageRef)[(id)[self createCGImageIfNeeded] autorelease];
++    [self _allocateOwnedPlanes];
++
++    if (NS_EXTRA(NSBitmapImageRep, self)->_isPlanar) {
++        if (_bitsPerSample == 1 && _samplesPerPixel == 2 && _hasAlpha)
++            return (CGImageRef) [(id) [self _createCGImageFromOneBitPlanes] autorelease];
++        NSUnimplementedMethod();
++        return NULL;
++    }
++
++    if (NS_EXTRA(NSBitmapImageRep, self)->_bitmapPlanes == NULL ||
++        NS_EXTRA(NSBitmapImageRep, self)->_bitmapPlanes[0] == NULL)
++        return NULL;
++
++    if (_pixelsHigh > 0 && (size_t) _bytesPerRow > SIZE_MAX / (size_t) _pixelsHigh)
++        return NULL;
++
++    size_t length = (size_t) _bytesPerRow * (size_t) _pixelsHigh;
++    // Snapshot the plane bytes so the returned CGImage stays immutable and valid
++    // even if bitmapData is modified, the rep is released, or caller-owned planes are freed.
++    NSData *data = [[NSData alloc] initWithBytes: NS_EXTRA(NSBitmapImageRep, self)->_bitmapPlanes[0]
++                                          length: length];
++    if (data == nil)
++        return NULL;
++
++    CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) data);
++    [data release];
++    if (provider == NULL)
++        return NULL;
++
++    size_t bpc = _bitsPerSample ? _bitsPerSample : (_samplesPerPixel ? _bitsPerPixel / _samplesPerPixel : 0);
++
++    CGImageRef image = CGImageCreate(
++            _pixelsWide, _pixelsHigh, bpc,
++            _bitsPerPixel, _bytesPerRow, [self CGColorSpace],
++            [self CGBitmapInfo], provider, NULL, NO, kCGRenderingIntentDefault);
++
++    CGDataProviderRelease(provider);
++
++    return (CGImageRef) [(id) image autorelease];
+ }
+ 
+ - (CGImageRef) CGImageForProposedRect: (NSRect *) proposedDestRect
 diff --git a/AppKit/NSBox.m b/AppKit/NSBox.m
 index 1dbd1160fc5d24e77218ba17ad52370528ef7b89..a97eeabaafba2a82215a0e357d50f03e0c52aed7 100644
 --- a/AppKit/NSBox.m
@@ -950,7 +1001,7 @@ index 0baec6b02eec2ba88159b0aed6a5117c7637bb5d..593b13124a70d918d1f597a6f5b90b4b
  
  - (BOOL) hasDestructiveAction {
 diff --git a/AppKit/NSButtonCell.m b/AppKit/NSButtonCell.m
-index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc8439ec22 100644
+index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..6cc425f23c5061289ecb2cf77e757d8225211f8f 100644
 --- a/AppKit/NSButtonCell.m
 +++ b/AppKit/NSButtonCell.m
 @@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
@@ -1158,7 +1209,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
          break;
      }
      CGContextRestoreGState(context);
-@@ -1672,6 +1535,70 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+@@ -1672,6 +1535,76 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
      [path stroke];
  }
  
@@ -1166,8 +1217,14 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
 +    if (![self isBordered] || [self bezelStyle] != NSRoundedBezelStyle ||
 +        [self isKindOfClass: [NSPopUpButtonCell class]])
 +        return NO;
-+    return ([[controlView window] defaultButtonCell] == self && [[controlView window] isKeyWindow]) ||
-+           [self _aquaBezelOn];
++    NSWindow *window = [controlView window];
++    BOOL isOwnedButton = [controlView isKindOfClass: [NSButton class]] && [(NSButton *) controlView cell] == self;
++    BOOL isReturn = [[self keyEquivalent] isEqualToString: @"\r"] && [self keyEquivalentModifierMask] == 0;
++    BOOL hasKey = (window == nil) || [window _hasKeyAppearance];
++    BOOL isDefault = (isOwnedButton && window != nil)
++            ? ([window defaultButtonCell] == self && hasKey)
++            : (isReturn && hasKey);
++    return isDefault || [self _aquaBezelOn];
 +}
 +
 +// https://developer.apple.com/documentation/appkit/nsbutton/bezelcolor
@@ -1229,7 +1286,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
  - (void) drawBezelWithFrame: (NSRect) frame inView: (NSView *) controlView {
      // The border is not drawn until the pointer is reported over the cell (see -[NSButton updateTrackingAreas]).
      // Observed on macOS 26.7.3: a button of a bordered style draws exactly what a button without a border does
-@@ -1727,44 +1654,12 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+@@ -1727,44 +1660,12 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
          break;
  
      case NSRegularSquareBezelStyle:
@@ -1278,9 +1335,18 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
          }
          break;
  
-@@ -1788,15 +1683,18 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
-                     drawUnborderedButtonInRect: frame
-                                      defaulted: defaulted];
+@@ -1783,20 +1684,24 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+             CGContextTranslateCTM(context, 0, 2 * frame.origin.y + frame.size.height);
+             CGContextScaleCTM(context, 1, -1);
+         }
++        NSGraphicsStyle *style = [(controlView ?: _controlView) graphicsStyle]
++                ?: [[[NSGraphicsStyle alloc] initWithView: nil] autorelease];
+         if (![self isBordered]) {
+-            [[_controlView graphicsStyle]
+-                    drawUnborderedButtonInRect: frame
+-                                     defaulted: defaulted];
++            [style drawUnborderedButtonInRect: frame
++                                    defaulted: defaulted];
          } else {
 -            // pressed push-in buttons and default buttons are blue when drawn by the style
 -            BOOL pressed = ([self highlightsBy] & NSPushInCellMask) && [self isHighlighted];
@@ -1290,19 +1356,21 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
 +            NSColor *bezelColor = [self _roundedButtonBezelColorInView: controlView];
  
              if (![self _drawsPopUpBezelInRect: frame])
-                 [[_controlView graphicsStyle] drawPushButtonInRect: frame
+-                [[_controlView graphicsStyle] drawPushButtonInRect: frame
 -                                                         defaulted: defaulted
 -                                                           pressed: pressed || [self isVisuallyHighlighted]
-+                                                         prominent: prominent
-+                                                           pressed: pressed
-                                                            enabled: [self isEnabled]
+-                                                           enabled: [self isEnabled]
 -                                                            active: [[controlView window] isKeyWindow]];
-+                                                             color: bezelColor
-+                                                       controlSize: [self controlSize]];
++                [style drawPushButtonInRect: frame
++                                  prominent: prominent
++                                    pressed: pressed
++                                    enabled: [self isEnabled]
++                                      color: bezelColor
++                                controlSize: [self controlSize]];
          }
          if (mirror)
              CGContextRestoreGState(context);
-@@ -1853,21 +1751,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1853,21 +1758,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
          local.origin.x -= kImageMargin;
          local.size.width += kImageMargin;
          NSInteger state = [self state];
@@ -1324,7 +1392,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
                                                     controlSize: [self controlSize]];
          // the box, in the coordinates of the control (the drawing is translated to the image's rectangle and mirrored
          // in a flipped control)
-@@ -1918,7 +1813,6 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1918,7 +1820,6 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
          return nil;
  
      BOOL enabled = [self isEnabled], pressed = [self _aquaBezelPressed], on = [self _aquaBezelOn];
@@ -1332,7 +1400,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
  
      // QUIRK: on macOS 26 the title of a textured rounded button is black at 80% opacity (91% in the on state) in the
      // light appearance and white at 75% in the dark one, in both states; disabled titles were not measured and are
-@@ -1928,21 +1822,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1928,21 +1829,7 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
      // Test: tests/appkit-button-cell-textured-rounded-macos26.m
      if ([self _drawsMacOS26TexturedRoundedBezel])
          return [self _macOS26TexturedRoundedInkOn: on || pressed enabled: enabled];
@@ -1355,7 +1423,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
  }
  
  // QUIRK: the colour a template image is drawn in depends on the button. With the light appearance, black at
-@@ -1952,20 +1832,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+@@ -1952,20 +1839,18 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
  // a suitable colour". Evidence: black-box renders of buttons with a template image on macOS 10.14.4 (tier 2).
  // Test: tests/appkit-template-image-tint.m (test_quirk_template_image_colours)
  - (NSColor *) _templateImageColor {
@@ -1381,7 +1449,35 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
      return [NSColor colorWithCalibratedWhite: white alpha: 0.8];
  }
  
-@@ -2052,30 +1930,21 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+@@ -1996,9 +1881,13 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize, NSI
+ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+                                          NSImageScaling scaling)
+ {
++    if (!(imageSize.width > 0 && imageSize.height > 0 && isfinite(imageSize.width) && isfinite(imageSize.height)))
++        return NSZeroSize;
+ 
+     switch (scaling) {
+     case NSImageScaleProportionallyDown: {
++        if (!(frameSize.width > 0 && frameSize.height > 0 && isfinite(frameSize.width) && isfinite(frameSize.height)))
++            return NSZeroSize;
+         CGFloat xscale = frameSize.width / imageSize.width;
+         CGFloat yscale = frameSize.height / imageSize.height;
+         CGFloat scale = MIN(1.0, MIN(xscale, yscale));
+@@ -2010,9 +1899,13 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+     }
+ 
+     case NSImageScaleAxesIndependently:
++        if (!(frameSize.width > 0 && frameSize.height > 0 && isfinite(frameSize.width) && isfinite(frameSize.height)))
++            return NSZeroSize;
+         return frameSize;
+ 
+     case NSImageScaleProportionallyUpOrDown: {
++        if (!(frameSize.width > 0 && frameSize.height > 0 && isfinite(frameSize.width) && isfinite(frameSize.height)))
++            return NSZeroSize;
+         CGFloat xscale = frameSize.width / imageSize.width;
+         CGFloat yscale = frameSize.height / imageSize.height;
+         CGFloat scale = MIN(xscale, yscale);
+@@ -2052,30 +1945,21 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
      NSAttributedString *title = [self titleForHighlight];
      NSImage *image = [self imageForHighlight];
  
@@ -1426,7 +1522,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
      }
      BOOL enabled = [self isEnabled] ? YES : ![self imageDimsWhenDisabled];
      BOOL mixed = ([self state] == NSMixedState) ? YES : NO;
-@@ -2427,6 +2296,9 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+@@ -2427,6 +2311,9 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
  
      frame = [self _bezelFrameForFrame: frame flipped: [controlView isFlipped]];
  
@@ -1436,7 +1532,7 @@ index 2f52d80af020f7af488b2acc4be67b726fd8c4aa..7c0e09fc763a9b847c8f5fa48ebf80bc
      switch (NS_EXTRA(NSButtonCell, self)->_bezelStyle) {
      case NSDisclosureBezelStyle:
      case NSRecessedBezelStyle:
-@@ -2437,14 +2309,10 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+@@ -2437,14 +2324,10 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
      case NSShadowlessSquareBezelStyle:
          return [NSBezierPath bezierPathWithRect: frame];
      default: {
@@ -3177,6 +3273,101 @@ index d6a6de7e41cf14e4a9ac214980ee207dfbbf1136..2e99eaf6074b4ef3d6e48080d1bce51d
  }
  
  @end
+diff --git a/AppKit/NSImage.m b/AppKit/NSImage.m
+index 12ccf71068a3a467417e4ce4f5ef341d77ba273b..9270a67ee88ec2b7a30dc8aa2cb63f2f003294e3 100644
+--- a/AppKit/NSImage.m
++++ b/AppKit/NSImage.m
+@@ -774,9 +774,15 @@ static void drawAddRemoveTemplate(NSSize size, BOOL add) {
+     return [self initWithSize: NSMakeSize(32, 32)];
+ }
+ 
++static NSSize normalizedExplicitImageSize(NSSize size) {
++    if (size.width > 0.0 && size.height > 0.0 && isfinite(size.width) && isfinite(size.height))
++        return size;
++    return NSZeroSize;
++}
++
+ - initWithSize: (NSSize) size {
+     _name = nil;
+-    _size = size;
++    _size = normalizedExplicitImageSize(size);
+     NS_EXTRA(NSImage, self)->_representations = [NSMutableArray new];
+     // Representation selection for a destination matches on multiple resolutions by default
+     NS_EXTRA(NSImage, self)->_matchesOnMultipleResolution = YES;
+@@ -995,21 +1001,20 @@ static void drawAddRemoveTemplate(NSSize size, BOOL add) {
+     return _name;
+ }
+ 
++// Public source: Apple AppKit NSImage.size / init(size:) documentation
++// (https://developer.apple.com/documentation/appkit/nsimage/size).
++// GUESS: non-positive explicit sizes (such as {-1, -1} passed before representations
++// are attached) are treated as unset, falling back to the first representation with
++// a positive size (O2ImageSource_ICNS orders .icns reps largest-first). Not verified on a real Mac.
+ - (NSSize) size {
+-    if (_size.width == 0.0 && _size.height == 0.0) {
+-        int i, count = [NS_EXTRA(NSImage, self)->_representations count];
+-        NSSize largestSize = NSMakeSize(0, 0);
+-
+-        for (i = 0; i < count; i++) {
+-            NSImageRep *check = [NS_EXTRA(NSImage, self)->_representations objectAtIndex: i];
++    if (!(_size.width > 0.0 && _size.height > 0.0)) {
++        for (NSImageRep *check in NS_EXTRA(NSImage, self)->_representations) {
+             NSSize checkSize = [check size];
+-
+-            if (checkSize.width * checkSize.height >
+-                largestSize.width * largestSize.height)
+-                largestSize = checkSize;
++            if (checkSize.width > 0.0 && checkSize.height > 0.0 &&
++                isfinite(checkSize.width) && isfinite(checkSize.height))
++                return checkSize;
+         }
+-
+-        return largestSize;
++        return NSZeroSize;
+     }
+ 
+     return _size;
+@@ -1095,7 +1100,7 @@ static void drawAddRemoveTemplate(NSSize size, BOOL add) {
+ }
+ 
+ - (void) setSize: (NSSize) size {
+-    _size = size;
++    _size = normalizedExplicitImageSize(size);
+     [self recache];
+ }
+ 
+diff --git a/AppKit/NSImageCell.m b/AppKit/NSImageCell.m
+index 5c32936105493d9f20e3d3fe138945819e23ea5b..878bdbdb3c5cb15ea70e8e7a2fd1f81fc58d43cd 100644
+--- a/AppKit/NSImageCell.m
++++ b/AppKit/NSImageCell.m
+@@ -147,9 +147,13 @@ static BOOL _isDarkDrawingAppearance(void) {
+ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+                                          NSImageScaling scaling)
+ {
++    if (!(imageSize.width > 0 && imageSize.height > 0 && isfinite(imageSize.width) && isfinite(imageSize.height)))
++        return NSZeroSize;
+ 
+     switch (scaling) {
+     case NSImageScaleProportionallyDown: {
++        if (!(frameSize.width > 0 && frameSize.height > 0 && isfinite(frameSize.width) && isfinite(frameSize.height)))
++            return NSZeroSize;
+         CGFloat xscale = frameSize.width / imageSize.width;
+         CGFloat yscale = frameSize.height / imageSize.height;
+         CGFloat scale = MIN(1.0, MIN(xscale, yscale));
+@@ -161,9 +165,13 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
+     }
+ 
+     case NSImageScaleAxesIndependently:
++        if (!(frameSize.width > 0 && frameSize.height > 0 && isfinite(frameSize.width) && isfinite(frameSize.height)))
++            return NSZeroSize;
+         return frameSize;
+ 
+     case NSImageScaleProportionallyUpOrDown: {
++        if (!(frameSize.width > 0 && frameSize.height > 0 && isfinite(frameSize.width) && isfinite(frameSize.height)))
++            return NSZeroSize;
+         CGFloat xscale = frameSize.width / imageSize.width;
+         CGFloat yscale = frameSize.height / imageSize.height;
+         CGFloat scale = MIN(xscale, yscale);
 diff --git a/AppKit/NSImageSymbolGlyphs.m b/AppKit/NSImageSymbolGlyphs.m
 index 1dca6d119754c9f1c36ab607093dc2ab98022c2e..aed880894c424fa2ab2727beeef3091907900b7f 100644
 --- a/AppKit/NSImageSymbolGlyphs.m
@@ -8054,10 +8245,14 @@ index 208716cecf4e4e5860639981ff17cf13291f69f7..d35ffcb0e517773d984fc41896fb0950
      if ((self = [super initWithFrame: frame]) == nil)
          return nil;
 diff --git a/AppKit/NSSliderCell.m b/AppKit/NSSliderCell.m
-index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e376d1b0248 100644
+index 09a290b161374514d474292926a8aefad8936651..9d9634a3164f18ebf754799f19cca38647e9a9ae 100644
 --- a/AppKit/NSSliderCell.m
 +++ b/AppKit/NSSliderCell.m
-@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -22,9 +22,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <AppKit/NSControl.h>
+ #import <AppKit/NSGradient.h>
+ #import <AppKit/NSGraphics.h>
++#import <AppKit/NSGraphicsContext.h>
  #import <AppKit/NSGraphicsStyle.h>
  #import <AppKit/NSMatrix.h>
  #import <AppKit/NSRaise.h>
@@ -8065,7 +8260,16 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
  #import <AppKit/NSSliderCell.h>
  #import <AppKit/NSWindow.h>
  #import <Foundation/NSKeyedArchiver.h>
-@@ -333,33 +334,35 @@ enum { kVerticalSet = 2 };
+@@ -270,6 +272,8 @@ enum { kVerticalSet = 2 };
+ 
+ // Follows the slider's frame unless the orientation was set with -setVertical:.
+ - (void) _setVerticalForSize: (NSSize) size {
++    if (!NSEqualSizes(_lastRect.size, size))
++        _lastRect = NSZeroRect;
+     if (_isVertical >= 0 && (_isVertical & kVerticalSet))
+         return;
+     _isVertical = size.height > size.width ? 1 : 0;
+@@ -333,44 +337,68 @@ enum { kVerticalSet = 2 };
  //   vertical one.
  // Test: test_quirk_slider_geometry in tests/appkit-small-controls-aqua.m
  typedef struct {
@@ -8112,7 +8316,68 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
      return g;
  }
  
-@@ -409,13 +412,17 @@ typedef struct {
++// Direct callers (such as Qt's QMacStyle) may invoke drawBarInside:flipped:, drawKnob, or
++// knobRectFlipped: without calling drawWithFrame:inView: first, or after resizing the view.
++// Public API reference:
++//   https://developer.apple.com/documentation/appkit/nsslidercell/drawbarinside(_:flipped:)
++//   https://developer.apple.com/documentation/appkit/nsslidercell/knobrect(flipped:)
++- (NSRect) _cellFrame {
++    if (!NSIsEmptyRect(_lastRect))
++        return _lastRect;
++    return _controlView != nil ? [_controlView bounds] : NSZeroRect;
++}
++
++- (NSGraphicsStyle *) _graphicsStyleInView: (NSView *) view {
++    NSView *target = view != nil ? view : _controlView;
++    NSGraphicsStyle *style = [target graphicsStyle];
++
++    return style != nil ? style : [[[NSGraphicsStyle alloc] initWithView: nil] autorelease];
++}
++
+ - (BOOL) _drawsFlipped {
+-    return _controlView == nil ? NO : [_controlView isFlipped];
++    return _controlView != nil ? [_controlView isFlipped] : [[NSGraphicsContext currentContext] isFlipped];
+ }
+ 
+ // A rectangle in the cell frame given from its top left corner on the screen for a horizontal slider; for a
+ // vertical one x is across the slider (from the left) and y along it (from the top).
+-- (NSRect) _aquaRectAcross: (CGFloat) across along: (CGFloat) along thickness: (CGFloat) thickness length: (CGFloat) length {
+-    NSRect frame = _lastRect;
++- (NSRect) _aquaRectInFrame: (NSRect) frame
++                    flipped: (BOOL) flipped
++                     across: (CGFloat) across
++                      along: (CGFloat) along
++                  thickness: (CGFloat) thickness
++                     length: (CGFloat) length {
+     BOOL vertical = [self isVertical] == 1;
+     NSAquaSliderGeometry g = [self _aquaGeometry];
+     CGFloat crossSize = vertical ? NSWidth(frame) : NSHeight(frame);
+@@ -389,71 +417,105 @@ typedef struct {
+         w = length;
+         h = thickness;
+     }
+-    if ([self _drawsFlipped])
++    if (flipped)
+         return NSMakeRect(NSMinX(frame) + x, NSMinY(frame) + y, w, h);
+     return NSMakeRect(NSMinX(frame) + x, NSMaxY(frame) - y - h, w, h);
+ }
+ 
+-- (CGFloat) _aquaLength {
+-    return [self isVertical] == 1 ? NSHeight(_lastRect) : NSWidth(_lastRect);
++- (CGFloat) _aquaLengthInFrame: (NSRect) frame {
++    return [self isVertical] == 1 ? NSHeight(frame) : NSWidth(frame);
+ }
+ 
+ // The position of a point along the slider, in points from its top (vertical) or left end, for a value fraction
+ // or a tick mark position.
+-- (CGFloat) _aquaPositionForFraction: (double) fraction {
++- (CGFloat) _aquaPositionForFraction: (double) fraction inFrame: (NSRect) frame {
+     NSAquaSliderGeometry g = [self _aquaGeometry];
+-    CGFloat length = [self _aquaLength];
++    CGFloat length = [self _aquaLengthInFrame: frame];
+     CGFloat p = floor(g.k / 2 + fraction * (length - g.k));
+ 
+     // the minimum of a vertical slider is at the bottom
      return [self isVertical] == 1 ? length - 1 - p : p;
  }
  
@@ -8132,40 +8397,67 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
  - (double) _tickMarkFractionAtIndex: (NSInteger) index {
      return (_numberOfTickMarks == 1) ? 0.5 : (double) index / (double) (_numberOfTickMarks - 1);
  }
-@@ -426,22 +433,22 @@ typedef struct {
+ 
+ - (NSRect) rectOfTickMarkAtIndex: (NSInteger) index {
+     NSAquaSliderGeometry g = [self _aquaGeometry];
++    NSRect frame = [self _cellFrame];
+ 
      if (index < 0 || index >= _numberOfTickMarks)
          return NSZeroRect;
-     return [self _aquaRectAcross: g.tickTop
+-    return [self _aquaRectAcross: g.tickTop
 -                           along: [self _aquaPositionForFraction: [self _tickMarkFractionAtIndex: index]]
-+                           along: [self _aquaPositionForFraction: [self _tickMarkFractionAtIndex: index]] - 1
-                        thickness: g.tickLength
+-                       thickness: g.tickLength
 -                          length: 1];
-+                          length: 2];
++    return [self _aquaRectInFrame: frame
++                          flipped: [self _drawsFlipped]
++                           across: g.tickTop
++                            along: [self _aquaPositionForFraction: [self _tickMarkFractionAtIndex: index] inFrame: frame] - 1
++                        thickness: g.tickLength
++                           length: 2];
  }
  
- - (NSRect) _knobBodyRect {
+-- (NSRect) _knobBodyRect {
++- (NSRect) _knobBodyRectInFrame: (NSRect) frame flipped: (BOOL) flipped {
      NSAquaSliderGeometry g = [self _aquaGeometry];
-     CGFloat centre = [self _aquaPositionForFraction: [self _valueFraction]];
+-    CGFloat centre = [self _aquaPositionForFraction: [self _valueFraction]];
++    CGFloat centre = [self _aquaPositionForFraction: [self _valueFraction] inFrame: frame];
  
 -    return [self _aquaRectAcross: g.knobTop along: centre - (g.d - 1) / 2 thickness: g.knobLength length: g.d];
-+    return [self _aquaRectAcross: g.knobTop along: centre - floor(g.d / 2) thickness: g.knobLength length: g.d];
++    return [self _aquaRectInFrame: frame
++                          flipped: flipped
++                           across: g.knobTop
++                            along: centre - floor(g.d / 2)
++                        thickness: g.knobLength
++                           length: g.d];
  }
  
- - (NSRect) _trackRect {
+-- (NSRect) _trackRect {
++- (NSRect) _trackRectInFrame: (NSRect) frame flipped: (BOOL) flipped {
      NSAquaSliderGeometry g = [self _aquaGeometry];
  
 -    return [self _aquaRectAcross: g.trackTop along: g.inset thickness: 3 length: [self _aquaLength] - 2 * g.inset];
-+    return [self _aquaRectAcross: g.trackTop along: g.inset thickness: g.trackThickness length: [self _aquaLength] - 2 * g.inset];
++    return [self _aquaRectInFrame: frame
++                          flipped: flipped
++                           across: g.trackTop
++                            along: g.inset
++                        thickness: g.trackThickness
++                           length: [self _aquaLengthInFrame: frame] - 2 * g.inset];
  }
  
  - (void) drawBarInside: (NSRect) frame flipped: (BOOL) isFlipped {
-@@ -449,11 +456,19 @@ typedef struct {
+-    NSRect track = [self _trackRect];
++    if (!(_isVertical >= 0 && (_isVertical & kVerticalSet)) && !NSIsEmptyRect(frame))
++        _isVertical = (frame.size.height > frame.size.width) ? 1 : 0;
++    _lastRect = frame;
++
++    NSRect track = [self _trackRectInFrame: frame flipped: isFlipped];
      NSRect fill = NSZeroRect;
  
      if (_numberOfTickMarks <= 0 && [self sliderType] == NSSliderTypeLinear) {
 -        // the blue part runs from the minimum to the middle of the knob
+-        NSRect body = [self _knobBodyRect];
 +        // the accent part runs from the minimum, or the neutral value, to the middle of the knob
-         NSRect body = [self _knobBodyRect];
++        NSRect body = [self _knobBodyRectInFrame: frame flipped: isFlipped];
 +        double neutral = [_controlView isKindOfClass: [NSSlider class]]
 +                ? [self _fractionOfValue: [(NSSlider *) _controlView neutralValue]] : 0;
  
@@ -8173,41 +8465,141 @@ index 09a290b161374514d474292926a8aefad8936651..f8ca55f0b8422fcd510e401937812e37
 -        if ([self isVertical] == 1) {
 +        if (neutral > 0) {
 +            NSAquaSliderGeometry g = [self _aquaGeometry];
-+            CGFloat from = [self _aquaPositionForFraction: neutral];
-+            CGFloat to = [self _aquaPositionForFraction: [self _valueFraction]];
++            CGFloat from = [self _aquaPositionForFraction: neutral inFrame: frame];
++            CGFloat to = [self _aquaPositionForFraction: [self _valueFraction] inFrame: frame];
 +
-+            fill = [self _aquaRectAcross: g.trackTop along: MIN(from, to) thickness: g.trackThickness length: fabs(to - from)];
++            fill = [self _aquaRectInFrame: frame
++                                  flipped: isFlipped
++                                   across: g.trackTop
++                                    along: MIN(from, to)
++                                thickness: g.trackThickness
++                                   length: fabs(to - from)];
 +        } else if ([self isVertical] == 1) {
              BOOL minAtLowY = !isFlipped;
              if (minAtLowY)
                  fill.size.height = MAX(0, NSMidY(body) - NSMinY(track));
-@@ -466,8 +481,7 @@ typedef struct {
+@@ -464,10 +526,9 @@ typedef struct {
+         } else
+             fill.size.width = MAX(0, NSMidX(body) - NSMinX(track));
      }
-     [[_controlView graphicsStyle] drawAquaSliderTrackInRect: track
-                                                    fillRect: fill
+-    [[_controlView graphicsStyle] drawAquaSliderTrackInRect: track
+-                                                   fillRect: fill
 -                                                    enabled: [self isEnabled]
 -                                                     active: [[_controlView window] isKeyWindow]];
-+                                                    enabled: [self isEnabled]];
++    [[self _graphicsStyleInView: nil] drawAquaSliderTrackInRect: track
++                                                       fillRect: fill
++                                                        enabled: [self isEnabled]];
  }
  
  // QUIRK: the knob rectangle is -knobThickness long along the slider and, across it, as thick as the knob without
-@@ -529,16 +543,8 @@ typedef struct {
-     // the knob is drawn where -knobRectFlipped: puts it, moved along with the given rectangle
-     NSRect own = [self knobRectFlipped: [_controlView isFlipped]];
-     NSRect body = NSOffsetRect([self _knobBodyRect], NSMinX(rect) - NSMinX(own), NSMinY(rect) - NSMinY(own));
--    NSInteger pointing = -1;
+@@ -479,7 +540,7 @@ typedef struct {
+ - (NSRect) knobRectFlipped: (BOOL) flipped {
+     int z = [self controlSize] == NSSmallControlSize ? 1 : ([self controlSize] == NSMiniControlSize ? 2 : 0);
+     BOOL vertical = [self isVertical] == 1;
+-    NSRect body = [self _knobBodyRect];
++    NSRect body = [self _knobBodyRectInFrame: [self _cellFrame] flipped: flipped];
+     CGFloat along = [self knobThickness], across;
  
+     if (_numberOfTickMarks <= 0)
+@@ -507,7 +568,7 @@ typedef struct {
+     static const int offsets[2][3][3][2] = {
+         {{{5, 5}, {5, 5}, {5, 5}}, {{0, 10}, {0, 10}, {1, 7}}, {{12, -2}, {10, 0}, {7, 1}}},
+         {{{4, 4}, {4, 4}, {2, 2}}, {{11, 11}, {9, 9}, {6, 6}}, {{-3, -3}, {-1, -1}, {0, 0}}}};
+-    NSRect frame = NSIsEmptyRect(_lastRect) && _controlView != nil ? [_controlView bounds] : _lastRect;
++    NSRect frame = [self _cellFrame];
+     int z = [self controlSize] == NSSmallControlSize ? 1 : ([self controlSize] == NSMiniControlSize ? 2 : 0);
+     int v = [self isVertical] == 1;
+     int t = _numberOfTickMarks <= 0 ? 0 : (_tickMarkPosition == NSTickMarkBelow ? 1 : 2);
+@@ -522,29 +583,24 @@ typedef struct {
+ }
+ 
+ - (void) drawKnob {
+-    [self drawKnob: [self knobRectFlipped: [[self controlView] isFlipped]]];
++    [self drawKnob: [self knobRectFlipped: [self _drawsFlipped]]];
+ }
+ 
+ - (void) drawKnob: (NSRect) rect {
+     // the knob is drawn where -knobRectFlipped: puts it, moved along with the given rectangle
+-    NSRect own = [self knobRectFlipped: [_controlView isFlipped]];
+-    NSRect body = NSOffsetRect([self _knobBodyRect], NSMinX(rect) - NSMinX(own), NSMinY(rect) - NSMinY(own));
+-    NSInteger pointing = -1;
+-
 -    if (_numberOfTickMarks > 0) {
 -        if ([self isVertical] == 1)
 -            pointing = _tickMarkPosition == NSTickMarkRight ? NSMaxXEdge : NSMinXEdge;
 -        else
 -            pointing = _tickMarkPosition == NSTickMarkBelow ? NSMinYEdge : NSMaxYEdge;
 -    }
-     [[_controlView graphicsStyle] drawAquaSliderKnobInRect: body
+-    [[_controlView graphicsStyle] drawAquaSliderKnobInRect: body
 -                                                  pointing: pointing
-                                                    enabled: [self isEnabled]
-                                                    flipped: [self _drawsFlipped]];
+-                                                   enabled: [self isEnabled]
+-                                                   flipped: [self _drawsFlipped]];
++    BOOL flipped = [self _drawsFlipped];
++    NSRect own = [self knobRectFlipped: flipped];
++    NSRect body = NSOffsetRect([self _knobBodyRectInFrame: [self _cellFrame] flipped: flipped],
++                               NSMinX(rect) - NSMinX(own),
++                               NSMinY(rect) - NSMinY(own));
++
++    [[self _graphicsStyleInView: nil] drawAquaSliderKnobInRect: body
++                                                       enabled: [self isEnabled]
++                                                       flipped: flipped];
  }
+ 
+ - (void) drawTickMarks {
+-    NSGraphicsStyle *style = [_controlView graphicsStyle];
++    NSGraphicsStyle *style = [self _graphicsStyleInView: nil];
+     NSInteger i;
+ 
+     for (i = 0; i < _numberOfTickMarks; i++)
+@@ -558,6 +614,7 @@ typedef struct {
+         _isVertical = (frame.size.height > frame.size.width) ? 1 : 0;
+ 
+     [self drawBarInside: frame flipped: [controlView isFlipped]];
++    _lastRect = frame;
+     [self drawTickMarks];
+     [self drawKnob];
+ }
+@@ -581,7 +638,7 @@ typedef struct {
+     NSPoint centre = NSMakePoint(NSMidX(disc) + dx, NSMidY(disc) + (flipped ? dyDown : -dyDown));
+     NSRect knob = NSMakeRect(centre.x - 3, centre.y - 3, 6, 6);
+ 
+-    [[controlView graphicsStyle] drawAquaCircularSliderInRect: disc knobRect: knob enabled: [self isEnabled] flipped: flipped];
++    [[self _graphicsStyleInView: controlView] drawAquaCircularSliderInRect: disc knobRect: knob enabled: [self isEnabled] flipped: flipped];
+ }
+ 
+ // QUIRK: -cellSize is 40000 points along a linear slider and 19, 15 or 13 points across it (24, 18 or 15 with tick
+@@ -667,16 +724,17 @@ typedef struct {
+ //	2. test hit in bar. if hit, move knob to click location
+ //	3. track knob.
+ - (void) _setLinearDoubleValueFromPoint: (NSPoint) point {
+-    // the inverse of -_aquaPositionForFraction:, so that the knob follows the mouse
++    // the inverse of -_aquaPositionForFraction:inFrame:, so that the knob follows the mouse
++    NSRect frame = [self _cellFrame];
+     NSAquaSliderGeometry g = [self _aquaGeometry];
+-    CGFloat length = [self _aquaLength] - g.k;
++    CGFloat length = [self _aquaLengthInFrame: frame] - g.k;
+     CGFloat position;
+ 
+     if ([self isVertical] == 1) {
+         // from the bottom on the screen
+-        position = [_controlView isFlipped] ? NSMaxY(_lastRect) - point.y : point.y - NSMinY(_lastRect);
++        position = [_controlView isFlipped] ? NSMaxY(frame) - point.y : point.y - NSMinY(frame);
+     } else
+-        position = point.x - NSMinX(_lastRect);
++        position = point.x - NSMinX(frame);
+ 
+     double percentPixels = length > 0 ? (position - g.k / 2) / length : 0;
+ 
+@@ -695,7 +753,8 @@ typedef struct {
+ - (void) _setCircularDoubleValueFromPoint: (NSPoint) point
+                                   flipped: (BOOL) flipped
+ {
+-    NSPoint center = NSMakePoint(NSMidX(_lastRect), NSMidY(_lastRect));
++    NSRect frame = [self _cellFrame];
++    NSPoint center = NSMakePoint(NSMidX(frame), NSMidY(frame));
+ 
+     if (flipped == NO) {
+         point.y = center.y - (point.y - center.y);
 diff --git a/AppKit/NSStackView.m b/AppKit/NSStackView.m
 index edb6e8271f48a7b4312c1df881ca540ee07ae5c6..0b4d23943085d06f50669041fce139f9dd564806 100644
 --- a/AppKit/NSStackView.m
@@ -9640,7 +10032,7 @@ index ba2a4f54c6a9ce0353b10c7546da12853656a397..2ad5ef983ac5af23ddbbc96258e5ee18
  - (void) _closeOnBehalfOfUser;
  // Clicks the button that has the Escape key. Returns NO when there is none.
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 2d36bc8ada0adbdee1d1f2bd2171a1588d84f1f5..8056b67e50b83ae0dc92934cf3a0e84760c6f66b 100644
+index 2d36bc8ada0adbdee1d1f2bd2171a1588d84f1f5..f741052a2274e7241be89df48e4a0ba88995f513 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -34,6 +34,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -9919,6 +10311,15 @@ index 2d36bc8ada0adbdee1d1f2bd2171a1588d84f1f5..8056b67e50b83ae0dc92934cf3a0e847
          // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
          // their target is the window).
          [button setTarget: self];
+@@ -2884,7 +2991,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+ // tests/appkit-responder-event-notifications.m). Darling draws no separate key appearance, so it follows
+ // -isKeyWindow.
+ - (BOOL) _hasKeyAppearance {
+-    return [self isKeyWindow];
++    return [self hasKeyAppearance];
+ }
+ 
+ // SPI WebKit sends to the window of a WebView. Black-box observation on macOS 26.7.3
 @@ -3100,25 +3207,25 @@ static NSArray *onScreenWindowDescriptions(void) {
  
  // A titled window shows nothing of a title bar of its own when the title bar
@@ -18406,7 +18807,7 @@ index 8240b6fc1075bbebeea7308ca63888a085a51242..2e93f43c97f4fee3fd92d30ec5399f19
  @implementation CAMediaTimingFunction
  
 diff --git a/QuartzCore/CAMetalDrawable.mm b/QuartzCore/CAMetalDrawable.mm
-index ddc1c264750e3a61b8db7f14b65bc70c87bc2d0d..512280f968b21eb838c1eca663e923e8c9dbd322 100644
+index ddc1c264750e3a61b8db7f14b65bc70c87bc2d0d..6efb83d184aa97dcf3c5de3fe534fd822d63db77 100644
 --- a/QuartzCore/CAMetalDrawable.mm
 +++ b/QuartzCore/CAMetalDrawable.mm
 @@ -31,6 +31,7 @@
@@ -18576,7 +18977,38 @@ index ddc1c264750e3a61b8db7f14b65bc70c87bc2d0d..512280f968b21eb838c1eca663e923e8
  		}
  
  		// an error that an earlier call left pending is not this import's
-@@ -1345,6 +1358,11 @@ void CAMetalSwapchainDrawable::present() {
+@@ -992,20 +1005,23 @@ bool CAMetalDrawableTexture::usesDMABuf() const {
+ };
+ 
+ bool CAMetalDrawableTexture::waitForRendering(uint64_t timeout) {
+-	// Every submission that uses the texture signals the next value of its timeline
+-	// semaphore, so the current value marks the end of all work submitted so far.
+-	VkSemaphore semaphore;
+-	uint64_t value;
++	// Wait for the latest submission that used the texture to reach its value.
++	std::shared_ptr<Indium::TimelineSemaphore> semaphore;
++	uint64_t value = 0;
+ 	{
+ 		std::unique_lock lock(_syncMutex);
+-		semaphore = _syncSemaphore->semaphore;
+-		value = _syncSemaphore->count;
++		semaphore = _lastSemaphore.lock();
++		value = _lastValue;
++	}
++	if (!semaphore || value == 0) {
++		return true;
+ 	}
+ 
++	VkSemaphore raw = semaphore->semaphore;
+ 	VkSemaphoreWaitInfo info {};
+ 	info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+ 	info.semaphoreCount = 1;
+-	info.pSemaphores = &semaphore;
++	info.pSemaphores = &raw;
+ 	info.pValues = &value;
+ 
+ 	return DynamicVK::vkWaitSemaphores(_device->device(), &info, timeout) == VK_SUCCESS;
+@@ -1345,6 +1361,11 @@ void CAMetalSwapchainDrawable::present() {
  		}
  	});
  
@@ -19833,6 +20265,323 @@ index 0000000000000000000000000000000000000000..542a51cc278560c2b2684f4004a7a690
 +		return voiceOver || !other;
 +	}
 +}
+diff --git a/tests/appkit-bitmapimagerep-cgimage-lifetime.m b/tests/appkit-bitmapimagerep-cgimage-lifetime.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2e418bd4c5bfb610356895e66d5bb764793ec73
+--- /dev/null
++++ b/tests/appkit-bitmapimagerep-cgimage-lifetime.m
+@@ -0,0 +1,311 @@
++// -[NSBitmapImageRep CGImage] must return an immutable image snapshot whose
++// pixels do not alias or dangle when the rep's bitmapData is overwritten, when
++// the rep is released, or when caller-owned external planes are freed.
++// Covers owned planes (mutated and freed), caller-owned planes (mutated and
++// freed), -CGImageForProposedRect:context:hints:, and controls (initWithCGImage:
++// and 1-bit planar rep). Build without ARC.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int failures = 0;
++
++#define CHECK(cond, msg) do { \
++    if (!(cond)) { \
++        printf("FAIL line %d: %s\n", __LINE__, msg); \
++        failures++; \
++    } \
++} while (0)
++
++static const size_t kWidth = 48;
++static const size_t kHeight = 48;
++static const size_t kBytesPerRow = kWidth * 4;
++static const size_t kLength = kBytesPerRow * kHeight;
++
++static void fillPattern(unsigned char *bytes, size_t length, unsigned char seed) {
++    for (size_t i = 0; i < length; i += 4) {
++        unsigned char r = (unsigned char) ((seed + (i / 4) * 3) & 0xFF);
++        unsigned char g = (unsigned char) ((seed + (i / 4) * 5 + 31) & 0xFF);
++        unsigned char b = (unsigned char) ((seed + (i / 4) * 7 + 67) & 0xFF);
++        bytes[i + 0] = r;
++        bytes[i + 1] = g;
++        bytes[i + 2] = b;
++        bytes[i + 3] = 0xFF;
++    }
++}
++
++static void scribbleHeap(unsigned char value) {
++    void *blocks[16];
++    for (int i = 0; i < 16; i++) {
++        blocks[i] = malloc(kLength);
++        if (blocks[i] != NULL)
++            memset(blocks[i], value, kLength);
++    }
++    for (int i = 0; i < 16; i++)
++        free(blocks[i]);
++}
++
++static BOOL checkCGImageBytes(CGImageRef cg, const unsigned char *expected, size_t length, const char *label) {
++    if (cg == NULL) {
++        printf("FAIL: %s: CGImage is NULL\n", label);
++        failures++;
++        return NO;
++    }
++    CGDataProviderRef provider = CGImageGetDataProvider(cg);
++    if (provider == NULL) {
++        printf("FAIL: %s: data provider is NULL\n", label);
++        failures++;
++        return NO;
++    }
++    CFDataRef data = CGDataProviderCopyData(provider);
++    if (data == NULL) {
++        printf("FAIL: %s: provider copy data is NULL\n", label);
++        failures++;
++        return NO;
++    }
++    size_t gotLen = (size_t) CFDataGetLength(data);
++    const unsigned char *got = CFDataGetBytePtr(data);
++    BOOL ok = (gotLen >= length && got != NULL && memcmp(got, expected, length) == 0);
++    if (!ok) {
++        size_t bad = 0;
++        for (size_t i = 0; i < length && i < gotLen; i++) {
++            if (got[i] != expected[i]) {
++                bad = i;
++                break;
++            }
++        }
++        printf("FAIL: %s: provider byte[%zu] got 0x%02x expected 0x%02x (len=%zu)\n",
++               label, bad, gotLen > bad ? got[bad] : 0, expected[bad], gotLen);
++        failures++;
++    }
++    CFRelease(data);
++    return ok;
++}
++
++static BOOL checkCGImageDrawn(CGImageRef cg, const unsigned char *expected, const char *label) {
++    if (cg == NULL) {
++        printf("FAIL: %s: CGImage is NULL\n", label);
++        failures++;
++        return NO;
++    }
++    unsigned char *out = calloc(kLength, 1);
++    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
++    CGContextRef ctx = CGBitmapContextCreate(out, kWidth, kHeight, 8, kBytesPerRow, space,
++                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
++    CGColorSpaceRelease(space);
++    if (ctx == NULL) {
++        free(out);
++        printf("FAIL: %s: failed to create bitmap context\n", label);
++        failures++;
++        return NO;
++    }
++    CGContextDrawImage(ctx, CGRectMake(0, 0, kWidth, kHeight), cg);
++    BOOL ok = (memcmp(out, expected, kLength) == 0);
++    if (!ok) {
++        size_t bad = 0;
++        for (size_t i = 0; i < kLength; i++) {
++            if (out[i] != expected[i]) {
++                bad = i;
++                break;
++            }
++        }
++        printf("FAIL: %s: drawn byte[%zu] got 0x%02x expected 0x%02x\n",
++               label, bad, out[bad], expected[bad]);
++        failures++;
++    }
++    CGContextRelease(ctx);
++    free(out);
++    return ok;
++}
++
++static void releaseMalloc(void *info, const void *data, size_t size) {
++    (void) data;
++    (void) size;
++    free(info);
++}
++
++int main(void) {
++    unsigned char *expected = malloc(kLength);
++    fillPattern(expected, kLength, 17);
++
++    // Test 1: owned planes mutated after -CGImage
++    @autoreleasepool {
++        NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc]
++                initWithBitmapDataPlanes: NULL
++                              pixelsWide: kWidth
++                              pixelsHigh: kHeight
++                           bitsPerSample: 8
++                         samplesPerPixel: 4
++                                hasAlpha: YES
++                                isPlanar: NO
++                          colorSpaceName: NSDeviceRGBColorSpace
++                             bytesPerRow: kBytesPerRow
++                            bitsPerPixel: 32] autorelease];
++        CHECK(rep != nil, "test1: rep created");
++        memcpy([rep bitmapData], expected, kLength);
++
++        CGImageRef cg = CGImageRetain([rep CGImage]);
++        memset([rep bitmapData], 0xAA, kLength);
++
++        checkCGImageBytes(cg, expected, kLength, "test1 owned mutated");
++        checkCGImageDrawn(cg, expected, "test1 owned mutated draw");
++        CGImageRelease(cg);
++    }
++
++    // Test 2: owned planes freed when rep deallocates (UAF)
++    {
++        CGImageRef cg = NULL;
++        @autoreleasepool {
++            NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc]
++                    initWithBitmapDataPlanes: NULL
++                                  pixelsWide: kWidth
++                                  pixelsHigh: kHeight
++                               bitsPerSample: 8
++                             samplesPerPixel: 4
++                                    hasAlpha: YES
++                                    isPlanar: NO
++                              colorSpaceName: NSDeviceRGBColorSpace
++                                 bytesPerRow: kBytesPerRow
++                                bitsPerPixel: 32] autorelease];
++            CHECK(rep != nil, "test2: rep created");
++            memcpy([rep bitmapData], expected, kLength);
++            cg = CGImageRetain([rep CGImage]);
++        }
++        scribbleHeap(0x5A);
++        checkCGImageBytes(cg, expected, kLength, "test2 owned freed");
++        checkCGImageDrawn(cg, expected, "test2 owned freed draw");
++        CGImageRelease(cg);
++    }
++
++    // Test 3: caller-owned external planes mutated and freed
++    {
++        CGImageRef cg = NULL;
++        @autoreleasepool {
++            unsigned char *buf = malloc(kLength);
++            memcpy(buf, expected, kLength);
++            unsigned char *planes[1] = { buf };
++            NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc]
++                    initWithBitmapDataPlanes: planes
++                                  pixelsWide: kWidth
++                                  pixelsHigh: kHeight
++                               bitsPerSample: 8
++                             samplesPerPixel: 4
++                                    hasAlpha: YES
++                                    isPlanar: NO
++                              colorSpaceName: NSDeviceRGBColorSpace
++                                 bytesPerRow: kBytesPerRow
++                                bitsPerPixel: 32] autorelease];
++            CHECK(rep != nil, "test3: rep created");
++            cg = CGImageRetain([rep CGImage]);
++            memset(buf, 0xCC, kLength);
++            free(buf);
++        }
++        scribbleHeap(0x3C);
++        checkCGImageBytes(cg, expected, kLength, "test3 external freed");
++        checkCGImageDrawn(cg, expected, "test3 external freed draw");
++        CGImageRelease(cg);
++    }
++
++    // Test 4: -CGImageForProposedRect:context:hints:
++    {
++        CGImageRef cg = NULL;
++        @autoreleasepool {
++            NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc]
++                    initWithBitmapDataPlanes: NULL
++                                  pixelsWide: kWidth
++                                  pixelsHigh: kHeight
++                               bitsPerSample: 8
++                             samplesPerPixel: 4
++                                    hasAlpha: YES
++                                    isPlanar: NO
++                              colorSpaceName: NSDeviceRGBColorSpace
++                                 bytesPerRow: kBytesPerRow
++                                bitsPerPixel: 32] autorelease];
++            CHECK(rep != nil, "test4: rep created");
++            memcpy([rep bitmapData], expected, kLength);
++            cg = CGImageRetain([rep CGImageForProposedRect: NULL context: nil hints: nil]);
++            memset([rep bitmapData], 0x77, kLength);
++        }
++        scribbleHeap(0x99);
++        checkCGImageBytes(cg, expected, kLength, "test4 proposedRect freed");
++        checkCGImageDrawn(cg, expected, "test4 proposedRect freed draw");
++        CGImageRelease(cg);
++    }
++
++    // Test 5a control: rep initialized from CGImage stays valid after rep is released
++    {
++        CGImageRef cg = NULL;
++        @autoreleasepool {
++            unsigned char *srcBytes = malloc(kLength);
++            memcpy(srcBytes, expected, kLength);
++            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
++            CGDataProviderRef prov = CGDataProviderCreateWithData(srcBytes, srcBytes, kLength, releaseMalloc);
++            CGImageRef src = CGImageCreate(kWidth, kHeight, 8, 32, kBytesPerRow, space,
++                                           kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big,
++                                           prov, NULL, NO, kCGRenderingIntentDefault);
++            CGDataProviderRelease(prov);
++            CGColorSpaceRelease(space);
++            NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithCGImage: src] autorelease];
++            CGImageRelease(src);
++            CHECK(rep != nil, "test5a: rep created");
++            cg = CGImageRetain([rep CGImage]);
++        }
++        scribbleHeap(0x2D);
++        checkCGImageBytes(cg, expected, kLength, "test5a initWithCGImage control");
++        CGImageRelease(cg);
++    }
++
++    // Test 5b control: 1-bit planar rep with alpha stays valid after rep is released
++    {
++        CGImageRef cg = NULL;
++        @autoreleasepool {
++            NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc]
++                    initWithBitmapDataPlanes: NULL
++                                  pixelsWide: 8
++                                  pixelsHigh: 2
++                               bitsPerSample: 1
++                             samplesPerPixel: 2
++                                    hasAlpha: YES
++                                    isPlanar: YES
++                              colorSpaceName: NSDeviceWhiteColorSpace
++                                 bytesPerRow: 1
++                                bitsPerPixel: 1] autorelease];
++            CHECK(rep != nil, "test5b: 1-bit planar rep created");
++            unsigned char *planes[2] = { NULL, NULL };
++            [rep getBitmapDataPlanes: planes];
++            CHECK(planes[0] != NULL && planes[1] != NULL, "test5b: planes allocated");
++            planes[0][0] = 0xAA; // alternating white/black
++            planes[0][1] = 0x55;
++            planes[1][0] = 0xFF; // opaque row 0
++            planes[1][1] = 0xF0; // half opaque row 1
++            cg = CGImageRetain([rep CGImage]);
++        }
++        CHECK(cg != NULL && CGImageGetWidth(cg) == 8 && CGImageGetHeight(cg) == 2,
++              "test5b: 1-bit planar CGImage survives rep release");
++        if (cg != NULL) {
++            CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(cg));
++            CHECK(data != NULL && CFDataGetLength(data) == 8 * 2 * 4, "test5b: 1-bit planar data length");
++            if (data != NULL && CFDataGetLength(data) == 8 * 2 * 4) {
++                const unsigned char *p = CFDataGetBytePtr(data);
++                // pixel (0,0): gray=1, alpha=1 -> white opaque (0xFFFFFFFF)
++                // pixel (1,0): gray=0, alpha=1 -> black opaque (0xFF000000)
++                // pixel (7,1): gray=1, alpha=0 -> transparent (0x00000000)
++                CHECK(p[3] == 0xFF && p[0] == 0xFF, "test5b: pixel (0,0) white opaque");
++                CHECK(p[7] == 0xFF && p[4] == 0x00, "test5b: pixel (1,0) black opaque");
++                CHECK(p[15 * 4 + 3] == 0x00, "test5b: pixel (7,1) transparent");
++            }
++            if (data != NULL)
++                CFRelease(data);
++            CGImageRelease(cg);
++        }
++    }
++
++    free(expected);
++    if (failures == 0) {
++        printf("PASS: appkit-bitmapimagerep-cgimage-lifetime\n");
++        return 0;
++    }
++    printf("FAILED: %d failure(s)\n", failures);
++    return 1;
++}
 diff --git a/tests/appkit-borderless-frame-content-size.m b/tests/appkit-borderless-frame-content-size.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..916befcd5fd8f76aa859d4676dae3e4fa8c0b90c
@@ -20093,7 +20842,7 @@ index 0000000000000000000000000000000000000000..ec8d0f1bb5081785bf16fed600a1a750
 +    return g_failures ? 1 : 0;
 +}
 diff --git a/tests/appkit-button-aqua.m b/tests/appkit-button-aqua.m
-index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e4916c7f3 100644
+index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..819f4a360899af63f2deb86e5a6e35acab3d3a95 100644
 --- a/tests/appkit-button-aqua.m
 +++ b/tests/appkit-button-aqua.m
 @@ -1,11 +1,10 @@
@@ -20113,7 +20862,28 @@ index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e
  #import <AppKit/AppKit.h>
  #include <stdio.h>
  
-@@ -75,21 +74,104 @@ static BOOL near(int *c, int r, int g, int b, int tolerance) {
+@@ -36,6 +35,20 @@ static BOOL gActive = YES;
+ - (BOOL) isMainWindow { return gActive; }
+ @end
+ 
++@interface KeyAppearanceWindow : NSWindow
++@end
++@implementation KeyAppearanceWindow
++- (BOOL) isKeyWindow { return NO; }
++- (BOOL) hasKeyAppearance { return YES; }
++@end
++
++@interface UnderscoreKeyAppearanceWindow : NSWindow
++@end
++@implementation UnderscoreKeyAppearanceWindow
++- (BOOL) isKeyWindow { return NO; }
++- (BOOL) _hasKeyAppearance { return YES; }
++@end
++
+ @interface ActiveApp : NSApplication
+ @end
+ @implementation ActiveApp
+@@ -75,21 +88,104 @@ static BOOL near(int *c, int r, int g, int b, int tolerance) {
      return c[3] == 255 && abs(c[0] - r) <= tolerance && abs(c[1] - g) <= tolerance && abs(c[2] - b) <= tolerance;
  }
  
@@ -20222,7 +20992,7 @@ index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e
      [button setTitle: @"Button"];
      [button sizeToFit];
      [button setFrameSize: NSMakeSize(80, [button frame].size.height)];
-@@ -106,16 +188,21 @@ static NSBitmapImageRep *renderPush(BOOL defaulted, BOOL pressed, BOOL enabled)
+@@ -106,16 +202,21 @@ static NSBitmapImageRep *renderPush(BOOL defaulted, BOOL pressed, BOOL enabled)
      return rep;
  }
  
@@ -20248,7 +21018,7 @@ index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e
      }
  }
  
-@@ -135,53 +222,95 @@ int main(void)
+@@ -135,53 +236,95 @@ int main(void)
                                                           defer: NO];
          int c[4];
  
@@ -20391,7 +21161,7 @@ index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e
  
          // the title starts clear of the box: column 17 (the box ends at 15 or 16, the title and its ink start at 18 or later) are empty
          for (int radio = 0; radio < 2; radio++) {
-@@ -208,20 +337,6 @@ int main(void)
+@@ -208,20 +351,6 @@ int main(void)
              CHECK(firstInk >= 18 && firstInk <= 22);
          }
  
@@ -20412,7 +21182,7 @@ index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e
          // a button with the Return key equivalent becomes the window's default button on its own (observed on
          // Mac OS X 10.14.4 and macOS 26.7.3); one added to the window later does not take over, one given the key equivalent in the window does
          {
-@@ -252,40 +367,80 @@ int main(void)
+@@ -252,40 +381,205 @@ int main(void)
              CHECK([second defaultButtonCell] == [late cell]);
          }
  
@@ -20521,6 +21291,131 @@ index 3884c1eba6b9450ab9c3ef07b82957f44f657c2b..644430e595cf46f2dab3e4ab273bca1e
 +            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
 +            window = saved;
 +            gActive = YES;
++        }
++        [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++        [inactiveWindow setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++
++        // Standalone / offscreen default NSButtonCell (e.g., Gecko, Qt, SWT calling drawWithFrame:inView: directly
++        // with a non-NSButton view, a windowless view, or nil): Return without modifiers is prominent unless the
++        // enclosing window exists and is not key.
++        for (int dark = 0; dark < 2; dark++) {
++            NSAppearance *appearance = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++            int ink = dark ? 255 : 0;
++            int accent[4];
++            expectedToggleAccent(dark, 0.0, accent);
++            [window setAppearance: appearance];
++            [inactiveWindow setAppearance: appearance];
++
++            NSRect frame = NSMakeRect(0, 0, 80, 32);
++            NSButtonCell *cell = [[[NSButtonCell alloc] initTextCell: @"Open"] autorelease];
++            [cell setButtonType: NSButtonTypeMomentaryPushIn];
++            [cell setBezelStyle: NSBezelStyleRounded];
++            [cell setKeyEquivalent: @"\r"];
++            [cell setKeyEquivalentModifierMask: 0];
++
++            // Helper block draws cell into a fresh 1px/pt bitmap using the given appearance and controlView.
++            NSBitmapImageRep *(^drawCell)(NSView *view) = ^NSBitmapImageRep *(NSView *view) {
++                NSBitmapImageRep *r = bitmapRepOnePixelPerPoint(frame);
++                NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep: r];
++                [NSGraphicsContext saveGraphicsState];
++                [NSGraphicsContext setCurrentContext: ctx];
++                [appearance performAsCurrentDrawingAppearance: ^{
++                    [cell drawWithFrame: frame inView: view];
++                }];
++                [NSGraphicsContext restoreGraphicsState];
++                return r;
++            };
++
++            // (a) Windowless plain NSView -> accent fill + white title contrast.
++            NSView *windowless = [[[NSView alloc] initWithFrame: frame] autorelease];
++            int top, bottom;
++            NSBitmapImageRep *rep = drawCell(windowless);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone windowless dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            int whiteTitle = 0;
++            for (int y = top + 2; y < bottom - 2; y++)
++                for (int x = 20; x < 60; x++) {
++                    rgba(rep, x, y, c);
++                    if (c[3] > 200 && c[0] > 220 && c[1] > 220 && c[2] > 220)
++                        whiteTitle++;
++                }
++            CHECK(whiteTitle >= 8);
++
++            // (b) inView: nil -> accent fill (must not draw nothing).
++            rep = drawCell(nil);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone nil dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++
++            // (c) Plain non-NSButton NSView in active key window -> accent fill.
++            NSView *inKey = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[window contentView] addSubview: inKey];
++            rep = drawCell(inKey);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            [inKey removeFromSuperview];
++
++            // (d) Plain non-NSButton NSView in inactive window -> plain translucent ink (NOT accent).
++            gActive = NO;
++            NSView *inInactive = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[inactiveWindow contentView] addSubview: inInactive];
++            rep = drawCell(inInactive);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++            [inInactive removeFromSuperview];
++            gActive = YES;
++
++            // (e) Return with Command modifier in windowless view -> plain translucent ink (NOT accent).
++            [cell setKeyEquivalentModifierMask: NSEventModifierFlagCommand];
++            rep = drawCell(windowless);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++
++            // (f) Return inside a non-key window that overrides -hasKeyAppearance -> accent fill.
++            [cell setKeyEquivalentModifierMask: 0];
++            NSWindow *keyAppWin = [[[KeyAppearanceWindow alloc] initWithContentRect: frame
++                                                                          styleMask: NSWindowStyleMaskBorderless
++                                                                            backing: NSBackingStoreBuffered
++                                                                              defer: NO] autorelease];
++            [keyAppWin setAppearance: appearance];
++            NSView *inKeyApp = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[keyAppWin contentView] addSubview: inKeyApp];
++            rep = drawCell(inKeyApp);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone hasKeyAppearance dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++
++            // (g) Return inside a non-key window that overrides -_hasKeyAppearance -> accent fill.
++            NSWindow *uKeyAppWin = [[[UnderscoreKeyAppearanceWindow alloc] initWithContentRect: frame
++                                                                                     styleMask: NSWindowStyleMaskBorderless
++                                                                                       backing: NSBackingStoreBuffered
++                                                                                         defer: NO] autorelease];
++            [uKeyAppWin setAppearance: appearance];
++            NSView *inUKeyApp = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[uKeyAppWin contentView] addSubview: inUKeyApp];
++            rep = drawCell(inUKeyApp);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone _hasKeyAppearance dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
 +        }
 +        [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
 +        [inactiveWindow setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
@@ -22148,6 +23043,217 @@ index 0000000000000000000000000000000000000000..d1bba280a6173720532e5f83b58532fc
 +    if (failures == 0)
 +        printf("PASS: appkit-grid-view-layout\n");
 +    return failures ? 1 : 0;
++}
+diff --git a/tests/appkit-image-unset-size.m b/tests/appkit-image-unset-size.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..56c109cb964618cf35def8caf72eeac15707b903
+--- /dev/null
++++ b/tests/appkit-image-unset-size.m
+@@ -0,0 +1,205 @@
++// Copyright (c) 2026 The Anyon contributors
++//
++// NSImage with non-positive explicit size (such as {-1, -1} or NSZeroSize)
++// treats the size as unset and falls back to the first positive-sized
++// representation. NSButtonCell and NSImageCell guard non-positive image/frame
++// sizes when scaling so drawing never divides by a negative or zero size.
++//
++// Build: clang -framework AppKit -framework CoreGraphics appkit-image-unset-size.m
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++
++static int failures;
++
++#define CHECK(cond, ...) \
++    do { \
++        if (!(cond)) { \
++            failures++; \
++            printf("FAIL line %d: ", __LINE__); \
++            printf(__VA_ARGS__); \
++            printf("\n"); \
++        } \
++    } while (0)
++
++static NSBitmapImageRep *solidBitmap(int px, uint8_t r, uint8_t g, uint8_t b) {
++    NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc]
++            initWithBitmapDataPlanes: NULL
++                          pixelsWide: px
++                          pixelsHigh: px
++                       bitsPerSample: 8
++                     samplesPerPixel: 4
++                            hasAlpha: YES
++                            isPlanar: NO
++                      colorSpaceName: NSDeviceRGBColorSpace
++                        bitmapFormat: 0
++                         bytesPerRow: px * 4
++                        bitsPerPixel: 32] autorelease];
++    unsigned char *data = [rep bitmapData];
++    for (int i = 0; i < px * px; i++) {
++        data[i * 4 + 0] = r;
++        data[i * 4 + 1] = g;
++        data[i * 4 + 2] = b;
++        data[i * 4 + 3] = 255;
++    }
++    [rep setSize: NSMakeSize(px, px)];
++    return rep;
++}
++
++static void testImageUnsetSize(void) {
++    NSImage *emptyNeg = [[[NSImage alloc] initWithSize: NSMakeSize(-1, -1)] autorelease];
++    CHECK(NSEqualSizes([emptyNeg size], NSZeroSize),
++          "empty {-1,-1} image size expected {0,0}, got %g,%g",
++          [emptyNeg size].width, [emptyNeg size].height);
++
++    NSImage *single = [[[NSImage alloc] initWithSize: NSMakeSize(-1, -1)] autorelease];
++    [single addRepresentation: solidBitmap(16, 255, 0, 0)];
++    CHECK(NSEqualSizes([single size], NSMakeSize(16, 16)),
++          "single 16x16 rep on {-1,-1} image expected {16,16}, got %g,%g",
++          [single size].width, [single size].height);
++
++    NSImage *pairNeg = [[[NSImage alloc] initWithSize: NSMakeSize(-1, -1)] autorelease];
++    [pairNeg addRepresentation: solidBitmap(16, 255, 0, 0)];
++    [pairNeg addRepresentation: solidBitmap(32, 0, 255, 0)];
++    CHECK(NSEqualSizes([pairNeg size], NSMakeSize(16, 16)),
++          "16x16 then 32x32 reps on {-1,-1} image expected {16,16}, got %g,%g",
++          [pairNeg size].width, [pairNeg size].height);
++
++    NSImage *pairZero = [[[NSImage alloc] initWithSize: NSZeroSize] autorelease];
++    [pairZero addRepresentation: solidBitmap(16, 255, 0, 0)];
++    [pairZero addRepresentation: solidBitmap(32, 0, 255, 0)];
++    CHECK(NSEqualSizes([pairZero size], NSMakeSize(16, 16)),
++          "16x16 then 32x32 reps on {0,0} image expected {16,16}, got %g,%g",
++          [pairZero size].width, [pairZero size].height);
++
++    // Match O2ImageSource_ICNS ordering (largest representation first).
++    NSImage *icnsOrder = [[[NSImage alloc] initWithSize: NSZeroSize] autorelease];
++    [icnsOrder addRepresentation: solidBitmap(64, 0, 0, 255)];
++    [icnsOrder addRepresentation: solidBitmap(32, 0, 255, 0)];
++    CHECK(NSEqualSizes([icnsOrder size], NSMakeSize(64, 64)),
++          "64x64 then 32x32 reps on {0,0} image expected {64,64}, got %g,%g",
++          [icnsOrder size].width, [icnsOrder size].height);
++
++    // Explicit positive size overrides reps; non-positive setSize: clears it.
++    [pairNeg setSize: NSMakeSize(24, 12)];
++    CHECK(NSEqualSizes([pairNeg size], NSMakeSize(24, 12)),
++          "explicit setSize:{24,12} expected {24,12}, got %g,%g",
++          [pairNeg size].width, [pairNeg size].height);
++
++    [pairNeg setSize: NSMakeSize(-1, -1)];
++    CHECK(NSEqualSizes([pairNeg size], NSMakeSize(16, 16)),
++          "setSize:{-1,-1} should clear explicit size back to {16,16}, got %g,%g",
++          [pairNeg size].width, [pairNeg size].height);
++
++    [pairNeg setSize: NSMakeSize(20, 10)];
++    [pairNeg setSize: NSZeroSize];
++    CHECK(NSEqualSizes([pairNeg size], NSMakeSize(16, 16)),
++          "setSize:{0,0} should clear explicit size back to {16,16}, got %g,%g",
++          [pairNeg size].width, [pairNeg size].height);
++
++    [emptyNeg setSize: NSMakeSize(10, 10)];
++    [emptyNeg setSize: NSMakeSize(-5, 3)];
++    CHECK(NSEqualSizes([emptyNeg size], NSZeroSize),
++          "setSize:{-5,3} on empty image expected {0,0}, got %g,%g",
++          [emptyNeg size].width, [emptyNeg size].height);
++}
++
++static void testButtonCellDrawAndCellSize(void) {
++    NSImage *img = [[[NSImage alloc] initWithSize: NSMakeSize(-1, -1)] autorelease];
++    [img addRepresentation: solidBitmap(16, 255, 0, 0)];
++    [img addRepresentation: solidBitmap(32, 255, 0, 0)];
++
++    NSButtonCell *cell = [[[NSButtonCell alloc] initTextCell: @"Download"] autorelease];
++    [cell setBezelStyle: NSRegularSquareBezelStyle];
++    [cell setBordered: YES];
++    [cell setImage: img];
++    [cell setImagePosition: NSImageLeft];
++    [cell setImageScaling: NSImageScaleProportionallyDown];
++
++    NSSize csz = [cell cellSize];
++    CHECK(isfinite(csz.width) && isfinite(csz.height) && csz.width >= 20.0 && csz.height >= 16.0,
++          "cellSize with {-1,-1} image expected width>=20 height>=16, got %g,%g",
++          csz.width, csz.height);
++
++    const int W = 119, H = 20;
++    NSView *view = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, W, H)] autorelease];
++    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
++    CGContextRef ctx = CGBitmapContextCreate(NULL, W, H, 8, W * 4, space,
++                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
++    CGColorSpaceRelease(space);
++    CHECK(ctx != NULL, "bitmap context created");
++    if (ctx == NULL)
++        return;
++
++    // Clear white background.
++    CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
++    CGContextFillRect(ctx, CGRectMake(0, 0, W, H));
++
++    NSGraphicsContext *prev = [[NSGraphicsContext currentContext] retain];
++    NSGraphicsContext *gctx = [NSGraphicsContext graphicsContextWithGraphicsPort: ctx flipped: NO];
++    [NSGraphicsContext setCurrentContext: gctx];
++    [cell drawWithFrame: NSMakeRect(0, 0, W, H) inView: view];
++    [NSGraphicsContext setCurrentContext: prev];
++    [prev release];
++
++    const unsigned char *px = (const unsigned char *) CGBitmapContextGetData(ctx);
++    int leftRed = 0, rightRed = 0;
++    for (int y = 0; y < H; y++) {
++        for (int x = 0; x < W; x++) {
++            const unsigned char *p = px + (y * W + x) * 4;
++            if (p[0] > 180 && p[1] < 60 && p[2] < 60) {
++                if (x >= 4 && x <= 24)
++                    leftRed++;
++                else if (x >= 60 && x <= 110)
++                    rightRed++;
++            }
++        }
++    }
++    CGContextRelease(ctx);
++
++    CHECK(leftRed >= 100, "expected red icon pixels on left [4..24], got %d", leftRed);
++    CHECK(rightRed == 0, "expected 0 red icon pixels on right [60..110], got %d", rightRed);
++}
++
++static void testEmptyImageScalingNoCrash(void) {
++    NSImage *empty = [[[NSImage alloc] initWithSize: NSZeroSize] autorelease];
++    NSImageScaling modes[] = { NSImageScaleProportionallyDown, NSImageScaleProportionallyUpOrDown, NSImageScaleAxesIndependently };
++
++    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
++    CGContextRef ctx = CGBitmapContextCreate(NULL, 40, 24, 8, 40 * 4, space,
++                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
++    CGColorSpaceRelease(space);
++    NSView *view = [[[NSView alloc] initWithFrame: NSMakeRect(0, 0, 40, 24)] autorelease];
++    NSGraphicsContext *prev = [[NSGraphicsContext currentContext] retain];
++    [NSGraphicsContext setCurrentContext: [NSGraphicsContext graphicsContextWithGraphicsPort: ctx flipped: NO]];
++
++    for (int i = 0; i < 3; i++) {
++        NSButtonCell *bc = [[[NSButtonCell alloc] initImageCell: empty] autorelease];
++        [bc setImageScaling: modes[i]];
++        [bc drawWithFrame: NSMakeRect(0, 0, 40, 24) inView: view];
++
++        NSImageCell *ic = [[[NSImageCell alloc] initImageCell: empty] autorelease];
++        [ic setImageScaling: modes[i]];
++        [ic drawWithFrame: NSMakeRect(0, 0, 40, 24) inView: view];
++    }
++
++    [NSGraphicsContext setCurrentContext: prev];
++    [prev release];
++    CGContextRelease(ctx);
++    CHECK(1, "empty image scaling completed without crash");
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        testImageUnsetSize();
++        testButtonCellDrawAndCellSize();
++        testEmptyImageScalingNoCrash();
++    }
++    if (failures == 0) {
++        printf("PASS: appkit-image-unset-size\n");
++        return 0;
++    }
++    printf("FAILED: %d failure(s)\n", failures);
++    return 1;
 +}
 diff --git a/tests/appkit-interpret-key-events-function-key.m b/tests/appkit-interpret-key-events-function-key.m
 new file mode 100644
@@ -25098,10 +26204,10 @@ index 0000000000000000000000000000000000000000..821fe8b3988e6c11799a77333204dc4c
 +	return failures != 0;
 +}
 diff --git a/tests/appkit-slider-aqua.m b/tests/appkit-slider-aqua.m
-index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab541641463180 100644
+index cf2242c38bb2d482c5f3d81cd606a130d94f213d..02356d1a03036dc3f011ebfb21a3b2c1fb5426c9 100644
 --- a/tests/appkit-slider-aqua.m
 +++ b/tests/appkit-slider-aqua.m
-@@ -1,10 +1,10 @@
+@@ -1,12 +1,13 @@
  // Copyright (C) 2026 Lubos Dolezel
  //
 -// A slider without tick marks looks like the Aqua one of macOS 10.14 in the light appearance: a 3 point track,
@@ -25116,8 +26222,11 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
 +// Expected values come from the public macOS 27.0.1 renders referenced in NSGraphicsStyle.m.
  #import <AppKit/AppKit.h>
  #include <stdio.h>
++#include <string.h>
  
-@@ -25,17 +25,26 @@ static BOOL gActive = YES;
+ static int failures;
+ #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+@@ -25,17 +26,26 @@ static BOOL gActive = YES;
  - (BOOL) isActive { return gActive; }
  @end
  
@@ -25148,7 +26257,7 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
      [slider cacheDisplayInRect: [slider bounds] toBitmapImageRep: rep];
      if (sliderOut)
          *sliderOut = slider;
-@@ -44,6 +53,8 @@ static NSBitmapImageRep *render(NSControlSize size, BOOL enabled, NSSlider **sli
+@@ -44,6 +54,8 @@ static NSBitmapImageRep *render(NSControlSize size, BOOL enabled, NSSlider **sli
      return rep;
  }
  
@@ -25157,10 +26266,56 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
  static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
      NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
      if (pw <= 0 || ph <= 0) {
-@@ -67,6 +78,14 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
+@@ -67,6 +79,60 @@ static void rgba(NSBitmapImageRep *rep, int x, int y, int *c) {
      c[3] = lround([color alphaComponent] * 255);
  }
  
++static void rgbaRaw(NSBitmapImageRep *rep, int px, int py, int *c) {
++    NSInteger pw = [rep pixelsWide], ph = [rep pixelsHigh];
++    if (pw <= 0 || ph <= 0 || px < 0 || px >= pw || py < 0 || py >= ph) {
++        c[0] = c[1] = c[2] = c[3] = -1;
++        return;
++    }
++    NSColor *color = [[rep colorAtX: px y: py] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
++    if (color == nil) {
++        c[0] = c[1] = c[2] = c[3] = -1;
++        return;
++    }
++    c[0] = lround([color redComponent] * 255);
++    c[1] = lround([color greenComponent] * 255);
++    c[2] = lround([color blueComponent] * 255);
++    c[3] = lround([color alphaComponent] * 255);
++}
++
++static NSBitmapImageRep *drawDirect(NSSliderCell *cell, int width, int height, BOOL flipped) {
++    NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes: NULL
++                                                                     pixelsWide: width
++                                                                     pixelsHigh: height
++                                                                  bitsPerSample: 8
++                                                                samplesPerPixel: 4
++                                                                       hasAlpha: YES
++                                                                       isPlanar: NO
++                                                                 colorSpaceName: NSDeviceRGBColorSpace
++                                                                    bytesPerRow: 0
++                                                                   bitsPerPixel: 0] autorelease];
++    memset([rep bitmapData], 0, [rep bytesPerRow] * [rep pixelsHigh]);
++    NSGraphicsContext *base = [NSGraphicsContext graphicsContextWithBitmapImageRep: rep];
++    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithGraphicsPort: [base graphicsPort] flipped: flipped];
++    [NSGraphicsContext saveGraphicsState];
++    [NSGraphicsContext setCurrentContext: ctx];
++    CGContextRef cg = (CGContextRef) [ctx graphicsPort];
++    CGContextSaveGState(cg);
++    if (flipped) {
++        CGContextTranslateCTM(cg, 0, height);
++        CGContextScaleCTM(cg, 1, -1);
++    }
++    [cell drawBarInside: NSMakeRect(0, 0, width, height) flipped: flipped];
++    [cell drawKnob];
++    CGContextRestoreGState(cg);
++    [NSGraphicsContext restoreGraphicsState];
++    return rep;
++}
++
 +static void expectedToggleAccent(BOOL dark, int *out) {
 +    NSColor *rgb = [[NSColor controlAccentColor] colorUsingColorSpaceName: NSCalibratedRGBColorSpace];
 +    CGFloat ink = dark ? 1.0 : 0.0;
@@ -25172,7 +26327,7 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
  int main(void)
  {
      @autoreleasepool {
-@@ -77,62 +96,79 @@ int main(void)
+@@ -77,51 +143,73 @@ int main(void)
                                                     backing: NSBackingStoreBuffered
                                                       defer: NO];
          [window makeKeyAndOrderFront: nil];
@@ -25283,14 +26438,118 @@ index cf2242c38bb2d482c5f3d81cd606a130d94f213d..d5d8bb7fd7a99f1f29ef3248ecab5416
          render(NSControlSizeSmall, YES, &slider);
          CHECK([[slider cell] knobRectFlipped: NO].size.width == 15);
          [slider removeFromSuperview];
-         render(NSControlSizeMini, YES, &slider);
+@@ -129,10 +217,110 @@ int main(void)
          CHECK([[slider cell] knobRectFlipped: NO].size.width == 12);
          [slider removeFromSuperview];
--
+ 
 -        // disabled: no blue
 -        rep = render(NSControlSizeRegular, NO, NULL);
 -        rgba(rep, 30, 11, c);
 -        CHECK(c[3] < 200 || c[2] < 200 || c[0] > 140);
++        // Direct drawBarInside:flipped: + drawKnob without prior drawWithFrame:inView:
++        {
++            int accent[3], ink = 0, knobWhite = 255;
++            expectedToggleAccent(NO, accent);
++            for (int enabled = 1; enabled >= 0; enabled--) {
++                NSSlider *direct = [[[NSSlider alloc] initWithFrame: NSZeroRect] autorelease];
++                [direct setMinValue: 0];
++                [direct setMaxValue: 10];
++                [direct setDoubleValue: 4];
++                [direct setEnabled: enabled];
++                [[window contentView] addSubview: direct];
++                NSBitmapImageRep *rep = drawDirect([direct cell], 160, 24, YES);
++                [direct removeFromSuperview];
++
++                int top = -1, bottom = -1;
++                for (int y = 0; y < 24; y++) {
++                    rgbaRaw(rep, 30, y, c);
++                    if (c[3] > (enabled ? 200 : 25)) {
++                        if (top < 0)
++                            top = y;
++                        bottom = y;
++                    }
++                }
++                CHECK(top == 8 && bottom == 13);
++                rgbaRaw(rep, 30, 11, c);
++                if (enabled)
++                    CHECK(c[3] == 255 && abs(c[0] - accent[0]) <= 10 && abs(c[1] - accent[1]) <= 10 && abs(c[2] - accent[2]) <= 10);
++                else
++                    CHECK(c[3] >= 30 && c[3] <= 45 && abs(c[2] - c[0]) <= 10);
++                rgbaRaw(rep, 120, 11, c);
++                if (enabled)
++                    CHECK(c[3] >= 18 && c[3] <= 32 && abs(c[0] - ink) <= 8);
++                else
++                    CHECK(c[3] >= 8 && c[3] <= 19 && abs(c[0] - ink) <= 10);
++
++                int first = -1, last = -1;
++                for (int x = 40; x < 100; x++) {
++                    rgbaRaw(rep, x, 11, c);
++                    if (c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12) {
++                        if (first < 0)
++                            first = x;
++                        last = x;
++                    }
++                }
++                CHECK(first >= 0 && last - first + 1 >= 18 && last - first + 1 <= 21);
++                CHECK(first >= 0 && abs((first + last) / 2 - 66) <= 2);
++
++                int knobTop = -1, knobBottom = -1;
++                for (int y = 0; y < 24; y++) {
++                    rgbaRaw(rep, 66, y, c);
++                    if (c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12) {
++                        if (knobTop < 0)
++                            knobTop = y;
++                        knobBottom = y;
++                    }
++                }
++                CHECK(knobTop >= 0 && knobTop <= 5 && knobBottom >= 17);
++            }
++
++            // Reusing/resizing an NSSlider from 160x24 to 240x24 after an earlier draw
++            NSSlider *resized = NULL;
++            render(NSControlSizeRegular, YES, &resized);
++            [resized setFrameSize: NSMakeSize(240, 24)];
++            CHECK([[resized cell] knobRectFlipped: YES].origin.x > 80);
++            NSBitmapImageRep *rrep = drawDirect([resized cell], 240, 24, YES);
++            [resized removeFromSuperview];
++            int rfirst = -1, rlast = -1;
++            for (int x = 60; x < 140; x++) {
++                rgbaRaw(rrep, x, 11, c);
++                if (c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12) {
++                    if (rfirst < 0)
++                        rfirst = x;
++                    rlast = x;
++                }
++            }
++            CHECK(rfirst >= 0 && abs((rfirst + rlast) / 2 - 98) <= 2);
++            rgbaRaw(rrep, 210, 11, c);
++            CHECK(c[3] >= 18 && c[3] <= 32 && abs(c[0] - ink) <= 8);
++
++            // knobRectFlipped: before any draw honors flipped parameter
++            NSSlider *ticked = [[[NSSlider alloc] initWithFrame: NSMakeRect(0, 0, 160, 24)] autorelease];
++            [ticked setMinValue: 0];
++            [ticked setMaxValue: 10];
++            [ticked setDoubleValue: 4];
++            [ticked setNumberOfTickMarks: 5];
++            [ticked setTickMarkPosition: NSTickMarkBelow];
++            NSRect kUnflipped = [[ticked cell] knobRectFlipped: NO];
++            NSRect kFlipped = [[ticked cell] knobRectFlipped: YES];
++            CHECK(isfinite(kUnflipped.origin.x) && isfinite(kUnflipped.origin.y));
++            CHECK(isfinite(kFlipped.origin.x) && isfinite(kFlipped.origin.y));
++            CHECK(kUnflipped.origin.y > kFlipped.origin.y);
++            CHECK(fabs(kUnflipped.origin.x - 57) <= 2 && fabs(kFlipped.origin.x - 57) <= 2);
++
++            // Standalone NSSliderCell (controlView == nil)
++            NSSliderCell *standalone = [[[NSSliderCell alloc] init] autorelease];
++            [standalone setMinValue: 0];
++            [standalone setMaxValue: 10];
++            [standalone setDoubleValue: 4];
++            NSBitmapImageRep *srep = drawDirect(standalone, 160, 24, YES);
++            rgbaRaw(srep, 30, 11, c);
++            CHECK(c[3] == 255 && abs(c[0] - accent[0]) <= 10 && abs(c[1] - accent[1]) <= 10 && abs(c[2] - accent[2]) <= 10);
++            rgbaRaw(srep, 66, 11, c);
++            CHECK(c[3] == 255 && abs(c[0] - knobWhite) <= 12 && abs(c[2] - knobWhite) <= 12);
++        }
      }
      if (failures)
          return 1;
