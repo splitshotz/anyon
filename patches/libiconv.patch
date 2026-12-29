@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d815031972ab4e2c7e136e0503725a8a6aa631a6..40af7b6969e18fc9f5eb48506f5f35589cf2eea5 100644
+index c221639b947bda4b4ef61b2746e96e29256495bd..d8d37a43cb37ac794333c86bdbac771aa1fe9b83 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -90,6 +90,8 @@ add_darling_library(iconv SHARED ${iconv_SRCS})
+@@ -91,6 +91,8 @@ add_darling_library(iconv SHARED ${iconv_SRCS})
  make_fat(iconv)
  # citrus_iconv.c calls locale_charset() (libcharset)
  target_link_libraries(iconv PRIVATE charset system)

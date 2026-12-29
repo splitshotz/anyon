@@ -21,7 +21,6 @@ person who opens it must be able to explain every line and answers questions per
 | Proxies: `connectionProxyDictionary` of a URL session was kept but not used, so the program connected directly without a word; `proxyConfigurations` of sessions and web views, `ProxyConfiguration` of Network | cfnetwork, libnetwork, foundation, WebKit, swift | `nsurlsession-proxy.m`, `webkit_proxy_configurations.m`, `network_proxy_configuration.swift` | split |
 | Swift `WKWebView` ran scripts in the main page even when asked for a different frame or content world. The overlay now forwards both to WebKit and uses its promise handling for `callAsyncJavaScript` | swift | `webkit_javascript.swift` | candidate |
 | Files in the guest's own directories (its temporary directory) could not be dragged or copied to programs of the host | cocotron | `appkit-file-uri-list.m` | candidate |
-| `CARenderer`: `addUpdateRect:` and `updateBounds` were missing, so `quartzcore-layer-surface-gpu-redraw.m` could not run | cocotron | that test | candidate |
 | Wayland on Hyprland: no drop worked inside a program or from another one (the action is told before the drag enters, and once); the source was told of no drop | cocotron | `appkit-drag-local-operations.sh` | candidate |
 | Drags: a program's own windows were offered what other programs may do (X11) or what both lists share (Wayland), so "move here, copy elsewhere" was refused | cocotron | `appkit-drag-local-operations.sh` | candidate |
 | SwiftUI: the last drop destination of a window never registered its types, so a window with one took no drops | OpenSwiftUI | `swiftui_gui_drop_destination.swift` | candidate |
@@ -33,7 +32,6 @@ person who opens it must be able to explain every line and answers questions per
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
-| `fsgetpath()` allocated a `statfs64` array for every mount, overflowing dyld's 200 KiB initial pool on hosts with ~95+ mounts and aborting startup (`vchroot`/`launchd`). Streams volumes through `guest_mount_enumerate()` instead | xnu | `run-fsgetpath-volumes-host.sh` | fixed in Darling (`darling-xnu` 648241eb, with `mmap`); take theirs with the next update |
 | The main thread's stack: ends on a page boundary, mapped whole (Java) | darling | `main_thread_stack_alignment.c` | candidate |
 | A thread with the smallest stack can set its name | xnu | `thread-name-minimum-stack.c` | candidate |
 | libdbus gets the real user ID outside of the user namespace, so that the session bus lets programs in | darling | **none yet** | candidate |
@@ -114,7 +112,7 @@ person who opens it must be able to explain every line and answers questions per
 | SwiftUI: the scroll indicators' visibility in the environment; conic gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data. `CVPixelBufferGetExtendedPixels()` | OpenSwiftUI, swift, darling | `swiftui_gui_{menu_bar_extra,canvas_gradient,app_storage_optional}.swift`, `corevideo-extended-pixels.c` | candidate |
 | HIServices no longer reports accessibility trust without access to other apps. Element calls return `kAXErrorAPIDisabled` while that support is missing | darling | `hiservices_ax_elements.c` | candidate |
 | Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
-| CoreAudio and AudioToolbox: old device and stream calls, channel map, CAClock, `AudioConverterFillBuffer`; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
+| CoreAudio and AudioToolbox: old device calls, channel map, CAClock; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
 | Network: WebSocket options, names of DNS errors | libnetwork, swift | `nw-protocol-stack.m`, `nw-dns-error-string.c` and 3 more | candidate |
 | Network: RFC 6455 client WebSocket over TCP/TLS, URL endpoints, `nw_ws_response`, pong handler, server response headers and subprotocol (listener/server-side `setClientRequestHandler` and permessage-deflate not implemented yet) | libnetwork, swift | `nw-websocket.m`, `network_websocket.swift` | candidate |

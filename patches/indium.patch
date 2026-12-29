@@ -1,3 +1,15 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1ca0abe9d6fb14a8c83a73b329a2ea106a2245a9..a4d1a6cb2cbcc60bb1887c6f0e9b6e1608aa76f7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -76,6 +76,7 @@ set(indium_sources
+ 	src/indium/render-command-encoder.cpp
+ 	src/indium/render-pipeline.cpp
+ 	src/indium/spirv-stencil-export.cpp
++	src/indium/spirv-stencil-bits.cpp
+ 	src/indium/spirv-float-controls.cpp
+ 	src/indium/resource.cpp
+ 	src/indium/resource-heap.cpp
 diff --git a/include/indium/argument-encoder.hpp b/include/indium/argument-encoder.hpp
 index 8cbfb3972d3e0f5da5f1759d26931b6221faa485..6f6f6fef9470aa02c35a2ff1866064524b973aad 100644
 --- a/include/indium/argument-encoder.hpp
@@ -40,19 +52,10 @@ index 98a13b81f7b0a847e0442b4adf48e0965e3df433..ab0966923d105c0bdcbeb38f061f8247
  		 * Whether color and depth render targets with `sampleCount` samples per pixel can be created.
  		 */
 diff --git a/include/indium/library.hpp b/include/indium/library.hpp
-index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1f2966be9 100644
+index c88300f60b972adf95b6c7f6b9b7be88de95acf6..738cba611869c1a06ba9b83cdb01e799f8a102d7 100644
 --- a/include/indium/library.hpp
 +++ b/include/indium/library.hpp
-@@ -50,6 +50,8 @@ namespace Indium {
- 		size_t size = 0;
- 		size_t alignment = 0;
- 		std::vector<ArgumentMemberInfo> members;
-+		/** The N of an array of N textures or samplers, 1 for any other argument. */
-+		size_t arrayLength = 1;
- 	};
- 
- 	/**
-@@ -117,6 +119,12 @@ namespace Indium {
+@@ -119,6 +119,12 @@ namespace Indium {
  		BindingType type = BindingType::Buffer;
  		TextureAccessType textureAccessType = TextureAccessType::Sample;
  
@@ -65,7 +68,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  		/**
  		 * Only meaningful for BindingType::Texture: the function declares a texture_buffer, which is bound as a
  		 * texel buffer (uniform for Sample and Read, storage for Write and ReadWrite) and has to be a
-@@ -159,6 +167,8 @@ namespace Indium {
+@@ -163,6 +169,8 @@ namespace Indium {
  		Sampler = 1,
  		/** A `device T*` or `constant T*` member: the address of a buffer. */
  		Pointer = 2,
@@ -74,7 +77,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  	};
  
  	/**
-@@ -179,6 +189,18 @@ namespace Indium {
+@@ -183,6 +191,18 @@ namespace Indium {
  		 */
  		size_t internalIndex = 0;
  
@@ -93,7 +96,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  		/** Texture members only: how the function uses the texture (see BindingDescriptor). */
  		TextureAccessType textureAccessType = TextureAccessType::Sample;
  		/** Texture members only: a texture_buffer, bound as a texel buffer (see BindingDescriptor::texelBuffer). */
-@@ -190,6 +212,8 @@ namespace Indium {
+@@ -194,6 +214,8 @@ namespace Indium {
  		 * `offset + 8 * j`.
  		 */
  		size_t offset = 0;
@@ -102,7 +105,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  
  		/**
  		 * Pointer members only: the index of the member of the address block that holds the buffer's address. None
-@@ -209,6 +233,8 @@ namespace Indium {
+@@ -213,6 +235,8 @@ namespace Indium {
  	struct ArgumentBufferInfo {
  		/** The Metal buffer index the app binds the argument buffer at. */
  		size_t index = 0;
@@ -111,7 +114,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  		std::string name;
  		/** The bytes the argument buffer takes (MTLArgumentEncoder's encodedLength): every member lies inside it. */
  		size_t encodedLength = 0;
-@@ -340,6 +366,22 @@ namespace Indium {
+@@ -344,6 +368,22 @@ namespace Indium {
  		size_t componentCount() const { return 1 + componentSpecializationIDs.size(); }
  	};
  
@@ -134,7 +137,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  	/**
  	 * Values for the function constants of a function, by index or by name.
  	 */
-@@ -460,6 +502,9 @@ namespace Indium {
+@@ -464,6 +504,9 @@ namespace Indium {
  		 */
  		std::vector<FunctionConstantInfo> functionConstants;
  
@@ -144,7 +147,7 @@ index 1369a6fc47abf91091b4575f307470c2877c7924..38fb38e7b7a4f1607ee0089c10360db1
  		/**
  		 * For a kernel only: the specialization constants, one per dimension, that hold the grid size the kernel
  		 * keeps its threads inside. A kernel that has them skips every thread whose position in the grid is
-@@ -527,6 +572,13 @@ namespace Indium {
+@@ -531,6 +574,13 @@ namespace Indium {
  		 * distinct from those of the other bindings. A member has an arrayLength of at least 1.
  		 */
  		std::vector<ArgumentBufferInfo> argumentBuffers;
@@ -172,10 +175,10 @@ index a56fc91ddb3f867146db4d8bfa986b08d3125b28..f12519fbb06ed9665e0809e8fa86abc6
  	INDIUM_BITFLAG_ENUM_CLASS(TextureUsage);
  
 diff --git a/include/iridium/iridium.hpp b/include/iridium/iridium.hpp
-index 92ee1c8dfa1a061686c16bd87e9dff6fa87d50ad..02b5bc917601301e0c97e70ec44235dc0f000939 100644
+index 337a8110194ecb38b05d086798fb53b1e0e74b49..87408ebc8b288cf458e353e28326c60b33be5eab 100644
 --- a/include/iridium/iridium.hpp
 +++ b/include/iridium/iridium.hpp
-@@ -254,6 +254,10 @@ namespace Iridium {
+@@ -268,6 +268,10 @@ namespace Iridium {
  		FetchImages = 3,
  		/** VK_DESCRIPTOR_TYPE_SAMPLER: the samplers with their compare function, for depth comparisons. */
  		ComparisonSamplers = 4,
@@ -249,18 +252,18 @@ index 74c9793b95eaebfae44d54609bae7e9d14ead12a..ea7e178bb6efba65893c83bf88c66768
  					}
  					const auto binding = bindingOfMember(member);
 diff --git a/private-include/indium/device.private.hpp b/private-include/indium/device.private.hpp
-index 74f7e58b377b947973c31c8629f6deada88cf415..09871bbcb410bdcec2bb58dbe0de6b5ad0800587 100644
+index decc00ae85170a5678caa7d7866a38347ac187e7..25e7cce682b4130f735cc0104834825abf3596e9 100644
 --- a/private-include/indium/device.private.hpp
 +++ b/private-include/indium/device.private.hpp
-@@ -176,6 +176,7 @@ namespace Indium {
- 			NonUniformStorageTexelBufferArrays    = 1 << 19, // shaderStorageTexelBufferArrayNonUniformIndexing
+@@ -183,6 +183,7 @@ namespace Indium {
  			DynamicUniformTexelBufferArrays       = 1 << 20, // shaderUniformTexelBufferArrayDynamicIndexing
  			DynamicStorageTexelBufferArrays       = 1 << 21, // shaderStorageTexelBufferArrayDynamicIndexing
-+			FragmentBarycentric = 1 << 22,
+ 			PostDepthCoverage                     = 1 << 22,
++			FragmentBarycentric                   = 1 << 23,
  		};
  
  		friend inline Feature operator|(Feature lhs, Feature rhs) {
-@@ -366,6 +367,8 @@ namespace Indium {
+@@ -373,6 +374,8 @@ namespace Indium {
  
  		/** The device's resource heap, in which textures and samplers are named by their resource IDs. */
  		ResourceHeap& resourceHeap();
@@ -269,7 +272,7 @@ index 74f7e58b377b947973c31c8629f6deada88cf415..09871bbcb410bdcec2bb58dbe0de6b5a
  
  		/**
  		 * Whether VK_EXT_robustness2's nullDescriptor is enabled, which makes VK_NULL_HANDLE a valid
-@@ -518,11 +521,11 @@ namespace Indium {
+@@ -531,11 +534,11 @@ namespace Indium {
  
  	public:
  		/**
@@ -284,10 +287,10 @@ index 74f7e58b377b947973c31c8629f6deada88cf415..09871bbcb410bdcec2bb58dbe0de6b5a
  		/**
  		 * Where buffers and textures get their device memory from.
 diff --git a/private-include/indium/library.private.hpp b/private-include/indium/library.private.hpp
-index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c42390801448ae984f6 100644
+index 6a7df236f2ee6cf991e7d0735ad82f8e000a7ca6..e5afffb49b64c57e54d00981c6c9e0a20d5ccfe4 100644
 --- a/private-include/indium/library.private.hpp
 +++ b/private-include/indium/library.private.hpp
-@@ -84,6 +84,7 @@ namespace Indium {
+@@ -105,6 +105,7 @@ namespace Indium {
  		std::vector<ArgumentInfo> arguments;
  		std::vector<ArgumentBufferInfo> argumentBuffers;
  		std::vector<FunctionConstantInfo> functionConstants;
@@ -295,14 +298,16 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  		// see FunctionReflection::stageInterface
  		std::vector<StageInterfaceField> stageInterface;
  		// see FunctionReflection::gridSizeSpecializationIDs
-@@ -108,12 +109,14 @@ namespace Indium {
+@@ -129,6 +130,8 @@ namespace Indium {
  		// The function writes the stencil reference ([[stencil]]) and the device cannot: it has no
  		// VK_EXT_shader_stencil_export. A render pipeline with it as its fragment function is refused.
  		bool writesStencilUnsupported = false;
 +		// Such a function whose stencil reference is written with a draw per bit instead.
 +		bool writesStencilInBits = false;
- 		// the SpecIds of the stage-in region's origin and size (x, y, z each), for a kernel that reads them
- 		std::optional<std::array<uint32_t, 6>> stageInRegionSpecializationIDs;
+ 		// Stage interface capabilities used by this entry point, and the subset the device cannot enable.
+ 		uint32_t stageIOFeatures = 0;
+ 		uint32_t unsupportedStageIOFeatures = 0;
+@@ -139,7 +142,7 @@ namespace Indium {
  		// see Iridium::FunctionInfo::externalFunctions and callsThroughAddresses: what a pipeline of the function has to link
  		std::vector<std::string> externalFunctions;
  		bool callsThroughAddresses = false;
@@ -311,7 +316,7 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  		bool usesResourceHeap = false;
  	};
  
-@@ -149,7 +152,7 @@ namespace Indium {
+@@ -175,7 +178,7 @@ namespace Indium {
  		}
  		for (const auto& argumentBuffer: info.argumentBuffers) {
  			for (const auto& member: argumentBuffer.members) {
@@ -320,7 +325,7 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  					add(bindingOfMember(member), member.arrayLength);
  				}
  			}
-@@ -166,7 +169,7 @@ namespace Indium {
+@@ -192,7 +195,7 @@ namespace Indium {
  		}
  		for (const auto& argumentBuffer: info.argumentBuffers) {
  			for (const auto& member: argumentBuffer.members) {
@@ -329,7 +334,7 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  					return true;
  				}
  			}
-@@ -222,12 +225,19 @@ namespace Indium {
+@@ -248,12 +251,19 @@ namespace Indium {
  	 * which the functions that write them still may but which go nowhere. The names of the entry points that
  	 * use such a variable are added to `writers`, as they cannot be what they are on this device.
  	 *
@@ -350,7 +355,7 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  
  	/**
  	 * The floating-point widths for which a module's entry points carry the SignedZeroInfNanPreserve execution mode
-@@ -294,6 +304,9 @@ namespace Indium {
+@@ -320,6 +330,9 @@ namespace Indium {
  		 */
  		bool specialize(const FunctionConstantValues& values, std::string& errorMessage);
  
@@ -360,7 +365,7 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  		/** Gives the function the specialization constants of `other`, a translation of the same function. */
  		void copySpecialization(const PrivateFunction& other);
  
-@@ -306,10 +319,15 @@ namespace Indium {
+@@ -332,10 +345,15 @@ namespace Indium {
  		INDIUM_PROPERTY_READONLY_OBJECT(PrivateDevice, p, P,rivateDevice);
  
  		INDIUM_PROPERTY_OBJECT(PrivateLibrary, l, L,ibrary);
@@ -378,7 +383,7 @@ index d82b37a64b0d635ca61decff04dc8bbdbd9b7669..9d66742116c51fdb0a645c4239080144
  		std::vector<VkSpecializationMapEntry> _specializationEntries;
  		std::vector<uint32_t> _specializationData;
 diff --git a/private-include/indium/pipeline.private.hpp b/private-include/indium/pipeline.private.hpp
-index 218f03cb85c74e7ebd2295d9c666c324d84c2e7a..06ab7661d8d9a1aaea40c43230bf3728ee675407 100644
+index 5e93da13e2aa4bd3d5e3690334e213926b812ff2..2c49854ea304a8baf32deab7dbe88d5d0a39a5bf 100644
 --- a/private-include/indium/pipeline.private.hpp
 +++ b/private-include/indium/pipeline.private.hpp
 @@ -102,6 +102,8 @@ namespace Indium {
@@ -596,7 +601,7 @@ index 7d29ee0417305ec7ecf9a2b4753c0662fed71311..eea6ea2745e29341c015c7f4639deffe
  		_usesUntracked = true;
  	}
 diff --git a/src/indium/compute-pipeline.cpp b/src/indium/compute-pipeline.cpp
-index 5cf28892877cb1cc7211f0cf4f728cf0ead32b4f..f843f482497a53b42e62da7e579c9ce65a3874ee 100644
+index 4eb30e7d118476b3ab1a444af862efaaa6b53fd2..056e0eb3a93f1dac2242a51904446f0493564653 100644
 --- a/src/indium/compute-pipeline.cpp
 +++ b/src/indium/compute-pipeline.cpp
 @@ -62,6 +62,9 @@ Indium::PrivateComputePipelineState::PrivateComputePipelineState(std::shared_ptr
@@ -606,14 +611,14 @@ index 5cf28892877cb1cc7211f0cf4f728cf0ead32b4f..f843f482497a53b42e62da7e579c9ce6
 +	if (auto function = std::dynamic_pointer_cast<PrivateFunction>(_descriptor.computeFunction); function && !function->unusableReason().empty()) {
 +		throw std::runtime_error(function->unusableReason());
 +	}
- 	_descriptor.computeFunction = linkPipelineFunction(_privateDevice, _descriptor.computeFunction, _descriptor.linkedFunctions);
- 
- 	if (_descriptor.stageInputDescriptor) {
+ 	if (!functionInfo().resourceArrayUnavailableReason.empty()) {
+ 		throw std::invalid_argument(functionInfo().resourceArrayUnavailableReason);
+ 	}
 diff --git a/src/indium/device.cpp b/src/indium/device.cpp
-index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16c294d54f 100644
+index d5c96bc971361ee539d50939b79bc5eba87bdd27..3e556d8588f0607c106a7894ba1862ad6cd71d61 100644
 --- a/src/indium/device.cpp
 +++ b/src/indium/device.cpp
-@@ -107,7 +107,7 @@ namespace {
+@@ -108,7 +108,7 @@ namespace {
  		}
  		for (const auto& argumentBuffer: function.argumentBuffers) {
  			for (const auto& member: argumentBuffer.members) {
@@ -622,7 +627,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  					continue;
  				}
  				textureArrays = textureArrays || member.kind == Kind::Texture;
-@@ -637,6 +637,21 @@ Indium::PrivateDevice::PrivateDevice(VkPhysicalDevice physicalDevice):
+@@ -653,6 +653,21 @@ Indium::PrivateDevice::PrivateDevice(VkPhysicalDevice physicalDevice):
  		}
  	}
  
@@ -644,7 +649,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  	// Lets the device's timestamps be correlated with the host clock (sampleTimestamps()).
  	if (std::any_of(extProps.begin(), extProps.end(), [](const VkExtensionProperties& prop) {
  		return strcmp(prop.extensionName, VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) == 0;
-@@ -766,6 +781,14 @@ void Indium::PrivateDevice::createLogicalDevice() {
+@@ -782,6 +797,14 @@ void Indium::PrivateDevice::createLogicalDevice() {
  		features13.pNext = &maintenance5;
  	}
  
@@ -659,7 +664,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  	// enable the float atomics the device has, and nothing else the extension offers
  	VkPhysicalDeviceShaderAtomicFloatFeaturesEXT atomicFloat {};
  	if (!!(_features & Feature::ShaderAtomicFloat)) {
-@@ -921,6 +944,15 @@ Indium::PrivateDevice::~PrivateDevice() {
+@@ -937,6 +960,15 @@ Indium::PrivateDevice::~PrivateDevice() {
  	DynamicVK::vkDestroyDevice(_device, nullptr);
  };
  
@@ -675,7 +680,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  Indium::ResourceHeap& Indium::PrivateDevice::resourceHeap() {
  	std::call_once(_resourceHeapOnce, [&]() {
  		_resourceHeap = std::make_unique<ResourceHeap>(*this);
-@@ -1351,7 +1383,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
+@@ -1367,7 +1399,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
  
  std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newRenderPipelineState(const RenderPipelineDescriptor& descriptor) {
  	ensureLogicalDevice();
@@ -687,7 +692,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  };
  
  std::shared_ptr<Indium::ComputePipelineState> Indium::PrivateDevice::newComputePipelineState(const ComputePipelineDescriptor& descriptor, PipelineOption options, std::shared_ptr<ComputePipelineReflection> reflection) {
-@@ -1511,7 +1546,67 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
+@@ -1527,7 +1562,67 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
  	return chooseMemoryType(memoryProperties(), memoryTypeBits, storageMode, cacheMode);
  };
  
@@ -756,7 +761,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  	auto key = renderPassKey(info);
  	std::unique_lock lock(_renderPassMutex, std::defer_lock);
  
-@@ -1655,6 +1750,10 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1666,6 +1761,10 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  	if (!spirvScan) {
  		return fail("SPIR-V module is malformed");
  	}
@@ -767,28 +772,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  
  	for (const auto& [name, functionReflection]: reflection.functions) {
  		if (name.empty()) {
-@@ -1713,12 +1812,14 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
- 				return fail("function '" + name + "' has a binding with an unknown texture access type");
- 			}
- 
--			if (binding.arrayLength == 0) {
--				return fail("function '" + name + "' has a binding that is an array of no elements");
--			}
--			if (binding.arrayLength > 1 && ((binding.type != BindingType::Texture && binding.type != BindingType::Sampler)
--				|| binding.index > std::numeric_limits<size_t>::max() - binding.arrayLength)) {
--				return fail("function '" + name + "' has an array of " + std::to_string(binding.arrayLength) + " at index " + std::to_string(binding.index) + ", which is not one of textures or samplers");
-+			// an array of textures or samplers takes as many indices of its argument table, which has 128 or 16
-+			if (binding.arrayLength != 1) {
-+				const size_t limit = binding.type == BindingType::Texture ? 128 : 16;
-+				if ((binding.type != BindingType::Texture && binding.type != BindingType::Sampler)
-+					|| binding.arrayLength == 0 || binding.arrayLength > limit
-+					|| (binding.functionConstant.empty() && binding.index > limit - binding.arrayLength)) {
-+					return fail("function '" + name + "' has an array of " + std::to_string(binding.arrayLength) + " resources at index " + std::to_string(binding.index) + ", which is more than there are");
-+				}
- 			}
- 
- 			if (binding.type == BindingType::Sampler && binding.index == std::numeric_limits<size_t>::max()) {
-@@ -1796,7 +1897,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1807,7 +1906,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				std::map<size_t, size_t> byteRanges;
  
  				for (const auto& member: argumentBuffer.members) {
@@ -797,7 +781,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  						return fail(where + " has a member of an unknown kind");
  					}
  					if (member.arrayLength == 0) {
-@@ -1816,7 +1917,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1827,7 +1926,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  					}
  					idRanges.emplace(member.id, member.id + member.arrayLength);
  
@@ -806,7 +790,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  					if (member.offset > argumentBuffer.encodedLength || bytes > argumentBuffer.encodedLength - member.offset) {
  						return fail(where + " has the member '" + member.name + "' at bytes " + std::to_string(member.offset) + " to " + std::to_string(member.offset + bytes) + ", outside its encoded length of " + std::to_string(argumentBuffer.encodedLength));
  					}
-@@ -1827,7 +1928,11 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1838,7 +1937,11 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  					}
  					byteRanges.emplace(member.offset, member.offset + bytes);
  
@@ -819,7 +803,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  						if (!usedInternalIndices.insert(member.internalIndex).second) {
  							return fail(where + " has the member '" + member.name + "' at descriptor binding " + std::to_string(member.internalIndex) + ", which another binding has");
  						}
-@@ -1848,7 +1953,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1859,7 +1962,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				// a descriptor of another type than the module's image is a GPU fault, not an error Vulkan reports
  				const auto entryIt = spirvScan->entryPoints.find({ spirvExecutionModelForFunctionType(functionReflection.functionType), name });
  				for (const auto& member: argumentBuffer.members) {
@@ -828,7 +812,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  						continue;
  					}
  					const auto key = static_cast<uint32_t>(member.internalIndex);
-@@ -1954,6 +2059,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1963,6 +2066,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.stageInterface = functionReflection.stageInterface;
@@ -836,7 +820,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  		}
  
  		{
-@@ -1982,6 +2088,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -1991,6 +2095,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.functionConstants = functionReflection.functionConstants;
@@ -845,7 +829,7 @@ index afd0dd93d133c2b03df48d68c721f4ca41f28ff8..c91a6caa4044caf82975911974eeab16
  			if (functionReflection.gridSizeSpecializationIDs) {
  				if (functionReflection.functionType != FunctionType::Kernel) {
 diff --git a/src/indium/library.cpp b/src/indium/library.cpp
-index dc15289c5aaa3e59119ddf9087af8fd9cea3784e..4d87816ebac4ba24937623004a792b5dc433b564 100644
+index 0e3c1fd42c3fc6d287155589e4b9fbce7f2aa2c3..f06bf2577e997f83a423e1cbe4933345e61e117e 100644
 --- a/src/indium/library.cpp
 +++ b/src/indium/library.cpp
 @@ -13,6 +13,7 @@
@@ -972,32 +956,34 @@ index dc15289c5aaa3e59119ddf9087af8fd9cea3784e..4d87816ebac4ba24937623004a792b5d
  };
  
  Indium::PrivateFunction::PrivateFunction(std::shared_ptr<PrivateLibrary> library, const std::string& name, const FunctionInfo& functionInfo):
-@@ -172,19 +260,21 @@ Indium::PrivateLibrary::PrivateLibrary(std::shared_ptr<PrivateDevice> device, co
+@@ -171,6 +259,26 @@ Indium::PrivateLibrary::PrivateLibrary(std::shared_ptr<PrivateDevice> device, co
+ 	_privateDevice(device),
  	_functionInfos(functionInfos)
  {
- 	// a device without VK_EXT_shader_stencil_export may not be given a module that declares StencilExportEXT; it is
--	// given one without, and the functions that write the stencil reference are refused when a pipeline is made of them
++	// a device without VK_EXT_shader_stencil_export may not be given a module that declares StencilExportEXT; it is
 +	// given one without, and the functions that write the stencil reference do so with several draws, or are refused when a
 +	// pipeline is made of them
- 	std::vector<uint32_t> withoutStencilExport;
- 	if (!(_privateDevice->features() & PrivateDevice::Feature::ShaderStencilExport)) {
- 		const auto* words = reinterpret_cast<const uint32_t*>(data);
- 		withoutStencilExport.assign(words, words + dataLength / sizeof(uint32_t));
- 		std::unordered_set<std::string> writers;
--		if (spirvWithoutStencilExport(withoutStencilExport, writers)) {
++	std::vector<uint32_t> withoutStencilExport;
++	if (!(_privateDevice->features() & PrivateDevice::Feature::ShaderStencilExport)) {
++		const auto* words = reinterpret_cast<const uint32_t*>(data);
++		withoutStencilExport.assign(words, words + dataLength / sizeof(uint32_t));
++		std::unordered_set<std::string> writers;
 +		std::unordered_set<std::string> inBits;
 +		if (spirvWithoutStencilExport(withoutStencilExport, writers, &inBits)) {
- 			data = reinterpret_cast<const char*>(withoutStencilExport.data());
- 			dataLength = withoutStencilExport.size() * sizeof(uint32_t);
- 			for (const auto& name: writers) {
- 				auto info = _functionInfos.find(name);
- 				if (info != _functionInfos.end()) {
--					info->second.writesStencilUnsupported = true;
++			data = reinterpret_cast<const char*>(withoutStencilExport.data());
++			dataLength = withoutStencilExport.size() * sizeof(uint32_t);
++			for (const auto& name: writers) {
++				auto info = _functionInfos.find(name);
++				if (info != _functionInfos.end()) {
 +					(inBits.count(name) ? info->second.writesStencilInBits : info->second.writesStencilUnsupported) = true;
- 				}
- 			}
- 		}
-@@ -396,6 +486,7 @@ namespace {
++				}
++			}
++		}
++	}
+ 	// A device may not be given a module that declares a capability for a feature it lacks. Make each interface
+ 	// variable that needs such a feature private, then refuse only the entry points that used it.
+ 	std::vector<uint32_t> withoutUnsupportedStageIO;
+@@ -416,6 +524,7 @@ namespace {
  	constexpr uint32_t spirvOpCopyObject = 83;
  	constexpr uint32_t spirvOpSampledImage = 86;
  	constexpr uint32_t spirvDecorationBinding = 33;
@@ -1005,7 +991,7 @@ index dc15289c5aaa3e59119ddf9087af8fd9cea3784e..4d87816ebac4ba24937623004a792b5d
  
  	// The opcodes that sample or gather with a depth comparison. Each has its sampled image as its third operand.
  	bool spirvIsDrefOp(uint32_t opcode) {
-@@ -443,6 +534,7 @@ namespace {
+@@ -463,6 +572,7 @@ namespace {
  		std::unordered_map<uint32_t, uint32_t> sampledSamplers; // OpSampledImage result -> its sampler
  		std::unordered_map<uint32_t, std::pair<uint32_t, size_t>> parameters; // parameter -> its function, position
  		std::unordered_set<uint32_t> variables;
@@ -1013,7 +999,7 @@ index dc15289c5aaa3e59119ddf9087af8fd9cea3784e..4d87816ebac4ba24937623004a792b5d
  		std::unordered_map<uint32_t, FunctionUse> functions;
  		uint32_t currentID = 0;
  		size_t parameterCount = 0;
-@@ -459,6 +551,9 @@ namespace {
+@@ -479,6 +589,9 @@ namespace {
  				entryPoints[spirvLiteralString(words, at + 3, at + count, nameEnd)] = words[at + 2];
  			} else if (opcode == spirvOpDecorate && count == 4 && words[at + 2] == spirvDecorationBinding) {
  				bindings[words[at + 1]] = words[at + 3];
@@ -1023,7 +1009,7 @@ index dc15289c5aaa3e59119ddf9087af8fd9cea3784e..4d87816ebac4ba24937623004a792b5d
  			} else if (opcode == spirvOpVariable && count >= 4) {
  				variables.insert(words[at + 2]);
  			} else if (opcode == spirvOpFunction && count >= 3) {
-@@ -509,6 +604,9 @@ namespace {
+@@ -529,6 +642,9 @@ namespace {
  					if (!seen.insert(at).second) {
  						continue;
  					}
@@ -1438,25 +1424,27 @@ index 6ce7ca5d7840bd3d6ff24c20ec9cc2da7818e271..8d6593af5548041fe379fbcc11de7f07
  		addDeclaredHeap(_accesses, heap, renderStagesToVk(stages));
  	}
 diff --git a/src/indium/render-pipeline.cpp b/src/indium/render-pipeline.cpp
-index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35fa4851a41 100644
+index 9fd49a5aa24799df123c64213641514660c21b46..4f03ee55f0980a04b61d0c6c4867519aafd55b51 100644
 --- a/src/indium/render-pipeline.cpp
 +++ b/src/indium/render-pipeline.cpp
-@@ -51,8 +51,13 @@ Indium::PrivateRenderPipelineState::PrivateRenderPipelineState(std::shared_ptr<P
- 	checkRenderLinkedFunctions(descriptor.fragmentFunction, descriptor.fragmentLinkedFunctions);
+@@ -52,12 +52,15 @@ Indium::PrivateRenderPipelineState::PrivateRenderPipelineState(std::shared_ptr<P
  	_vertexLinkedFunctions = descriptor.vertexLinkedFunctions;
  	_fragmentLinkedFunctions = descriptor.fragmentLinkedFunctions;
-+	for (const auto& function: { _vertexFunction, _fragmentFunction }) {
+ 	for (const auto& function: { _vertexFunction, _fragmentFunction }) {
 +		if (function && !function->unusableReason().empty()) {
 +			throw std::runtime_error(function->unusableReason());
 +		}
-+	}
+ 		if (function && !function->functionInfo().resourceArrayUnavailableReason.empty()) {
+ 			throw std::invalid_argument(function->functionInfo().resourceArrayUnavailableReason);
+ 		}
+ 	}
  	if (_fragmentFunction && _fragmentFunction->functionInfo().writesStencilUnsupported) {
 -		throw std::runtime_error("The fragment function writes the stencil reference, which this device cannot do (it has no VK_EXT_shader_stencil_export)");
 +		throw std::runtime_error("The fragment function writes the stencil reference, and also to memory, which this device cannot do (it has no VK_EXT_shader_stencil_export)");
  	}
- 
- 	// the descriptor set limits apply to the sets of both stages together
-@@ -149,6 +154,8 @@ struct Indium::PrivateRenderPipelineState::PipelineRecipe {
+ 	auto checkStageIO = [&](const std::shared_ptr<PrivateFunction>& function) {
+ 		if (!function) return;
+@@ -185,6 +188,8 @@ struct Indium::PrivateRenderPipelineState::PipelineRecipe {
  	std::vector<VkSpecializationMapEntry> fragmentSpecializationEntries;
  	std::vector<uint32_t> fragmentSpecializationData;
  	VkSpecializationInfo fragmentSpecialization {};
@@ -1465,7 +1453,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  	VkPipelineVertexInputStateCreateInfo vertexInputState {};
  	VkPipelineInputAssemblyStateCreateInfo inputAssemblyState {};
  	VkPipelineTessellationStateCreateInfo tesselationState {};
-@@ -165,7 +172,8 @@ struct Indium::PrivateRenderPipelineState::PipelineRecipe {
+@@ -201,7 +206,8 @@ struct Indium::PrivateRenderPipelineState::PipelineRecipe {
  	// a topology class is 0 for points, 1 for lines and 2 for triangles
  	// `renderPass` is the one the draw that asks for the pipeline is made in: any pass compatible with the one the
  	// recipe was first made for does, and unlike that one it is known to be alive
@@ -1475,7 +1463,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  		static constexpr VkPrimitiveTopology topologies[3] = {
  			VK_PRIMITIVE_TOPOLOGY_POINT_LIST, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
  		};
-@@ -174,8 +182,19 @@ struct Indium::PrivateRenderPipelineState::PipelineRecipe {
+@@ -210,8 +216,19 @@ struct Indium::PrivateRenderPipelineState::PipelineRecipe {
  		rasterizationState.depthClampEnable = clamp ? VK_TRUE : VK_FALSE;
  		pipelineCreateInfo.renderPass = renderPass;
  
@@ -1496,7 +1484,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  			return VK_NULL_HANDLE;
  		}
  		return pipeline;
-@@ -195,6 +214,68 @@ Indium::PrivateRenderPipelineState::~PrivateRenderPipelineState() {
+@@ -231,6 +248,68 @@ Indium::PrivateRenderPipelineState::~PrivateRenderPipelineState() {
  	}
  };
  
@@ -1565,7 +1553,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibleRenderPass, bool force, bool inputAttachments) {
  	// without VK_FORMAT_A8_UNORM_KHR an A8Unorm attachment is the red channel of an R8 image (see PrivateDevice::textureVkFormat)
  	auto a8UnormIsStoredAsR8 = [this](PixelFormat format) {
-@@ -264,7 +345,9 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
+@@ -300,7 +379,9 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
  		}
  		shaderStage.pName = fragmentFunctionName.c_str();
  		shaderStage.pSpecializationInfo = _fragmentFunction->specializationInfo();
@@ -1576,7 +1564,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  			auto& entries = recipe->fragmentSpecializationEntries;
  			auto& data = recipe->fragmentSpecializationData;
  			if (auto functionSpecialization = shaderStage.pSpecializationInfo) {
-@@ -272,13 +355,22 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
+@@ -308,13 +389,22 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
  				auto words = static_cast<const uint32_t*>(functionSpecialization->pData);
  				data.assign(words, words + functionSpecialization->dataSize / sizeof(uint32_t));
  			}
@@ -1606,7 +1594,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  			auto& specialization = recipe->fragmentSpecialization;
  			specialization.mapEntryCount = entries.size();
  			specialization.pMapEntries = entries.data();
-@@ -417,11 +509,8 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
+@@ -457,11 +547,8 @@ void Indium::PrivateRenderPipelineState::recreatePipeline(VkRenderPass compatibl
  	pipelineCreateInfo.layout = _pipelineLayout;
  	pipelineCreateInfo.renderPass = compatibleRenderPass;
  
@@ -1620,7 +1608,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  	passClass.recipe = std::move(recipe);
  };
  
-@@ -459,7 +548,7 @@ void Indium::PrivateRenderPipelineState::destroyVariantsLocked(PassClass& passCl
+@@ -499,7 +586,7 @@ void Indium::PrivateRenderPipelineState::destroyVariantsLocked(PassClass& passCl
  	passClass.variants.clear();
  };
  
@@ -1629,7 +1617,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  	std::unique_lock lock(_mutex);
  	auto& passClass = _passClasses[inputAttachments ? 1 : 0];
  
-@@ -487,11 +576,11 @@ VkPipeline Indium::PrivateRenderPipelineState::pipelineFor(size_t topologyClass,
+@@ -527,11 +614,11 @@ VkPipeline Indium::PrivateRenderPipelineState::pipelineFor(size_t topologyClass,
  		}
  	}
  
@@ -1643,7 +1631,7 @@ index c23bd3f9f1d1ba566245ffbeea038a3eec8c5f4d..92b682e664abd73d5c101d48ec86c35f
  
  	auto found = passClass.variants.find(key);
  	if (found != passClass.variants.end()) {
-@@ -499,7 +588,10 @@ VkPipeline Indium::PrivateRenderPipelineState::pipelineFor(size_t topologyClass,
+@@ -539,7 +626,10 @@ VkPipeline Indium::PrivateRenderPipelineState::pipelineFor(size_t topologyClass,
  	}
  
  	// a variant that cannot be made is remembered as such, and the draw uses the default pipeline
@@ -1838,27 +1826,56 @@ index 2d6650341391d203c9638030e5ba1a64e6e8f068..56c6c81c370ca8f28318964672f934da
  	// the image type of a variable with a Binding, by what it points to
  	auto imageOf = [&](uint32_t variable) -> std::optional<SpirvImageType> {
  		auto declared = variables.find(variable);
-diff --git a/src/indium/spirv-stencil-export.cpp b/src/indium/spirv-stencil-export.cpp
-index 2510a566fb70b9f18d428909ff6722f81c41da28..99102aabb1f2e16b11ec88a66ea5a4ed3fa1c3b1 100644
---- a/src/indium/spirv-stencil-export.cpp
-+++ b/src/indium/spirv-stencil-export.cpp
-@@ -9,6 +9,11 @@ namespace {
- 	constexpr uint32_t opExtension = 10, opEntryPoint = 15, opExecutionMode = 16, opCapability = 17, opTypePointer = 32,
- 		opFunction = 54, opVariable = 59, opLoad = 61, opStore = 62, opCopyMemory = 63, opCopyMemorySized = 64,
- 		opDecorate = 71, opMemberDecorate = 72;
+diff --git a/src/indium/spirv-stencil-bits.cpp b/src/indium/spirv-stencil-bits.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d71787f231f5256d57e072eda45666e2bcba0075
+--- /dev/null
++++ b/src/indium/spirv-stencil-bits.cpp
+@@ -0,0 +1,275 @@
++// Functions that write the stencil reference on a device without VK_EXT_shader_stencil_export: a draw per bit instead.
++#include <indium/library.private.hpp>
++
++#include <unordered_map>
++
++namespace {
++	constexpr size_t headerWords = 5;
++	constexpr uint32_t version1_4 = 0x00010400;
++
++	constexpr uint32_t opExtension = 10, opEntryPoint = 15, opExecutionMode = 16, opCapability = 17, opTypePointer = 32,
++		opFunction = 54, opVariable = 59, opLoad = 61, opStore = 62, opCopyMemory = 63, opCopyMemorySized = 64,
++		opDecorate = 71, opMemberDecorate = 72;
 +	constexpr uint32_t opTypeBool = 20, opTypeInt = 21, opConstant = 43, opSpecConstant = 50, opAccessChain = 65,
 +		opInBoundsAccessChain = 66, opPtrAccessChain = 67, opImageWrite = 99, opConvertUToPtr = 120, opBitcast = 124,
 +		opLogicalAnd = 167, opSelect = 169, opIEqual = 170, opINotEqual = 171, opBitwiseAnd = 199, opFunctionParameter = 55,
 +		opFunctionCall = 57, opCopyObject = 83, opAtomicStore = 228, opAtomicFirst = 229, opAtomicLast = 242, opPhi = 245,
 +		opSelectionMerge = 247, opLabel = 248, opBranchConditional = 250, opKill = 252, opReturn = 253, decorationSpecId = 1;
- 	constexpr uint32_t capabilityStencilExport = 5013, decorationBuiltIn = 11, builtInFragStencilRef = 5014,
- 		executionModeStencilRefReplacing = 5027, storageClassOutput = 3, storageClassPrivate = 6;
- 
-@@ -36,7 +41,47 @@ namespace {
- 	}
- };
- 
--bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unordered_set<std::string>& writers) {
++	constexpr uint32_t capabilityStencilExport = 5013, decorationBuiltIn = 11, builtInFragStencilRef = 5014,
++		executionModeStencilRefReplacing = 5027, storageClassOutput = 3, storageClassPrivate = 6;
++
++	// The literal string operand that starts at `first`, and where the words after it start.
++	std::string literalString(const uint32_t* words, size_t first, size_t limit, size_t& end) {
++		std::string text;
++		size_t at = first;
++		for (; at < limit; ++at) {
++			bool terminated = false;
++			for (int byte = 0; byte < 4; ++byte) {
++				char c = static_cast<char>((words[at] >> (8 * byte)) & 0xff);
++				if (c == 0) {
++					terminated = true;
++					break;
++				}
++				text.push_back(c);
++			}
++			if (terminated) {
++				++at;
++				break;
++			}
++		}
++		end = at;
++		return text;
++	}
++};
++
 +// Whether the module writes nothing but its own variables and outputs, so that running it again changes nothing.
 +static bool writesNoMemory(const std::vector<uint32_t>& words) {
 +	std::unordered_set<uint32_t> memoryPointers; // types
@@ -1900,64 +1917,156 @@ index 2510a566fb70b9f18d428909ff6722f81c41da28..99102aabb1f2e16b11ec88a66ea5a4ed
 +};
 +
 +bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unordered_set<std::string>& writers, std::unordered_set<std::string>* inBits) {
- 	if (words.size() < headerWords) {
- 		return false;
- 	}
-@@ -68,11 +113,18 @@ bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unorde
- 	std::unordered_map<uint32_t, uint32_t> outputPointees;
- 	std::unordered_map<uint32_t, uint32_t> variableTypes;
- 	std::unordered_set<std::string> found;
++	if (words.size() < headerWords) {
++		return false;
++	}
++
++	// the variables decorated as the stencil reference, and whether the module declares the capability
++	bool declared = false;
++	std::unordered_set<uint32_t> variables;
++	for (size_t at = headerWords; at < words.size();) {
++		uint32_t count = words[at] >> 16;
++		uint32_t opcode = words[at] & 0xffff;
++		if (count == 0 || at + count > words.size()) {
++			return false;
++		}
++		if (opcode == opCapability && count == 2 && words[at + 1] == capabilityStencilExport) {
++			declared = true;
++		} else if (opcode == opDecorate && count == 4 && words[at + 2] == decorationBuiltIn && words[at + 3] == builtInFragStencilRef) {
++			variables.insert(words[at + 1]);
++		} else if (opcode == opMemberDecorate && count == 5 && words[at + 3] == decorationBuiltIn && words[at + 4] == builtInFragStencilRef) {
++			// the member of an output block: the block cannot be made private by itself
++			return false;
++		}
++		at += count;
++	}
++	if (!declared) {
++		return false;
++	}
++
++	// what each variable points to, and who uses the variables
++	std::unordered_map<uint32_t, uint32_t> outputPointees;
++	std::unordered_map<uint32_t, uint32_t> variableTypes;
++	std::unordered_set<std::string> found;
 +	std::unordered_set<uint32_t> writingFunctions;
 +	uint32_t boolType = 0, uintType = 0;
- 	bool inFunctions = false;
- 	for (size_t at = headerWords; at < words.size();) {
- 		uint32_t count = words[at] >> 16;
- 		uint32_t opcode = words[at] & 0xffff;
- 		inFunctions = inFunctions || opcode == opFunction;
++	bool inFunctions = false;
++	for (size_t at = headerWords; at < words.size();) {
++		uint32_t count = words[at] >> 16;
++		uint32_t opcode = words[at] & 0xffff;
++		inFunctions = inFunctions || opcode == opFunction;
 +		if (opcode == opTypeBool) {
 +			boolType = words[at + 1];
 +		} else if (opcode == opTypeInt && count == 4 && words[at + 2] == 32 && words[at + 3] == 0) {
 +			uintType = words[at + 1];
 +		}
- 		if (opcode == opTypePointer && count == 4) {
- 			if (words[at + 2] == storageClassOutput) {
- 				outputPointees[words[at + 1]] = words[at + 3];
-@@ -97,6 +149,7 @@ bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unorde
- 			for (size_t i = interface; i < at + count; ++i) {
- 				if (variables.count(words[i]) != 0) {
- 					found.insert(name);
++		if (opcode == opTypePointer && count == 4) {
++			if (words[at + 2] == storageClassOutput) {
++				outputPointees[words[at + 1]] = words[at + 3];
++			}
++		} else if (opcode == opVariable && count >= 4 && variables.count(words[at + 2]) != 0) {
++			if (words[at + 3] != storageClassOutput) {
++				return false;
++			}
++			variableTypes[words[at + 2]] = words[at + 1];
++		} else if (inFunctions && opcode != opLoad && opcode != opStore && opcode != opCopyMemory && opcode != opCopyMemorySized) {
++			// anything else that takes the variable (an access chain, a copy of the pointer) would have a result of the
++			// output pointer type, which the variable no longer is; a literal that happens to equal its id is taken
++			// for it too, which only leaves the module as it is
++			for (size_t i = at + 1; i < at + count; ++i) {
++				if (variables.count(words[i]) != 0) {
++					return false;
++				}
++			}
++		} else if (opcode == opEntryPoint && count >= 4) {
++			size_t interface = 0;
++			auto name = literalString(words.data(), at + 3, at + count, interface);
++			for (size_t i = interface; i < at + count; ++i) {
++				if (variables.count(words[i]) != 0) {
++					found.insert(name);
 +					writingFunctions.insert(words[at + 2]);
- 				}
- 			}
- 		}
-@@ -112,6 +165,12 @@ bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unorde
- 	// From SPIR-V 1.4 an entry point lists every global variable it uses; before, only its inputs and outputs.
- 	const bool listsPrivate = words[1] >= version1_4;
- 	uint32_t bound = words[3];
++				}
++			}
++		}
++		at += count;
++	}
++	for (auto variable: variables) {
++		auto type = variableTypes.find(variable);
++		if (type == variableTypes.end() || outputPointees.count(type->second) == 0) {
++			return false;
++		}
++	}
++
++	// From SPIR-V 1.4 an entry point lists every global variable it uses; before, only its inputs and outputs.
++	const bool listsPrivate = words[1] >= version1_4;
++	uint32_t bound = words[3];
 +	// The bit of the stencil reference that the function keeps only the fragments with, a specialization constant; 0 keeps
 +	// all of them (see PrivateRenderCommandEncoder::issueDraw).
 +	const uint32_t variable = variables.size() == 1 ? *variables.begin() : 0;
 +	const bool bits = inBits && variable && uintType && outputPointees[variableTypes[variable]] == uintType && writesNoMemory(words);
 +	const uint32_t bitConstant = bits ? bound++ : 0, zeroConstant = bits ? bound++ : 0;
 +	bool bitDecorated = false, bitDeclared = false, inWriter = false;
- 	// the private pointer types declared so far, by what they point to: only those may be used for a variable
- 	std::unordered_map<uint32_t, uint32_t> privatePointers;
- 	std::vector<uint32_t> result(words.begin(), words.begin() + headerWords);
-@@ -136,6 +195,10 @@ bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unorde
- 		}
- 		if (opcode == opDecorate && count >= 3 && variables.count(first[1]) != 0) {
- 			// the built-in, and any other decoration of an output (such as Invariant), which a private variable cannot have
++	// the private pointer types declared so far, by what they point to: only those may be used for a variable
++	std::unordered_map<uint32_t, uint32_t> privatePointers;
++	std::vector<uint32_t> result(words.begin(), words.begin() + headerWords);
++	result.reserve(words.size() + 4 * variables.size());
++	for (size_t at = headerWords; at < words.size();) {
++		uint32_t count = words[at] >> 16;
++		uint32_t opcode = words[at] & 0xffff;
++		auto first = words.begin() + at;
++		at += count;
++
++		if (opcode == opCapability && count == 2 && first[1] == capabilityStencilExport) {
++			continue;
++		}
++		if (opcode == opExtension) {
++			size_t end = 0;
++			if (literalString(words.data(), at - count + 1, at, end) == "SPV_EXT_shader_stencil_export") {
++				continue;
++			}
++		}
++		if (opcode == opExecutionMode && count == 3 && first[2] == executionModeStencilRefReplacing) {
++			continue;
++		}
++		if (opcode == opDecorate && count >= 3 && variables.count(first[1]) != 0) {
++			// the built-in, and any other decoration of an output (such as Invariant), which a private variable cannot have
 +			if (bits && !bitDecorated) {
 +				result.insert(result.end(), { 4u << 16 | opDecorate, bitConstant, decorationSpecId, stencilBitSpecializationID });
 +				bitDecorated = true;
 +			}
- 			continue;
- 		}
- 		if (opcode == opTypePointer && count == 4 && first[2] == storageClassPrivate) {
-@@ -169,11 +232,43 @@ bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unorde
- 			result[start + 3] = storageClassPrivate;
- 			continue;
- 		}
++			continue;
++		}
++		if (opcode == opTypePointer && count == 4 && first[2] == storageClassPrivate) {
++			privatePointers.emplace(first[3], first[1]);
++		}
++		if (opcode == opEntryPoint && !listsPrivate) {
++			size_t interface = 0;
++			literalString(words.data(), at - count + 3, at, interface);
++			size_t start = result.size();
++			result.insert(result.end(), first, words.begin() + interface);
++			for (size_t i = interface; i < at; ++i) {
++				if (variables.count(words[i]) == 0) {
++					result.push_back(words[i]);
++				}
++			}
++			result[start] = static_cast<uint32_t>(result.size() - start) << 16 | opcode;
++			continue;
++		}
++		if (opcode == opVariable && count >= 4 && variables.count(first[2]) != 0) {
++			uint32_t pointee = outputPointees[first[1]];
++			auto pointer = privatePointers.find(pointee);
++			if (pointer == privatePointers.end()) {
++				// declared here, after the output pointer type and so after the type it points to
++				uint32_t id = bound++;
++				result.insert(result.end(), { 4u << 16 | opTypePointer, id, storageClassPrivate, pointee });
++				pointer = privatePointers.emplace(pointee, id).first;
++			}
++			size_t start = result.size();
++			result.insert(result.end(), first, first + count);
++			result[start + 1] = pointer->second;
++			result[start + 3] = storageClassPrivate;
++			continue;
++		}
 +		if (bits && opcode == opFunction) {
 +			if (!bitDeclared) {
 +				if (!boolType) {
@@ -1987,17 +2096,29 @@ index 2510a566fb70b9f18d428909ff6722f81c41da28..99102aabb1f2e16b11ec88a66ea5a4ed
 +				2u << 16 | opLabel, id + 6,
 +			});
 +		}
- 		result.insert(result.end(), first, first + count);
- 	}
- 	result[3] = bound;
- 
- 	words.swap(result);
- 	writers.insert(found.begin(), found.end());
++		result.insert(result.end(), first, first + count);
++	}
++	result[3] = bound;
++
++	words.swap(result);
++	writers.insert(found.begin(), found.end());
 +	if (bits) {
 +		inBits->insert(found.begin(), found.end());
 +	}
++	return true;
++};
+diff --git a/src/indium/spirv-stencil-export.cpp b/src/indium/spirv-stencil-export.cpp
+index c55a8eff05542bf5b6a888daadbf8c27fca17a5f..a73a8f33ed335af63d5c983728c8198fd7b97fcf 100644
+--- a/src/indium/spirv-stencil-export.cpp
++++ b/src/indium/spirv-stencil-export.cpp
+@@ -254,7 +254,3 @@ bool Indium::spirvWithoutStageIOFeature(std::vector<uint32_t>& words, StageIOFea
+ 	functions.insert(analysis.functions.begin(), analysis.functions.end());
  	return true;
- };
+ }
+-
+-bool Indium::spirvWithoutStencilExport(std::vector<uint32_t>& words, std::unordered_set<std::string>& writers) {
+-	return spirvWithoutStageIOFeature(words, StageIOFeature::StencilExport, writers);
+-}
 diff --git a/src/indium/texture.cpp b/src/indium/texture.cpp
 index 29b3789199eb427524d71a48d0f1b36333e9eed6..1880f2142ab4e920ff04bc6c445812175057e45c 100644
 --- a/src/indium/texture.cpp

@@ -11,10 +11,10 @@ index 0396aa3f8a876c7806378c9f1cf2823616f090f8..624fdfad28288dd9ac29878ae4fd6b8f
      SSLProtocol _TLSMaximumSupportedProtocol;
      BOOL _HTTPShouldUsePipelining;
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index b3899396dbf40a652410014fb039e19156a9cee4..f35ad6087426230e0439b6c75f2b597719f134b2 100644
+index ff4eb9f974d5e2c093d7d5516c24c1046824846d..b7826ca1be17ba730a57d363c6f8295e819a1e33 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -107,6 +107,7 @@ set(cfnetwork_sources
+@@ -108,6 +108,7 @@ set(cfnetwork_sources
  	URL/NSHSTSStorage.m
  	URL/NSCFURLSession.m
  	URL/NSURLSessionCurl.m
