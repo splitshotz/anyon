@@ -1,0 +1,225 @@
+diff --git a/AppKit/NSButtonCell.m b/AppKit/NSButtonCell.m
+index 7c0e09fc763a9b847c8f5fa48ebf80bc8439ec22..a3a0e6967a6b630ed0a07d8cf1ee4b921e56d961 100644
+--- a/AppKit/NSButtonCell.m
++++ b/AppKit/NSButtonCell.m
+@@ -1539,8 +1539,14 @@ static int buttonAttributeMask(NSCellAttribute attribute, BOOL *highlight) {
+     if (![self isBordered] || [self bezelStyle] != NSRoundedBezelStyle ||
+         [self isKindOfClass: [NSPopUpButtonCell class]])
+         return NO;
+-    return ([[controlView window] defaultButtonCell] == self && [[controlView window] isKeyWindow]) ||
+-           [self _aquaBezelOn];
++    NSWindow *window = [controlView window];
++    BOOL isOwnedButton = [controlView isKindOfClass: [NSButton class]] && [(NSButton *) controlView cell] == self;
++    BOOL isReturn = [[self keyEquivalent] isEqualToString: @"\r"] && [self keyEquivalentModifierMask] == 0;
++    BOOL hasKey = (window == nil) || [window _hasKeyAppearance];
++    BOOL isDefault = (isOwnedButton && window != nil)
++            ? ([window defaultButtonCell] == self && hasKey)
++            : (isReturn && hasKey);
++    return isDefault || [self _aquaBezelOn];
+ }
+ 
+ // https://developer.apple.com/documentation/appkit/nsbutton/bezelcolor
+@@ -1678,10 +1684,11 @@ static NSColor *buttonInkForTint(NSColor *tint) {
+             CGContextTranslateCTM(context, 0, 2 * frame.origin.y + frame.size.height);
+             CGContextScaleCTM(context, 1, -1);
+         }
++        NSGraphicsStyle *style = [(controlView ?: _controlView) graphicsStyle]
++                ?: [[[NSGraphicsStyle alloc] initWithView: nil] autorelease];
+         if (![self isBordered]) {
+-            [[_controlView graphicsStyle]
+-                    drawUnborderedButtonInRect: frame
+-                                     defaulted: defaulted];
++            [style drawUnborderedButtonInRect: frame
++                                    defaulted: defaulted];
+         } else {
+             BOOL pressed = ([self highlightsBy] & (NSPushInCellMask | NSChangeGrayCellMask)) &&
+                            [self isHighlighted];
+@@ -1689,12 +1696,12 @@ static NSColor *buttonInkForTint(NSColor *tint) {
+             NSColor *bezelColor = [self _roundedButtonBezelColorInView: controlView];
+ 
+             if (![self _drawsPopUpBezelInRect: frame])
+-                [[_controlView graphicsStyle] drawPushButtonInRect: frame
+-                                                         prominent: prominent
+-                                                           pressed: pressed
+-                                                           enabled: [self isEnabled]
+-                                                             color: bezelColor
+-                                                       controlSize: [self controlSize]];
++                [style drawPushButtonInRect: frame
++                                  prominent: prominent
++                                    pressed: pressed
++                                    enabled: [self isEnabled]
++                                      color: bezelColor
++                                controlSize: [self controlSize]];
+         }
+         if (mirror)
+             CGContextRestoreGState(context);
+diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
+index 8056b67e50b83ae0dc92934cf3a0e84760c6f66b..f741052a2274e7241be89df48e4a0ba88995f513 100644
+--- a/AppKit/NSWindow.m
++++ b/AppKit/NSWindow.m
+@@ -2991,7 +2991,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+ // tests/appkit-responder-event-notifications.m). Darling draws no separate key appearance, so it follows
+ // -isKeyWindow.
+ - (BOOL) _hasKeyAppearance {
+-    return [self isKeyWindow];
++    return [self hasKeyAppearance];
+ }
+ 
+ // SPI WebKit sends to the window of a WebView. Black-box observation on macOS 26.7.3
+diff --git a/tests/appkit-button-aqua.m b/tests/appkit-button-aqua.m
+index 644430e595cf46f2dab3e4ab273bca1e4916c7f3..819f4a360899af63f2deb86e5a6e35acab3d3a95 100644
+--- a/tests/appkit-button-aqua.m
++++ b/tests/appkit-button-aqua.m
+@@ -35,6 +35,20 @@ static BOOL gActive = YES;
+ - (BOOL) isMainWindow { return gActive; }
+ @end
+ 
++@interface KeyAppearanceWindow : NSWindow
++@end
++@implementation KeyAppearanceWindow
++- (BOOL) isKeyWindow { return NO; }
++- (BOOL) hasKeyAppearance { return YES; }
++@end
++
++@interface UnderscoreKeyAppearanceWindow : NSWindow
++@end
++@implementation UnderscoreKeyAppearanceWindow
++- (BOOL) isKeyWindow { return NO; }
++- (BOOL) _hasKeyAppearance { return YES; }
++@end
++
+ @interface ActiveApp : NSApplication
+ @end
+ @implementation ActiveApp
+@@ -441,6 +455,131 @@ int main(void)
+         }
+         [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
+         [inactiveWindow setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++
++        // Standalone / offscreen default NSButtonCell (e.g., Gecko, Qt, SWT calling drawWithFrame:inView: directly
++        // with a non-NSButton view, a windowless view, or nil): Return without modifiers is prominent unless the
++        // enclosing window exists and is not key.
++        for (int dark = 0; dark < 2; dark++) {
++            NSAppearance *appearance = [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
++            int ink = dark ? 255 : 0;
++            int accent[4];
++            expectedToggleAccent(dark, 0.0, accent);
++            [window setAppearance: appearance];
++            [inactiveWindow setAppearance: appearance];
++
++            NSRect frame = NSMakeRect(0, 0, 80, 32);
++            NSButtonCell *cell = [[[NSButtonCell alloc] initTextCell: @"Open"] autorelease];
++            [cell setButtonType: NSButtonTypeMomentaryPushIn];
++            [cell setBezelStyle: NSBezelStyleRounded];
++            [cell setKeyEquivalent: @"\r"];
++            [cell setKeyEquivalentModifierMask: 0];
++
++            // Helper block draws cell into a fresh 1px/pt bitmap using the given appearance and controlView.
++            NSBitmapImageRep *(^drawCell)(NSView *view) = ^NSBitmapImageRep *(NSView *view) {
++                NSBitmapImageRep *r = bitmapRepOnePixelPerPoint(frame);
++                NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep: r];
++                [NSGraphicsContext saveGraphicsState];
++                [NSGraphicsContext setCurrentContext: ctx];
++                [appearance performAsCurrentDrawingAppearance: ^{
++                    [cell drawWithFrame: frame inView: view];
++                }];
++                [NSGraphicsContext restoreGraphicsState];
++                return r;
++            };
++
++            // (a) Windowless plain NSView -> accent fill + white title contrast.
++            NSView *windowless = [[[NSView alloc] initWithFrame: frame] autorelease];
++            int top, bottom;
++            NSBitmapImageRep *rep = drawCell(windowless);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone windowless dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            int whiteTitle = 0;
++            for (int y = top + 2; y < bottom - 2; y++)
++                for (int x = 20; x < 60; x++) {
++                    rgba(rep, x, y, c);
++                    if (c[3] > 200 && c[0] > 220 && c[1] > 220 && c[2] > 220)
++                        whiteTitle++;
++                }
++            CHECK(whiteTitle >= 8);
++
++            // (b) inView: nil -> accent fill (must not draw nothing).
++            rep = drawCell(nil);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone nil dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++
++            // (c) Plain non-NSButton NSView in active key window -> accent fill.
++            NSView *inKey = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[window contentView] addSubview: inKey];
++            rep = drawCell(inKey);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++            [inKey removeFromSuperview];
++
++            // (d) Plain non-NSButton NSView in inactive window -> plain translucent ink (NOT accent).
++            gActive = NO;
++            NSView *inInactive = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[inactiveWindow contentView] addSubview: inInactive];
++            rep = drawCell(inInactive);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++            [inInactive removeFromSuperview];
++            gActive = YES;
++
++            // (e) Return with Command modifier in windowless view -> plain translucent ink (NOT accent).
++            [cell setKeyEquivalentModifierMask: NSEventModifierFlagCommand];
++            rep = drawCell(windowless);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            CHECK(abs(c[0] - ink) <= 5 && c[3] >= 14 && c[3] <= 26);
++
++            // (f) Return inside a non-key window that overrides -hasKeyAppearance -> accent fill.
++            [cell setKeyEquivalentModifierMask: 0];
++            NSWindow *keyAppWin = [[[KeyAppearanceWindow alloc] initWithContentRect: frame
++                                                                          styleMask: NSWindowStyleMaskBorderless
++                                                                            backing: NSBackingStoreBuffered
++                                                                              defer: NO] autorelease];
++            [keyAppWin setAppearance: appearance];
++            NSView *inKeyApp = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[keyAppWin contentView] addSubview: inKeyApp];
++            rep = drawCell(inKeyApp);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone hasKeyAppearance dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++
++            // (g) Return inside a non-key window that overrides -_hasKeyAppearance -> accent fill.
++            NSWindow *uKeyAppWin = [[[UnderscoreKeyAppearanceWindow alloc] initWithContentRect: frame
++                                                                                     styleMask: NSWindowStyleMaskBorderless
++                                                                                       backing: NSBackingStoreBuffered
++                                                                                         defer: NO] autorelease];
++            [uKeyAppWin setAppearance: appearance];
++            NSView *inUKeyApp = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[uKeyAppWin contentView] addSubview: inUKeyApp];
++            rep = drawCell(inUKeyApp);
++            pushRows(rep, 10, &top, &bottom);
++            CHECK(top >= 0 && bottom - top >= 18);
++            rgba(rep, 10, top + 5, c);
++            if (!near(c, accent[0], accent[1], accent[2], 8))
++                fprintf(stderr, "  standalone _hasKeyAppearance dark=%d got (%d,%d,%d,%d) want (%d,%d,%d,255)\n", dark, c[0], c[1], c[2], c[3], accent[0], accent[1], accent[2]);
++            CHECK(near(c, accent[0], accent[1], accent[2], 8));
++        }
++        [window setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
++        [inactiveWindow setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameAqua]];
+     }
+     if (failures)
+         return 1;
