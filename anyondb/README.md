@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 15 | Usable; what is missing or was not tried is named |
-| Opens | 38 | The first screen is right. Nobody has used it further |
+| Mostly works | 16 | Usable; what is missing or was not tried is named |
+| Opens | 37 | The first screen is right. Nobody has used it further |
 | Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -31,7 +31,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
-| cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
+| cmux |  | X11 | Does not start | exits before a terminal window appears. The log reports missing symbols in seven libraries including ExtensionKit and SwiftUI. The cause of the exit is unclear |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
 | DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
@@ -55,7 +55,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Inkscape | GTK | X11 | Mostly works | opens files, drawing with the mouse works; its first window is very low |
 | iTerm2 | AppKit, Metal | Wayland | Mostly works | Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested. |
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
-| Jumpy | Bevy, Metal | X11 | Opens | main menu, no game played; has to be started from its own folder |
+| Jumpy | Bevy, Metal | X11 | Faulty | A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match. |
 | KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
 | KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
 | LibreOffice | own toolkit | Wayland | Opens | start screen draws |
@@ -89,14 +89,14 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Taisei | SDL | X11 | Mostly works | fast-forwarded the intro, selected a character and played Stage 1 at 60 fps (moved, fired, scored 518 and continued after game over); sound not tried |
 | Telegram | Qt | Wayland | Opens | welcome page |
 | Telegram | Qt | X11 | Opens | welcome page |
-| Thrive | Godot, .NET | X11 | Faulty | main menu and setup of a new game, then it stays at loading shaders |
+| Thrive | Godot, .NET | X11 | Mostly works | Started a new game in safe mode, saved, then reloaded on a normal launch. Moved through the Microbe Stage tutorial to gathering glucose. The vent scene was very dark. Later stages and sound were not tested. |
 | Transmission | AppKit | Wayland | Opens | welcome question draws |
 | Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
 | Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
-| YARG | Unity 6 | X11 | Opens | anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked |
+| YARG | Unity 6 | X11 | Opens | Selected Don’t Show Again on the notice and opened Settings. The next launch went straight to the main menu. Songs and audio were not tested. |
 | Zed | GPUI, Metal | Wayland | Mostly works | Opened, edited, saved and reopened a text file in Restricted Mode. On the first run, typing and Save reached the editor behind the project trust prompt. On a later run the prompt closed and editing worked with restrictions still on. |
 | Zed | GPUI, Metal | X11 | Mostly works | opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried |
 

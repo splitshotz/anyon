@@ -876,10 +876,10 @@ index 0000000000000000000000000000000000000000..a1fdf5cd31b608d14f79aabc0ebf16fe
 +}
 diff --git a/test/guest/msl_argument_buffers_tier2.m b/test/guest/msl_argument_buffers_tier2.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..e7c4ace8489879a403d8ccf9c24ff3e4b21cdcca
+index 0000000000000000000000000000000000000000..1ee973807e055af0612fdd185d2742db8ac0bbc2
 --- /dev/null
 +++ b/test/guest/msl_argument_buffers_tier2.m
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,284 @@
 +// SPDX-FileCopyrightText: 2026 The Anyon contributors
 +// SPDX-License-Identifier: MPL-2.0
 +// CFLAGS: -fno-objc-arc -framework Foundation -framework Metal -Wno-deprecated-declarations -Wno-nullability-completeness
@@ -1001,6 +1001,29 @@ index 0000000000000000000000000000000000000000..e7c4ace8489879a403d8ccf9c24ff3e4
 +			resourceOptions: MTLResourceStorageModeShared usage: MTLTextureUsageShaderRead];
 +		id<MTLTexture> numbers = [words newTextureWithDescriptor: line offset: 0 bytesPerRow: 256];
 +
++		// Release a batch of unused sampler IDs before sampling with fresh ones.
++		// Register buffer addresses after release to force the next table purge.
++		@autoreleasepool {
++			MTLSamplerDescriptor* batch = [[MTLSamplerDescriptor new] autorelease];
++			batch.supportArgumentBuffers = YES;
++			for (int i = 0; i < 16; i++) {
++				batch.lodMaxClamp = i + 1;
++				id<MTLSamplerState> temporary = [[device newSamplerStateWithDescriptor: batch] autorelease];
++				if (!temporary || !temporary.gpuResourceID._impl) {
++					fprintf(stderr, "FAIL temporary sampler %d\n", i);
++					return 1;
++				}
++			}
++		}
++		@autoreleasepool {
++			for (int i = 0; i < 80; i++) {
++				id<MTLBuffer> buffer = [[device newBufferWithLength: 256 options: MTLResourceStorageModeShared] autorelease];
++				if (!buffer || !buffer.gpuAddress) {
++					fprintf(stderr, "FAIL temporary buffer %d\n", i);
++					return 1;
++				}
++			}
++		}
 +		MTLSamplerDescriptor* s = [[MTLSamplerDescriptor new] autorelease];
 +		s.supportArgumentBuffers = YES;
 +		id<MTLSamplerState> plain = [device newSamplerStateWithDescriptor: s];
