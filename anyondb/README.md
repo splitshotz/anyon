@@ -26,7 +26,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | calibre | Qt | Wayland | Opens | the same page |
 | calibre | Qt | X11 | Opens | first page of its welcome questions |
 | CC Switch |  | X11 | Opens | first window draws |
-| Cemu | wxWidgets | X11 | Opens | its window, no game tried |
+| Cemu | wxWidgets | X11 | Opens | first-run setup assistant, Preview version dialog, main window, Options menu and General settings tabs (General, Graphics, Audio) render crisply with macOS 27 controls (minor: CubeB popup text sits close to arrows, audio devices show Disabled, Escape did not dismiss General settings); unchecking Automatically check for updates wrote <check_update>false</check_update> to settings.xml and relaunch opened the main window directly (Discord Presence stayed true when terminated while settings remained open); no Wii U game/audio tried |
 | Chrome | Chromium | Wayland | Opens | the same |
 | Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
@@ -96,7 +96,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
-| YARG | Unity 6 | X11 | Opens | main menu |
+| YARG | Unity 6 | X11 | Opens | anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked |
 | Zed | GPUI, Metal | Wayland | Mostly works | Opened, edited, saved and reopened a text file in Restricted Mode. On the first run, typing and Save reached the editor behind the project trust prompt. On a later run the prompt closed and editing worked with restrictions still on. |
 | Zed | GPUI, Metal | X11 | Mostly works | opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried |
 

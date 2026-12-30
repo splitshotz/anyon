@@ -22,7 +22,8 @@
   {"name": "CC Switch", "kind": "app", "made_with": "", "site": "https://github.com/farion1231/cc-switch", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "first-run setup assistant, Preview version dialog, main window, Options menu and General settings tabs (General, Graphics, Audio) render crisply with macOS 27 controls (minor: CubeB popup text sits close to arrows, audio devices show Disabled, Escape did not dismiss General settings); unchecking Automatically check for updates wrote <check_update>false</check_update> to settings.xml and relaunch opened the main window directly (Discord Presence stayed true when terminated while settings remained open); no Wii U game/audio tried", "session": "X11"}]},
   {"name": "Chrome", "kind": "app", "made_with": "Chromium", "site": "https://www.google.com/chrome/", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "new tab page and its question about restoring pages draw, no other page opened", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "the same", "session": "Wayland (Hyprland)"}]},
@@ -176,7 +177,8 @@
   {"name": "Wireshark", "kind": "app", "made_with": "Qt", "site": "https://www.wireshark.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked", "session": "X11"}]},
   {"name": "Zed", "kind": "app", "made_with": "GPUI, Metal", "site": "https://zed.dev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"},
