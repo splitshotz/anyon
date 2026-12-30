@@ -1464,7 +1464,7 @@ index 71676df7583e5888c095eed8250565f10200ad9a..4c552aa08f387655da5872133e48f398
  	return variant != VK_NULL_HANDLE ? variant : defaultPipeline;
  };
 diff --git a/src/indium/resource-heap.cpp b/src/indium/resource-heap.cpp
-index d65ecbd0e2444ab796284e4f99a7f315a0eb3c0d..835adb121cc5c405698093ca028ef7f8aa3de9ce 100644
+index d65ecbd0e2444ab796284e4f99a7f315a0eb3c0d..c037866c314648e323fffb8e4d04d22bb251b41f 100644
 --- a/src/indium/resource-heap.cpp
 +++ b/src/indium/resource-heap.cpp
 @@ -112,16 +112,29 @@ bool Indium::ResourceHeap::create() {
@@ -1640,6 +1640,29 @@ index d65ecbd0e2444ab796284e4f99a7f315a0eb3c0d..835adb121cc5c405698093ca028ef7f8
  	}
  	DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
  	_textures.give(element);
+@@ -291,19 +366,8 @@ void Indium::ResourceHeap::removeTexture(uint32_t element) {
+ 
+ void Indium::ResourceHeap::removeSampler(uint32_t element) {
+ 	std::lock_guard lock(_mutex);
+-	using Binding = Iridium::ResourceHeapBinding;
+-	std::array<VkDescriptorImageInfo, 2> infos {};
+-	std::array<VkWriteDescriptorSet, 2> writes {};
+-	const std::array<Binding, 2> bindings { Binding::Samplers, Binding::ComparisonSamplers };
+-	for (size_t i = 0; i < writes.size(); ++i) {
+-		writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+-		writes[i].dstSet = _set;
+-		writes[i].dstBinding = static_cast<uint32_t>(bindings[i]);
+-		writes[i].dstArrayElement = element;
+-		writes[i].descriptorCount = 1;
+-		writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+-		writes[i].pImageInfo = &infos[i];
+-	}
+-	DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
++	// Even with nullDescriptor, a sampler write needs a valid VkSampler
++	// (VUID-VkWriteDescriptorSet-descriptorType-00325). PARTIALLY_BOUND lets
++	// unused slots stay undefined. addSampler writes both bindings before reuse.
+ 	_samplers.give(element);
+ };
 diff --git a/src/indium/spirv-stencil-bits.cpp b/src/indium/spirv-stencil-bits.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..d71787f231f5256d57e072eda45666e2bcba0075
