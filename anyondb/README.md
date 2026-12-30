@@ -31,7 +31,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
-| cmux |  | X11 | Does not start | ends at the start: ExtensionKit is missing |
+| cmux |  | X11 | Does not start | exits before a terminal window appears. The log reports missing symbols in seven libraries including ExtensionKit and SwiftUI. The cause of the exit is unclear |
 | Daggerfall Unity | Unity | X11 | Opens | 3D scene and setup screen, no game files tried |
 | DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |

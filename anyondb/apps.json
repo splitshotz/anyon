@@ -33,7 +33,8 @@
   {"name": "Claude", "kind": "app", "made_with": "Electron", "site": "https://claude.ai/download", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws, nobody signed in", "session": "X11"}]},
   {"name": "cmux", "kind": "app", "made_with": "", "site": "https://www.cmux.dev", "reports": [
-    {"date": "2026-12-26", "rating": "no", "seen": "ends at the start: ExtensionKit is missing", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "no", "seen": "ends at the start: ExtensionKit is missing", "session": "X11"},
+    {"date": "2026-12-30", "rating": "no", "seen": "exits before a terminal window appears. The log reports missing symbols in seven libraries including ExtensionKit and SwiftUI. The cause of the exit is unclear", "session": "X11"}]},
   {"name": "Daggerfall Unity", "kind": "game", "made_with": "Unity", "site": "https://www.dfworkshop.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "3D scene and setup screen, no game files tried", "session": "X11"}]},
   {"name": "DBeaver", "kind": "app", "made_with": "Java, SWT", "site": "https://dbeaver.io", "reports": [
