@@ -83,7 +83,7 @@ index a6c27a61beac7559f2021f7bd91fb9761138e6e8..05f221651499fb7d5887b3b108542e0a
 +
  #endif // _NW_ENDPOINT_H_
 diff --git a/include/nw/internal/connection.h b/include/nw/internal/connection.h
-index 10c95ca3c89a884f6889803d35001993e18521ae..669e685e4eebdf41c45d5b16d9daafb0801abac8 100644
+index 6ac926b0c098eec05fe067e32c6118457e529e36..31decc89b89dfe81691a0d34ac231d878494ffe5 100644
 --- a/include/nw/internal/connection.h
 +++ b/include/nw/internal/connection.h
 @@ -65,6 +65,20 @@ typedef struct darling_nw_tls *darling_nw_tls_t;
@@ -500,7 +500,7 @@ index 23ef2f374c65bc0e95f2ee40b51dbf81d07bc20a..b3329c054a0598ffb91f643b1e3a63c5
  
  #endif // _NW_WS_RESPONSE_H_
 diff --git a/src/nw/connection.m b/src/nw/connection.m
-index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f090cb888 100644
+index 29d5085fcd67fe7147a8f99612b0e648d36ae75d..ff86862e0d4807af3da07f2cf44f1a179f054b32 100644
 --- a/src/nw/connection.m
 +++ b/src/nw/connection.m
 @@ -36,6 +36,8 @@
@@ -574,8 +574,8 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
 +	PhaseWSHandshaking,
  	PhaseFraming, // the transport is connected, the framers are not all ready
  	PhaseReady,
- 	PhaseDone,
-@@ -314,6 +356,13 @@ DARLING_NW_CLASS_STUB;
+ 	PhaseClosing, // cancelled, but not all framers have finished
+@@ -315,6 +357,13 @@ DARLING_NW_CLASS_STUB;
  	[inbound release];
  	[openInbound release];
  	[stateHandler release];
@@ -589,7 +589,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  	free(scratch);
  	if (userQueue != NULL)
  		dispatch_release(userQueue);
-@@ -407,16 +456,42 @@ DARLING_NW_CLASS_STUB;
+@@ -408,11 +457,33 @@ DARLING_NW_CLASS_STUB;
  	[self post:job];
  }
  
@@ -623,8 +623,11 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
 +	[wsPendingPongs removeAllObjects];
  	for (DarlingNWRx *rx in r)
  		[self completeRx:rx data:nil complete:false context:NULL domain:nw_error_domain_posix code:code];
- 	for (DarlingNWTx *tx in s)
+ 	for (DarlingNWTx *tx in s) {
+@@ -421,7 +492,11 @@ DARLING_NW_CLASS_STUB;
+ 			[sends addObject:tx];
  		[self completeSend:tx code:code];
+ 	}
 +	for (DarlingNWPongWaiter *w in p)
 +		[self dispatchPong:w code:code];
  	[r release];
@@ -633,7 +636,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  }
  
  - (void)failWithDomain:(nw_error_domain_t)domain code:(int)code {
-@@ -507,6 +582,19 @@ static int dns_code(int gai) {
+@@ -526,6 +601,19 @@ static int dns_code(int gai) {
  	preparingAt = monotonicMilliseconds();
  	establishmentMetrics.attempt_after_ms = preparingAt - startedAt;
  	[self moveTo:nw_connection_state_preparing errorDomain:nw_error_domain_posix code:0];
@@ -653,7 +656,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  	addresses = [NSMutableArray new];
  	if (nw_endpoint_get_type(endpoint) == nw_endpoint_type_address) {
  		const struct sockaddr *sa = nw_endpoint_get_address(endpoint);
-@@ -611,7 +699,7 @@ static int dns_code(int gai) {
+@@ -630,7 +718,7 @@ static int dns_code(int gai) {
  	}
  	nw_protocol_options_t tlsOptions = darling_nw_parameters_get_tls(parameters);
  	if (udp || tlsOptions == NULL) {
@@ -662,7 +665,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  		return;
  	}
  	const char *host = nw_endpoint_get_hostname(endpoint);
-@@ -650,7 +738,7 @@ static int dns_code(int gai) {
+@@ -669,7 +757,7 @@ static int dns_code(int gai) {
  				if (trusted) {
  					establishmentMetrics.connected_tls = true;
  					establishmentMetrics.tls_ms = monotonicMilliseconds() - tlsHandshakeAt;
@@ -671,7 +674,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  				} else
  					[self failWithDomain:nw_error_domain_tls code:errSSLXCertChainInvalid];
  			}
-@@ -659,6 +747,120 @@ static int dns_code(int gai) {
+@@ -678,6 +766,120 @@ static int dns_code(int gai) {
  	});
  }
  
@@ -792,7 +795,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  - (void)becomeReady {
  	establishmentMetrics.duration_ms = monotonicMilliseconds() - preparingAt;
  	nw_endpoint_t preferred = NULL, successful = NULL;
-@@ -1010,9 +1212,20 @@ static int dns_code(int gai) {
+@@ -1074,10 +1276,21 @@ static int dns_code(int gai) {
  		wantRead = tlsWant == TLS_WANT_POLLIN;
  		wantWrite = tlsWant == TLS_WANT_POLLOUT;
  		break;
@@ -808,13 +811,14 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
 +		break;
  	case PhaseFraming:
  	case PhaseReady:
+ 	case PhaseClosing:
 -		wantRead = framers != nil ? [self wantsFramedInput] : receives.count > 0;
 +		wantRead = framers != nil ? [self wantsFramedInput]
 +			: (receives.count > 0 || (wsOptions != NULL && (wsPendingPongs.count > 0 || ((NWConcrete_nw_protocol_options *)wsOptions)->wsAutoReplyPing)));
  		wantWrite = sends.count > 0 && !udp;
  		break;
  	default:
-@@ -1031,6 +1244,8 @@ static int dns_code(int gai) {
+@@ -1096,6 +1309,8 @@ static int dns_code(int gai) {
  - (void)readReady {
  	if (phase == PhaseHandshaking)
  		[self handshakeStep];
@@ -823,7 +827,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  	else if (framers != nil)
  		[self pumpFramedReads];
  	else if (phase == PhaseReady)
-@@ -1042,6 +1257,8 @@ static int dns_code(int gai) {
+@@ -1107,6 +1322,8 @@ static int dns_code(int gai) {
  		[self connectDone];
  	else if (phase == PhaseHandshaking)
  		[self handshakeStep];
@@ -832,7 +836,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  	else if (framers != nil)
  		[self settleFraming];
  	else if (phase == PhaseReady)
-@@ -1084,7 +1301,178 @@ static int dns_code(int gai) {
+@@ -1149,7 +1366,178 @@ static int dns_code(int gai) {
  	return rxContext;
  }
  
@@ -1011,7 +1015,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  	if (scratch == NULL)
  		scratch = malloc(65536);
  	while (!cancelled && phase == PhaseReady && receives.count > 0) {
-@@ -1250,6 +1638,54 @@ static int dns_code(int gai) {
+@@ -1315,6 +1703,54 @@ static int dns_code(int gai) {
  		[udpPending release];
  		udpPending = nil;
  	}
@@ -1066,7 +1070,7 @@ index 8c3a670ac122939616a9daa3c98c914c449c01f3..29704be7de2f00db7188ecdf6d667e4f
  	tx->data = [(data != nil ? data : [NSData data]) retain];
  	// A complete send on a final context (the final message or the default stream context) closes the write
  	// side of a stream once its content is sent; later sends fail with EPIPE.
-@@ -1283,6 +1719,18 @@ nw_endpoint_t nw_connection_copy_endpoint(nw_connection_t connection) {
+@@ -1348,6 +1784,18 @@ nw_endpoint_t nw_connection_copy_endpoint(nw_connection_t connection) {
  	return (nw_endpoint_t)[(id)[conn(connection) endpoint] retain];
  }
  
@@ -1649,10 +1653,10 @@ index 4e841efc1840dc039567c33af7039c76e4ae6c52..1127dd42a4ddefd92aedb326b325e007
  	if (e->address.ss_family == AF_INET)
  		inet_ntop(AF_INET, &((struct sockaddr_in *)&e->address)->sin_addr, text, sizeof(text));
 diff --git a/src/nw/framer.m b/src/nw/framer.m
-index 7b0f6d1b93e71ce1dbab754d14ad6631956eab84..416d35fb8d775e01cdc6012ef60804757f2f4573 100644
+index 0eebde666d56dea3c87462eb6ab13b2395510802..32abd251c20a134f1aad2cfae90ebe535609055c 100644
 --- a/src/nw/framer.m
 +++ b/src/nw/framer.m
-@@ -243,6 +243,7 @@ id nw_framer_options_copy_object_value(nw_protocol_options_t options, const char
+@@ -270,6 +270,7 @@ id nw_framer_options_copy_object_value(nw_protocol_options_t options, const char
  
  nw_framer_message_t nw_framer_protocol_create_message(nw_protocol_definition_t definition) {
  	NWConcrete_nw_protocol_metadata *message = [NWConcrete_nw_protocol_metadata new];

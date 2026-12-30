@@ -47,7 +47,7 @@ index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de344
 +A
 \ No newline at end of file
 diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
-index ff61103c180a0a5c605dfef9d47992133315583a..1a5eb44bcb6c4552b42910ef77190ee975c5bc4a 100644
+index d9394a5ebba872ea2e229f285d957654c2b79919..9720031aa68c94bca45baabb421447f0fd2889fe 100644
 --- a/THIRD-PARTY-NOTICES.md
 +++ b/THIRD-PARTY-NOTICES.md
 @@ -32,8 +32,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
@@ -279,10 +279,10 @@ index 0000000000000000000000000000000000000000..c8520df6c7af77b1f9529b751e62dfd0
 +../Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/System/Library/Frameworks/SystemExtensions.framework/Headers
 \ No newline at end of file
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
-index c18ef42be1472657c27c720b25e2964c6031f852..57b94ab6b22d7470005f12cea53ad693cf9496de 100644
+index 708e19499f12e1cefe25f96c873680ceacd3b900..22eae4d43f186ee637550af99d90f33cb09dc55e 100644
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
-@@ -625,6 +625,7 @@ if (COMPONENT_cli)
+@@ -627,6 +627,7 @@ if (COMPONENT_cli)
  	add_subdirectory(ArchiveUtility)
  	add_subdirectory(DiskImageMounter)
  	add_subdirectory(HostBrowser)
@@ -1359,7 +1359,7 @@ index e025141b660a1655c1b950490a8d7ea2c7bea260..bebe65204c596dfbca83b57dc4099fa3
 +
  @end
 diff --git a/src/frameworks/AVFoundation/CMakeLists.txt b/src/frameworks/AVFoundation/CMakeLists.txt
-index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da86504440 100644
+index ed950e820d6804118cf3610d1f8e784332c3dd16..5fdb1898c1ca8870cca4165e9eeb739f114ef4ad 100644
 --- a/src/frameworks/AVFoundation/CMakeLists.txt
 +++ b/src/frameworks/AVFoundation/CMakeLists.txt
 @@ -1,5 +1,6 @@
@@ -1370,7 +1370,7 @@ index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da
      darling_use_pipewire()
  endif ()
  
-@@ -364,6 +365,8 @@ add_framework(AVFoundation
+@@ -367,6 +368,8 @@ add_framework(AVFoundation
          src/AVCaptureStillImageRequest.m
          src/AVCaptureStillImageOutputInternal.m
          src/AVCaptureStillImageOutput.m
@@ -1379,7 +1379,7 @@ index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da
          src/AVPlayerItemMetadataCollectorInternal.m
          src/AVPlayerItemMetadataCollector.m
          src/AVPlayerItemAccessLogInternal.m
-@@ -535,6 +538,7 @@ add_framework(AVFoundation
+@@ -538,6 +541,7 @@ add_framework(AVFoundation
          CoreVideo
          CoreGraphics
          IOSurface
@@ -1387,7 +1387,7 @@ index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da
          AudioToolbox
          VideoToolbox
          avformat
-@@ -547,11 +551,12 @@ add_framework(AVFoundation
+@@ -550,11 +554,12 @@ add_framework(AVFoundation
  set_source_files_properties(
      src/camera/DarlingCameraBackend.m
      src/camera/DarlingCameraFrame.c
@@ -1402,10 +1402,10 @@ index 25aa1904d50bba3fc1ea925bab4f1dc091e7ea23..37b32f8052b6056673e6d965f518e5da
  endif ()
  
 diff --git a/src/frameworks/AVFoundation/constants.m b/src/frameworks/AVFoundation/constants.m
-index 896a8feb4d9fcb8f0ecedcd45a37d9f1c326b4d5..faebeb63a91afd12ba18cc6a8cc865802d3ad046 100644
+index bd9d53098b377474544ec97e301fdeda4271814d..faebeb63a91afd12ba18cc6a8cc865802d3ad046 100644
 --- a/src/frameworks/AVFoundation/constants.m
 +++ b/src/frameworks/AVFoundation/constants.m
-@@ -1125,30 +1125,6 @@ NSString *const AVCaptureDeviceTypeExternal = @"AVCaptureDeviceTypeExternal";
+@@ -1125,25 +1125,6 @@ NSString *const AVCaptureDeviceTypeExternal = @"AVCaptureDeviceTypeExternal";
  NSString *const AVCaptureDeviceTypeContinuityCamera = @"AVCaptureDeviceTypeContinuityCamera";
  NSString *const AVCaptureDeviceTypeDeskViewCamera = @"AVCaptureDeviceTypeDeskViewCamera";
  
@@ -1418,11 +1418,6 @@ index 896a8feb4d9fcb8f0ecedcd45a37d9f1c326b4d5..faebeb63a91afd12ba18cc6a8cc86580
 -- (NSArray *) devices {
 -    return [NSArray array];
 -}
--@end
--
--@interface AVCapturePhotoOutput : NSObject
--@end
--@implementation AVCapturePhotoOutput
 -@end
 -
 -@interface AVCapturePhotoSettings : NSObject
@@ -1481,7 +1476,7 @@ index c6a492321e5d2531e412118b547d03c4ccd86d71..2ad00fb153ab3e2438da6010b1a3f40c
  
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h
-index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92ff4767ec 100644
+index f86658a950aa7b50017b9d03e6715451a4630865..d7a07421cc77ddba0b27b49a0fe178a50fefdf8a 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDevice.h
 @@ -20,6 +20,7 @@
@@ -1506,7 +1501,7 @@ index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92
 +	AVCaptureFlashModeOff = 0,
 +	AVCaptureFlashModeOn = 1,
 +	AVCaptureFlashModeAuto = 2,
-+};
++} NS_SWIFT_NAME(AVCaptureDevice.FlashMode);
 +
 +typedef NS_ENUM(NSInteger, AVCaptureTorchMode) {
 +	AVCaptureTorchModeOff = 0,
@@ -1536,7 +1531,20 @@ index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92
  typedef NS_ENUM(NSInteger, AVCaptureMicrophoneMode) {
  	AVCaptureMicrophoneModeStandard = 0,
  	AVCaptureMicrophoneModeWideSpectrum = 1,
-@@ -81,6 +119,8 @@ extern const float AVCaptureISOCurrent;
+@@ -76,12 +114,6 @@ extern NSString *const AVCaptureDeviceSubjectAreaDidChangeNotification;
+ // Passed for the ISO of a custom exposure to keep the current ISO.
+ extern const float AVCaptureISOCurrent;
+ 
+-typedef NS_ENUM(NSInteger, AVCaptureFlashMode) {
+-	AVCaptureFlashModeOff = 0,
+-	AVCaptureFlashModeOn = 1,
+-	AVCaptureFlashModeAuto = 2,
+-} NS_SWIFT_NAME(AVCaptureDevice.FlashMode);
+-
+ typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
+ 	AVCaptureColorSpace_sRGB = 0,
+ 	AVCaptureColorSpace_P3_D65 = 1,
+@@ -96,6 +128,8 @@ typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
  + (NSArray*)devices;
  + (NSArray*)devicesWithMediaType:(AVMediaType)mediaType;
  + (AVCaptureDevice*)defaultDeviceWithMediaType:(AVMediaType)mediaType;
@@ -1545,7 +1553,7 @@ index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92
  
  + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType;
  + (void)requestAccessForMediaType:(AVMediaType)mediaType completionHandler:(void (^)(BOOL granted))handler;
-@@ -100,6 +140,43 @@ extern const float AVCaptureISOCurrent;
+@@ -115,7 +149,44 @@ typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
  @property(nonatomic, readonly) NSArray<AVCaptureDeviceFormat *> *formats;
  @property(nonatomic, retain) AVCaptureDeviceFormat *activeFormat;
  
@@ -1560,6 +1568,7 @@ index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92
 +@property(nonatomic) CMTime activeVideoMaxFrameDuration;
 +
  - (BOOL)hasMediaType:(AVMediaType)mediaType;
+ @property(nonatomic, readonly) AVCaptureSystemPressureState *systemPressureState;
 +- (BOOL)supportsAVCaptureSessionPreset:(NSString *)preset;
 +
 +/* The settings of a device can be changed between these. */
@@ -1590,10 +1599,10 @@ index 0a1b693d6d2268432e73a99fa65bf3794e98550c..82dd3a04c2ca1016f1a759f7eba39e92
  
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceFormat.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceFormat.h
-index 65e5fb0a303a6e1cc2c2575a70049a7c4357f058..40707f965d0d949b81523353e692d974d3aefc9e 100644
+index a0d4d7c05d6d5f492e5ba45adc292b20bedceb15..2c86f03d220bdb0830c6c788ec04e5cb6c5aea68 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceFormat.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceFormat.h
-@@ -18,7 +18,15 @@
+@@ -18,9 +18,16 @@
  */
  
  #include <Foundation/Foundation.h>
@@ -1607,8 +1616,9 @@ index 65e5fb0a303a6e1cc2c2575a70049a7c4357f058..40707f965d0d949b81523353e692d974
 +@property(nonatomic, readonly) CMFormatDescriptionRef formatDescription;
 +@property(nonatomic, readonly) NSArray<AVFrameRateRange *> *videoSupportedFrameRateRanges;
 +@property(nonatomic, readonly) CGFloat videoMaxZoomFactor;
-+
- @end
+ // AVCaptureColorSpace values, narrowest first.
+ @property (nonatomic, readonly) NSArray<NSNumber *> *supportedColorSpaces NS_REFINED_FOR_SWIFT;
+ @property (nonatomic, readonly, getter=isMultiCamSupported) BOOL multiCamSupported;
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceInput.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceInput.h
 index 27dc7be961ce0e2bf5b7cd31576d54d1098faabd..89e3c665491dc8622002cbc4968f854d27d2d32d 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVCaptureDeviceInput.h
@@ -1654,42 +1664,38 @@ index cc8a9fe0c96e2b6f045f1baad0bf6a7b834fdf81..6d3cf201ef9967f8d9287ad8be2eaa77
  
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..8156829f4e9fc05c8b61b0439670b18a88b429ab
---- /dev/null
+index 2c21716e09533bfcd0e9347ed5c72892a211e875..3bbf0adb856439905d159cd0e5231982ea02663c 100644
+--- a/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
-@@ -0,0 +1,99 @@
-+/*
-+ This file is part of Darling.
-+
+@@ -1,7 +1,7 @@
+ /*
+  This file is part of Darling.
+ 
+- Copyright (C) 2026 Lubos Dolezel
 + Copyright (C) 2026 The Anyon contributors
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
+ 
+  Darling is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+@@ -17,19 +17,84 @@
+  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
 +// The interface of https://developer.apple.com/documentation/avfoundation/avcapturephotooutput and the pages below it.
 +
 +#include <Foundation/Foundation.h>
 +#include <CoreGraphics/CGImage.h>
 +#include <CoreMedia/CMSampleBuffer.h>
 +#include <CoreVideo/CVPixelBuffer.h>
-+#import <AVFoundation/AVCaptureDevice.h>
-+#import <AVFoundation/AVCaptureOutput.h>
+ #import <AVFoundation/AVCaptureDevice.h>
+ #import <AVFoundation/AVCaptureOutput.h>
 +#import <AVFoundation/AVVideoSettings.h>
-+
+ 
+-NS_ASSUME_NONNULL_BEGIN
 +@class AVCapturePhotoOutput, AVCapturePhoto, AVCaptureResolvedPhotoSettings;
-+
+ 
+-// Darling takes no still photos through this output: it offers no flash mode and no pixel format,
+-// as macOS does for an output that no video source feeds.
+-@interface AVCapturePhotoOutput : AVCaptureOutput
 +typedef NS_ENUM(NSInteger, AVCapturePhotoQualityPrioritization) {
 +	AVCapturePhotoQualityPrioritizationSpeed = 1,
 +	AVCapturePhotoQualityPrioritizationBalanced = 2,
@@ -1731,12 +1737,15 @@ index 0000000000000000000000000000000000000000..8156829f4e9fc05c8b61b0439670b18a
 +@property(nonatomic, readonly) NSDictionary<NSString *, id> *metadata;
 +@property(nonatomic, readonly) AVCaptureResolvedPhotoSettings *resolvedSettings;
 +@property(nonatomic, readonly) NSInteger photoCount;
-+
+ 
+-@property (nonatomic, readonly) NSArray<NSNumber *> *supportedFlashModes NS_REFINED_FOR_SWIFT;
+-@property (nonatomic, readonly) NSArray<NSNumber *> *availablePhotoPixelFormatTypes NS_REFINED_FOR_SWIFT;
+-@property (nonatomic, readonly) NSArray<NSNumber *> *availableRawPhotoPixelFormatTypes NS_REFINED_FOR_SWIFT;
 +- (NSData *)fileDataRepresentation;
 +- (CGImageRef)CGImageRepresentation;
 +
 +@end
-+
+ 
 +@protocol AVCapturePhotoCaptureDelegate <NSObject>
 +@optional
 +- (void)captureOutput:(AVCapturePhotoOutput *)output willBeginCaptureForResolvedSettings:(AVCaptureResolvedPhotoSettings *)resolvedSettings;
@@ -1744,13 +1753,15 @@ index 0000000000000000000000000000000000000000..8156829f4e9fc05c8b61b0439670b18a
 +- (void)captureOutput:(AVCapturePhotoOutput *)output didCapturePhotoForResolvedSettings:(AVCaptureResolvedPhotoSettings *)resolvedSettings;
 +- (void)captureOutput:(AVCapturePhotoOutput *)output didFinishProcessingPhoto:(AVCapturePhoto *)photo error:(NSError *)error;
 +- (void)captureOutput:(AVCapturePhotoOutput *)output didFinishCaptureForResolvedSettings:(AVCaptureResolvedPhotoSettings *)resolvedSettings error:(NSError *)error;
-+@end
-+
+ @end
+ 
+-NS_ASSUME_NONNULL_END
 +@interface AVCapturePhotoOutput : AVCaptureOutput
 +
 +- (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings delegate:(id<AVCapturePhotoCaptureDelegate>)delegate;
 +
 +@property(nonatomic, readonly) NSArray<NSNumber *> *availablePhotoPixelFormatTypes;
++@property(nonatomic, readonly) NSArray<NSNumber *> *availableRawPhotoPixelFormatTypes;
 +@property(nonatomic, readonly) NSArray<AVVideoCodecType> *availablePhotoCodecTypes;
 +@property(nonatomic, readonly) NSArray<NSNumber *> *supportedFlashModes;
 +@property(nonatomic) AVCapturePhotoQualityPrioritization maxPhotoQualityPrioritization;
@@ -1801,18 +1812,6 @@ index 53cd3816cb0d006e141071ce824a003bff6add49..7f5a660091852342ce92e9a6e5343838
 ++ (NSData *)jpegStillImageNSDataRepresentation:(CMSampleBufferRef)jpegSampleBuffer;
  
  @end
-diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h b/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h
-index ebcb7470ebda6f695bcbb89936a6fc330ae4d0f0..654e3da9c002171d443760b57b159b6462bfff1b 100644
---- a/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h
-+++ b/src/frameworks/AVFoundation/include/AVFoundation/AVFoundation.h
-@@ -372,6 +372,7 @@
- #import <AVFoundation/AVCaptureSessionInternal.h>
- #import <AVFoundation/AVCaptureSessionInternalState.h>
- #import <AVFoundation/AVCaptureSession.h>
-+#import <AVFoundation/AVCapturePhotoOutput.h>
- #import <AVFoundation/AVCaptureVideoDataOutputCallbackData.h>
- #import <AVFoundation/AVCaptureVideoDataOutputInternal.h>
- #import <AVFoundation/AVCaptureVideoDataOutput.h>
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVFrameRateRange.h b/src/frameworks/AVFoundation/include/AVFoundation/AVFrameRateRange.h
 index 24d0e85fadea4e61c3d7a34a9b693dab8df48c2c..d767ba0c6a87c50dd849b3fd55bd09575f23156b 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVFrameRateRange.h
@@ -1909,10 +1908,10 @@ index 0ecc83ba82086ef79dde680ef9b89475c076242d..88ae7762cc07924a071cf4a946cbae90
  {
  	id value = objc_getAssociatedObject(self, &kDarlingCameraEnabledKey);
 diff --git a/src/frameworks/AVFoundation/src/AVCaptureDevice.m b/src/frameworks/AVFoundation/src/AVCaptureDevice.m
-index ae03af3f1148d0d25b7ff7798f07d4c72dda4e81..52e5da324babc20e6574c0e7ad422ebf7ca2e340 100644
+index 219c010dc1874a0f908a44cfd5a33302fe48ada6..ea86e4e6fa123156c84c68477408c263e6dc4dbc 100644
 --- a/src/frameworks/AVFoundation/src/AVCaptureDevice.m
 +++ b/src/frameworks/AVFoundation/src/AVCaptureDevice.m
-@@ -27,6 +27,8 @@
+@@ -28,6 +28,8 @@
  #include <pthread.h>
  #include <stdatomic.h>
  
@@ -1921,7 +1920,7 @@ index ae03af3f1148d0d25b7ff7798f07d4c72dda4e81..52e5da324babc20e6574c0e7ad422ebf
  typedef OSStatus (*GetPropertyDataFunc)(AudioObjectID, const AudioObjectPropertyAddress*, UInt32, const void*, UInt32*, void*);
  
  static atomic_int g_videoAuthorizationStatus = AVAuthorizationStatusNotDetermined;
-@@ -92,6 +94,28 @@ static BOOL hasDefaultInputDevice(void)
+@@ -98,6 +100,28 @@ static BOOL hasDefaultInputDevice(void)
  	return [mediaType isEqualToString: AVMediaTypeVideo] ? [AVCaptureDevice darling_cameraDevice] : nil;
  }
  
@@ -1950,7 +1949,7 @@ index ae03af3f1148d0d25b7ff7798f07d4c72dda4e81..52e5da324babc20e6574c0e7ad422ebf
  + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType
  {
  	if (![mediaType isEqualToString: AVMediaTypeAudio] && ![mediaType isEqualToString: AVMediaTypeVideo])
-@@ -270,9 +294,166 @@ static BOOL hasDefaultInputDevice(void)
+@@ -276,9 +300,166 @@ static BOOL hasDefaultInputDevice(void)
  
  - (void)setActiveFormat:(AVCaptureDeviceFormat *)format
  {
@@ -2120,7 +2119,7 @@ index ae03af3f1148d0d25b7ff7798f07d4c72dda4e81..52e5da324babc20e6574c0e7ad422ebf
  }
  
  - (BOOL)hasMediaType:(AVMediaType)mediaType
-@@ -297,3 +478,27 @@ static BOOL hasDefaultInputDevice(void)
+@@ -303,3 +484,27 @@ static BOOL hasDefaultInputDevice(void)
  }
  
  @end
@@ -2149,12 +2148,12 @@ index ae03af3f1148d0d25b7ff7798f07d4c72dda4e81..52e5da324babc20e6574c0e7ad422ebf
 +
 +@end
 diff --git a/src/frameworks/AVFoundation/src/AVCaptureDeviceFormat.m b/src/frameworks/AVFoundation/src/AVCaptureDeviceFormat.m
-index 1d182d566557a4188b732d6e7dc1613e152e1781..99db4af3331ae6cf682d540c93934fc7b4ac8842 100644
+index 14b25106c314239a6d2a1ab73f727bca262bf6b5..45e2cb5685fa9b604e028190d5baae3240a63854 100644
 --- a/src/frameworks/AVFoundation/src/AVCaptureDeviceFormat.m
 +++ b/src/frameworks/AVFoundation/src/AVCaptureDeviceFormat.m
-@@ -18,10 +18,81 @@
- */
+@@ -19,17 +19,84 @@
  
+ #import <AVFoundation/AVCaptureDevice.h>
  #import <AVFoundation/AVCaptureDeviceFormat.h>
 +#import "camera/DarlingCameraBackend.h"
 +#include <CoreMedia/CoreMedia.h>
@@ -2225,15 +2224,20 @@ index 1d182d566557a4188b732d6e7dc1613e152e1781..99db4af3331ae6cf682d540c93934fc7
 +- (NSArray *)supportedDepthDataFormats { return @[]; }
 +- (NSArray *)unsupportedCaptureOutputClasses { return @[]; }
 +
+ // The cameras of the host deliver no wide color.
+ - (NSArray<NSNumber *> *)supportedColorSpaces {
+     return @[ @(AVCaptureColorSpace_sRGB) ];
+ }
+ 
+-- (BOOL)isMultiCamSupported {
+-    return NO;
 +- (NSString *)description
 +{
 +	return [NSString stringWithFormat: @"<%@: %p %ux%u %@>", [self class], self, [self darling_width], [self darling_height],
 +		[self videoSupportedFrameRateRanges]];
-+}
-+
- - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
  }
+ 
+ - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
 diff --git a/src/frameworks/AVFoundation/src/AVCaptureDeviceInput.m b/src/frameworks/AVFoundation/src/AVCaptureDeviceInput.m
 index 9f68ae8bd42069980ad29158191e9c38100d7f3e..86515ddfdc02fd077f463f10eab98e642f6960ed 100644
 --- a/src/frameworks/AVFoundation/src/AVCaptureDeviceInput.m
@@ -2339,38 +2343,31 @@ index b606e54e2f2b4f28bb38fd5e7b640fdc62652601..b12cf3b1f52ffe77e21f01cbfb74d6d3
      return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
  }
 diff --git a/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m b/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m
-new file mode 100644
-index 0000000000000000000000000000000000000000..d55104ab78435b0b1cc6c728902040ae6b5cd1e7
---- /dev/null
+index d6f9f113e1ecdf7453ff0e9dd9a048f3c0c52715..d55104ab78435b0b1cc6c728902040ae6b5cd1e7 100644
+--- a/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m
 +++ b/src/frameworks/AVFoundation/src/AVCapturePhotoOutput.m
-@@ -0,0 +1,279 @@
-+/*
-+ This file is part of Darling.
-+
+@@ -1,7 +1,7 @@
+ /*
+  This file is part of Darling.
+ 
+- Copyright (C) 2026 Lubos Dolezel
 + Copyright (C) 2026 The Anyon contributors
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
+ 
+  Darling is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+@@ -17,23 +17,263 @@
+  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
 +// Source: https://developer.apple.com/documentation/avfoundation/avcapturephotooutput and the pages below it.
 +
-+#import <AVFoundation/AVCapturePhotoOutput.h>
+ #import <AVFoundation/AVCapturePhotoOutput.h>
 +#import <AVFoundation/AVError.h>
 +#import "camera/DarlingCameraBackend.h"
 +#import <darling-stub-forwarding.h>
 +#include <stdatomic.h>
-+
+ 
+-@implementation AVCapturePhotoOutput
 +@implementation AVCapturePhotoSettings
 +
 +@synthesize uniqueID = _uniqueID;
@@ -2419,25 +2416,31 @@ index 0000000000000000000000000000000000000000..d55104ab78435b0b1cc6c728902040ae
 +	_maxPhotoDimensions = other->_maxPhotoDimensions;
 +	[self setMetadata: other->_metadata];
 +}
-+
+ 
+-- (NSArray<NSNumber *> *)supportedFlashModes
 +/* New settings for another photo; a copy is of the same one. */
 ++ (instancetype)photoSettingsFromPhotoSettings:(AVCapturePhotoSettings *)settings
-+{
+ {
+-	return @[];
 +	AVCapturePhotoSettings *made = [self photoSettingsWithFormat: [settings format]];
 +	[made darling_take: settings];
 +	return made;
-+}
-+
+ }
+ 
+-- (NSArray<NSNumber *> *)availablePhotoPixelFormatTypes
 +- (id)copyWithZone:(NSZone *)zone
-+{
+ {
+-	return @[];
 +	AVCapturePhotoSettings *copy = [[[self class] allocWithZone: zone] initWithFormat: _format];
 +	[copy darling_take: self];
 +	copy->_uniqueID = _uniqueID;
 +	return copy;
-+}
-+
+ }
+ 
+-- (NSArray<NSNumber *> *)availableRawPhotoPixelFormatTypes
 +- (void)dealloc
-+{
+ {
+-	return @[];
 +	[_format release];
 +	[_metadata release];
 +	[super dealloc];
@@ -2620,9 +2623,9 @@ index 0000000000000000000000000000000000000000..d55104ab78435b0b1cc6c728902040ae
 +
 +- (void)forwardInvocation:(NSInvocation *)anInvocation {
 +    DarlingStubForwardInvocation(self, anInvocation);
-+}
-+
-+@end
+ }
+ 
+ @end
 diff --git a/src/frameworks/AVFoundation/src/AVCaptureSession.m b/src/frameworks/AVFoundation/src/AVCaptureSession.m
 index 401300df74b7dd6e196b7f0f2e5e8369bf758251..c763f3162652e8731801dbe4191419e80b835a3d 100644
 --- a/src/frameworks/AVFoundation/src/AVCaptureSession.m
@@ -4473,7 +4476,7 @@ index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce
      memcpy(a4, a4_orig, sizeof(a4));
      fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
-index b0f02a77d2c88a15b09a8fc7e0edb1446d019c08..18d59d5720986930a1236a97117d5da2eb1f6e14 100644
+index d45bf918dfd7df54f8f99c96aaa2e03dae59807c..757d81c4762e375f8bbf4dcc4379229849e149cf 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
 +++ b/src/frameworks/AppIntents/CMakeLists.txt
 @@ -14,6 +14,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
@@ -4756,7 +4759,7 @@ index 0000000000000000000000000000000000000000..e5d17eff9d4daf011b81cfecff41ee47
 +	return error != kAXErrorAPIDisabled ? error : kAXErrorNotificationNotRegistered;
 +}
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c b/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c
-index 47dd92261062d31e563b6c88b48cbabbd18d2e93..612f19290c87bc0c82a313e2fd3094e3f3ed2b47 100644
+index fa82521691b931c8c1c5c83c972503c28e381540..b4070810f92a687228f28e54e5dd1a22b8e9e660 100644
 --- a/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c
 +++ b/src/frameworks/ApplicationServices/HIServices/src/AXTransport.c
 @@ -23,8 +23,10 @@
@@ -4770,7 +4773,7 @@ index 47dd92261062d31e563b6c88b48cbabbd18d2e93..612f19290c87bc0c82a313e2fd3094e3
  #include <stdlib.h>
  #include <unistd.h>
  
-@@ -451,6 +453,10 @@ AXError axRequest(AXUIElementRef element, AXOperation operation, CFStringRef nam
+@@ -634,6 +636,10 @@ AXError axRequest(AXUIElementRef element, AXOperation operation, CFStringRef nam
  	*result = NULL;
  	if (CFGetTypeID(element) != AXUIElementGetTypeID() || (!element->systemWide && element->pid <= 0))
  		return kAXErrorInvalidUIElement;
@@ -4778,8 +4781,8 @@ index 47dd92261062d31e563b6c88b48cbabbd18d2e93..612f19290c87bc0c82a313e2fd3094e3
 +	if (!AXIsProcessTrusted() && (element->systemWide || (element->pid != getpid() &&
 +			(kill(element->pid, 0) == 0 || errno == EPERM))))
 +		return kAXErrorAPIDisabled;
- 	// Nothing is sent to other processes yet
- 	if (element->systemWide || element->pid != getpid())
+ 	const pid_t pid = element->pid;
+ 	if (element->systemWide)
  		return kAXErrorCannotComplete;
 diff --git a/src/frameworks/ApplicationServices/HIServices/src/HIServices.c b/src/frameworks/ApplicationServices/HIServices/src/HIServices.c
 index 263b38e5668e3cd205d4e41c061fdc38cccb9237..455ac6f0cf9afd866d44ca0fc00255922da03d76 100644
@@ -4923,7 +4926,7 @@ index 5aa9734a384953020f172000c559861b95fe40cf..6b1876fd16b1111803a3925504236cb9
  
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 diff --git a/src/frameworks/CMakeLists.txt b/src/frameworks/CMakeLists.txt
-index 1fa98bfdbe621734a1e1014f9c620486ea26d094..20f36187ceb0240584d758e5182beace4bb7e6f8 100644
+index e80b80d7ac172066fcb85e36c7e2763c1bf9d134..0ad093d373ffe6c80a63d098d7b3418cb40e4900 100644
 --- a/src/frameworks/CMakeLists.txt
 +++ b/src/frameworks/CMakeLists.txt
 @@ -97,6 +97,7 @@ if (COMPONENT_dev_gui_stubs_common)
@@ -5082,21 +5085,8 @@ index 53b3fc36570f3746c8f3c4018048b3696d8a8302..e9484215eb41bb2e5da09a4f9a7106cb
 +int64_t CSDiskSpaceGetRecoveryEstimate(CFURLRef volume) {
 +	return 0;
 +};
-diff --git a/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h b/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
-index e6bffe9e19b48c96b34eb97c4bd94948de2e9f5b..92075513ec4dff84636fcac931a741ab9d2a21d5 100644
---- a/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
-+++ b/src/frameworks/CoreVideo/include/CoreVideo/CVPixelBuffer.h
-@@ -159,6 +159,8 @@ CV_EXPORT size_t CVPixelBufferGetHeight(CVPixelBufferRef pixelBuffer);
- CV_EXPORT size_t CVPixelBufferGetBytesPerRow(CVPixelBufferRef pixelBuffer);
- CV_EXPORT OSType CVPixelBufferGetPixelFormatType(CVPixelBufferRef pixelBuffer);
- CV_EXPORT size_t CVPixelBufferGetDataSize(CVPixelBufferRef pixelBuffer);
-+CV_EXPORT void CVPixelBufferGetExtendedPixels(CVPixelBufferRef pixelBuffer, size_t* extraColumnsOnLeft,
-+	size_t* extraColumnsOnRight, size_t* extraRowsOnTop, size_t* extraRowsOnBottom);
- CV_EXPORT void* CV_NULLABLE CVPixelBufferGetBaseAddress(CVPixelBufferRef pixelBuffer);
- CV_EXPORT size_t CVPixelBufferGetPlaneCount(CVPixelBufferRef pixelBuffer);
- CV_EXPORT Boolean CVPixelBufferIsPlanar(CVPixelBufferRef pixelBuffer);
 diff --git a/src/frameworks/CoreVideo/src/CVPixelBuffer.c b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
-index 9cb985fc89dd71fb9d9979ad809620709a40af48..a40b95a0b0cd663e39e054145167f24d24876b2f 100644
+index 8d75501ceac83ff01c5de2e39dd2d7d53d070da4..60901550a36b49ac145323c42235cd7665d2689c 100644
 --- a/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 +++ b/src/frameworks/CoreVideo/src/CVPixelBuffer.c
 @@ -9,7 +9,8 @@
@@ -5109,7 +5099,7 @@ index 9cb985fc89dd71fb9d9979ad809620709a40af48..a40b95a0b0cd663e39e054145167f24d
  // with CVPixelBufferCreateWithIOSurface; the surface then holds the pixels, which are shared
  // with other processes and with OpenGL through the surface. All other buffers are in memory.
  // Rows start on 64-byte boundaries (or the kCVPixelBufferBytesPerRowAlignmentKey value), the
-@@ -250,6 +251,29 @@ Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType)
+@@ -295,6 +296,29 @@ Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType)
  	return false;
  }
  
@@ -5139,7 +5129,7 @@ index 9cb985fc89dd71fb9d9979ad809620709a40af48..a40b95a0b0cd663e39e054145167f24d
  CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t height, OSType pixelFormatType,
  	CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef* pixelBufferOut)
  {
-@@ -289,8 +313,7 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
+@@ -354,8 +378,7 @@ CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t heig
  
  #if !defined(__ppc__)
  	CFTypeRef surfaceProperties = pixelBufferAttributes ? CFDictionaryGetValue(pixelBufferAttributes, kCVPixelBufferIOSurfacePropertiesKey) : NULL;
@@ -5149,27 +5139,6 @@ index 9cb985fc89dd71fb9d9979ad809620709a40af48..a40b95a0b0cd663e39e054145167f24d
  		CFDictionaryRef properties = createSurfaceProperties(
  			(surfaceProperties && CFGetTypeID(surfaceProperties) == CFDictionaryGetTypeID()) ? (CFDictionaryRef) surfaceProperties : NULL,
  			buffer, format);
-@@ -461,6 +484,20 @@ size_t CVPixelBufferGetDataSize(CVPixelBufferRef buffer)
- 	return buffer ? buffer->dataSize : 0;
- }
- 
-+// No buffer here has pixels around its picture: the attributes that ask for some are not followed.
-+void CVPixelBufferGetExtendedPixels(CVPixelBufferRef buffer, size_t* extraColumnsOnLeft, size_t* extraColumnsOnRight,
-+	size_t* extraRowsOnTop, size_t* extraRowsOnBottom)
-+{
-+	if (extraColumnsOnLeft)
-+		*extraColumnsOnLeft = 0;
-+	if (extraColumnsOnRight)
-+		*extraColumnsOnRight = 0;
-+	if (extraRowsOnTop)
-+		*extraRowsOnTop = 0;
-+	if (extraRowsOnBottom)
-+		*extraRowsOnBottom = 0;
-+}
-+
- // The first byte of the buffer's pixels, or NULL when it is not locked.
- static uint8_t* lockedBase(CVPixelBufferRef buffer)
- {
 diff --git a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h b/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
 index 791d0b319ac8f26a5c7ae2355e6919e7ce27a3a0..5defa17a1a55b0656cd0895ad987a3610a3f72c6 100644
 --- a/src/frameworks/IOSurface/include/IOSurface/IOSurfacePriv.h
@@ -5477,23 +5446,6 @@ index eb8f0d07401830ac3cf44ea9ccdb9ef5eb75be5b..4c489437ad977d8e5bed0033c8a3d7cd
  }
  
  CFDictionaryRef CGImageSourceCopyPropertiesAtIndex(CGImageSourceRef self, size_t index,CFDictionaryRef options) {
-diff --git a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
-index ae39f7e7d6db79bd74f9f7d5f3ddaedeecefe9f3..773a69f364c25a96be0f2359aea8e1e6c0620d18 100644
---- a/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
-+++ b/src/frameworks/MediaPlayer/include/MediaPlayer/MediaPlayer.h
-@@ -190,6 +190,12 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
- @property(readonly) NSTimeInterval positionTime;
- @end
- 
-+@interface MPChangePlaybackRateCommandEvent : MPRemoteCommandEvent {
-+    float _playbackRate;
-+}
-+@property(readonly) float playbackRate;
-+@end
-+
- @interface MPSkipIntervalCommandEvent : MPRemoteCommandEvent {
-     NSTimeInterval _interval;
- }
 diff --git a/src/frameworks/MediaPlayer/src/MediaPlayer.m b/src/frameworks/MediaPlayer/src/MediaPlayer.m
 index 3cf5c6431f17eccf87b0e026ab8623db95f50c6e..846a98c303f0e6c77b2f273883cb976ba51d4897 100644
 --- a/src/frameworks/MediaPlayer/src/MediaPlayer.m
@@ -6549,7 +6501,7 @@ index 0000000000000000000000000000000000000000..ccbb608a600f75ea6a9253a62507033a
 +
 +#endif
 diff --git a/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h b/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h
-index e8511bf31960174a3ae2858f962636628fd43307..ef977769b4a0fc0ed20ea9b79f5a85b51f6d1af7 100644
+index 5374a2ffda469a363c2c82a6fa9367ef793a8f39..ef977769b4a0fc0ed20ea9b79f5a85b51f6d1af7 100644
 --- a/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h
 +++ b/src/frameworks/NetworkExtension/include/NetworkExtension/NetworkExtension.h
 @@ -21,10 +21,11 @@
@@ -6560,11 +6512,225 @@ index e8511bf31960174a3ae2858f962636628fd43307..ef977769b4a0fc0ed20ea9b79f5a85b5
  
  NS_ASSUME_NONNULL_BEGIN
  
--// Only the Wi-Fi hotspot configuration API.
+-// Wi-Fi hotspot configuration and personal VPN configuration APIs.
 +// Only the Wi-Fi hotspot configuration API, and the VPN configuration API in NEVPN.h.
  
  FOUNDATION_EXPORT NSErrorDomain const NEHotspotConfigurationErrorDomain;
  
+@@ -77,213 +78,6 @@ typedef NS_ERROR_ENUM(NEHotspotConfigurationErrorDomain, NEHotspotConfigurationE
+ - (void)getConfiguredSSIDsWithCompletionHandler:(void (^)(NSArray<NSString *> *))completionHandler;
+ @end
+ 
+-FOUNDATION_EXPORT NSErrorDomain const NEVPNErrorDomain;
+-FOUNDATION_EXPORT NSNotificationName const NEVPNStatusDidChangeNotification;
+-FOUNDATION_EXPORT NSNotificationName const NEVPNConfigurationChangeNotification;
+-
+-typedef NS_ERROR_ENUM(NEVPNErrorDomain, NEVPNError) {
+-	NEVPNErrorConfigurationInvalid = 1,
+-	NEVPNErrorConfigurationDisabled = 2,
+-	NEVPNErrorConnectionFailed = 3,
+-	NEVPNErrorConfigurationStale = 4,
+-	NEVPNErrorConfigurationReadWriteFailed = 5,
+-	NEVPNErrorConfigurationUnknown = 6,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNStatus) {
+-	NEVPNStatusInvalid = 0,
+-	NEVPNStatusDisconnected = 1,
+-	NEVPNStatusConnecting = 2,
+-	NEVPNStatusConnected = 3,
+-	NEVPNStatusReasserting = 4,
+-	NEVPNStatusDisconnecting = 5,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNIKEAuthenticationMethod) {
+-	NEVPNIKEAuthenticationMethodNone = 0,
+-	NEVPNIKEAuthenticationMethodCertificate = 1,
+-	NEVPNIKEAuthenticationMethodSharedSecret = 2,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEOnDemandRuleAction) {
+-	NEOnDemandRuleActionConnect = 1,
+-	NEOnDemandRuleActionDisconnect = 2,
+-	NEOnDemandRuleActionEvaluateConnection = 3,
+-	NEOnDemandRuleActionIgnore = 4,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEOnDemandRuleInterfaceType) {
+-	NEOnDemandRuleInterfaceTypeAny = 0,
+-	NEOnDemandRuleInterfaceTypeEthernet = 1,
+-	NEOnDemandRuleInterfaceTypeWiFi = 2,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNIKEv2EncryptionAlgorithm) {
+-	NEVPNIKEv2EncryptionAlgorithmDES = 1,
+-	NEVPNIKEv2EncryptionAlgorithm3DES = 2,
+-	NEVPNIKEv2EncryptionAlgorithmAES128 = 3,
+-	NEVPNIKEv2EncryptionAlgorithmAES256 = 4,
+-	NEVPNIKEv2EncryptionAlgorithmAES128GCM = 5,
+-	NEVPNIKEv2EncryptionAlgorithmAES256GCM = 6,
+-	NEVPNIKEv2EncryptionAlgorithmChaCha20Poly1305 = 7,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNIKEv2IntegrityAlgorithm) {
+-	NEVPNIKEv2IntegrityAlgorithmSHA96 = 1,
+-	NEVPNIKEv2IntegrityAlgorithmSHA160 = 2,
+-	NEVPNIKEv2IntegrityAlgorithmSHA256 = 3,
+-	NEVPNIKEv2IntegrityAlgorithmSHA384 = 4,
+-	NEVPNIKEv2IntegrityAlgorithmSHA512 = 5,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNIKEv2DiffieHellmanGroup) {
+-	NEVPNIKEv2DiffieHellmanGroupInvalid = 0,
+-	NEVPNIKEv2DiffieHellmanGroup1 = 1,
+-	NEVPNIKEv2DiffieHellmanGroup2 = 2,
+-	NEVPNIKEv2DiffieHellmanGroup5 = 5,
+-	NEVPNIKEv2DiffieHellmanGroup14 = 14,
+-	NEVPNIKEv2DiffieHellmanGroup15 = 15,
+-	NEVPNIKEv2DiffieHellmanGroup16 = 16,
+-	NEVPNIKEv2DiffieHellmanGroup17 = 17,
+-	NEVPNIKEv2DiffieHellmanGroup18 = 18,
+-	NEVPNIKEv2DiffieHellmanGroup19 = 19,
+-	NEVPNIKEv2DiffieHellmanGroup20 = 20,
+-	NEVPNIKEv2DiffieHellmanGroup21 = 21,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNIKEv2CertificateType) {
+-	NEVPNIKEv2CertificateTypeRSA = 1,
+-	NEVPNIKEv2CertificateTypeECDSA256 = 2,
+-	NEVPNIKEv2CertificateTypeECDSA384 = 3,
+-	NEVPNIKEv2CertificateTypeECDSA521 = 4,
+-	NEVPNIKEv2CertificateTypeEd25519 = 5,
+-};
+-
+-typedef NS_ENUM(NSInteger, NEVPNIKEv2DeadPeerDetectionRate) {
+-	NEVPNIKEv2DeadPeerDetectionRateNone = 0,
+-	NEVPNIKEv2DeadPeerDetectionRateLow = 1,
+-	NEVPNIKEv2DeadPeerDetectionRateMedium = 2,
+-	NEVPNIKEv2DeadPeerDetectionRateHigh = 3,
+-};
+-
+-@interface NEProxyServer : NSObject <NSSecureCoding, NSCopying>
+-- (instancetype)initWithAddress:(NSString *)address port:(NSInteger)port;
+-@property (readonly) NSString *address;
+-@property (readonly) NSInteger port;
+-@property BOOL authenticationRequired;
+-@property (copy, nullable) NSString *username;
+-@property (copy, nullable) NSString *password;
+-@end
+-
+-@interface NEProxySettings : NSObject <NSSecureCoding, NSCopying>
+-@property BOOL autoProxyConfigurationEnabled;
+-@property (copy, nullable) NSURL *proxyAutoConfigurationURL;
+-@property (copy, nullable) NSString *proxyAutoConfigurationJavaScript;
+-@property BOOL HTTPEnabled;
+-@property (copy, nullable) NEProxyServer *HTTPServer;
+-@property BOOL HTTPSEnabled;
+-@property (copy, nullable) NEProxyServer *HTTPSServer;
+-@property BOOL excludeSimpleHostnames;
+-@property (copy, nullable) NSArray<NSString *> *exceptionList;
+-@property (copy, nullable) NSArray<NSString *> *matchDomains;
+-@end
+-
+-@interface NEOnDemandRule : NSObject <NSSecureCoding, NSCopying>
+-@property (readonly) NEOnDemandRuleAction action;
+-@property (copy, nullable) NSArray<NSString *> *DNSSearchDomainMatch;
+-@property (copy, nullable) NSArray<NSString *> *DNSServerAddressMatch;
+-@property NEOnDemandRuleInterfaceType interfaceTypeMatch;
+-@property (copy, nullable) NSArray<NSString *> *SSIDMatch;
+-@property (copy, nullable) NSURL *probeURL;
+-@end
+-
+-@interface NEOnDemandRuleConnect : NEOnDemandRule
+-@end
+-
+-@interface NEOnDemandRuleDisconnect : NEOnDemandRule
+-@end
+-
+-@interface NEOnDemandRuleIgnore : NEOnDemandRule
+-@end
+-
+-@interface NEOnDemandRuleEvaluateConnection : NEOnDemandRule
+-@property (copy, nullable) NSArray *connectionRules;
+-@end
+-
+-@interface NEVPNProtocol : NSObject <NSCopying, NSSecureCoding>
+-@property (copy, nullable) NSString *serverAddress;
+-@property (copy, nullable) NSString *username;
+-@property (copy, nullable) NSData *passwordReference;
+-@property (copy, nullable) NSData *identityReference;
+-@property (copy, nullable) NSData *identityData;
+-@property (copy, nullable) NSString *identityDataPassword;
+-@property BOOL disconnectOnSleep;
+-@property (copy, nullable) NEProxySettings *proxySettings;
+-@property BOOL includeAllNetworks;
+-@property BOOL excludeLocalNetworks;
+-@property BOOL excludeCellularServices;
+-@property BOOL excludeAPNs;
+-@property BOOL enforceRoutes;
+-@end
+-
+-@interface NEVPNProtocolIPSec : NEVPNProtocol
+-@property NEVPNIKEAuthenticationMethod authenticationMethod;
+-@property BOOL useExtendedAuthentication;
+-@property (copy, nullable) NSData *sharedSecretReference;
+-@property (copy, nullable) NSString *localIdentifier;
+-@property (copy, nullable) NSString *remoteIdentifier;
+-@end
+-
+-@interface NEVPNIKEv2SecurityAssociationParameters : NSObject <NSSecureCoding, NSCopying>
+-@property NEVPNIKEv2EncryptionAlgorithm encryptionAlgorithm;
+-@property NEVPNIKEv2IntegrityAlgorithm integrityAlgorithm;
+-@property NEVPNIKEv2DiffieHellmanGroup diffieHellmanGroup;
+-@property int32_t lifetimeMinutes;
+-@end
+-
+-@interface NEVPNProtocolIKEv2 : NEVPNProtocolIPSec
+-@property NEVPNIKEv2DeadPeerDetectionRate deadPeerDetectionRate;
+-@property (copy, nullable) NSString *serverCertificateIssuerCommonName;
+-@property (copy, nullable) NSString *serverCertificateCommonName;
+-@property NEVPNIKEv2CertificateType certificateType;
+-@property BOOL useConfigurationAttributeInternalIPSubnet;
+-@property (readonly) NEVPNIKEv2SecurityAssociationParameters *IKESecurityAssociationParameters;
+-@property (readonly) NEVPNIKEv2SecurityAssociationParameters *childSecurityAssociationParameters;
+-@property BOOL disableMOBIKE;
+-@property BOOL disableRedirect;
+-@property BOOL enablePFS;
+-@property BOOL enableRevocationCheck;
+-@property BOOL strictRevocationCheck;
+-@property BOOL enableFallback;
+-@property NSUInteger mtu;
+-@end
+-
+-@class NEVPNManager;
+-
+-@interface NEVPNConnection : NSObject
+-@property (readonly) NEVPNStatus status;
+-@property (readonly, nullable) NSDate *connectedDate;
+-@property (readonly, weak) NEVPNManager *manager;
+-- (BOOL)startVPNTunnelAndReturnError:(NSError * _Nullable * _Nullable)error;
+-- (BOOL)startVPNTunnelWithOptions:(nullable NSDictionary<NSString *, NSObject *> *)options
+-                   andReturnError:(NSError * _Nullable * _Nullable)error;
+-- (void)stopVPNTunnel;
+-@end
+-
+-@interface NEVPNManager : NSObject
+-+ (NEVPNManager *)sharedManager;
+-- (void)loadFromPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable error))completionHandler;
+-- (void)removeFromPreferencesWithCompletionHandler:(void (^ _Nullable)(NSError * _Nullable error))completionHandler;
+-- (void)saveToPreferencesWithCompletionHandler:(void (^ _Nullable)(NSError * _Nullable error))completionHandler;
+-@property (copy, nullable) NSArray<NEOnDemandRule *> *onDemandRules;
+-@property (getter=isOnDemandEnabled) BOOL onDemandEnabled;
+-@property (copy, nullable) NSString *localizedDescription;
+-@property (strong, nullable) NEVPNProtocol *protocol;
+-@property (strong, nullable) NEVPNProtocol *protocolConfiguration;
+-@property (readonly) NEVPNConnection *connection;
+-@property (getter=isEnabled) BOOL enabled;
+-@end
+-
+ NS_ASSUME_NONNULL_END
+ 
+ #endif
 diff --git a/src/frameworks/NetworkExtension/src/NEVPN.m b/src/frameworks/NetworkExtension/src/NEVPN.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..754cf8224c7505e58211eccbcab70a6da8b37ef0
@@ -6883,11 +7049,684 @@ index 0000000000000000000000000000000000000000..754cf8224c7505e58211eccbcab70a6d
 +}
 +
 +@end
+diff --git a/src/frameworks/NetworkExtension/src/NetworkExtension.m b/src/frameworks/NetworkExtension/src/NetworkExtension.m
+index c96caaf49284412e23bf5754050169851bbc7e25..926ef4a49f3163c62f1205111831bcf17e351e61 100644
+--- a/src/frameworks/NetworkExtension/src/NetworkExtension.m
++++ b/src/frameworks/NetworkExtension/src/NetworkExtension.m
+@@ -140,668 +140,3 @@ NSErrorDomain const NEHotspotConfigurationErrorDomain = @"NEHotspotConfiguration
+ }
+ 
+ @end
+-
+-// Personal VPN preferences are kept in memory per process; starting a tunnel fails with NEVPNErrorDomain
+-// because Darling does not manage host network tunnels.
+-
+-NSErrorDomain const NEVPNErrorDomain = @"NEVPNErrorDomain";
+-NSNotificationName const NEVPNStatusDidChangeNotification = @"com.apple.networkextension.statuschanged";
+-NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.networkextension.app-configuration-changed";
+-
+-@implementation NEProxyServer
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)initWithAddress:(NSString *)address port:(NSInteger)port
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	_address = [address copy];
+-	_port = port;
+-	return self;
+-}
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	NSString *addr = [coder decodeObjectOfClass:[NSString class] forKey:@"address"] ?: @"";
+-	if (!(self = [self initWithAddress:addr port:[coder decodeIntegerForKey:@"port"]]))
+-		return nil;
+-	_authenticationRequired = [coder decodeBoolForKey:@"authenticationRequired"];
+-	_username = [[coder decodeObjectOfClass:[NSString class] forKey:@"username"] copy];
+-	_password = [[coder decodeObjectOfClass:[NSString class] forKey:@"password"] copy];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[coder encodeObject:_address forKey:@"address"];
+-	[coder encodeInteger:_port forKey:@"port"];
+-	[coder encodeBool:_authenticationRequired forKey:@"authenticationRequired"];
+-	[coder encodeObject:_username forKey:@"username"];
+-	[coder encodeObject:_password forKey:@"password"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEProxyServer *copy = [[NEProxyServer allocWithZone:zone] initWithAddress:_address port:_port];
+-	copy.authenticationRequired = _authenticationRequired;
+-	copy.username = _username;
+-	copy.password = _password;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEProxySettings
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	NSSet *strArray = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+-	_autoProxyConfigurationEnabled = [coder decodeBoolForKey:@"autoProxyConfigurationEnabled"];
+-	_proxyAutoConfigurationURL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"proxyAutoConfigurationURL"] copy];
+-	_proxyAutoConfigurationJavaScript = [[coder decodeObjectOfClass:[NSString class] forKey:@"proxyAutoConfigurationJavaScript"] copy];
+-	_HTTPEnabled = [coder decodeBoolForKey:@"HTTPEnabled"];
+-	_HTTPServer = [[coder decodeObjectOfClass:[NEProxyServer class] forKey:@"HTTPServer"] copy];
+-	_HTTPSEnabled = [coder decodeBoolForKey:@"HTTPSEnabled"];
+-	_HTTPSServer = [[coder decodeObjectOfClass:[NEProxyServer class] forKey:@"HTTPSServer"] copy];
+-	_excludeSimpleHostnames = [coder decodeBoolForKey:@"excludeSimpleHostnames"];
+-	_exceptionList = [[coder decodeObjectOfClasses:strArray forKey:@"exceptionList"] copy];
+-	_matchDomains = [[coder decodeObjectOfClasses:strArray forKey:@"matchDomains"] copy];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[coder encodeBool:_autoProxyConfigurationEnabled forKey:@"autoProxyConfigurationEnabled"];
+-	[coder encodeObject:_proxyAutoConfigurationURL forKey:@"proxyAutoConfigurationURL"];
+-	[coder encodeObject:_proxyAutoConfigurationJavaScript forKey:@"proxyAutoConfigurationJavaScript"];
+-	[coder encodeBool:_HTTPEnabled forKey:@"HTTPEnabled"];
+-	[coder encodeObject:_HTTPServer forKey:@"HTTPServer"];
+-	[coder encodeBool:_HTTPSEnabled forKey:@"HTTPSEnabled"];
+-	[coder encodeObject:_HTTPSServer forKey:@"HTTPSServer"];
+-	[coder encodeBool:_excludeSimpleHostnames forKey:@"excludeSimpleHostnames"];
+-	[coder encodeObject:_exceptionList forKey:@"exceptionList"];
+-	[coder encodeObject:_matchDomains forKey:@"matchDomains"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEProxySettings *copy = [[NEProxySettings allocWithZone:zone] init];
+-	copy.autoProxyConfigurationEnabled = _autoProxyConfigurationEnabled;
+-	copy.proxyAutoConfigurationURL = _proxyAutoConfigurationURL;
+-	copy.proxyAutoConfigurationJavaScript = _proxyAutoConfigurationJavaScript;
+-	copy.HTTPEnabled = _HTTPEnabled;
+-	copy.HTTPServer = _HTTPServer;
+-	copy.HTTPSEnabled = _HTTPSEnabled;
+-	copy.HTTPSServer = _HTTPSServer;
+-	copy.excludeSimpleHostnames = _excludeSimpleHostnames;
+-	copy.exceptionList = _exceptionList;
+-	copy.matchDomains = _matchDomains;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEOnDemandRule {
+-@protected
+-	NEOnDemandRuleAction _action;
+-}
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (NEOnDemandRuleAction)action { return _action; }
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [self init]))
+-		return nil;
+-	NSSet *strArray = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+-	if ([coder containsValueForKey:@"action"]) {
+-		NSInteger decoded = [coder decodeIntegerForKey:@"action"];
+-		if (decoded != 0)
+-			_action = decoded;
+-	}
+-	_DNSSearchDomainMatch = [[coder decodeObjectOfClasses:strArray forKey:@"DNSSearchDomainMatch"] copy];
+-	_DNSServerAddressMatch = [[coder decodeObjectOfClasses:strArray forKey:@"DNSServerAddressMatch"] copy];
+-	_interfaceTypeMatch = [coder decodeIntegerForKey:@"interfaceTypeMatch"];
+-	_SSIDMatch = [[coder decodeObjectOfClasses:strArray forKey:@"SSIDMatch"] copy];
+-	_probeURL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"probeURL"] copy];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[coder encodeInteger:_action forKey:@"action"];
+-	[coder encodeObject:_DNSSearchDomainMatch forKey:@"DNSSearchDomainMatch"];
+-	[coder encodeObject:_DNSServerAddressMatch forKey:@"DNSServerAddressMatch"];
+-	[coder encodeInteger:_interfaceTypeMatch forKey:@"interfaceTypeMatch"];
+-	[coder encodeObject:_SSIDMatch forKey:@"SSIDMatch"];
+-	[coder encodeObject:_probeURL forKey:@"probeURL"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEOnDemandRule *copy = [[[self class] allocWithZone:zone] init];
+-	copy->_action = _action;
+-	copy.DNSSearchDomainMatch = _DNSSearchDomainMatch;
+-	copy.DNSServerAddressMatch = _DNSServerAddressMatch;
+-	copy.interfaceTypeMatch = _interfaceTypeMatch;
+-	copy.SSIDMatch = _SSIDMatch;
+-	copy.probeURL = _probeURL;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEOnDemandRuleConnect
+-- (instancetype)init
+-{
+-	if ((self = [super init]))
+-		_action = NEOnDemandRuleActionConnect;
+-	return self;
+-}
+-@end
+-
+-@implementation NEOnDemandRuleDisconnect
+-- (instancetype)init
+-{
+-	if ((self = [super init]))
+-		_action = NEOnDemandRuleActionDisconnect;
+-	return self;
+-}
+-@end
+-
+-@implementation NEOnDemandRuleIgnore
+-- (instancetype)init
+-{
+-	if ((self = [super init]))
+-		_action = NEOnDemandRuleActionIgnore;
+-	return self;
+-}
+-@end
+-
+-@implementation NEOnDemandRuleEvaluateConnection
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)init
+-{
+-	if ((self = [super init]))
+-		_action = NEOnDemandRuleActionEvaluateConnection;
+-	return self;
+-}
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [super initWithCoder:coder]))
+-		return nil;
+-	NSSet *classes = [NSSet setWithObjects:[NSArray class], [NSString class], [NSURL class], [NSDictionary class], nil];
+-	_connectionRules = [[coder decodeObjectOfClasses:classes forKey:@"connectionRules"] copy];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[super encodeWithCoder:coder];
+-	[coder encodeObject:_connectionRules forKey:@"connectionRules"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEOnDemandRuleEvaluateConnection *copy = [super copyWithZone:zone];
+-	copy.connectionRules = _connectionRules;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEVPNProtocol
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	_serverAddress = [[coder decodeObjectOfClass:[NSString class] forKey:@"serverAddress"] copy];
+-	_username = [[coder decodeObjectOfClass:[NSString class] forKey:@"username"] copy];
+-	_passwordReference = [[coder decodeObjectOfClass:[NSData class] forKey:@"passwordReference"] copy];
+-	_identityReference = [[coder decodeObjectOfClass:[NSData class] forKey:@"identityReference"] copy];
+-	_identityData = [[coder decodeObjectOfClass:[NSData class] forKey:@"identityData"] copy];
+-	_identityDataPassword = [[coder decodeObjectOfClass:[NSString class] forKey:@"identityDataPassword"] copy];
+-	_disconnectOnSleep = [coder decodeBoolForKey:@"disconnectOnSleep"];
+-	_proxySettings = [[coder decodeObjectOfClass:[NEProxySettings class] forKey:@"proxySettings"] copy];
+-	_includeAllNetworks = [coder decodeBoolForKey:@"includeAllNetworks"];
+-	_excludeLocalNetworks = [coder decodeBoolForKey:@"excludeLocalNetworks"];
+-	_excludeCellularServices = [coder decodeBoolForKey:@"excludeCellularServices"];
+-	_excludeAPNs = [coder decodeBoolForKey:@"excludeAPNs"];
+-	_enforceRoutes = [coder decodeBoolForKey:@"enforceRoutes"];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[coder encodeObject:_serverAddress forKey:@"serverAddress"];
+-	[coder encodeObject:_username forKey:@"username"];
+-	[coder encodeObject:_passwordReference forKey:@"passwordReference"];
+-	[coder encodeObject:_identityReference forKey:@"identityReference"];
+-	[coder encodeObject:_identityData forKey:@"identityData"];
+-	[coder encodeObject:_identityDataPassword forKey:@"identityDataPassword"];
+-	[coder encodeBool:_disconnectOnSleep forKey:@"disconnectOnSleep"];
+-	[coder encodeObject:_proxySettings forKey:@"proxySettings"];
+-	[coder encodeBool:_includeAllNetworks forKey:@"includeAllNetworks"];
+-	[coder encodeBool:_excludeLocalNetworks forKey:@"excludeLocalNetworks"];
+-	[coder encodeBool:_excludeCellularServices forKey:@"excludeCellularServices"];
+-	[coder encodeBool:_excludeAPNs forKey:@"excludeAPNs"];
+-	[coder encodeBool:_enforceRoutes forKey:@"enforceRoutes"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEVPNProtocol *copy = [[[self class] allocWithZone:zone] init];
+-	copy.serverAddress = _serverAddress;
+-	copy.username = _username;
+-	copy.passwordReference = _passwordReference;
+-	copy.identityReference = _identityReference;
+-	copy.identityData = _identityData;
+-	copy.identityDataPassword = _identityDataPassword;
+-	copy.disconnectOnSleep = _disconnectOnSleep;
+-	copy.proxySettings = _proxySettings;
+-	copy.includeAllNetworks = _includeAllNetworks;
+-	copy.excludeLocalNetworks = _excludeLocalNetworks;
+-	copy.excludeCellularServices = _excludeCellularServices;
+-	copy.excludeAPNs = _excludeAPNs;
+-	copy.enforceRoutes = _enforceRoutes;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEVPNProtocolIPSec
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [super initWithCoder:coder]))
+-		return nil;
+-	_authenticationMethod = [coder decodeIntegerForKey:@"authenticationMethod"];
+-	_useExtendedAuthentication = [coder decodeBoolForKey:@"useExtendedAuthentication"];
+-	_sharedSecretReference = [[coder decodeObjectOfClass:[NSData class] forKey:@"sharedSecretReference"] copy];
+-	_localIdentifier = [[coder decodeObjectOfClass:[NSString class] forKey:@"localIdentifier"] copy];
+-	_remoteIdentifier = [[coder decodeObjectOfClass:[NSString class] forKey:@"remoteIdentifier"] copy];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[super encodeWithCoder:coder];
+-	[coder encodeInteger:_authenticationMethod forKey:@"authenticationMethod"];
+-	[coder encodeBool:_useExtendedAuthentication forKey:@"useExtendedAuthentication"];
+-	[coder encodeObject:_sharedSecretReference forKey:@"sharedSecretReference"];
+-	[coder encodeObject:_localIdentifier forKey:@"localIdentifier"];
+-	[coder encodeObject:_remoteIdentifier forKey:@"remoteIdentifier"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEVPNProtocolIPSec *copy = [super copyWithZone:zone];
+-	copy.authenticationMethod = _authenticationMethod;
+-	copy.useExtendedAuthentication = _useExtendedAuthentication;
+-	copy.sharedSecretReference = _sharedSecretReference;
+-	copy.localIdentifier = _localIdentifier;
+-	copy.remoteIdentifier = _remoteIdentifier;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEVPNIKEv2SecurityAssociationParameters
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)init
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	_encryptionAlgorithm = NEVPNIKEv2EncryptionAlgorithmAES256;
+-	_integrityAlgorithm = NEVPNIKEv2IntegrityAlgorithmSHA256;
+-	_diffieHellmanGroup = NEVPNIKEv2DiffieHellmanGroup14;
+-	_lifetimeMinutes = 60;
+-	return self;
+-}
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [self init]))
+-		return nil;
+-	_encryptionAlgorithm = [coder decodeIntegerForKey:@"encryptionAlgorithm"];
+-	_integrityAlgorithm = [coder decodeIntegerForKey:@"integrityAlgorithm"];
+-	_diffieHellmanGroup = [coder decodeIntegerForKey:@"diffieHellmanGroup"];
+-	_lifetimeMinutes = [coder decodeInt32ForKey:@"lifetimeMinutes"];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[coder encodeInteger:_encryptionAlgorithm forKey:@"encryptionAlgorithm"];
+-	[coder encodeInteger:_integrityAlgorithm forKey:@"integrityAlgorithm"];
+-	[coder encodeInteger:_diffieHellmanGroup forKey:@"diffieHellmanGroup"];
+-	[coder encodeInt32:_lifetimeMinutes forKey:@"lifetimeMinutes"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEVPNIKEv2SecurityAssociationParameters *copy = [[NEVPNIKEv2SecurityAssociationParameters allocWithZone:zone] init];
+-	copy.encryptionAlgorithm = _encryptionAlgorithm;
+-	copy.integrityAlgorithm = _integrityAlgorithm;
+-	copy.diffieHellmanGroup = _diffieHellmanGroup;
+-	copy.lifetimeMinutes = _lifetimeMinutes;
+-	return copy;
+-}
+-
+-@end
+-
+-@implementation NEVPNProtocolIKEv2
+-
+-+ (BOOL)supportsSecureCoding { return YES; }
+-
+-- (instancetype)init
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	_deadPeerDetectionRate = NEVPNIKEv2DeadPeerDetectionRateMedium;
+-	_certificateType = NEVPNIKEv2CertificateTypeRSA;
+-	_IKESecurityAssociationParameters = [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+-	_childSecurityAssociationParameters = [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+-	_childSecurityAssociationParameters.lifetimeMinutes = 30;
+-	return self;
+-}
+-
+-- (instancetype)initWithCoder:(NSCoder *)coder
+-{
+-	if (!(self = [super initWithCoder:coder]))
+-		return nil;
+-	_deadPeerDetectionRate = [coder decodeIntegerForKey:@"deadPeerDetectionRate"];
+-	_serverCertificateIssuerCommonName = [[coder decodeObjectOfClass:[NSString class] forKey:@"serverCertificateIssuerCommonName"] copy];
+-	_serverCertificateCommonName = [[coder decodeObjectOfClass:[NSString class] forKey:@"serverCertificateCommonName"] copy];
+-	_certificateType = [coder decodeIntegerForKey:@"certificateType"];
+-	_useConfigurationAttributeInternalIPSubnet = [coder decodeBoolForKey:@"useConfigurationAttributeInternalIPSubnet"];
+-	_IKESecurityAssociationParameters = [coder decodeObjectOfClass:[NEVPNIKEv2SecurityAssociationParameters class] forKey:@"IKESecurityAssociationParameters"]
+-		?: [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+-	_childSecurityAssociationParameters = [coder decodeObjectOfClass:[NEVPNIKEv2SecurityAssociationParameters class] forKey:@"childSecurityAssociationParameters"];
+-	if (!_childSecurityAssociationParameters) {
+-		_childSecurityAssociationParameters = [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+-		_childSecurityAssociationParameters.lifetimeMinutes = 30;
+-	}
+-	_disableMOBIKE = [coder decodeBoolForKey:@"disableMOBIKE"];
+-	_disableRedirect = [coder decodeBoolForKey:@"disableRedirect"];
+-	_enablePFS = [coder decodeBoolForKey:@"enablePFS"];
+-	_enableRevocationCheck = [coder decodeBoolForKey:@"enableRevocationCheck"];
+-	_strictRevocationCheck = [coder decodeBoolForKey:@"strictRevocationCheck"];
+-	_enableFallback = [coder decodeBoolForKey:@"enableFallback"];
+-	_mtu = (NSUInteger)[coder decodeIntegerForKey:@"mtu"];
+-	return self;
+-}
+-
+-- (void)encodeWithCoder:(NSCoder *)coder
+-{
+-	[super encodeWithCoder:coder];
+-	[coder encodeInteger:_deadPeerDetectionRate forKey:@"deadPeerDetectionRate"];
+-	[coder encodeObject:_serverCertificateIssuerCommonName forKey:@"serverCertificateIssuerCommonName"];
+-	[coder encodeObject:_serverCertificateCommonName forKey:@"serverCertificateCommonName"];
+-	[coder encodeInteger:_certificateType forKey:@"certificateType"];
+-	[coder encodeBool:_useConfigurationAttributeInternalIPSubnet forKey:@"useConfigurationAttributeInternalIPSubnet"];
+-	[coder encodeObject:_IKESecurityAssociationParameters forKey:@"IKESecurityAssociationParameters"];
+-	[coder encodeObject:_childSecurityAssociationParameters forKey:@"childSecurityAssociationParameters"];
+-	[coder encodeBool:_disableMOBIKE forKey:@"disableMOBIKE"];
+-	[coder encodeBool:_disableRedirect forKey:@"disableRedirect"];
+-	[coder encodeBool:_enablePFS forKey:@"enablePFS"];
+-	[coder encodeBool:_enableRevocationCheck forKey:@"enableRevocationCheck"];
+-	[coder encodeBool:_strictRevocationCheck forKey:@"strictRevocationCheck"];
+-	[coder encodeBool:_enableFallback forKey:@"enableFallback"];
+-	[coder encodeInteger:(NSInteger)_mtu forKey:@"mtu"];
+-}
+-
+-- (id)copyWithZone:(NSZone *)zone
+-{
+-	NEVPNProtocolIKEv2 *copy = [super copyWithZone:zone];
+-	copy.deadPeerDetectionRate = _deadPeerDetectionRate;
+-	copy.serverCertificateIssuerCommonName = _serverCertificateIssuerCommonName;
+-	copy.serverCertificateCommonName = _serverCertificateCommonName;
+-	copy.certificateType = _certificateType;
+-	copy.useConfigurationAttributeInternalIPSubnet = _useConfigurationAttributeInternalIPSubnet;
+-	copy->_IKESecurityAssociationParameters = [_IKESecurityAssociationParameters copyWithZone:zone];
+-	copy->_childSecurityAssociationParameters = [_childSecurityAssociationParameters copyWithZone:zone];
+-	copy.disableMOBIKE = _disableMOBIKE;
+-	copy.disableRedirect = _disableRedirect;
+-	copy.enablePFS = _enablePFS;
+-	copy.enableRevocationCheck = _enableRevocationCheck;
+-	copy.strictRevocationCheck = _strictRevocationCheck;
+-	copy.enableFallback = _enableFallback;
+-	copy.mtu = _mtu;
+-	return copy;
+-}
+-
+-@end
+-
+-@interface NEVPNConnection ()
+-- (instancetype)_initWithManager:(NEVPNManager *)manager;
+-- (void)_setStatus:(NEVPNStatus)status;
+-@end
+-
+-@implementation NEVPNConnection {
+-	NEVPNStatus _status;
+-}
+-
+-- (instancetype)_initWithManager:(NEVPNManager *)manager
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	_manager = manager;
+-	_status = NEVPNStatusInvalid;
+-	return self;
+-}
+-
+-- (NEVPNStatus)status
+-{
+-	@synchronized(self) {
+-		return _status;
+-	}
+-}
+-
+-- (void)_setStatus:(NEVPNStatus)status
+-{
+-	BOOL changed = NO;
+-	@synchronized(self) {
+-		if (_status != status) {
+-			_status = status;
+-			changed = YES;
+-		}
+-	}
+-	if (changed)
+-		[[NSNotificationCenter defaultCenter] postNotificationName:NEVPNStatusDidChangeNotification object:self];
+-}
+-
+-- (BOOL)startVPNTunnelAndReturnError:(NSError * _Nullable * _Nullable)error
+-{
+-	return [self startVPNTunnelWithOptions:nil andReturnError:error];
+-}
+-
+-- (BOOL)startVPNTunnelWithOptions:(NSDictionary<NSString *, NSObject *> *)options
+-                   andReturnError:(NSError * _Nullable * _Nullable)error
+-{
+-	(void)options;
+-	NEVPNManager *mgr = _manager;
+-	NEVPNError code = NEVPNErrorConnectionFailed;
+-	if (!mgr || !mgr.protocolConfiguration || self.status == NEVPNStatusInvalid)
+-		code = NEVPNErrorConfigurationInvalid;
+-	else if (!mgr.isEnabled)
+-		code = NEVPNErrorConfigurationDisabled;
+-	if (error)
+-		*error = [NSError errorWithDomain:NEVPNErrorDomain code:code userInfo:nil];
+-	return NO;
+-}
+-
+-- (void)stopVPNTunnel
+-{
+-}
+-
+-@end
+-
+-@implementation NEVPNManager {
+-	dispatch_queue_t _queue;
+-	BOOL _enabled;
+-	BOOL _onDemandEnabled;
+-	NSString *_localizedDescription;
+-	NEVPNProtocol *_protocolConfiguration;
+-	NSArray<NEOnDemandRule *> *_onDemandRules;
+-	BOOL _hasSaved;
+-	BOOL _savedEnabled;
+-	BOOL _savedOnDemandEnabled;
+-	NSString *_savedDescription;
+-	NEVPNProtocol *_savedProtocol;
+-	NSArray<NEOnDemandRule *> *_savedOnDemandRules;
+-}
+-
+-+ (NEVPNManager *)sharedManager
+-{
+-	static NEVPNManager *shared;
+-	static dispatch_once_t once;
+-	dispatch_once(&once, ^{
+-		shared = [[NEVPNManager alloc] _initShared];
+-	});
+-	return shared;
+-}
+-
+-- (instancetype)_initShared
+-{
+-	if (!(self = [super init]))
+-		return nil;
+-	_queue = dispatch_queue_create("org.darlinghq.NetworkExtension.NEVPNManager", DISPATCH_QUEUE_SERIAL);
+-	// macOS 26 [NEVPNManager sharedManager].isEnabled defaults to YES before preferences are saved.
+-	_enabled = YES;
+-	_connection = [[NEVPNConnection alloc] _initWithManager:self];
+-	return self;
+-}
+-
+-- (BOOL)isEnabled { @synchronized(self) { return _enabled; } }
+-- (void)setEnabled:(BOOL)enabled { @synchronized(self) { _enabled = enabled; } }
+-
+-- (BOOL)isOnDemandEnabled { @synchronized(self) { return _onDemandEnabled; } }
+-- (void)setOnDemandEnabled:(BOOL)onDemandEnabled { @synchronized(self) { _onDemandEnabled = onDemandEnabled; } }
+-
+-- (NSString *)localizedDescription { @synchronized(self) { return _localizedDescription; } }
+-- (void)setLocalizedDescription:(NSString *)localizedDescription { @synchronized(self) { _localizedDescription = [localizedDescription copy]; } }
+-
+-- (NEVPNProtocol *)protocolConfiguration { @synchronized(self) { return _protocolConfiguration; } }
+-- (void)setProtocolConfiguration:(NEVPNProtocol *)protocolConfiguration { @synchronized(self) { _protocolConfiguration = protocolConfiguration; } }
+-
+-- (NSArray<NEOnDemandRule *> *)onDemandRules { @synchronized(self) { return _onDemandRules; } }
+-- (void)setOnDemandRules:(NSArray<NEOnDemandRule *> *)onDemandRules { @synchronized(self) { _onDemandRules = [onDemandRules copy]; } }
+-
+-- (NEVPNProtocol *)protocol
+-{
+-	return self.protocolConfiguration;
+-}
+-
+-- (void)setProtocol:(NEVPNProtocol *)protocol
+-{
+-	self.protocolConfiguration = protocol;
+-}
+-
+-- (void)loadFromPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable))completionHandler
+-{
+-	dispatch_async(_queue, ^{
+-		@synchronized(self) {
+-			if (self->_hasSaved) {
+-				self->_enabled = self->_savedEnabled;
+-				self->_onDemandEnabled = self->_savedOnDemandEnabled;
+-				self->_localizedDescription = [self->_savedDescription copy];
+-				self->_protocolConfiguration = [self->_savedProtocol copy];
+-				self->_onDemandRules = self->_savedOnDemandRules
+-					? [[NSArray alloc] initWithArray:self->_savedOnDemandRules copyItems:YES]
+-					: nil;
+-			}
+-		}
+-		if (completionHandler) {
+-			dispatch_async(dispatch_get_main_queue(), ^{
+-				completionHandler(nil);
+-			});
+-		}
+-	});
+-}
+-
+-- (void)saveToPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable))completionHandler
+-{
+-	BOOL enabled;
+-	BOOL onDemandEnabled;
+-	NSString *desc;
+-	NEVPNProtocol *proto;
+-	NSArray<NEOnDemandRule *> *rules;
+-	@synchronized(self) {
+-		enabled = _enabled;
+-		onDemandEnabled = _onDemandEnabled;
+-		desc = [_localizedDescription copy];
+-		proto = [_protocolConfiguration copy];
+-		rules = _onDemandRules
+-			? [[NSArray alloc] initWithArray:_onDemandRules copyItems:YES]
+-			: nil;
+-	}
+-	dispatch_async(_queue, ^{
+-		if (!proto) {
+-			if (completionHandler) {
+-				NSError *err = [NSError errorWithDomain:NEVPNErrorDomain code:NEVPNErrorConfigurationInvalid userInfo:nil];
+-				dispatch_async(dispatch_get_main_queue(), ^{
+-					completionHandler(err);
+-				});
+-			}
+-			return;
+-		}
+-		@synchronized(self) {
+-			self->_hasSaved = YES;
+-			self->_savedEnabled = enabled;
+-			self->_savedOnDemandEnabled = onDemandEnabled;
+-			self->_savedDescription = desc;
+-			self->_savedProtocol = proto;
+-			self->_savedOnDemandRules = rules;
+-		}
+-		dispatch_async(dispatch_get_main_queue(), ^{
+-			[self->_connection _setStatus:NEVPNStatusDisconnected];
+-			[[NSNotificationCenter defaultCenter] postNotificationName:NEVPNConfigurationChangeNotification object:self];
+-			if (completionHandler)
+-				completionHandler(nil);
+-		});
+-	});
+-}
+-
+-- (void)removeFromPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable))completionHandler
+-{
+-	dispatch_async(_queue, ^{
+-		@synchronized(self) {
+-			self->_hasSaved = NO;
+-			self->_savedEnabled = YES;
+-			self->_savedOnDemandEnabled = NO;
+-			self->_savedDescription = nil;
+-			self->_savedProtocol = nil;
+-			self->_savedOnDemandRules = nil;
+-			self->_enabled = YES;
+-			self->_onDemandEnabled = NO;
+-			self->_localizedDescription = nil;
+-			self->_protocolConfiguration = nil;
+-			self->_onDemandRules = nil;
+-		}
+-		dispatch_async(dispatch_get_main_queue(), ^{
+-			[self->_connection _setStatus:NEVPNStatusInvalid];
+-			[[NSNotificationCenter defaultCenter] postNotificationName:NEVPNConfigurationChangeNotification object:self];
+-			if (completionHandler)
+-				completionHandler(nil);
+-		});
+-	});
+-}
+-
+-@end
 diff --git a/src/frameworks/OpenGL/OpenGL.c b/src/frameworks/OpenGL/OpenGL.c
-index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d9f431cc7 100644
+index 739cda62ac3840ff07c61f5eb2e8329e3c86af04..9b073d500f0a63c496aa642074a28914c7d4abdf 100644
 --- a/src/frameworks/OpenGL/OpenGL.c
 +++ b/src/frameworks/OpenGL/OpenGL.c
-@@ -2854,14 +2854,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+@@ -3053,14 +3053,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
          context_attribs[attr_idx++] = EGL_CONTEXT_CLIENT_VERSION;
          context_attribs[attr_idx++] = 3;
      } else if (pixelFormat && CGLDescribePixelFormat(pixelFormat, 0, kCGLPFAOpenGLProfile, &profile) == kCGLNoError) {
@@ -6903,7 +7742,7 @@ index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d
              context_attribs[attr_idx++] = EGL_CONTEXT_MAJOR_VERSION;
              context_attribs[attr_idx++] = 4;
              context_attribs[attr_idx++] = EGL_CONTEXT_MINOR_VERSION;
-@@ -2878,6 +2871,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
+@@ -3077,6 +3070,15 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
      // and a share context the new one cannot share with is an error.
      EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
                                                  egl_share, attr_idx > 0 ? context_attribs : NULL);
@@ -6919,7 +7758,7 @@ index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d
      if (egl_context == EGL_NO_CONTEXT && cgl_gles_mode) {
          EGLint es2_attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
          egl_context = p_eglCreateContext(owner, owner_config, egl_share, es2_attribs);
-@@ -4152,6 +4154,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
+@@ -4380,6 +4382,28 @@ static struct cgl_profile_strings *currentProfileStrings(void) {
      return strings;
  }
  
@@ -6948,7 +7787,7 @@ index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d
  const GLubyte *override_glGetString(GLenum name) {
      if (cgl_gles_mode)
          return gles_compat_glGetString(name);
-@@ -5384,6 +5408,9 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
+@@ -5615,6 +5639,9 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
          // that memory: a driver that orders its own contexts on the buffer
          // does not order this read, so do what a lock does.
          waitForFlushedWork(ioSurface);
@@ -6958,7 +7797,7 @@ index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d
          // A failed import may have emptied the texture. A texture that used
          // other memory gets storage of its own, so that the upload does not
          // write into that memory.
-@@ -6823,6 +6850,7 @@ static void refreshBoundTexture(CGLContextObj context, GLenum target, GLuint tex
+@@ -7105,6 +7132,7 @@ static void refreshBoundTexture(CGLContextObj context, GLenum target, GLuint tex
              // Rendering that other contexts of this process flushed into the
              // memory is waited for, as when the texture was specified.
              waitForFlushedWork(binding.surface);
@@ -6967,10 +7806,10 @@ index 8ac18f13ed385efc1bc5c2f658ccafba673ad23a..013d0292c29e771842ca73b615f8671d
                          pixels, rowLength, rowBytes, 1);
          }
 diff --git a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
-index ccb96e99dc2f41a68d7a03d38beaf85f444647ac..7990405ca48434ea5ebeaece9a2e3e0566447e75 100644
+index cb5493d7d25e4fe9f20952ffb334e0014f81b621..02485665b4731d64ea1cb3eb7a41f5a83cca1ed5 100644
 --- a/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
 +++ b/src/frameworks/OpenGL/include/OpenGL/CGLInternal.h
-@@ -62,6 +62,10 @@ CGL_EXPORT CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface);
+@@ -64,6 +64,10 @@ CGL_EXPORT CGLError CGLReadbackIOSurface(IOSurfaceRef ioSurface);
  CGL_EXPORT CGLError _CGLSetViewport(CGLContextObj context, GLsizei width, GLsizei height);
  // CGLSetFullScreenOnDisplay, also in the ppc slice, where that function is not API (it is Mac OS X 10.6's): AGL
  // attaches a context to the display it captured.
@@ -7333,17 +8172,17 @@ index 0000000000000000000000000000000000000000..c32bc6878d1a42cad548605d87c16e7f
 +
 +#endif
 diff --git a/src/frameworks/SafariServices/include/SafariServices/SafariServices.h b/src/frameworks/SafariServices/include/SafariServices/SafariServices.h
-index ff053291a75303ee895abb1c7722d7036882393c..6cc2101532ca6d496f08f00b27e91596debaefca 100644
+index 2ddbf618cf762b57d0ac4034eb760bb98baed148..43a5bf23a7040682d214a4d11441961ac99cffcd 100644
 --- a/src/frameworks/SafariServices/include/SafariServices/SafariServices.h
 +++ b/src/frameworks/SafariServices/include/SafariServices/SafariServices.h
-@@ -20,6 +20,7 @@
- #ifndef _SafariServices_H_
+@@ -21,6 +21,7 @@
  #define _SafariServices_H_
  
+ #import <TargetConditionals.h>
 +#import <SafariServices/SFSafariApplication.h>
  #import <SafariServices/SFUniversalLink.h>
  
- #endif
+ #if TARGET_OS_IPHONE
 diff --git a/src/frameworks/SafariServices/src/SFSafariApplication.m b/src/frameworks/SafariServices/src/SFSafariApplication.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..c21d5bf0db4aee708f833ab45082e3bb5b71b1c7
@@ -7764,681 +8603,6 @@ index 0000000000000000000000000000000000000000..3df8a2ae6fdc50f03f9b826723eb5a1e
 +}
 +
 +@end
-diff --git a/src/frameworks/VideoToolbox/CMakeLists.txt b/src/frameworks/VideoToolbox/CMakeLists.txt
-index 6fc681939c21cababddaabfa8ea83db76a214f9b..667082f4e47503801aa8dbfdeb3a8384d04b0254 100644
---- a/src/frameworks/VideoToolbox/CMakeLists.txt
-+++ b/src/frameworks/VideoToolbox/CMakeLists.txt
-@@ -32,6 +32,7 @@ add_framework(VideoToolbox
-         src/VTDecompressionProperties.c
-         src/VTPixelRotationSession.c
-         src/VTPixelTransferProperties.c
-+        src/VTPixelTransferSession.c
-         src/FigMetalTransferHelper.m
-         src/VTFrameProcessor.m
-         src/VTSessions.c
-diff --git a/src/frameworks/VideoToolbox/src/VTPixelTransferInternal.h b/src/frameworks/VideoToolbox/src/VTPixelTransferInternal.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..2ec8829893b89886522d1cf2f07cb1aa2e4c83d2
---- /dev/null
-+++ b/src/frameworks/VideoToolbox/src/VTPixelTransferInternal.h
-@@ -0,0 +1,36 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 The Anyon contributors
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+// The pixel transfer session's side of the VTSession functions, which VTSessions.c calls.
-+
-+#ifndef VT_PIXEL_TRANSFER_INTERNAL_H
-+#define VT_PIXEL_TRANSFER_INTERNAL_H
-+
-+#include <VideoToolbox/VTSession.h>
-+
-+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionSetPropertyInternal(VTSessionRef session,
-+	CFStringRef key, CFTypeRef value);
-+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionSetPropertiesInternal(VTSessionRef session,
-+	CFDictionaryRef properties);
-+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionCopyPropertyInternal(VTSessionRef session,
-+	CFStringRef key, CFAllocatorRef allocator, void *valueOut);
-+__attribute__((visibility("hidden"))) OSStatus VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session,
-+	CFDictionaryRef *supportedOut);
-+
-+#endif
-diff --git a/src/frameworks/VideoToolbox/src/VTPixelTransferSession.c b/src/frameworks/VideoToolbox/src/VTPixelTransferSession.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..880c7d421f2fb835bb15a36401bc3a6d3110d9c6
---- /dev/null
-+++ b/src/frameworks/VideoToolbox/src/VTPixelTransferSession.c
-@@ -0,0 +1,545 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 The Anyon contributors
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+// Source: https://developer.apple.com/documentation/videotoolbox/vtpixeltransfersession and the pages below it.
-+
-+// Copies pictures from one pixel buffer to another, which may have another pixel format and size. The host's libswscale
-+// does the work; a copy between two buffers of the same kind needs no library.
-+
-+#include <VideoToolbox/VTPixelTransferSession.h>
-+#include <VideoToolbox/VTPixelTransferProperties.h>
-+#include <CoreFoundation/CFRuntime.h>
-+#include <dispatch/dispatch.h>
-+#include <libavutil/opt.h>
-+#include <libswscale/swscale.h>
-+#include <pthread.h>
-+#include <stdbool.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include "VTPixelTransferInternal.h"
-+
-+extern int darling_swscale_available(void);
-+extern int darling_avutil_available(void);
-+
-+// libswscale works on whole blocks and may write this much past the end of a row.
-+#define ROW_PADDING 64
-+
-+struct OpaqueVTPixelTransferSession {
-+	CFRuntimeBase base;
-+	pthread_mutex_t lock;
-+	bool invalidated;
-+	CFMutableDictionaryRef properties;
-+	struct SwsContext *scaler;
-+	int scalerIsFor[8]; // the sizes, formats and ranges it was made with
-+	uint8_t *block;
-+	size_t capacity;
-+};
-+
-+struct layout {
-+	OSType type;
-+	enum AVPixelFormat format;
-+	bool yuv, full;
-+	int planes;
-+	// of each plane: the bytes for one element, and how many pixels that covers each way
-+	int bytes[3], across[3], down[3];
-+};
-+
-+static const struct layout layouts[] = {
-+	{ kCVPixelFormatType_32ARGB, AV_PIX_FMT_ARGB, false, true, 1, { 4 }, { 1 }, { 1 } },
-+	{ kCVPixelFormatType_32BGRA, AV_PIX_FMT_BGRA, false, true, 1, { 4 }, { 1 }, { 1 } },
-+	{ kCVPixelFormatType_32RGBA, AV_PIX_FMT_RGBA, false, true, 1, { 4 }, { 1 }, { 1 } },
-+	{ kCVPixelFormatType_32ABGR, AV_PIX_FMT_ABGR, false, true, 1, { 4 }, { 1 }, { 1 } },
-+	{ kCVPixelFormatType_24RGB, AV_PIX_FMT_RGB24, false, true, 1, { 3 }, { 1 }, { 1 } },
-+	{ kCVPixelFormatType_24BGR, AV_PIX_FMT_BGR24, false, true, 1, { 3 }, { 1 }, { 1 } },
-+	{ kCVPixelFormatType_422YpCbCr8, AV_PIX_FMT_UYVY422, true, false, 1, { 4 }, { 2 }, { 1 } },
-+	{ kCVPixelFormatType_422YpCbCr8_yuvs, AV_PIX_FMT_YUYV422, true, false, 1, { 4 }, { 2 }, { 1 } },
-+	{ kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, AV_PIX_FMT_NV12, true, false, 2, { 1, 2 }, { 1, 2 }, { 1, 2 } },
-+	{ kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, AV_PIX_FMT_NV12, true, true, 2, { 1, 2 }, { 1, 2 }, { 1, 2 } },
-+	{ kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange, AV_PIX_FMT_NV16, true, false, 2, { 1, 2 }, { 1, 2 }, { 1, 1 } },
-+	{ kCVPixelFormatType_422YpCbCr8BiPlanarFullRange, AV_PIX_FMT_NV16, true, true, 2, { 1, 2 }, { 1, 2 }, { 1, 1 } },
-+	{ kCVPixelFormatType_420YpCbCr8Planar, AV_PIX_FMT_YUV420P, true, false, 3, { 1, 1, 1 }, { 1, 2, 2 }, { 1, 2, 2 } },
-+};
-+
-+// A part of a picture, in whole pixels
-+struct part {
-+	int x, y, width, height;
-+};
-+
-+struct picture {
-+	const struct layout *layout;
-+	int width, height;
-+	uint8_t *planes[4];
-+	int strides[4];
-+};
-+
-+static void finalize(CFTypeRef object)
-+{
-+	VTPixelTransferSessionRef session = (VTPixelTransferSessionRef) object;
-+
-+	VTPixelTransferSessionInvalidate(session);
-+	pthread_mutex_destroy(&session->lock);
-+}
-+
-+static const CFRuntimeClass sessionClass = {
-+	.version = 0,
-+	.className = "VTPixelTransferSession",
-+	.finalize = finalize,
-+};
-+
-+CFTypeID VTPixelTransferSessionGetTypeID(void)
-+{
-+	static CFTypeID id;
-+	static dispatch_once_t once;
-+
-+	dispatch_once(&once, ^{
-+		id = _CFRuntimeRegisterClass(&sessionClass);
-+	});
-+	return id;
-+}
-+
-+OSStatus VTPixelTransferSessionCreate(CFAllocatorRef allocator, VTPixelTransferSessionRef *sessionOut)
-+{
-+	VTPixelTransferSessionRef session;
-+
-+	if (sessionOut == NULL)
-+		return kVTParameterErr;
-+	*sessionOut = NULL;
-+	session = (VTPixelTransferSessionRef) _CFRuntimeCreateInstance(allocator, VTPixelTransferSessionGetTypeID(),
-+		sizeof(*session) - sizeof(CFRuntimeBase), NULL);
-+	if (session == NULL)
-+		return kVTAllocationFailedErr;
-+	memset((char *) session + sizeof(CFRuntimeBase), 0, sizeof(*session) - sizeof(CFRuntimeBase));
-+	pthread_mutex_init(&session->lock, NULL);
-+	session->properties = CFDictionaryCreateMutable(allocator, 0, &kCFTypeDictionaryKeyCallBacks,
-+		&kCFTypeDictionaryValueCallBacks);
-+	*sessionOut = session;
-+	return noErr;
-+}
-+
-+void VTPixelTransferSessionInvalidate(VTPixelTransferSessionRef session)
-+{
-+	if (session == NULL)
-+		return;
-+	pthread_mutex_lock(&session->lock);
-+	session->invalidated = true;
-+	if (session->properties)
-+		CFRelease(session->properties);
-+	session->properties = NULL;
-+	if (session->scaler)
-+		sws_freeContext(session->scaler);
-+	session->scaler = NULL;
-+	free(session->block);
-+	session->block = NULL;
-+	session->capacity = 0;
-+	pthread_mutex_unlock(&session->lock);
-+}
-+
-+#pragma mark - Properties
-+
-+static bool isSupportedKey(CFStringRef key)
-+{
-+	const CFStringRef keys[] = {
-+		kVTPixelTransferPropertyKey_ScalingMode, kVTPixelTransferPropertyKey_DestinationCleanAperture,
-+		kVTPixelTransferPropertyKey_DestinationPixelAspectRatio, kVTPixelTransferPropertyKey_DownsamplingMode,
-+		kVTPixelTransferPropertyKey_DestinationColorPrimaries, kVTPixelTransferPropertyKey_DestinationTransferFunction,
-+		kVTPixelTransferPropertyKey_DestinationICCProfile, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
-+		kVTPixelTransferPropertyKey_RealTime,
-+	};
-+
-+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
-+		if (CFEqual(keys[i], key))
-+			return true;
-+	return false;
-+}
-+
-+static bool isScalingMode(CFTypeRef value)
-+{
-+	return CFEqual(value, kVTScalingMode_Normal) || CFEqual(value, kVTScalingMode_CropSourceToCleanAperture)
-+		|| CFEqual(value, kVTScalingMode_Letterbox) || CFEqual(value, kVTScalingMode_Trim);
-+}
-+
-+OSStatus VTPixelTransferSessionSetPropertyInternal(VTSessionRef object, CFStringRef key, CFTypeRef value)
-+{
-+	VTPixelTransferSessionRef session = (VTPixelTransferSessionRef) object;
-+	OSStatus status = noErr;
-+
-+	if (!isSupportedKey(key))
-+		return kVTPropertyNotSupportedErr;
-+	if (value && CFEqual(key, kVTPixelTransferPropertyKey_ScalingMode) && !isScalingMode(value))
-+		return kVTParameterErr;
-+	pthread_mutex_lock(&session->lock);
-+	if (session->invalidated)
-+		status = kVTInvalidSessionErr;
-+	else if (value)
-+		CFDictionarySetValue(session->properties, key, value);
-+	else
-+		CFDictionaryRemoveValue(session->properties, key);
-+	pthread_mutex_unlock(&session->lock);
-+	return status;
-+}
-+
-+struct setting {
-+	VTSessionRef session;
-+	OSStatus status;
-+};
-+
-+static void setOne(const void *key, const void *value, void *context)
-+{
-+	struct setting *setting = context;
-+	OSStatus status = VTPixelTransferSessionSetPropertyInternal(setting->session, key, value);
-+
-+	if (setting->status == noErr)
-+		setting->status = status;
-+}
-+
-+OSStatus VTPixelTransferSessionSetPropertiesInternal(VTSessionRef session, CFDictionaryRef properties)
-+{
-+	struct setting setting = { session, noErr };
-+
-+	CFDictionaryApplyFunction(properties, setOne, &setting);
-+	return setting.status;
-+}
-+
-+OSStatus VTPixelTransferSessionCopyPropertyInternal(VTSessionRef object, CFStringRef key, CFAllocatorRef allocator, void *valueOut)
-+{
-+	VTPixelTransferSessionRef session = (VTPixelTransferSessionRef) object;
-+	CFTypeRef value = NULL;
-+	OSStatus status = noErr;
-+
-+	(void) allocator;
-+	if (!isSupportedKey(key))
-+		return kVTPropertyNotSupportedErr;
-+	pthread_mutex_lock(&session->lock);
-+	if (session->invalidated)
-+		status = kVTInvalidSessionErr;
-+	else
-+	{
-+		value = CFDictionaryGetValue(session->properties, key);
-+		if (!value && CFEqual(key, kVTPixelTransferPropertyKey_ScalingMode))
-+			value = kVTScalingMode_Normal;
-+		if (value)
-+			CFRetain(value);
-+	}
-+	pthread_mutex_unlock(&session->lock);
-+	*(CFTypeRef *) valueOut = value;
-+	return status;
-+}
-+
-+OSStatus VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(VTSessionRef session, CFDictionaryRef *supportedOut)
-+{
-+	const void *keys[] = {
-+		kVTPixelTransferPropertyKey_ScalingMode, kVTPixelTransferPropertyKey_DestinationCleanAperture,
-+		kVTPixelTransferPropertyKey_DestinationPixelAspectRatio, kVTPixelTransferPropertyKey_DownsamplingMode,
-+		kVTPixelTransferPropertyKey_DestinationColorPrimaries, kVTPixelTransferPropertyKey_DestinationTransferFunction,
-+		kVTPixelTransferPropertyKey_DestinationICCProfile, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix,
-+		kVTPixelTransferPropertyKey_RealTime,
-+	};
-+	const void *values[sizeof(keys) / sizeof(keys[0])];
-+	CFDictionaryRef empty = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-+
-+	(void) session;
-+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
-+		values[i] = empty;
-+	*supportedOut = CFDictionaryCreate(NULL, keys, values, sizeof(keys) / sizeof(keys[0]), &kCFTypeDictionaryKeyCallBacks,
-+		&kCFTypeDictionaryValueCallBacks);
-+	CFRelease(empty);
-+	return noErr;
-+}
-+
-+#pragma mark - Transfer
-+
-+static bool describe(CVPixelBufferRef buffer, struct picture *picture)
-+{
-+	const OSType type = CVPixelBufferGetPixelFormatType(buffer);
-+
-+	memset(picture, 0, sizeof(*picture));
-+	for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++)
-+		if (layouts[i].type == type)
-+			picture->layout = &layouts[i];
-+	picture->width = (int) CVPixelBufferGetWidth(buffer);
-+	picture->height = (int) CVPixelBufferGetHeight(buffer);
-+	return picture->layout != NULL;
-+}
-+
-+// With the buffer's memory locked
-+static void findPlanes(CVPixelBufferRef buffer, struct picture *picture)
-+{
-+	const bool planar = CVPixelBufferIsPlanar(buffer);
-+
-+	for (int i = 0; i < picture->layout->planes; i++)
-+	{
-+		picture->planes[i] = planar ? CVPixelBufferGetBaseAddressOfPlane(buffer, i) : CVPixelBufferGetBaseAddress(buffer);
-+		picture->strides[i] = (int) (planar ? CVPixelBufferGetBytesPerRowOfPlane(buffer, i) : CVPixelBufferGetBytesPerRow(buffer));
-+	}
-+}
-+
-+static size_t rowBytes(const struct layout *layout, int plane, int width)
-+{
-+	return (size_t) ((width + layout->across[plane] - 1) / layout->across[plane]) * layout->bytes[plane];
-+}
-+
-+static int rowCount(const struct layout *layout, int plane, int height)
-+{
-+	return (height + layout->down[plane] - 1) / layout->down[plane];
-+}
-+
-+// The picture that is a part of another one, which starts at an even place
-+static struct picture cut(const struct picture *whole, struct part part)
-+{
-+	struct picture picture = *whole;
-+
-+	picture.width = part.width;
-+	picture.height = part.height;
-+	for (int i = 0; i < whole->layout->planes; i++)
-+		picture.planes[i] += (size_t) (part.y / whole->layout->down[i]) * whole->strides[i]
-+			+ (size_t) (part.x / whole->layout->across[i]) * whole->layout->bytes[i];
-+	return picture;
-+}
-+
-+static void copyPlanes(const struct picture *from, const struct picture *to)
-+{
-+	for (int i = 0; i < to->layout->planes; i++)
-+		for (int row = 0; row < rowCount(to->layout, i, to->height); row++)
-+			memcpy(to->planes[i] + (size_t) row * to->strides[i], from->planes[i] + (size_t) row * from->strides[i],
-+				rowBytes(to->layout, i, to->width));
-+}
-+
-+static void fillBlack(const struct picture *picture)
-+{
-+	const uint8_t dark = picture->layout->full ? 0 : 16;
-+
-+	for (int i = 0; i < picture->layout->planes; i++)
-+		for (int row = 0; row < rowCount(picture->layout, i, picture->height); row++)
-+		{
-+			uint8_t *p = picture->planes[i] + (size_t) row * picture->strides[i];
-+			const size_t bytes = rowBytes(picture->layout, i, picture->width);
-+
-+			if (picture->layout->yuv && picture->layout->planes > 1)
-+				memset(p, i == 0 ? dark : 128, bytes);
-+			else if (picture->layout->yuv)
-+				for (size_t x = 0; x < bytes; x++)
-+					p[x] = (x & 1) == (picture->layout->format == AV_PIX_FMT_UYVY422) ? dark : 128;
-+			else
-+			{
-+				const int alpha = picture->layout->bytes[0] == 3 ? -1
-+					: picture->layout->format == AV_PIX_FMT_ARGB || picture->layout->format == AV_PIX_FMT_ABGR ? 0 : 3;
-+
-+				memset(p, 0, bytes);
-+				for (size_t x = 0; alpha >= 0 && x < bytes; x += 4)
-+					p[x + alpha] = 255;
-+			}
-+		}
-+}
-+
-+// The parts to take from the source and to fill in the destination, for the session's scaling mode
-+static void chooseParts(CFTypeRef mode, CVPixelBufferRef source, struct part *from, struct part *to)
-+{
-+	if (mode && !CFEqual(mode, kVTScalingMode_Normal))
-+	{
-+		// The clean rectangle counts from the bottom.
-+		const CGRect clean = CVImageBufferGetCleanRect(source);
-+
-+		if (clean.size.width >= 1 && clean.size.height >= 1)
-+		{
-+			const int height = from->height;
-+
-+			from->x = (int) clean.origin.x & ~1;
-+			from->width = (int) clean.size.width;
-+			from->height = (int) clean.size.height;
-+			from->y = (int) (height - clean.origin.y - clean.size.height) & ~1;
-+		}
-+	}
-+	const double wide = (double) from->width * to->height, high = (double) from->height * to->width;
-+	if (mode && CFEqual(mode, kVTScalingMode_Letterbox))
-+	{
-+		const struct part all = *to;
-+
-+		if (wide > high)
-+			to->height = (int) (all.width * (double) from->height / from->width + 0.5);
-+		else
-+			to->width = (int) (all.height * (double) from->width / from->height + 0.5);
-+		to->width += to->width == 0;
-+		to->height += to->height == 0;
-+		to->x = ((all.width - to->width) / 2) & ~1;
-+		to->y = ((all.height - to->height) / 2) & ~1;
-+	}
-+	else if (mode && CFEqual(mode, kVTScalingMode_Trim))
-+	{
-+		const struct part all = *from;
-+
-+		if (wide > high)
-+			from->width = (int) (all.height * (double) to->width / to->height + 0.5);
-+		else
-+			from->height = (int) (all.width * (double) to->height / to->width + 0.5);
-+		from->width += from->width == 0;
-+		from->height += from->height == 0;
-+		from->x += ((all.width - from->width) / 2) & ~1;
-+		from->y += ((all.height - from->height) / 2) & ~1;
-+	}
-+}
-+
-+static const int *coefficients(CFTypeRef matrix)
-+{
-+	if (matrix && CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2))
-+		return sws_getCoefficients(SWS_CS_ITU709);
-+	if (matrix && CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_2020))
-+		return sws_getCoefficients(SWS_CS_BT2020);
-+	if (matrix && CFEqual(matrix, kCVImageBufferYCbCrMatrix_SMPTE_240M_1995))
-+		return sws_getCoefficients(SWS_CS_SMPTE240M);
-+	return sws_getCoefficients(SWS_CS_ITU601);
-+}
-+
-+static OSStatus scale(VTPixelTransferSessionRef session, const struct picture *from, const struct picture *to,
-+	CFTypeRef fromMatrix, CFTypeRef toMatrix)
-+{
-+	struct picture out = *to;
-+	size_t needed = 0, offsets[3] = { 0 };
-+	int flags = SWS_BILINEAR | SWS_ACCURATE_RND;
-+	const uint8_t *planes[4] = { from->planes[0], from->planes[1], from->planes[2], NULL };
-+
-+	if (!darling_swscale_available() || !darling_avutil_available())
-+		return kVTPixelTransferNotSupportedErr;
-+	if (!to->layout->yuv)
-+		flags |= SWS_FULL_CHR_H_INT;
-+
-+	// The ranges have to be known when the context is set up: it takes a mere copy between equal formats otherwise.
-+	const int wanted[8] = { from->width, from->height, from->layout->format, from->layout->full,
-+		to->width, to->height, to->layout->format, to->layout->full };
-+	if (session->scaler && memcmp(session->scalerIsFor, wanted, sizeof(wanted)) != 0)
-+	{
-+		sws_freeContext(session->scaler);
-+		session->scaler = NULL;
-+	}
-+	if (!session->scaler)
-+	{
-+		static const char *const names[8] = { "srcw", "srch", "src_format", "src_range", "dstw", "dsth", "dst_format", "dst_range" };
-+		int result = 0;
-+
-+		session->scaler = sws_alloc_context();
-+		if (!session->scaler)
-+			return kVTAllocationFailedErr;
-+		for (int i = 0; i < 8; i++)
-+			result |= av_opt_set_int(session->scaler, names[i], wanted[i], 0);
-+		result |= av_opt_set_int(session->scaler, "sws_flags", flags, 0);
-+		if (result != 0 || sws_init_context(session->scaler, NULL, NULL) < 0)
-+		{
-+			sws_freeContext(session->scaler);
-+			session->scaler = NULL;
-+			return kVTPixelTransferNotSupportedErr;
-+		}
-+		memcpy(session->scalerIsFor, wanted, sizeof(wanted));
-+	}
-+	sws_setColorspaceDetails(session->scaler, coefficients(fromMatrix), from->layout->full, coefficients(toMatrix),
-+		to->layout->full, 0, 1 << 16, 1 << 16);
-+
-+	for (int i = 0; i < to->layout->planes; i++)
-+	{
-+		offsets[i] = needed;
-+		out.strides[i] = (int) ((rowBytes(to->layout, i, to->width) + 2 * ROW_PADDING - 1) & ~(size_t) (ROW_PADDING - 1));
-+		needed += (size_t) out.strides[i] * (rowCount(to->layout, i, to->height) + 1);
-+	}
-+	if (needed > session->capacity)
-+	{
-+		free(session->block);
-+		session->block = NULL;
-+		session->capacity = posix_memalign((void **) &session->block, 64, needed) == 0 ? needed : 0;
-+		if (!session->capacity)
-+			return kVTAllocationFailedErr;
-+	}
-+	for (int i = 0; i < to->layout->planes; i++)
-+		out.planes[i] = session->block + offsets[i];
-+	if (sws_scale(session->scaler, planes, from->strides, 0, from->height, out.planes, out.strides) <= 0)
-+		return kVTPixelTransferNotSupportedErr;
-+	copyPlanes(&out, to);
-+	return noErr;
-+}
-+
-+OSStatus VTPixelTransferSessionTransferImage(VTPixelTransferSessionRef session, CVPixelBufferRef sourceBuffer,
-+	CVPixelBufferRef destinationBuffer)
-+{
-+	struct picture source, destination;
-+	CFTypeRef mode, sourceMatrix, matrix;
-+	OSStatus status;
-+
-+	if (session == NULL || CFGetTypeID(session) != VTPixelTransferSessionGetTypeID())
-+		return kVTInvalidSessionErr;
-+	if (sourceBuffer == NULL || destinationBuffer == NULL)
-+		return kVTParameterErr;
-+	if (!describe(sourceBuffer, &source) || !describe(destinationBuffer, &destination))
-+		return kVTPixelTransferNotSupportedErr;
-+
-+	pthread_mutex_lock(&session->lock);
-+	if (session->invalidated)
-+	{
-+		pthread_mutex_unlock(&session->lock);
-+		return kVTInvalidSessionErr;
-+	}
-+
-+	struct part from = { 0, 0, source.width, source.height }, to = { 0, 0, destination.width, destination.height };
-+	const struct part all = to;
-+	mode = CFDictionaryGetValue(session->properties, kVTPixelTransferPropertyKey_ScalingMode);
-+	chooseParts(mode, sourceBuffer, &from, &to);
-+
-+	// The way the colors are stored: the source's own, and for the destination what the program asks for, or else the same.
-+	sourceMatrix = CVBufferGetAttachment(sourceBuffer, kCVImageBufferYCbCrMatrixKey, NULL);
-+	if (!sourceMatrix || !source.layout->yuv)
-+		sourceMatrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;
-+	matrix = CFDictionaryGetValue(session->properties, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix);
-+	if (!matrix)
-+		matrix = sourceMatrix;
-+
-+	if (CVPixelBufferLockBaseAddress(sourceBuffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
-+	{
-+		pthread_mutex_unlock(&session->lock);
-+		return kVTParameterErr;
-+	}
-+	if (CVPixelBufferLockBaseAddress(destinationBuffer, 0) != kCVReturnSuccess)
-+	{
-+		CVPixelBufferUnlockBaseAddress(sourceBuffer, kCVPixelBufferLock_ReadOnly);
-+		pthread_mutex_unlock(&session->lock);
-+		return kVTParameterErr;
-+	}
-+	findPlanes(sourceBuffer, &source);
-+	findPlanes(destinationBuffer, &destination);
-+	if (memcmp(&to, &all, sizeof(to)) != 0)
-+		fillBlack(&destination);
-+
-+	const struct picture cutSource = cut(&source, from), cutDestination = cut(&destination, to);
-+	if (source.layout == destination.layout && from.width == to.width && from.height == to.height
-+		&& (!source.layout->yuv || CFEqual(sourceMatrix, matrix)))
-+	{
-+		copyPlanes(&cutSource, &cutDestination);
-+		status = noErr;
-+	}
-+	else
-+		status = scale(session, &cutSource, &cutDestination, sourceMatrix, matrix);
-+	CVPixelBufferUnlockBaseAddress(destinationBuffer, 0);
-+	CVPixelBufferUnlockBaseAddress(sourceBuffer, kCVPixelBufferLock_ReadOnly);
-+
-+	if (status == noErr)
-+	{
-+		CVBufferPropagateAttachments(sourceBuffer, destinationBuffer);
-+		if (destination.layout->yuv)
-+			CVBufferSetAttachment(destinationBuffer, kCVImageBufferYCbCrMatrixKey, matrix, kCVAttachmentMode_ShouldPropagate);
-+		else
-+			CVBufferRemoveAttachment(destinationBuffer, kCVImageBufferYCbCrMatrixKey);
-+	}
-+	pthread_mutex_unlock(&session->lock);
-+	return status;
-+}
-diff --git a/src/frameworks/VideoToolbox/src/VTSessions.c b/src/frameworks/VideoToolbox/src/VTSessions.c
-index f7ec560b700372f6f6e87a84eb8f94ca24fb8598..fd3695de48a0214b3c1ad443c808daa5502bbab7 100644
---- a/src/frameworks/VideoToolbox/src/VTSessions.c
-+++ b/src/frameworks/VideoToolbox/src/VTSessions.c
-@@ -20,6 +20,7 @@
- #include <VideoToolbox/VideoToolbox.h>
- #include "VTHEVCReferences.h"
- #include "VTCompressionInternal.h"
-+#include "VTPixelTransferInternal.h"
- #include <CoreFoundation/CoreFoundation.h>
- #include <CoreFoundation/CFRuntime.h>
- #include <CoreMedia/CoreMedia.h>
-@@ -1102,6 +1103,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
- 		return VTDecompressionSessionSetProperty((VTDecompressionSessionRef)session, propertyKey, propertyValue);
- 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
- 		return VTCompressionSessionSetPropertyInternal(session, propertyKey, propertyValue);
-+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
-+		return VTPixelTransferSessionSetPropertyInternal(session, propertyKey, propertyValue);
- 	return kVTInvalidSessionErr;
- }
- 
-@@ -1113,6 +1116,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
- 		return VTDecompressionSessionSetProperties((VTDecompressionSessionRef)session, propertyDictionary);
- 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
- 		return VTCompressionSessionSetPropertiesInternal(session, propertyDictionary);
-+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
-+		return VTPixelTransferSessionSetPropertiesInternal(session, propertyDictionary);
- 	return kVTInvalidSessionErr;
- }
- 
-@@ -1127,6 +1132,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
- 		return VTDecompressionSessionCopyProperty((VTDecompressionSessionRef)session, propertyKey, allocator, propertyValueOut);
- 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
- 		return VTCompressionSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
-+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
-+		return VTPixelTransferSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
- 	return kVTInvalidSessionErr;
- }
- 
-@@ -1140,6 +1147,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
- 		return VTDecompressionSessionCopySupportedPropertyDictionary((VTDecompressionSessionRef)session, supportedPropertyDictionaryOut);
- 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
- 		return VTCompressionSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
-+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
-+		return VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
- 	return kVTInvalidSessionErr;
- }
- 
-@@ -2185,21 +2194,3 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
- void VTApplyRestrictions(int restrictions)
- {
- }
--
--#pragma mark - Pixel Transfer Stubs
--
--OSStatus VTPixelTransferSessionCreate(CFAllocatorRef allocator, VTPixelTransferSessionRef *pixelTransferSessionOut)
--{
--	if (pixelTransferSessionOut != NULL)
--		*pixelTransferSessionOut = NULL;
--	return kVTPixelTransferNotSupportedErr;
--}
--
--void VTPixelTransferSessionInvalidate(VTPixelTransferSessionRef session) { }
--CFTypeID VTPixelTransferSessionGetTypeID(void) { return 0; }
--
--OSStatus VTPixelTransferSessionTransferImage(VTPixelTransferSessionRef session, CVPixelBufferRef sourceBuffer,
--	CVPixelBufferRef destinationBuffer)
--{
--	return kVTInvalidSessionErr;
--}
 diff --git a/src/frameworks/WidgetKit/CMakeLists.txt b/src/frameworks/WidgetKit/CMakeLists.txt
 index 82539098a75c264028575214978a2896c533fa27..1719dbbc8b1f439925672adf9e4c87f83133880c 100644
 --- a/src/frameworks/WidgetKit/CMakeLists.txt
@@ -8983,10 +9147,10 @@ index fb461d1fbd6389824d150fb57c814774d22e316e..b34baf78ca7673b81a0cd9afd67f2fa3
  int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint32_t max);
  
 diff --git a/src/libpipewire/pipe_client.c b/src/libpipewire/pipe_client.c
-index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336bcfb1afc 100644
+index c7879dc853a76a396ef6ea4cb94b985caa990ebf..4b75e005563323d2451d868a7d1d0ef163be0604 100644
 --- a/src/libpipewire/pipe_client.c
 +++ b/src/libpipewire/pipe_client.c
-@@ -228,10 +228,20 @@ int darling_pw_can_connect(void)
+@@ -229,10 +229,20 @@ int darling_pw_can_connect(void)
  	return connected;
  }
  
@@ -9007,7 +9171,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  	uint32_t max;
  	uint32_t count;
  	int done;
-@@ -243,12 +253,134 @@ static const char* dict_value(const struct spa_dict* dict, const char* key)
+@@ -244,12 +254,134 @@ static const char* dict_value(const struct spa_dict* dict, const char* key)
  	return item ? item->value : NULL;
  }
  
@@ -9142,7 +9306,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  
  	(void) permissions; (void) version;
  	if (!type || strcmp(type, PW_TYPE_INTERFACE_Node) != 0 || !props)
-@@ -256,17 +388,30 @@ static void source_global(void* data, uint32_t id, uint32_t permissions,
+@@ -257,17 +389,30 @@ static void source_global(void* data, uint32_t id, uint32_t permissions,
  	media_class = dict_value(props, PW_KEY_MEDIA_CLASS);
  	if (!media_class || strcmp(media_class, "Video/Source") != 0)
  		return;
@@ -9180,7 +9344,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  }
  
  static const struct pw_registry_events source_registry_events = {
-@@ -278,7 +423,7 @@ static void source_done(void* data, uint32_t id, int seq)
+@@ -279,7 +424,7 @@ static void source_done(void* data, uint32_t id, int seq)
  {
  	struct source_probe* probe = data;
  	(void) id; (void) seq;
@@ -9189,7 +9353,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  	pw_thread_loop_signal(probe->loop, false);
  }
  
-@@ -292,18 +437,25 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
+@@ -293,18 +438,25 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  	struct pw_thread_loop* loop;
  	struct pw_context* context;
  	struct pw_core* core;
@@ -9217,7 +9381,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  	context = pw_context_new(pw_thread_loop_get_loop(loop), NULL, 0);
  	if (!context)
  		goto fail_thread;
-@@ -311,15 +463,14 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
+@@ -312,15 +464,14 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  	if (!core)
  		goto fail_context;
  
@@ -9236,7 +9400,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  
  	pw_thread_loop_lock(loop);
  	if (pw_thread_loop_start(loop) < 0)
-@@ -328,29 +479,38 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
+@@ -329,29 +480,38 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  		result = -ENOMEM;
  		goto fail_registry;
  	}
@@ -9282,7 +9446,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  	return result;
  }
  
-@@ -1086,9 +1246,20 @@ static const uint32_t video_formats[] = {
+@@ -1087,9 +1247,20 @@ static const uint32_t video_formats[] = {
  	SPA_VIDEO_FORMAT_P010_10LE,
  };
  
@@ -9304,7 +9468,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  static int is_rgb_video_format(uint32_t format)
  {
  	switch (format)
-@@ -1106,7 +1277,7 @@ static int is_rgb_video_format(uint32_t format)
+@@ -1107,7 +1278,7 @@ static int is_rgb_video_format(uint32_t format)
  }
  
  static const struct spa_pod* build_video_param(struct spa_pod_builder* builder,
@@ -9313,7 +9477,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  {
  	struct spa_pod_frame frame;
  	struct spa_rectangle size, minimum, maximum;
-@@ -1128,11 +1299,16 @@ static const struct spa_pod* build_video_param(struct spa_pod_builder* builder,
+@@ -1129,11 +1300,16 @@ static const struct spa_pod* build_video_param(struct spa_pod_builder* builder,
  	spa_pod_builder_push_object(builder, &frame, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat);
  	spa_pod_builder_add(builder,
  		SPA_FORMAT_mediaType, SPA_POD_Id(SPA_MEDIA_TYPE_video),
@@ -9333,7 +9497,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  	if (config->allow_hdr && format == SPA_VIDEO_FORMAT_P010_10LE)
  	{
  		spa_pod_builder_add(builder,
-@@ -1203,6 +1379,18 @@ int darling_pw_runtime_supports_hdr(void)
+@@ -1204,6 +1380,18 @@ int darling_pw_runtime_supports_hdr(void)
  	return major > 1 || (major == 1 && minor >= 6);
  }
  
@@ -9352,7 +9516,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  static void on_param_changed(void* data, uint32_t id, const struct spa_pod* param)
  {
  	struct darling_pw_stream* stream = data;
-@@ -1214,6 +1402,26 @@ static void on_param_changed(void* data, uint32_t id, const struct spa_pod* para
+@@ -1215,6 +1403,26 @@ static void on_param_changed(void* data, uint32_t id, const struct spa_pod* para
  		stream->events.param_changed(stream->user_data, id, param);
  	if (spa_format_parse(param, &media_type, &media_subtype) < 0)
  		return;
@@ -9379,7 +9543,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  	if (media_type != SPA_MEDIA_TYPE_video || media_subtype != SPA_MEDIA_SUBTYPE_raw)
  		return;
  
-@@ -1414,7 +1622,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
+@@ -1420,7 +1628,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
  	}
  	else
  	{
@@ -9388,7 +9552,7 @@ index 0f5370a4eec8766d74216074ad501a74419f8637..680d79280e0a37bc1efea7a637479336
  		{
  			if (config->rgb_only && !is_rgb_video_format(video_formats[i]))
  				continue;
-@@ -1423,7 +1631,16 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
+@@ -1429,7 +1637,16 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
  				continue;
  			builder = SPA_POD_BUILDER_INIT(video_param_area + i * DARLING_VIDEO_PARAM_SIZE,
  				DARLING_VIDEO_PARAM_SIZE);
@@ -10382,7 +10546,7 @@ index a08fe478ffd222e07be469a87789a1362e529093..d29b11b6da8ff5f23bd3c1e1040021d4
 +
  #endif
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index 5cfc8504c6c48c97b22f9ff9b92e4ef94aaadfbd..a3b51c642eb085c2147f83a8704aee77965c7955 100644
+index 9daaeb7284e23255274e4bf01547cd69d62c48fe..0c5e4fd9bb0c5fa57ea6c3f77800906e95e4c381 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
 @@ -34,6 +34,7 @@ set(mldr_sources
@@ -11058,7 +11222,7 @@ index 382dd70689327fb812bb984c8f834697b2b1825b..aa7749b346e91dd482015106e8c26a19
  		});
  		dispatch_resume(dbus_timer);
 diff --git a/src/usernoted/usernoted_dbus.c b/src/usernoted/usernoted_dbus.c
-index 02b2857b2c442f3347e2b280944b18b89bbb3f68..acf227349d903bf35ac2dcdfcb22d6b79012370c 100644
+index 738fa082fcad43476371baa3bf9b98e68c82fad9..47f49c7b39af3f960de03ee30b50700ed1dbc57e 100644
 --- a/src/usernoted/usernoted_dbus.c
 +++ b/src/usernoted/usernoted_dbus.c
 @@ -31,6 +31,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
@@ -11070,10 +11234,10 @@ index 02b2857b2c442f3347e2b280944b18b89bbb3f68..acf227349d903bf35ac2dcdfcb22d6b7
  
  static int session_address_allowed(const char* address)
 @@ -107,6 +108,7 @@ DBusConnection* _UNHostDBusConnect(const struct usernoted_dbus* api)
- 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'", &error);
- 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'", &error);
- 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'", &error);
-+	api->bus_add_match(conn, "type='signal',interface='" SETTINGS_INTERFACE "',member='SettingChanged',arg0='org.freedesktop.appearance'", &error);
+ 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'", NULL);
+ 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'", NULL);
+ 	api->bus_add_match(conn, "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'", NULL);
++	api->bus_add_match(conn, "type='signal',interface='" SETTINGS_INTERFACE "',member='SettingChanged',arg0='org.freedesktop.appearance'", NULL);
  
  	api->error_free(&error);
  	return conn;
@@ -12714,162 +12878,6 @@ index 0000000000000000000000000000000000000000..1b037dc5f101db45cbc1f3559f13b79b
 +	printf(failures ? "FAILED: %d\n" : "PASS: systemextensions_requests\n", failures);
 +	return failures != 0;
 +}
-diff --git a/tests/src/videotoolbox_pixel_transfer.c b/tests/src/videotoolbox_pixel_transfer.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..82476d12907d5206d10a5c56ad4def8487f9014c
---- /dev/null
-+++ b/tests/src/videotoolbox_pixel_transfer.c
-@@ -0,0 +1,150 @@
-+// Copyright (C) 2026 The Anyon contributors
-+// SPDX-License-Identifier: GPL-3.0-or-later
-+//
-+// VTPixelTransferSession: a session can always be made, and it copies a picture between pixel buffers of different formats
-+// and sizes. Programs that take pictures from a camera or a screen bring them to one format with it, and some end
-+// themselves when no session can be made. Prints PASS; the exit code is the number of failed checks.
-+#include <VideoToolbox/VideoToolbox.h>
-+#include <VideoToolbox/VTPixelTransferProperties.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+
-+static int failures;
-+#define CHECK(what, ...) do { if (!(what)) { failures++; printf("FAIL line %d: %s ", __LINE__, #what); printf("" __VA_ARGS__); printf("\n"); } } while (0)
-+
-+static CVPixelBufferRef make(OSType type, size_t width, size_t height)
-+{
-+	CVPixelBufferRef buffer = NULL;
-+	CVPixelBufferCreate(NULL, width, height, type, NULL, &buffer);
-+	return buffer;
-+}
-+
-+// Left half red, right half blue
-+static CVPixelBufferRef makeRedBlue(size_t width, size_t height)
-+{
-+	CVPixelBufferRef buffer = make(kCVPixelFormatType_32BGRA, width, height);
-+	CVPixelBufferLockBaseAddress(buffer, 0);
-+	for (size_t y = 0; y < height; y++)
-+	{
-+		uint8_t *p = (uint8_t *) CVPixelBufferGetBaseAddress(buffer) + y * CVPixelBufferGetBytesPerRow(buffer);
-+		for (size_t x = 0; x < width; x++, p += 4)
-+		{
-+			p[0] = x < width / 2 ? 0 : 255;
-+			p[1] = 0;
-+			p[2] = x < width / 2 ? 255 : 0;
-+			p[3] = 255;
-+		}
-+	}
-+	CVPixelBufferUnlockBaseAddress(buffer, 0);
-+	return buffer;
-+}
-+
-+static const uint8_t *at(CVPixelBufferRef buffer, size_t plane, size_t x, size_t y, size_t bytes)
-+{
-+	const uint8_t *base;
-+	size_t stride;
-+
-+	CVPixelBufferLockBaseAddress(buffer, 1);
-+	if (CVPixelBufferIsPlanar(buffer))
-+	{
-+		base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane);
-+		stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane);
-+	}
-+	else
-+	{
-+		base = CVPixelBufferGetBaseAddress(buffer);
-+		stride = CVPixelBufferGetBytesPerRow(buffer);
-+	}
-+	CVPixelBufferUnlockBaseAddress(buffer, 1);
-+	return base + y * stride + x * bytes;
-+}
-+
-+static int near(int a, int b) { return abs(a - b) <= 3; }
-+#define PIXEL(p) "%d %d %d %d", (p)[0], (p)[1], (p)[2], (p)[3]
-+static int isBGRA(const uint8_t *p, int b, int g, int r) { return near(p[0], b) && near(p[1], g) && near(p[2], r) && p[3] == 255; }
-+
-+int main(void)
-+{
-+	VTPixelTransferSessionRef session = NULL;
-+	CFTypeRef value = NULL;
-+
-+	CHECK(VTPixelTransferSessionCreate(NULL, NULL) == kVTParameterErr);
-+	CHECK(VTPixelTransferSessionCreate(NULL, &session) == noErr && session);
-+	if (!session)
-+		return printf("FAIL: no session\n"), 1;
-+	CHECK(CFGetTypeID(session) == VTPixelTransferSessionGetTypeID());
-+
-+	CVPixelBufferRef source = makeRedBlue(640, 480);
-+	const uint8_t *p;
-+
-+	// The values of BT.601, in the video range and in the full range
-+	CVPixelBufferRef nv12 = make(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 640, 480);
-+	CHECK(VTPixelTransferSessionTransferImage(session, source, nv12) == noErr);
-+	p = at(nv12, 0, 100, 200, 1); CHECK(near(p[0], 81), "%d", p[0]);
-+	p = at(nv12, 1, 50, 100, 2); CHECK(near(p[0], 90) && near(p[1], 240), "%d %d", p[0], p[1]);
-+	p = at(nv12, 0, 500, 200, 1); CHECK(near(p[0], 41), "%d", p[0]);
-+	p = at(nv12, 1, 250, 100, 2); CHECK(near(p[0], 240) && near(p[1], 110), "%d %d", p[0], p[1]);
-+	CVPixelBufferRef full = make(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, 640, 480);
-+	CHECK(VTPixelTransferSessionTransferImage(session, nv12, full) == noErr);
-+	p = at(full, 0, 100, 200, 1); CHECK(near(p[0], 76), "%d", p[0]);
-+	p = at(full, 1, 50, 100, 2); CHECK(near(p[0], 85) && near(p[1], 255), "%d %d", p[0], p[1]);
-+
-+	// Every format and back
-+	const OSType types[] = { kCVPixelFormatType_32ARGB, kCVPixelFormatType_32BGRA, kCVPixelFormatType_32RGBA,
-+		kCVPixelFormatType_32ABGR, kCVPixelFormatType_24RGB, kCVPixelFormatType_24BGR, kCVPixelFormatType_422YpCbCr8,
-+		kCVPixelFormatType_422YpCbCr8_yuvs, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-+		kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8Planar };
-+	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++)
-+		for (size_t width = 639; width <= 640; width++)
-+		{
-+			CVPixelBufferRef there = make(types[i], width, 481), back = make(kCVPixelFormatType_32BGRA, width, 481);
-+			CVPixelBufferRef first = makeRedBlue(width, 481);
-+
-+			CHECK(VTPixelTransferSessionTransferImage(session, first, there) == noErr, "%x", types[i]);
-+			CHECK(VTPixelTransferSessionTransferImage(session, there, back) == noErr, "%x", types[i]);
-+			p = at(back, 0, 100, 480, 4); CHECK(isBGRA(p, 0, 0, 255), "%x: " PIXEL(p), types[i], p[0], p[1], p[2], p[3]);
-+			p = at(back, 0, width - 1, 10, 4); CHECK(isBGRA(p, 255, 0, 0), "%x", types[i]);
-+			CVPixelBufferRelease(first); CVPixelBufferRelease(there); CVPixelBufferRelease(back);
-+		}
-+
-+	// Another matrix, which goes along with the picture
-+	CVPixelBufferRef hd = make(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 640, 480), again = make(kCVPixelFormatType_32BGRA, 640, 480);
-+	CHECK(VTSessionSetProperty(session, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2) == noErr);
-+	CHECK(VTPixelTransferSessionTransferImage(session, source, hd) == noErr);
-+	p = at(hd, 0, 100, 200, 1); CHECK(near(p[0], 63), "%d", p[0]);
-+	CHECK(VTPixelTransferSessionTransferImage(session, nv12, hd) == noErr);
-+	p = at(hd, 0, 100, 200, 1); CHECK(near(p[0], 63), "%d", p[0]);
-+	p = at(hd, 1, 50, 100, 2); CHECK(near(p[0], 102) && near(p[1], 240), "%d %d", p[0], p[1]);
-+	value = CVBufferGetAttachment(hd, kCVImageBufferYCbCrMatrixKey, NULL);
-+	CHECK(value && CFEqual(value, kCVImageBufferYCbCrMatrix_ITU_R_709_2));
-+	CHECK(VTSessionSetProperty(session, kVTPixelTransferPropertyKey_DestinationYCbCrMatrix, NULL) == noErr);
-+	CHECK(VTPixelTransferSessionTransferImage(session, hd, again) == noErr);
-+	p = at(again, 0, 100, 200, 4); CHECK(isBGRA(p, 0, 0, 255), PIXEL(p));
-+
-+	// Sizes: the whole picture fills the whole buffer, unless another mode is set
-+	CVPixelBufferRef square = make(kCVPixelFormatType_32BGRA, 300, 300);
-+	CHECK(VTSessionCopyProperty(session, kVTPixelTransferPropertyKey_ScalingMode, NULL, &value) == noErr && value
-+		&& CFEqual(value, kVTScalingMode_Normal));
-+	CHECK(VTPixelTransferSessionTransferImage(session, source, square) == noErr);
-+	p = at(square, 0, 10, 2, 4); CHECK(isBGRA(p, 0, 0, 255), PIXEL(p));
-+	p = at(square, 0, 290, 297, 4); CHECK(isBGRA(p, 255, 0, 0), PIXEL(p));
-+	CHECK(VTSessionSetProperty(session, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_Letterbox) == noErr);
-+	CHECK(VTPixelTransferSessionTransferImage(session, source, square) == noErr);
-+	p = at(square, 0, 10, 20, 4); CHECK(isBGRA(p, 0, 0, 0), PIXEL(p));
-+	p = at(square, 0, 10, 45, 4); CHECK(isBGRA(p, 0, 0, 255), PIXEL(p));
-+	p = at(square, 0, 290, 250, 4); CHECK(isBGRA(p, 255, 0, 0), PIXEL(p));
-+	p = at(square, 0, 290, 280, 4); CHECK(isBGRA(p, 0, 0, 0), PIXEL(p));
-+	CHECK(VTSessionSetProperty(session, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_Trim) == noErr);
-+	CHECK(VTPixelTransferSessionTransferImage(session, source, square) == noErr);
-+	p = at(square, 0, 10, 20, 4); CHECK(isBGRA(p, 0, 0, 255), PIXEL(p));
-+
-+	// What it does not do
-+	CHECK(VTSessionSetProperty(session, CFSTR("NoSuchProperty"), kCFBooleanTrue) == kVTPropertyNotSupportedErr);
-+	CHECK(VTPixelTransferSessionTransferImage(session, NULL, square) == kVTParameterErr);
-+	VTPixelTransferSessionInvalidate(session);
-+	CHECK(VTPixelTransferSessionTransferImage(session, source, square) == kVTInvalidSessionErr);
-+	CFRelease(session);
-+
-+	printf(failures ? "FAILED: %d\n" : "PASS\n", failures);
-+	return failures;
-+}
 diff --git a/tests/src/webkit_proxy_configurations.m b/tests/src/webkit_proxy_configurations.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..de605e98574b18f52f3441ccda96e5d9ad3be16e
@@ -13020,7 +13028,7 @@ index 0000000000000000000000000000000000000000..f76cf9cbe15185c07ac3f85163571c3d
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
-index 062c9b75ec14a807a30bec8fd9314b9a3d929c94..0a0704e05f46ebb7597e9ecaa07a2d226fc0f32e 100644
+index cf212d1d3900f9149bb822cf76be9af3726d8f95..9cf95ed7aa2cf8472a11ffec094a4d5f6a313cb3 100644
 --- a/tools/ci/frameworks.json
 +++ b/tools/ci/frameworks.json
 @@ -126,6 +126,7 @@
