@@ -88,7 +88,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "the prompt and the question about updates draw, no command typed", "session": "Wayland (Hyprland)"},
     {"date": "2026-12-28", "rating": "mostly", "seen": "Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested.", "session": "Wayland (Hyprland)", "version": "3.7.10"}]},
   {"name": "Jumpy", "kind": "game", "made_with": "Bevy, Metal", "site": "https://github.com/fishfolk/jumpy", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "main menu, no game played; has to be started from its own folder", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "main menu, no game played; has to be started from its own folder", "session": "X11"},
+    {"date": "2026-12-30", "rating": "faulty", "seen": "A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match.", "session": "X11"}]},
   {"name": "KeePassXC", "kind": "app", "made_with": "Qt", "site": "https://keepassxc.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first-start question", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first-start question", "session": "Wayland (Hyprland)"},
@@ -178,7 +179,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"},
-    {"date": "2026-12-30", "rating": "opens", "seen": "anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked", "session": "X11"}]},
+    {"date": "2026-12-30", "rating": "opens", "seen": "anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "Selected Don’t Show Again on the notice and opened Settings. The next launch went straight to the main menu. Songs and audio were not tested.", "session": "X11", "version": "0.15"}]},
   {"name": "Zed", "kind": "app", "made_with": "GPUI, Metal", "site": "https://zed.dev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"},
