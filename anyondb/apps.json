@@ -162,7 +162,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome page", "session": "Wayland (Hyprland)"}]},
   {"name": "Thrive", "kind": "game", "made_with": "Godot, .NET", "site": "https://revolutionarygamesstudio.com", "reports": [
-    {"date": "2026-12-26", "rating": "faulty", "seen": "main menu and setup of a new game, then it stays at loading shaders", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "faulty", "seen": "main menu and setup of a new game, then it stays at loading shaders", "session": "X11"},
+    {"date": "2026-12-30", "rating": "mostly", "seen": "Started a new game in safe mode, saved, then reloaded on a normal launch. Moved through the Microbe Stage tutorial to gathering glucose. The vent scene was very dark. Later stages and sound were not tested.", "session": "X11", "version": "2.0.0.0"}]},
   {"name": "Transmission", "kind": "app", "made_with": "AppKit", "site": "https://transmissionbt.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome question draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome question draws", "session": "Wayland (Hyprland)"},

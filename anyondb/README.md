@@ -6,9 +6,9 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 15 | Usable; what is missing or was not tried is named |
+| Mostly works | 16 | Usable; what is missing or was not tried is named |
 | Opens | 37 | The first screen is right. Nobody has used it further |
-| Faulty | 6 | Something shows, but it cannot be used as it should |
+| Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -89,7 +89,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Taisei | SDL | X11 | Mostly works | fast-forwarded the intro, selected a character and played Stage 1 at 60 fps (moved, fired, scored 518 and continued after game over); sound not tried |
 | Telegram | Qt | Wayland | Opens | welcome page |
 | Telegram | Qt | X11 | Opens | welcome page |
-| Thrive | Godot, .NET | X11 | Faulty | main menu and setup of a new game, then it stays at loading shaders |
+| Thrive | Godot, .NET | X11 | Mostly works | Started a new game in safe mode, saved, then reloaded on a normal launch. Moved through the Microbe Stage tutorial to gathering glucose. The vent scene was very dark. Later stages and sound were not tested. |
 | Transmission | AppKit | Wayland | Opens | welcome question draws |
 | Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
