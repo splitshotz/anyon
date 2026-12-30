@@ -484,6 +484,27 @@ mod tests {
         t.join("engine")
     }
     #[test]
+    fn plain_launch_finds_data_beside_the_program() {
+        let (t, mut a) = anyon();
+        let engine = fake_engine(&t.0);
+        a.engine = Some(engine.clone());
+        let source = bundle(&t.0, "org.example.demo", "demo");
+        fs::write(source.join("Contents/MacOS/level data"), "map one").unwrap();
+        let app = a.install(&source).unwrap();
+        fs::create_dir_all(a.prefix(&app.id)).unwrap();
+        fs::write(engine.join("bin/darling"), "#!/bin/sh\ncat 'level data'\n").unwrap();
+        let result = a.launch(&app, &[], &[]).unwrap().output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(result.stdout, b"map one");
+
+        // A raw argument may be a path relative to the caller.
+        let args = vec!["--output".into(), "out.txt".into()];
+        assert_eq!(a.launch(&app, &args, &[]).unwrap().get_current_dir(), None);
+        a.set_profile(&app.id, &crate::Profile { args, ..Default::default() }).unwrap();
+        assert_eq!(a.launch(&app, &[], &[]).unwrap().get_current_dir(), None);
+    }
+
+    #[test]
     fn runs_reports_and_stops_only_its_own_environment() {
         let (t, mut a) = anyon();
         a.engine = Some(fake_engine(&t.0));

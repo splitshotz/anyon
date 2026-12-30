@@ -117,6 +117,9 @@ impl Anyon {
     }
 
     fn at(home: PathBuf, menu: Option<PathBuf>, engine: Option<PathBuf>) -> Result<Self> {
+        // The engine can start in a different directory from the manager.
+        let home = std::path::absolute(home)?;
+        let engine = engine.map(std::path::absolute).transpose()?;
         for d in ["apps", "prefixes", "tmp", "run", "logs"] {
             fs::create_dir_all(home.join(d)).with_context(|| format!("cannot create {}", home.join(d).display()))?;
         }
@@ -338,7 +341,13 @@ impl Anyon {
         // Its notifications carry the app's icon and belong to its menu entry.
         c.env("DARLING_DESKTOP_ENTRY", desktop::stem(&app.id));
         if let Some(icon) = self.icon(app) { c.env("DARLING_DESKTOP_ICON", icon); }
-        c.envs(&profile.env).arg("exec").arg(bundle.join(&app.executable));
+        let program = bundle.join(&app.executable);
+        // Darling passes its working directory to the guest. A plain launch can
+        // load data beside the program. Raw arguments may name caller-relative files.
+        if extra.is_empty() && profile.args.is_empty() {
+            c.current_dir(program.parent().context("the app has no program directory")?);
+        }
+        c.envs(&profile.env).arg("exec").arg(program);
         c.args(&profile.args).args(extra);
         // The engine hands them over the way a Mac does, not as arguments, which many apps ignore.
         if !items.is_empty() { c.env("DARLING_OPEN", items.join("\n")); }
