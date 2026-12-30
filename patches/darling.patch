@@ -11893,6 +11893,118 @@ index 0000000000000000000000000000000000000000..d843c89155d147dc1c46d1e571b6d425
 +		return failures != 0;
 +	}
 +}
+diff --git a/tests/src/close_in_signal_handler.c b/tests/src/close_in_signal_handler.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d354ba5c0a7f1f32e80a2d0f9f3ecb1794ed8ae1
+--- /dev/null
++++ b/tests/src/close_in_signal_handler.c
+@@ -0,0 +1,106 @@
++// Copyright (C) 2026 The Anyon contributors
++// close(), dup() and dup2() are on the list of functions that a signal handler
++// may call at any time (POSIX.1-2017, XSH 2.4.3 "Signal Actions", and the same
++// list in sigaction(2)). So a handler that closes a descriptor must not wait
++// for what the thread it interrupted was doing with a descriptor of its own.
++// A second thread signals the first as fast as it can.
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdatomic.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/event.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
++
++static int null_fd;
++static atomic_int handled, stop;
++static pthread_t victim;
++
++static void handler(int sig)
++{
++	int saved = errno;
++	int fd = dup(null_fd);
++	if (fd >= 0) {
++		dup2(null_fd, fd);
++		close(fd);
++	}
++	atomic_fetch_add(&handled, 1);
++	errno = saved;
++}
++
++static void* sender(void* unused)
++{
++	while (!stop) {
++		int before = handled;
++		pthread_kill(victim, SIGUSR1);
++		for (int i = 0; i < 2000 && handled == before && !stop; i++)
++			sched_yield();
++	}
++	return NULL;
++}
++
++static void do_close(void) { close(dup(null_fd)); }
++
++static void do_dup2(void)
++{
++	int fd = dup(null_fd);
++	dup2(null_fd, fd);
++	close(fd);
++}
++
++static void do_fcntl(void) { close(fcntl(null_fd, F_DUPFD, 0)); }
++
++// A deadlocked thread cannot report, so each case runs in a child of its own.
++static int run(const char* name, void (*work)(void))
++{
++	int status = 0;
++	fflush(stdout);
++	pid_t child = fork();
++	if (child == 0) {
++		pthread_t thread;
++		struct sigaction action;
++		struct timespec start, now;
++		kqueue(); // closing a descriptor looks through the kqueues
++		memset(&action, 0, sizeof(action));
++		action.sa_handler = handler;
++		action.sa_flags = SA_RESTART;
++		sigaction(SIGUSR1, &action, NULL);
++		victim = pthread_self();
++		pthread_create(&thread, NULL, sender, NULL);
++		clock_gettime(CLOCK_MONOTONIC, &start);
++		do {
++			for (int i = 0; i < 100; i++)
++				work();
++			clock_gettime(CLOCK_MONOTONIC, &now);
++		} while (now.tv_sec - start.tv_sec < 4);
++		stop = 1;
++		pthread_join(thread, NULL);
++		_exit(handled > 100 ? 0 : 2);
++	}
++	for (int i = 0; i < 80; i++) {
++		if (waitpid(child, &status, WNOHANG) == child) {
++			int ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
++			printf("%s: %s (status %#x)\n", ok ? "ok" : "FAIL", name, status);
++			return !ok;
++		}
++		usleep(100000);
++	}
++	printf("FAIL: %s: the thread waits for itself\n", name);
++	kill(child, SIGKILL);
++	waitpid(child, &status, 0);
++	return 1;
++}
++
++int main(void)
++{
++	null_fd = open("/dev/null", O_RDWR);
++	int failures = run("close() interrupted", do_close);
++	failures += run("dup2() interrupted", do_dup2);
++	failures += run("fcntl(F_DUPFD) interrupted", do_fcntl);
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
 diff --git a/tests/src/corevideo_surface_compatible_buffer.c b/tests/src/corevideo_surface_compatible_buffer.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..4b462cfacca27258460e9884345da19a9f19e4ac
