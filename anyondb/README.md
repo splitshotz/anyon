@@ -37,7 +37,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. Hovering until the tooltip appears leaves the pointer and focus where they are, and clicks after it switch V-Sync on and off. No game tried. |
 | draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
-| DuckStation | Qt | X11 | Opens | its window, no game tried |
+| DuckStation | Qt | X11 | Opens | first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
 | Firefox | Gecko | X11 | Opens | recovery dialog's Open button renders crisply in accent blue while ☰ still overlaps the first line; clicking Open launches the browser and loads a local HTTP page behind the Welcome Terms of Use modal (not accepted); browsing/sound not tried |
@@ -74,7 +74,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | OpenRA | .NET, SDL | X11 | Opens | "Install Content" draws, no game data installed |
 | osu!(lazer) | .NET, SDL | Wayland | Opens | first-run setup draws |
 | osu!(lazer) | .NET, SDL | X11 | Opens | first-run setup, main menu and Play -> Solo song select open cleanly via keyboard (Texture2D/Ghost compiles, /dev/nvidia0 fds steady at 48, no EMFILE); no beatmaps installed, mouse cursor stayed at (0,0) in gamescope X11, audio not checked |
-| PCSX2 | Qt | X11 | Opens | its window, no game tried |
+| PCSX2 | Qt | X11 | Opens | first-run wizard renders crisply with macOS 27 controls; unchecking Enable Automatic Updates wrote CheckAtStartup = false to PCSX2.ini, Next advances to BIOS Image (modal warning had no BIOS to proceed), and Escape cancels and exits cleanly; no BIOS/game/audio tried |
 | Postman | Electron | X11 | Opens | first window draws; asks to be moved to the Applications folder |
 | Rectangle | AppKit | X11 | Faulty | starts into the tray; moving windows is not expected to work |
 | RetroArch | Metal | X11 | Opens | navigated Settings and User Interface, toggled Pause Content When Menu Is Active across a clean Quit and restart (persisted); no core or ROM tried |

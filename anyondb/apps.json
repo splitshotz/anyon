@@ -48,7 +48,8 @@
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried", "session": "X11"}]},
   {"name": "Factorio (demo)", "kind": "game", "made_with": "own engine, Metal", "site": "https://www.factorio.com", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "first three objectives of the tutorial played", "session": "X11"}]},
   {"name": "Firefox", "kind": "app", "made_with": "Gecko", "site": "https://www.mozilla.org/firefox/", "reports": [
@@ -127,7 +128,8 @@
     {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"},
     {"date": "2026-12-29", "rating": "opens", "seen": "first-run setup, main menu and Play -> Solo song select open cleanly via keyboard (Texture2D/Ghost compiles, /dev/nvidia0 fds steady at 48, no EMFILE); no beatmaps installed, mouse cursor stayed at (0,0) in gamescope X11, audio not checked", "session": "X11"}]},
   {"name": "PCSX2", "kind": "app", "made_with": "Qt", "site": "https://pcsx2.net", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "first-run wizard renders crisply with macOS 27 controls; unchecking Enable Automatic Updates wrote CheckAtStartup = false to PCSX2.ini, Next advances to BIOS Image (modal warning had no BIOS to proceed), and Escape cancels and exits cleanly; no BIOS/game/audio tried", "session": "X11"}]},
   {"name": "Postman", "kind": "app", "made_with": "Electron", "site": "https://www.postman.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws; asks to be moved to the Applications folder", "session": "X11"}]},
   {"name": "Rectangle", "kind": "app", "made_with": "AppKit", "site": "https://rectangleapp.com", "reports": [
