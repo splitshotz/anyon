@@ -1664,7 +1664,7 @@ index cc8a9fe0c96e2b6f045f1baad0bf6a7b834fdf81..6d3cf201ef9967f8d9287ad8be2eaa77
  
  @end
 diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h b/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
-index 2c21716e09533bfcd0e9347ed5c72892a211e875..3bbf0adb856439905d159cd0e5231982ea02663c 100644
+index 2c21716e09533bfcd0e9347ed5c72892a211e875..0e6da00cbb39fdb21316157e48791a2f610e9a45 100644
 --- a/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
 +++ b/src/frameworks/AVFoundation/include/AVFoundation/AVCapturePhotoOutput.h
 @@ -1,7 +1,7 @@
@@ -1760,10 +1760,10 @@ index 2c21716e09533bfcd0e9347ed5c72892a211e875..3bbf0adb856439905d159cd0e5231982
 +
 +- (void)capturePhotoWithSettings:(AVCapturePhotoSettings *)settings delegate:(id<AVCapturePhotoCaptureDelegate>)delegate;
 +
-+@property(nonatomic, readonly) NSArray<NSNumber *> *availablePhotoPixelFormatTypes;
-+@property(nonatomic, readonly) NSArray<NSNumber *> *availableRawPhotoPixelFormatTypes;
++@property(nonatomic, readonly) NSArray<NSNumber *> *availablePhotoPixelFormatTypes NS_REFINED_FOR_SWIFT;
++@property(nonatomic, readonly) NSArray<NSNumber *> *availableRawPhotoPixelFormatTypes NS_REFINED_FOR_SWIFT;
 +@property(nonatomic, readonly) NSArray<AVVideoCodecType> *availablePhotoCodecTypes;
-+@property(nonatomic, readonly) NSArray<NSNumber *> *supportedFlashModes;
++@property(nonatomic, readonly) NSArray<NSNumber *> *supportedFlashModes NS_REFINED_FOR_SWIFT;
 +@property(nonatomic) AVCapturePhotoQualityPrioritization maxPhotoQualityPrioritization;
 +@property(nonatomic, getter=isHighResolutionCaptureEnabled) BOOL highResolutionCaptureEnabled;
 +@property(nonatomic) CMVideoDimensions maxPhotoDimensions;
@@ -4502,10 +4502,10 @@ index e893be2f0dc3b2bf6e11ae79d7c14014b00bacfa..c5505e5842d311bd2b87e74b6b3606b5
  
 diff --git a/src/frameworks/AppIntents/src/Donations.swift b/src/frameworks/AppIntents/src/Donations.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..13c50463a7ec440c987637c75a57c84893921e86
+index 0000000000000000000000000000000000000000..0918d5604b9942f542b8b340dba4b9ac4c1ccfe4
 --- /dev/null
 +++ b/src/frameworks/AppIntents/src/Donations.swift
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,79 @@
 +//
 +// This file is part of Darling.
 +//
@@ -4527,22 +4527,6 @@ index 0000000000000000000000000000000000000000..13c50463a7ec440c987637c75a57c848
 +// Source: https://developer.apple.com/documentation/appintents/intentdonationmanager and the pages below it.
 +
 +import Foundation
-+
-+/// Names a donated intent.
-+public struct IntentDonationIdentifier: Sendable, Hashable {
-+    let id: String
-+}
-+
-+/// Tells the system about the actions that a person did in the application.
-+public struct IntentDonationManager: Sendable {
-+    public static var shared: IntentDonationManager { IntentDonationManager() }
-+
-+    /// Nothing receives the intent, so this throws.
-+    @discardableResult
-+    public func donate<Intent>(intent: Intent) async throws -> IntentDonationIdentifier where Intent: AppIntent {
-+        throw CocoaError(.featureUnsupported)
-+    }
-+}
 +
 +/// An entity that only lives as long as an intent uses it, such as the result of one.
 +public protocol TransientAppEntity: AppEntity {
@@ -4601,6 +4585,99 @@ index 0000000000000000000000000000000000000000..13c50463a7ec440c987637c75a57c848
 +        self.init(title, nil, requestValueDialog, disambiguation: requestDisambiguationDialog)
 +    }
 +}
+diff --git a/src/frameworks/AppIntents/src/IntentDonation.swift b/src/frameworks/AppIntents/src/IntentDonation.swift
+index d50adb960e14a0b894f55ab6aadf5bc42b0b42af..58f604e93d1294d27364e916e9a9c50e7c32955a 100644
+--- a/src/frameworks/AppIntents/src/IntentDonation.swift
++++ b/src/frameworks/AppIntents/src/IntentDonation.swift
+@@ -16,6 +16,7 @@
+ // You should have received a copy of the GNU General Public License
+ // along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ 
++import Darwin
+ import Foundation
+ 
+ /// An opaque identifier returned when donating an intent to `IntentDonationManager`.
+@@ -49,59 +50,55 @@ public struct IntentDonationMatchingPredicate: Sendable {
+     }
+ }
+ 
+-/// Records and deletes in-process intent donations.
+-// GUESS: Darling has no system Siri/Shortcuts donation daemon, so donations are tracked
+-// in an in-memory set for the process lifetime and async methods check Task cancellation.
++/// Records and deletes intent donations. No system Siri/Shortcuts donation daemon exists here,
++/// so throwing methods report `CocoaError(.featureUnsupported)` and the non-throwing overload logs once.
+ @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+ public struct IntentDonationManager: Sendable {
+-    private final class Store: @unchecked Sendable {
++    private final class LogOnce: @unchecked Sendable {
+         private let lock = NSLock()
+-        private var identifiers: Set<IntentDonationIdentifier> = []
++        private var logged = false
+ 
+-        func record() -> IntentDonationIdentifier {
+-            let id = IntentDonationIdentifier()
++        func emit() {
+             lock.lock()
+-            identifiers.insert(id)
++            let shouldLog = !logged
++            logged = true
+             lock.unlock()
+-            return id
+-        }
+-
+-        func delete(matching predicate: IntentDonationMatchingPredicate) -> [IntentDonationIdentifier] {
+-            lock.lock()
+-            let removed = identifiers.remove(predicate.identifier)
+-            lock.unlock()
+-            return removed.map { [$0] } ?? []
++            if shouldLog {
++                fputs("AppIntents: IntentDonationManager is not supported (no system donation daemon)\n", stderr)
++            }
+         }
+     }
+ 
+-    private let store: Store
++    private static let logOnce = LogOnce()
+ 
+-    public static let shared = IntentDonationManager(store: Store())
++    public static let shared = IntentDonationManager()
+ 
+-    private init(store: Store) {
+-        self.store = store
+-    }
++    private init() {}
+ 
+     @discardableResult
+     public func donate<I: AppIntent>(intent: I) -> IntentDonationIdentifier {
+-        store.record()
++        Self.logOnce.emit()
++        return IntentDonationIdentifier()
+     }
+ 
+     @discardableResult
+     public func donate<I: AppIntent>(intent: I) async throws -> IntentDonationIdentifier {
+         try Task.checkCancellation()
+-        return store.record()
++        Self.logOnce.emit()
++        throw CocoaError(.featureUnsupported)
+     }
+ 
+     @discardableResult
+     public func donate<I: AppIntent, R: IntentResult>(intent: I, result: R) async throws -> IntentDonationIdentifier {
+         try Task.checkCancellation()
+-        return store.record()
++        Self.logOnce.emit()
++        throw CocoaError(.featureUnsupported)
+     }
+ 
+     @discardableResult
+     public func deleteDonations(matching predicate: IntentDonationMatchingPredicate) async throws -> [IntentDonationIdentifier] {
+         try Task.checkCancellation()
+-        return store.delete(matching: predicate)
++        Self.logOnce.emit()
++        throw CocoaError(.featureUnsupported)
+     }
+ }
 diff --git a/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift b/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift
 index fade32a3453cf05db95507c695ef078eec2a253d..af9c94a370c98cf979f0f7408312dd1ab791abca 100644
 --- a/src/frameworks/AppIntents/src/TypeDisplayRepresentation.swift

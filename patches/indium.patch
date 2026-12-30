@@ -81,6 +81,21 @@ index ef55ecab8d91e9851339f510e4c495f6596e71f5..a663ac09a8c7129c05974032dac13d91
  		ShaderAtomic = 1 << 5,
  	};
  	INDIUM_BITFLAG_ENUM_CLASS(TextureUsage);
+diff --git a/include/iridium/iridium.hpp b/include/iridium/iridium.hpp
+index 3380f21958cb519575fe466e552668fe01ef6a24..05889e84c9cb34094e79b41eec899e9085970289 100644
+--- a/include/iridium/iridium.hpp
++++ b/include/iridium/iridium.hpp
+@@ -395,6 +395,10 @@ namespace Iridium {
+ 		FetchImages = 3,
+ 		/** VK_DESCRIPTOR_TYPE_SAMPLER: the samplers with their compare function, for depth comparisons. */
+ 		ComparisonSamplers = 4,
++		/** VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER: a texture_buffer that is read. Not on every device that has the rest. */
++		UniformTexelBuffers = 5,
++		/** VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: a texture_buffer that is written. Not on every device that has the rest. */
++		StorageTexelBuffers = 6,
+ 	};
+ 	/** The number of textures the heap holds; a power of two. */
+ 	constexpr uint32_t resourceHeapTextureCount = 1u << 16;
 diff --git a/private-include/indium-kit/layer.private.hpp b/private-include/indium-kit/layer.private.hpp
 index 95676e56487cad00fbc8e6aa3649584efe013bf3..3f871a01be73048c11bce270052f2e4585d7361d 100644
 --- a/private-include/indium-kit/layer.private.hpp
@@ -306,6 +321,18 @@ index 1f346183eefbf4ac246dc426abe3628772bcba00..f4f0a759b83294368607a509a928674c
  			VkPipeline meshPipelineFor(Size objectThreads, Size meshThreads,
  				const std::unordered_map<size_t, size_t>& objectThreadgroupMemoryLengths,
  				bool lines, bool clamp, bool inputAttachments, VkRenderPass renderPass);
+diff --git a/private-include/indium/resource-heap.private.hpp b/private-include/indium/resource-heap.private.hpp
+index e8f7fe2701c3de3bf1150ad273d47270f7a05dcf..fc31be1f37367b3d46d6c6e020441ccd0d6f7e4d 100644
+--- a/private-include/indium/resource-heap.private.hpp
++++ b/private-include/indium/resource-heap.private.hpp
+@@ -72,6 +72,7 @@ namespace Indium {
+ 		PrivateDevice& _device;
+ 		std::mutex _mutex;
+ 		bool _created = false;
++		bool _texelBuffers = false;
+ 		std::string _unavailableReason;
+ 		VkDescriptorSetLayout _layout = VK_NULL_HANDLE;
+ 		VkDescriptorSetLayout _emptyLayout = VK_NULL_HANDLE;
 diff --git a/private-include/indium/texture.private.hpp b/private-include/indium/texture.private.hpp
 index 5d81f265841ea172aa56c205a4c8d7c1015c1953..6a1cf8539e71400b804490ab13a3587ae9dced28 100644
 --- a/private-include/indium/texture.private.hpp
@@ -1436,6 +1463,183 @@ index 71676df7583e5888c095eed8250565f10200ad9a..4c552aa08f387655da5872133e48f398
  	passClass.variants.emplace(key, variant);
  	return variant != VK_NULL_HANDLE ? variant : defaultPipeline;
  };
+diff --git a/src/indium/resource-heap.cpp b/src/indium/resource-heap.cpp
+index d65ecbd0e2444ab796284e4f99a7f315a0eb3c0d..835adb121cc5c405698093ca028ef7f8aa3de9ce 100644
+--- a/src/indium/resource-heap.cpp
++++ b/src/indium/resource-heap.cpp
+@@ -112,16 +112,29 @@ bool Indium::ResourceHeap::create() {
+ 		}
+ 	}
+ 
++	// a texel buffer counts with the images of its access
++	_texelBuffers = features12.descriptorBindingUniformTexelBufferUpdateAfterBind && features12.descriptorBindingStorageTexelBufferUpdateAfterBind
++		&& features12.shaderUniformTexelBufferArrayNonUniformIndexing && features12.shaderStorageTexelBufferArrayNonUniformIndexing
++		&& indexing.maxDescriptorSetUpdateAfterBindSampledImages >= 3ull * textures
++		&& indexing.maxDescriptorSetUpdateAfterBindStorageImages >= 2ull * textures
++		&& indexing.maxPerStageDescriptorUpdateAfterBindSampledImages >= 3ull * textures
++		&& indexing.maxPerStageDescriptorUpdateAfterBindStorageImages >= 2ull * textures
++		&& indexing.maxPerStageUpdateAfterBindResources >= 5ull * textures + 2ull * samplers;
++
+ 	using Binding = Iridium::ResourceHeapBinding;
+-	const std::array<std::pair<Binding, VkDescriptorType>, 5> kinds {{
++	std::vector<std::pair<Binding, VkDescriptorType>> kinds {
+ 		{ Binding::SampledImages, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+ 		{ Binding::StorageImages, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+ 		{ Binding::Samplers, VK_DESCRIPTOR_TYPE_SAMPLER },
+ 		{ Binding::FetchImages, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+ 		{ Binding::ComparisonSamplers, VK_DESCRIPTOR_TYPE_SAMPLER },
+-	}};
+-	std::array<VkDescriptorSetLayoutBinding, 5> bindings {};
+-	std::array<VkDescriptorBindingFlags, 5> bindingFlags {};
++	};
++	if (_texelBuffers) {
++		kinds.emplace_back(Binding::UniformTexelBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
++		kinds.emplace_back(Binding::StorageTexelBuffers, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
++	}
++	std::vector<VkDescriptorSetLayoutBinding> bindings(kinds.size());
++	std::vector<VkDescriptorBindingFlags> bindingFlags(kinds.size());
+ 	for (size_t i = 0; i < kinds.size(); ++i) {
+ 		auto& binding = bindings[i];
+ 		binding.binding = static_cast<uint32_t>(kinds[i].first);
+@@ -154,11 +167,15 @@ bool Indium::ResourceHeap::create() {
+ 		return false;
+ 	}
+ 
+-	const std::array<VkDescriptorPoolSize, 3> sizes {{
++	std::vector<VkDescriptorPoolSize> sizes {
+ 		{ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2 * textures },
+ 		{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, textures },
+ 		{ VK_DESCRIPTOR_TYPE_SAMPLER, 2 * samplers },
+-	}};
++	};
++	if (_texelBuffers) {
++		sizes.push_back({ VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, textures });
++		sizes.push_back({ VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, textures });
++	}
+ 	VkDescriptorPoolCreateInfo poolInfo {};
+ 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+ 	poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+@@ -181,6 +198,29 @@ bool Indium::ResourceHeap::create() {
+ 		_unavailableReason = "the resource heap's descriptor set could not be allocated";
+ 		return false;
+ 	}
++
++	// element 0, what a nil member reads: an empty texture, and any sampler
++	std::vector<VkWriteDescriptorSet> writes;
++	VkDescriptorImageInfo empty {};
++	empty.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
++	if (auto fallback = std::dynamic_pointer_cast<PrivateSamplerState>(_device.fallbackSampler())) {
++		empty.sampler = fallback->sampler();
++	}
++	const VkBufferView emptyView = VK_NULL_HANDLE;
++	for (const auto& [binding, type]: kinds) {
++		if (type == VK_DESCRIPTOR_TYPE_SAMPLER ? empty.sampler == VK_NULL_HANDLE : !_device.nullDescriptorEnabled()) {
++			continue;
++		}
++		auto& write = writes.emplace_back();
++		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++		write.dstSet = _set;
++		write.dstBinding = static_cast<uint32_t>(binding);
++		write.descriptorCount = 1;
++		write.descriptorType = type;
++		write.pImageInfo = &empty;
++		write.pTexelBufferView = &emptyView;
++	}
++	DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
+ 	return true;
+ };
+ 
+@@ -200,12 +240,9 @@ VkDescriptorSet Indium::ResourceHeap::set() {
+ };
+ 
+ uint32_t Indium::ResourceHeap::addTexture(PrivateTexture& texture) {
+-	// a texture_buffer is a texel buffer, which the heap has no element kind for
+-	if (texture.bufferView() != VK_NULL_HANDLE) {
+-		return 0;
+-	}
++	const VkBufferView bufferView = texture.bufferView();
+ 	std::lock_guard lock(_mutex);
+-	if (!create()) {
++	if (!create() || (bufferView != VK_NULL_HANDLE && !_texelBuffers)) {
+ 		return 0;
+ 	}
+ 	auto element = _textures.take();
+@@ -213,9 +250,29 @@ uint32_t Indium::ResourceHeap::addTexture(PrivateTexture& texture) {
+ 		return 0;
+ 	}
+ 
++	using Binding = Iridium::ResourceHeapBinding;
++	if (bufferView != VK_NULL_HANDLE) {
++		std::vector<VkWriteDescriptorSet> writes;
++		const auto add = [&](Binding binding, VkDescriptorType type) {
++			auto& write = writes.emplace_back();
++			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++			write.dstSet = _set;
++			write.dstBinding = static_cast<uint32_t>(binding);
++			write.dstArrayElement = element;
++			write.descriptorCount = 1;
++			write.descriptorType = type;
++			write.pTexelBufferView = &bufferView;
++		};
++		add(Binding::UniformTexelBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
++		if (!!(texture.usage() & TextureUsage::ShaderWrite)) {
++			add(Binding::StorageTexelBuffers, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
++		}
++		DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
++		return element;
++	}
++
+ 	// the views the texture is accessed through, as for a binding (see createDescriptorSets): a texture that may be
+ 	// written has a storage view, any other is read through its sampled and fetch views
+-	using Binding = Iridium::ResourceHeapBinding;
+ 	std::vector<std::pair<Binding, VkImageView>> views;
+ 	views.emplace_back(Binding::SampledImages, texture.sampledImageView());
+ 	views.emplace_back(Binding::FetchImages, texture.fetchImageView());
+@@ -273,17 +330,35 @@ void Indium::ResourceHeap::removeTexture(uint32_t element) {
+ 	std::lock_guard lock(_mutex);
+ 	using Binding = Iridium::ResourceHeapBinding;
+ 	std::array<VkDescriptorImageInfo, 3> infos {};
+-	std::array<VkWriteDescriptorSet, 3> writes {};
++	const VkBufferView emptyView = VK_NULL_HANDLE;
++	std::vector<VkWriteDescriptorSet> writes;
+ 	const std::array<Binding, 3> bindings { Binding::SampledImages, Binding::StorageImages, Binding::FetchImages };
+-	for (size_t i = 0; i < writes.size(); ++i) {
+-		writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+-		writes[i].dstSet = _set;
+-		writes[i].dstBinding = static_cast<uint32_t>(bindings[i]);
+-		writes[i].dstArrayElement = element;
+-		writes[i].descriptorCount = 1;
+-		writes[i].descriptorType = bindings[i] == Binding::StorageImages
++	for (size_t i = 0; i < bindings.size(); ++i) {
++		auto& write = writes.emplace_back();
++		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++		write.dstSet = _set;
++		write.dstBinding = static_cast<uint32_t>(bindings[i]);
++		write.dstArrayElement = element;
++		write.descriptorCount = 1;
++		write.descriptorType = bindings[i] == Binding::StorageImages
+ 			? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+-		writes[i].pImageInfo = &infos[i];
++		write.pImageInfo = &infos[i];
++	}
++	if (_texelBuffers) {
++		const std::array<std::pair<Binding, VkDescriptorType>, 2> texelBindings {{
++			{ Binding::UniformTexelBuffers, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER },
++			{ Binding::StorageTexelBuffers, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER },
++		}};
++		for (const auto& [binding, type]: texelBindings) {
++			auto& write = writes.emplace_back();
++			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++			write.dstSet = _set;
++			write.dstBinding = static_cast<uint32_t>(binding);
++			write.dstArrayElement = element;
++			write.descriptorCount = 1;
++			write.descriptorType = type;
++			write.pTexelBufferView = &emptyView;
++		}
+ 	}
+ 	DynamicVK::vkUpdateDescriptorSets(_device.device(), writes.size(), writes.data(), 0, nullptr);
+ 	_textures.give(element);
 diff --git a/src/indium/spirv-stencil-bits.cpp b/src/indium/spirv-stencil-bits.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..d71787f231f5256d57e072eda45666e2bcba0075

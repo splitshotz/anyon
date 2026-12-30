@@ -400,7 +400,7 @@ index d59df4801072d0e9cb426ee04faeb14d5cdf829d..54abd57367b6e0272f262161e81ed919
  	auto func = MTLCallIndium(error, MTLLibraryErrorCompileFailure, [&]() {
  		return _library->newFunction(functionName.UTF8String, values, &message);
 diff --git a/src/Metal/MTLMSLReflection.mm b/src/Metal/MTLMSLReflection.mm
-index 3bc636010afe0834c23396dfd021642aa787ca5c..d836549326913eeec4e357983df283ae0fb59001 100644
+index 3bc636010afe0834c23396dfd021642aa787ca5c..affe79f3959c48e0c0fd4c26d77ee22fac03d602 100644
 --- a/src/Metal/MTLMSLReflection.mm
 +++ b/src/Metal/MTLMSLReflection.mm
 @@ -258,6 +258,44 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
@@ -491,7 +491,24 @@ index 3bc636010afe0834c23396dfd021642aa787ca5c..d836549326913eeec4e357983df283ae
  	for (id entry in entryPoints) {
  		if (![entry isKindOfClass: [NSDictionary class]]) {
  			outError = MTLReflectionError(@"mslc's reflection has an entry point that is not an object");
-@@ -1257,4 +1313,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
+@@ -1105,6 +1161,16 @@ bool MTLReadMSLReflection(const char* document, size_t length,
+ 			return false;
+ 		}
+ 
++		// mslc sets uses_resource_heap per entry point when textures or samplers are reached through a plain struct's pointer
++		id usesHeap = [entryObject objectForKey: @"uses_resource_heap"];
++		if (usesHeap != nil && usesHeap != (id)kCFBooleanTrue && usesHeap != (id)kCFBooleanFalse) {
++			outError = MTLReflectionError(@"mslc's reflection has uses_resource_heap that is not a boolean");
++			return false;
++		}
++		if (usesHeap == (id)kCFBooleanTrue) {
++			functionReflection.usesResourceHeap = true;
++		}
++
+ 		// the specialization constants that hold the grid size of a kernel that skips the threads beyond it
+ 		id gridSizeIDs = [entryObject objectForKey: @"grid_size_spec_ids"];
+ 		if (gridSizeIDs != nil) {
+@@ -1257,4 +1323,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
  	return true;
  }
  

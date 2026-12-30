@@ -2143,7 +2143,7 @@ index cf512d110c736c751fc33a40278a442609ef67e1..e667e8f648808c343847b2143d12fccc
          textView.isEditable = enabled
          if textView.string != text { textView.string = text }
 diff --git a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
-index 4060d559f2c49a11958aec0681a70d7c92705d0f..88d77d7a95dfe1519dc6a9674a54633c35fa3d49 100644
+index 4060d559f2c49a11958aec0681a70d7c92705d0f..89dbcf509ea8614cbd0b3f80dbeaac85d2cf0261 100644
 --- a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
 +++ b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
 @@ -15,6 +15,7 @@ public nonisolated struct TextField<Label: View>: View {
@@ -2247,7 +2247,7 @@ index 4060d559f2c49a11958aec0681a70d7c92705d0f..88d77d7a95dfe1519dc6a9674a54633c
 +        }
 +
 +        // Sent by the field editor, whose delegate the field is. NSTextField itself has no such method to call.
-+        override func textViewDidChangeSelection(_ notification: Notification) {
++        @objc func textViewDidChangeSelection(_ notification: Notification) {
 +            guard let selection, !isShowingSelection, let editor = currentEditor() else { return }
 +            let range = editor.selectedRange
 +            DispatchQueue.main.async {
