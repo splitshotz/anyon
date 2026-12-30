@@ -7038,7 +7038,7 @@ index 04c7dd9776f10c7f505ca11f8fe30a1f70dab540..85a111d085aa6c365ce5ebf10ee60578
              {
                  // A bar left tracking with no menu open would take the next
 diff --git a/AppKit/NSMenu.subproj/NSSubmenuView.m b/AppKit/NSMenu.subproj/NSSubmenuView.m
-index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7de3248b6b 100644
+index 984639b6f10672875ec6e9010cdf2664188f8777..9c6f6a58bcb79d50c235767d4b3c0c290eacb0a2 100644
 --- a/AppKit/NSMenu.subproj/NSSubmenuView.m
 +++ b/AppKit/NSMenu.subproj/NSSubmenuView.m
 @@ -26,23 +26,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -7070,11 +7070,11 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
  }
  
  // Text in the menu's font. The style draws and measures plain strings in the default menu font, so a menu that has
-@@ -57,6 +55,28 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -57,6 +55,24 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
      return [[[NSAttributedString alloc] initWithString: string attributes: attributes] autorelease];
  }
  
-+// An item's attributed title. Where it names no font or color, it looks as the menu's other items do.
++// An item's attributed title. Where it names no font, it uses the menu's; missing colour is filled per state when drawn.
 +- (NSAttributedString *) attributedTitleOfItem: (NSMenuItem *) item {
 +    NSAttributedString *title = [item attributedTitle];
 +    NSUInteger length = [title length];
@@ -7083,23 +7083,19 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
 +        return nil;
 +
 +    NSMutableAttributedString *result = [[title mutableCopy] autorelease];
-+    NSDictionary *defaults = [NSDictionary dictionaryWithObjectsAndKeys: [self itemFont], NSFontAttributeName,
-+                                                                         [NSColor selectedMenuItemTextColor],
-+                                                                         NSForegroundColorAttributeName, nil];
-+    for (NSString *name in defaults) {
-+        NSRange range = NSMakeRange(0, 0);
++    NSFont *font = [self itemFont];
++    NSRange range = NSMakeRange(0, 0);
 +
-+        while (NSMaxRange(range) < length)
-+            if ([title attribute: name atIndex: NSMaxRange(range) effectiveRange: &range] == nil)
-+                [result addAttribute: name value: [defaults objectForKey: name] range: range];
-+    }
++    while (NSMaxRange(range) < length)
++        if ([title attribute: NSFontAttributeName atIndex: NSMaxRange(range) effectiveRange: &range] == nil)
++            [result addAttribute: NSFontAttributeName value: font range: range];
 +    return result;
 +}
 +
  - (NSSize) sizeOfItemString: (NSString *) string {
      NSGraphicsStyle *style = [self graphicsStyle];
  
-@@ -91,7 +111,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -91,7 +107,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
      NSGraphicsStyle *style = [self graphicsStyle];
      CGFloat width = [item indentationLevel] * [style menuItemIndentationWidth];
      NSSize imageSize = [self sizeForMenuItemImage: item];
@@ -7108,7 +7104,7 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
  
      if (imageSize.width > 0)
          width += imageSize.width + [style menuItemImageTitleGap];
-@@ -110,7 +130,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -110,7 +126,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
  
      CGFloat height = [self itemRowHeight];
      NSSize imageSize = [self sizeForMenuItemImage: item];
@@ -7117,7 +7113,7 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
  
      if (imageSize.width > 0)
          height = MAX(height, imageSize.height + IMAGE_ROW_EXTRA);
-@@ -165,8 +185,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -165,8 +181,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                                               [style menuItemKeyEquivalentRightMargin] + 1);
      }
      NSSize result;
@@ -7128,7 +7124,7 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
      result.height = totalHeight + WINDOW_VERTICAL_PADDING * 2;
      return result;
  }
-@@ -291,6 +311,14 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
+@@ -291,6 +307,14 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
  
      CGContextSaveGState(context);
      [style clipToMenuWindowShape];
@@ -7143,7 +7139,7 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
  
      for (i = 0; i < count; i++) {
          NSMenuItem *item = [items objectAtIndex: i];
-@@ -350,7 +378,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
+@@ -350,7 +374,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
                  x += imageSize.width + [style menuItemImageTitleGap];
              }
  
@@ -7152,7 +7148,7 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
              NSRect textRect = NSMakeRect(x, origin.y, 0, 0);
  
              if (atitle != nil && [atitle length] > 0) {
-@@ -370,7 +398,9 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
+@@ -370,7 +394,9 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
                  NSRect keyRect = NSMakeRect(NSMaxX(itemArea) - [style menuItemKeyEquivalentRightMargin] - keySize.width,
                                              origin.y + (itemHeight - keySize.height) / 2, keySize.width, keySize.height);
  
@@ -7163,7 +7159,7 @@ index 984639b6f10672875ec6e9010cdf2664188f8777..843f04879e3d27d2168f07e9d6bcca7d
              }
  
              // The submenu arrow.
-@@ -387,6 +417,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
+@@ -387,6 +413,7 @@ static NSRect boundsToTitleAreaRect(NSRect rect) {
          }
      }
  
@@ -17130,6 +17126,125 @@ index 147dc23f781e6494a0c2d850d14db72ac1b75b9b..71c0309dc4df41209c8ab803ee212c03
  }
  
  -(void) handlePosition:(XClientMessageEvent*) message toWindow:(CGSWindowX11*) window
+diff --git a/CoreGraphics/X11.backend/CGSX11Selection.h b/CoreGraphics/X11.backend/CGSX11Selection.h
+index d34dcc605443f022027fe142c316433c1f59c2bc..3375a464e2c06765f9af5fcd3ef3256ec584cb55 100644
+--- a/CoreGraphics/X11.backend/CGSX11Selection.h
++++ b/CoreGraphics/X11.backend/CGSX11Selection.h
+@@ -70,6 +70,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+     Time _watchedTime;
+     CFAbsoluteTime _timestampRequested;
+     BOOL _hostOwnerChanged;
++    BOOL _watchingXFixes;
+ }
+ 
+ - (instancetype) initWithConnection: (CGSConnectionX11 *) connection name: (NSString *) name;
+diff --git a/CoreGraphics/X11.backend/CGSX11Selection.m b/CoreGraphics/X11.backend/CGSX11Selection.m
+index 9745b87f500dd15f775681ec56b73e036e11ba25..23260465e58910b1ae0d769871e92618c61fd63d 100644
+--- a/CoreGraphics/X11.backend/CGSX11Selection.m
++++ b/CoreGraphics/X11.backend/CGSX11Selection.m
+@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+ #import <Foundation/Foundation.h>
+ #import "CGSConnectionX11.h"
+ #import <X11/Xatom.h>
++#import <X11/extensions/Xfixes.h>
+ #include <poll.h>
+ #include <pthread.h>
+ 
+@@ -78,6 +79,8 @@ static size_t MaximumPropertyBytes(Display *display) {
+ - (void) selectionRequest: (XSelectionRequestEvent *) event;
+ - (void) selectionNotify: (XSelectionEvent *) event;
+ - (void) selectionClear: (XSelectionClearEvent *) event;
++- (void) hostOwnerSet: (Window) owner;
++- (void) handleDeferredHostOwnerChange;
+ - (void) pollHostOwner;
+ - (void) propertyNotify: (XPropertyEvent *) event;
+ - (Window) windowHandleValue;
+@@ -125,7 +128,16 @@ static NSArray<CGSX11Selection *> *allSelections(void) {
+     return selections;
+ }
+ 
++// The first event number of the XFIXES extension, once a selection asked for its events.
++static int xfixesEventBase = -1;
++
+ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
++    if (xfixesEventBase >= 0 && event->type == xfixesEventBase + XFixesSelectionNotify) {
++        XFixesSelectionNotifyEvent *change = (XFixesSelectionNotifyEvent *) event;
++        CGSX11Selection *selection = selectionForWindow(change->window);
++        [selection hostOwnerSet: change->owner];
++        return selection != nil;
++    }
+     switch (event->type) {
+     case SelectionClear: {
+         CGSX11Selection *selection = selectionForWindow(event->xselectionclear.window);
+@@ -279,6 +291,8 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
+ }
+ 
+ - (void) selectionClear: (XSelectionClearEvent *) event {
++    if (!_owned)
++        return;
+     [self giveUpSelectionOwner];
+     [_source selectionLost];
+ }
+@@ -860,8 +874,23 @@ static void pollHostOwner(CFRunLoopTimerRef timer, void *info) {
+ - (void) setHostChangeTarget: (id) target action: (SEL) action {
+     _hostChangeTarget = target;
+     _hostChangeAction = action;
+-    if (_hostWatcher != NULL || target == nil)
++    if (_hostWatcher != NULL || _watchingXFixes || target == nil)
++        return;
++
++    // The X server tells every time the selection is set, also by the window that has it already: the next copy
++    // of the same program, or any copy that a clipboard manager or the X server of a Wayland desktop passes on.
++    int eventBase = xfixesEventBase, errorBase = 0;
++    if (eventBase >= 0 || XFixesQueryExtension(_display, &eventBase, &errorBase)) {
++        xfixesEventBase = eventBase;
++        _watchingXFixes = YES;
++        XFixesSelectSelectionInput(_display, _window, _selectionName, XFixesSetSelectionOwnerNotifyMask);
++        XFlush(_display);
++        // What is on the clipboard already.
++        [self performSelectorOnMainThread: @selector(pollHostOwner) withObject: nil waitUntilDone: NO
++                                    modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+         return;
++    }
++
+     _timestampTarget = XInternAtom(_display, "TIMESTAMP", False);
+     _timestampProperty = XInternAtom(_display, "DARLING_CLIPBOARD_TIMESTAMP", False);
+     CFRunLoopTimerContext context = { 0, self, NULL, NULL, NULL };
+@@ -870,6 +899,34 @@ static void pollHostOwner(CFRunLoopTimerRef timer, void *info) {
+         CFRunLoopAddTimer(CFRunLoopGetMain(), _hostWatcher, kCFRunLoopCommonModes);
+ }
+ 
++- (void) hostOwnerSet: (Window) owner {
++    if (owner == None || owner == _window)
++        return;
++    // Another client took the selection; XFixesSelectionNotify may arrive before SelectionClear.
++    if (_owned) {
++        [self giveUpSelectionOwner];
++        [_source selectionLost];
++    }
++    _watchedOwner = owner;
++    [self discardRemoteTypes];
++    _remoteOwner = owner;
++    _changeCount++;
++    if (_awaitingTarget != None) {
++        _hostOwnerChanged = YES;
++        [self performSelectorOnMainThread: @selector(handleDeferredHostOwnerChange) withObject: nil waitUntilDone: NO
++                                    modes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
++        return;
++    }
++    [_hostChangeTarget performSelector: _hostChangeAction];
++}
++
++- (void) handleDeferredHostOwnerChange {
++    if (!_hostOwnerChanged || _owned || _awaitingTarget != None)
++        return;
++    _hostOwnerChanged = NO;
++    [_hostChangeTarget performSelector: _hostChangeAction];
++}
++
+ // Polling the owner also works in the background. TIMESTAMP detects a new
+ // selection set by the same window, without blocking on its reply.
+ - (void) pollHostOwner {
 diff --git a/CoreGraphics/X11.backend/CMakeLists.txt b/CoreGraphics/X11.backend/CMakeLists.txt
 index 9834d7fd4971ad987e87ba8de64c055d4a499b39..e1325d10da0d0018b82483fa11efcc3053d2af1b 100644
 --- a/CoreGraphics/X11.backend/CMakeLists.txt

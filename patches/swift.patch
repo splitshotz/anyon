@@ -952,10 +952,10 @@ index 01a18913c76ef56556019927698b8f403896ac4f..3b66bd4bd06f992b95f8edf02e580807
  #endif // SWIFT_STDLIB_SHIMS_NETWORKSHIMS_H
 diff --git a/overlays/tests/appintents_values.swift b/overlays/tests/appintents_values.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..714543e3825c12f1c683b8f1c65ab1cba46a846c
+index 0000000000000000000000000000000000000000..92e606671ca1e86a4c7de6151fe765fbac47e81b
 --- /dev/null
 +++ b/overlays/tests/appintents_values.swift
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,87 @@
 +// Entities, parameters, queries and summaries of AppIntents, declared as applications do (RetroArch, Maccy).
 +import AppIntents
 +import Foundation
@@ -1034,8 +1034,11 @@ index 0000000000000000000000000000000000000000..714543e3825c12f1c683b8f1c65ab1cb
 +outcome.text = "x"
 +expect(outcome.text == "x", "a property keeps its value")
 +_ = Play.parameterSummary
++func donateAsync(_ intent: Play) async throws {
++    try await IntentDonationManager.shared.donate(intent: intent)
++}
 +do {
-+    try await IntentDonationManager.shared.donate(intent: play)
++    try await donateAsync(play)
 +    expect(false, "a donation fails, as nothing receives it")
 +} catch { expect(true, "a donation fails, as nothing receives it") }
 +print(failures == 0 ? "PASS" : "FAILED")

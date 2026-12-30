@@ -22,7 +22,8 @@
   {"name": "CC Switch", "kind": "app", "made_with": "", "site": "https://github.com/farion1231/cc-switch", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "first-run setup assistant, Preview version dialog, main window, Options menu and General settings tabs (General, Graphics, Audio) render crisply with macOS 27 controls (minor: CubeB popup text sits close to arrows, audio devices show Disabled, Escape did not dismiss General settings); unchecking Automatically check for updates wrote <check_update>false</check_update> to settings.xml and relaunch opened the main window directly (Discord Presence stayed true when terminated while settings remained open); no Wii U game/audio tried", "session": "X11"}]},
   {"name": "Chrome", "kind": "app", "made_with": "Chromium", "site": "https://www.google.com/chrome/", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "new tab page and its question about restoring pages draw, no other page opened", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "the same", "session": "Wayland (Hyprland)"}]},
@@ -48,7 +49,8 @@
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried", "session": "X11"}]},
   {"name": "Factorio (demo)", "kind": "game", "made_with": "own engine, Metal", "site": "https://www.factorio.com", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "first three objectives of the tutorial played", "session": "X11"}]},
   {"name": "Firefox", "kind": "app", "made_with": "Gecko", "site": "https://www.mozilla.org/firefox/", "reports": [
@@ -127,7 +129,8 @@
     {"date": "2026-12-28", "rating": "faulty", "seen": "first-run setup and main menu draw cleanly, but Play -> Solo fails with Texture2D/Ghost shader error (errno=24 EMFILE opening libveldrid-spirv.dylib); guest leaks /dev/nvidia0 fds (627 to 1111 in ~5 s)", "session": "X11"},
     {"date": "2026-12-29", "rating": "opens", "seen": "first-run setup, main menu and Play -> Solo song select open cleanly via keyboard (Texture2D/Ghost compiles, /dev/nvidia0 fds steady at 48, no EMFILE); no beatmaps installed, mouse cursor stayed at (0,0) in gamescope X11, audio not checked", "session": "X11"}]},
   {"name": "PCSX2", "kind": "app", "made_with": "Qt", "site": "https://pcsx2.net", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "first-run wizard renders crisply with macOS 27 controls; unchecking Enable Automatic Updates wrote CheckAtStartup = false to PCSX2.ini, Next advances to BIOS Image (modal warning had no BIOS to proceed), and Escape cancels and exits cleanly; no BIOS/game/audio tried", "session": "X11"}]},
   {"name": "Postman", "kind": "app", "made_with": "Electron", "site": "https://www.postman.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws; asks to be moved to the Applications folder", "session": "X11"}]},
   {"name": "Rectangle", "kind": "app", "made_with": "AppKit", "site": "https://rectangleapp.com", "reports": [
@@ -174,7 +177,8 @@
   {"name": "Wireshark", "kind": "app", "made_with": "Qt", "site": "https://www.wireshark.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"},
+    {"date": "2026-12-30", "rating": "opens", "seen": "anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked", "session": "X11"}]},
   {"name": "Zed", "kind": "app", "made_with": "GPUI, Metal", "site": "https://zed.dev", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "empty editor draws", "session": "Wayland (Hyprland)"},
