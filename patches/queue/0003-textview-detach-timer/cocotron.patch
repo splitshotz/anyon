@@ -1,0 +1,146 @@
+diff --git a/AppKit/NSTextView.subproj/NSTextView.m b/AppKit/NSTextView.subproj/NSTextView.m
+index 15fda0193595026f1520dcf41cc1d772dc6150a6..f1d196c76d3e69dc6b28953199bd86205eea202d 100644
+--- a/AppKit/NSTextView.subproj/NSTextView.m
++++ b/AppKit/NSTextView.subproj/NSTextView.m
+@@ -648,6 +648,22 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+     [self configureMenu];
+ }
+ 
++static void stopInsertionPointTimer(NSTextView *view) {
++    NSTimer *timer = NS_EXTRA(NSTextView, view)->_insertionPointTimer;
++    NS_EXTRA(NSTextView, view)->_insertionPointTimer = nil;
++    [timer invalidate];
++    [timer release];
++}
++
++- (void) viewDidMoveToWindow {
++    [super viewDidMoveToWindow];
++    // A repeating timer retains its target. Even a view that was never
++    // first responder can have a blink timer, so resignation is not enough.
++    // https://developer.apple.com/documentation/appkit/nsview/viewdidmovetowindow()
++    if ([self window] == nil)
++        stopInsertionPointTimer(self);
++}
++
+ - (void) dealloc {
+     [NS_EXTRA(NSTextView, self)->_contentType release];
+     if (NS_EXTRA(NSTextView, self)->_delegate) {
+@@ -666,8 +682,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+     [NS_EXTRA(NSTextView, self)->_textColor release];
+     [NS_EXTRA(NSTextView, self)->_insertionPointColor release];
+     [NS_EXTRA(NSTextView, self)->_placeholderForEmptyText release];
+-    [NS_EXTRA(NSTextView, self)->_insertionPointTimer invalidate];
+-    [NS_EXTRA(NSTextView, self)->_insertionPointTimer release];
++    stopInsertionPointTimer(self);
+     [NS_EXTRA(NSTextView, self)->_selectedRanges release];
+     [NS_EXTRA(NSTextView, self)->_initialRanges release];
+     [NS_EXTRA(NSTextView, self)->_selectedTextAttributes release];
+@@ -1492,9 +1507,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+         CGFloat interval = [[NSDisplay currentDisplay] textCaretBlinkInterval];
+ 
+         NS_EXTRA(NSTextView, self)->_insertionPointOn = [self shouldDrawInsertionPoint];
+-        [NS_EXTRA(NSTextView, self)->_insertionPointTimer invalidate];
+-        [NS_EXTRA(NSTextView, self)->_insertionPointTimer release];
+-        NS_EXTRA(NSTextView, self)->_insertionPointTimer = nil;
++        stopInsertionPointTimer(self);
+ 
+         NS_EXTRA(NSTextView, self)->_insertionPointTimer =
+                 [[NSTimer scheduledTimerWithTimeInterval: interval
+@@ -1577,9 +1590,7 @@ BOOL _NSFindPanelSearch(NSString *fullText, NSRange currentRange, BOOL backwards
+     if (![self _delegateAllowsEndEditing])
+         return;
+     [self endUserCompletion];
+-    [NS_EXTRA(NSTextView, self)->_insertionPointTimer invalidate];
+-    [NS_EXTRA(NSTextView, self)->_insertionPointTimer release];
+-    NS_EXTRA(NSTextView, self)->_insertionPointTimer = nil;
++    stopInsertionPointTimer(self);
+ 
+     NSDictionary *userInfo = [NSDictionary
+             dictionaryWithObject: [NSNumber numberWithInt: movement]
+@@ -3708,9 +3719,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
+ 
+     if (NS_EXTRA(NSTextView, self)->_insertionPointTimer) {
+         [self _displayInsertionPointWithState: NO];
+-        [NS_EXTRA(NSTextView, self)->_insertionPointTimer invalidate];
+-        [NS_EXTRA(NSTextView, self)->_insertionPointTimer release];
+-        NS_EXTRA(NSTextView, self)->_insertionPointTimer = nil;
++        stopInsertionPointTimer(self);
+     }
+ 
+     if (!NS_EXTRA(NSTextView, self)->_didSendTextDidEndNotification) {
+@@ -3741,9 +3750,7 @@ typedef NS_ENUM(NSInteger, NSTextViewKillKind) {
+ - (void) resignKeyWindow {
+     if (NS_EXTRA(NSTextView, self)->_insertionPointTimer) {
+         [self _displayInsertionPointWithState: NO];
+-        [NS_EXTRA(NSTextView, self)->_insertionPointTimer invalidate];
+-        [NS_EXTRA(NSTextView, self)->_insertionPointTimer release];
+-        NS_EXTRA(NSTextView, self)->_insertionPointTimer = nil;
++        stopInsertionPointTimer(self);
+     }
+ }
+ 
+diff --git a/tests/appkit-textview-detach-timer.m b/tests/appkit-textview-detach-timer.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..72f1c582fb2c07402db5dc0feb2d216a06646f94
+--- /dev/null
++++ b/tests/appkit-textview-detach-timer.m
+@@ -0,0 +1,59 @@
++// Copyright (C) 2026 The Anyon contributors
++// CFLAGS: -framework AppKit
++// A repeating timer retains its target. Removing a text view from its
++// window must not keep it alive just to blink a cursor it cannot draw.
++// See NSView.viewDidMoveToWindow, NSTextView.updateInsertionPointStateAndRestartTimer:
++// and Foundation Timer in Apple's public documentation.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static unsigned released;
++
++@interface TrackedTextView : NSTextView
++@end
++
++@implementation TrackedTextView
++- (void) dealloc {
++    released++;
++    [super dealloc];
++}
++@end
++
++static BOOL check(NSWindow *window, BOOL restart, BOOL nested) {
++    unsigned before = released;
++    @autoreleasepool {
++        NSRect frame = NSMakeRect(0, 0, 160, 60);
++        TrackedTextView *text = [[TrackedTextView alloc] initWithFrame: frame];
++        NSView *parent = [window contentView];
++        if (nested) {
++            parent = [[[NSView alloc] initWithFrame: frame] autorelease];
++            [[window contentView] addSubview: parent];
++        }
++        [parent addSubview: text];
++        if ([text window] != window || [window firstResponder] == text)
++            return NO;
++        [text updateInsertionPointStateAndRestartTimer: restart];
++        [(nested ? parent : text) removeFromSuperview];
++        BOOL detached = [text window] == nil;
++        [text release];
++        if (!detached)
++            return NO;
++    }
++    printf("restart=%d nested=%d released=%u\n", restart, nested, released - before);
++    return released == before + 1;
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 200, 100)
++                                                      styleMask: NSTitledWindowMask
++                                                        backing: NSBackingStoreBuffered defer: YES];
++        BOOL ok = check(window, NO, NO);
++        ok &= check(window, YES, NO);
++        ok &= check(window, YES, YES);
++        [window release];
++        puts(ok ? "PASS" : "FAIL");
++        return ok ? 0 : 1;
++    }
++}
