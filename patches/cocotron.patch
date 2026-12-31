@@ -213,19 +213,20 @@ index c13491d6223bd936b76d80d66f43240a39a9fc42..2fdc5c2edb0a7f1d1c60cb572d944773
  	NSMenuArrow.tiff NSMenu.subproj/NSMenuArrow.tiff
  	NSMenuViewDoubleRightArrowGray.tiff NSMenu.subproj/NSMenuViewDoubleRightArrowGray.tiff
 diff --git a/AppKit/DarlingDisplay.m b/AppKit/DarlingDisplay.m
-index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..43c89edb7dfe40c97a512e120be9559b7d689e7f 100644
+index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..4c671e5d49168a13734968f46b0c5b74b6043eb8 100644
 --- a/AppKit/DarlingDisplay.m
 +++ b/AppKit/DarlingDisplay.m
-@@ -23,6 +23,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+@@ -23,6 +23,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
  #import <CoreGraphics/CoreGraphicsPrivate.h>
  #import <CoreFoundation/CFPreferences.h>
  #import <AppKit/NSApplication.h>
 +#import <AppKit/NSMenu.h>
 +#import <AppKit/NSMenuItem.h>
++#import <AppKit/NSMenu+Private.h>
  #import <AppKit/NSGraphicsContext.h>
  #import <AppKit/NSImage.h>
  #import <AppKit/NSFontManager.h>
-@@ -60,46 +62,219 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+@@ -60,46 +63,242 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
      return valid && value;
  }
  
@@ -284,6 +285,28 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..43c89edb7dfe40c97a512e120be9559b
 +    return nil;
 +}
 +
++// Whether the menu has an item that its delegate has yet to fill in: one that does something and shows nothing.
++static BOOL menuWaitsForItsDelegate(NSMenu *menu) {
++    if (![[menu delegate] respondsToSelector: @selector(menuNeedsUpdate:)])
++        return NO;
++    for (NSMenuItem *item in [menu itemArray])
++        if (![item isSeparatorItem] && [item action] != NULL && [[item title] length] == 0 && [[item attributedTitle] length] == 0 &&
++            [item image] == nil && [item view] == nil)
++            return YES;
++    return NO;
++}
++
++// Like itemPastes for all items below the menu, for a program (LibreOffice) whose items get titles and keys of
++// their own only in -menuNeedsUpdate:. Such a menu is updated here, as it is when it opens, until the item is found.
++static BOOL menuPastesOnceFilledIn(NSMenu *menu, int depth) {
++    if (menuWaitsForItsDelegate(menu))
++        [menu _updateWithoutSubmenus];
++    for (NSMenuItem *item in [NSArray arrayWithArray: [menu itemArray]])
++        if (itemPastes(item) || (depth < 6 && [item hasSubmenu] && menuPastesOnceFilledIn([item submenu], depth + 1)))
++            return YES;
++    return NO;
++}
++
 +static BOOL programIsTerminal(void) {
 +    static BOOL result;
 +    static dispatch_once_t once;
@@ -305,7 +328,8 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..43c89edb7dfe40c97a512e120be9559b
 +    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
 +    if (now - _controlKeyUseTime > 1 || now < _controlKeyUseTime) {
 +        _controlKeyUseTime = now;
-+        if (findMenuItem([NSApp mainMenu], 0, ^(NSMenuItem *item) { return itemPastes(item); }) == nil)
++        if (findMenuItem([NSApp mainMenu], 0, ^(NSMenuItem *item) { return itemPastes(item); }) == nil &&
++            !menuPastesOnceFilledIn([NSApp mainMenu], 0))
 +            _controlKeyUse = DarlingControlKeyIsControl;
 +        else
 +            _controlKeyUse = programIsTerminal() ? DarlingControlShiftIsCommand : DarlingControlKeyIsCommand;
@@ -465,7 +489,7 @@ index c815a0a16f7dbc83eba994b6248e10800ef0eb7b..43c89edb7dfe40c97a512e120be9559b
  }
  
  - (void) dealloc {
-@@ -170,7 +345,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
+@@ -170,7 +369,9 @@ static NSColor *dynamicMenuColor(NSColorName name, NSColor *light, NSColor *dark
          return dynamicMenuColor(colorName, [NSColor colorWithSRGBRed: 246.0f / 255 green: 246.0f / 255 blue: 246.0f / 255 alpha: 1.0f],
                                  [NSColor colorWithSRGBRed: 55.0f / 255 green: 55.0f / 255 blue: 55.0f / 255 alpha: 1.0f]);
      if ([colorName isEqual: @"mainMenuBarColor"])
@@ -21983,10 +22007,10 @@ index 3bd348251fe6877639f0f096e63fa0aa254a6cb8..7b888ba011ca202f95f41c4c36d97ea2
  wait $pid
  status=$?
 diff --git a/tests/appkit-control-acts-as-command.m b/tests/appkit-control-acts-as-command.m
-index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693ff869c63c 100644
+index 043c071df0eb200247d9fdcc7f04d34226de118c..711ce8f028ac7acbd27a414614dec635107a5499 100644
 --- a/tests/appkit-control-acts-as-command.m
 +++ b/tests/appkit-control-acts-as-command.m
-@@ -1,11 +1,14 @@
+@@ -1,11 +1,15 @@
  // SPDX-License-Identifier: MIT
  // Copyright (C) 2026 Lubos Dolezel
  //
@@ -21999,14 +22023,15 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
 +// chords arrive as Command chords, Control+Y as Command+Shift+Z (redo), Control+Left as Option+Left (a word). A Control chord
 +// that the menu has itself stays, and so does Control+H when Command+H hides the program. In a program without Command+V, such as
 +// a game, Control stays Control. ControlKeyActsAsCommand (a boolean of org.darlinghq.AppKit) decides instead when it is set.
-+// Run with "paste" for a program with such a menu, "late" for one that gives its items their keys only when the menu opens, "ctrl" to set the preference to true, "off" for the menu and false, and
++// Run with "paste" for a program with such a menu, "late" for one that gives its items their keys only when the menu opens, "delegate" for one
++// whose items have neither title, key nor a standard action until the menu's delegate is asked to update it, "ctrl" to set the preference to true, "off" for the menu and false, and
 +// without an argument for a program without a menu. Prints READY, then "KEY <key> <modifiers>" for each key down of the window
 +// "control-acts-as-command". A driver (tests/appkit-control-acts-as-command-wayland.sh, -x11.sh) types Ctrl+C, V, A, Y, H, G,
 +// Left and Ctrl+Alt+F, which is Command+Option+F where the menu has that; the program ends after 12 seconds and checks them.
  #import <AppKit/AppKit.h>
  #include <stdio.h>
  #include <string.h>
-@@ -20,8 +23,10 @@ static NSMutableArray *keys;
+@@ -20,24 +24,80 @@ static NSMutableArray *keys;
  - (BOOL) performKeyEquivalent: (NSEvent *) event { return NO; }
  - (void) keyDown: (NSEvent *) event {
      NSEventModifierFlags f = [event modifierFlags];
@@ -22019,13 +22044,34 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
      [keys addObject: line];
      printf("KEY %s\n", [line UTF8String]);
      fflush(stdout);
-@@ -30,14 +35,33 @@ static NSMutableArray *keys;
+ }
+ @end
  
++// Gives the items of its menu their titles and keys in -menuNeedsUpdate:, like a program that fills in a menu when it opens.
++@interface MenuFiller : NSObject <NSMenuDelegate> {
++@public
++    int asked;
++}
++@end
++
++@implementation MenuFiller
++- (void) menuNeedsUpdate: (NSMenu *) menu {
++    asked++;
++    if (![[menu title] isEqualToString: @"Edit"])
++        return;
++    [[menu itemAtIndex: 0] setTitle: @"Copy"];
++    [[menu itemAtIndex: 0] setKeyEquivalent: @"c"];
++    [[menu itemAtIndex: 2] setTitle: @"Paste"];
++    [[menu itemAtIndex: 2] setKeyEquivalent: @"v"];
++}
++@end
++
  int main(int argc, char **argv) {
      @autoreleasepool {
 -        BOOL ctrlMode = argc > 1 && strcmp(argv[1], "ctrl") == 0;
 +        const char *mode = argc > 1 ? argv[1] : "";
-+        BOOL ctrlMode = strcmp(mode, "ctrl") == 0, offMode = strcmp(mode, "off") == 0, pasteMode = strcmp(mode, "paste") == 0, lateMode = strcmp(mode, "late") == 0;
++        BOOL ctrlMode = strcmp(mode, "ctrl") == 0, offMode = strcmp(mode, "off") == 0, pasteMode = strcmp(mode, "paste") == 0, lateMode = strcmp(mode, "late") == 0, delegateMode = strcmp(mode, "delegate") == 0;
++        MenuFiller *fileFiller = [[MenuFiller alloc] init], *editFiller = [[MenuFiller alloc] init];
          // The preference lives in the user's defaults, so the plain mode clears what an earlier run left.
 -        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), ctrlMode ? kCFBooleanTrue : NULL,
 +        CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), ctrlMode ? kCFBooleanTrue : offMode ? kCFBooleanFalse : NULL,
@@ -22052,10 +22098,25 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
 +            [[menu addItemWithTitle: @"Edit" action: NULL keyEquivalent: @""] setSubmenu: edit];
 +            [app setMainMenu: menu];
 +        }
++        if (delegateMode) {
++            NSMenu *menu = [[[NSMenu alloc] initWithTitle: @""] autorelease], *file = [[[NSMenu alloc] initWithTitle: @"File"] autorelease],
++                   *edit = [[[NSMenu alloc] initWithTitle: @"Edit"] autorelease];
++            // This one has its title already: nothing to wait for
++            [file addItemWithTitle: @"Open" action: @selector(testOpen:) keyEquivalent: @""];
++            [file addItem: [NSMenuItem separatorItem]];
++            [file setDelegate: fileFiller];
++            [edit addItemWithTitle: @"" action: @selector(testItem:) keyEquivalent: @""];
++            [edit addItem: [NSMenuItem separatorItem]];
++            [edit addItemWithTitle: @"" action: @selector(testItem:) keyEquivalent: @""];
++            [edit setDelegate: editFiller];
++            [[menu addItemWithTitle: @"File" action: NULL keyEquivalent: @""] setSubmenu: file];
++            [[menu addItemWithTitle: @"Edit" action: NULL keyEquivalent: @""] setSubmenu: edit];
++            [app setMainMenu: menu];
++        }
          NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 300, 200)
                                                         styleMask: NSWindowStyleMaskTitled
                                                           backing: NSBackingStoreBuffered
-@@ -59,9 +83,11 @@ int main(int argc, char **argv) {
+@@ -59,17 +119,27 @@ int main(int argc, char **argv) {
              if (event != nil)
                  [app sendEvent: event];
          }
@@ -22063,18 +22124,26 @@ index 043c071df0eb200247d9fdcc7f04d34226de118c..581c0f3b97acdb098b596784813b693f
 +        // What the driver typed, in this order
          int failures = 0;
 -        NSArray *expected = ctrlMode ? @[@"c 0 1", @"v 0 1", @"a 1 0"] : @[@"c 1 0", @"v 1 0", @"a 1 0"];
-+        NSArray *expected = ctrlMode || lateMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h @", @"g @", @"Left ~", @"f ^~"]
++        NSArray *expected = ctrlMode || lateMode || delegateMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h @", @"g @", @"Left ~", @"f ^~"]
 +                          : pasteMode ? @[@"c @", @"v @", @"a @", @"Z $@", @"h ^", @"g ^", @"Left ~", @"f ~@"]
 +                                      : @[@"c ^", @"v ^", @"a ^", @"y ^", @"h ^", @"g ^", @"Left ^", @"f ^~"];
          if (![keys isEqualToArray: expected]) {
              printf("FAIL: got %s, expected %s\n", [[keys description] UTF8String], [[expected description] UTF8String]);
              failures++;
-@@ -69,7 +95,7 @@ int main(int argc, char **argv) {
+         }
++        if (fileFiller->asked != 0) {
++            printf("FAIL: the delegate of a menu that is filled in was asked %d times\n", fileFiller->asked);
++            failures++;
++        }
++        if (editFiller->asked > 1) {
++            printf("FAIL: the delegate was asked %d times, once is enough\n", editFiller->asked);
++            failures++;
++        }
          CFPreferencesSetAppValue(CFSTR("ControlKeyActsAsCommand"), NULL, CFSTR("org.darlinghq.AppKit"));
          CFPreferencesAppSynchronize(CFSTR("org.darlinghq.AppKit"));
          if (failures == 0)
 -            printf("PASS: control %s\n", ctrlMode ? "acts as command" : "stays control");
-+            printf("PASS: control %s\n", ctrlMode || pasteMode || lateMode ? "acts as command" : "stays control");
++            printf("PASS: control %s\n", ctrlMode || pasteMode || lateMode || delegateMode ? "acts as command" : "stays control");
          return failures != 0;
      }
  }
