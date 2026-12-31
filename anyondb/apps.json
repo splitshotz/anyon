@@ -48,7 +48,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
     {"date": "2026-12-29", "rating": "opens", "seen": "Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. Hovering until the tooltip appears leaves the pointer and focus where they are, and clicks after it switch V-Sync on and off. No game tried.", "session": "X11"}]},
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"},
+    {"date": "2026-12-31", "rating": "opens", "seen": "added Rectangle and Note shapes and typed text into the Note shape, drawing crisply in software fallback; ANGLE's Metal backend failed to initialize because Iridium rejected blitIntFS (output member 0 of kind air.function_constant is not supported), exiting the GPU process; saving and reopening files not tested", "session": "X11"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
     {"date": "2026-12-30", "rating": "opens", "seen": "first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried", "session": "X11"}]},
@@ -178,7 +179,8 @@
     {"date": "2026-12-28", "rating": "mostly", "seen": "Edited and saved a file with Ctrl+S in Restricted Mode. A fresh launch reopened a copy with the edits intact. The GPU process exited three times with code 133. Extensions and the terminal were not tested.", "session": "Wayland (Hyprland)", "version": "1.151.1"},
     {"date": "2026-12-28", "rating": "mostly", "seen": "edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried", "session": "Wayland (Hyprland)", "version": "1.151.1"}]},
   {"name": "Wireshark", "kind": "app", "made_with": "Qt", "site": "https://www.wireshark.org", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "start page draws; it may not capture on this PC, no file opened", "session": "X11"},
+    {"date": "2026-12-31", "rating": "mostly", "seen": "opened a synthetic 3-packet pcap (DNS, TCP SYN, ICMP), selected packet 2 to update details and hex panes, and applied display filter udp (1 of 3 displayed, 33.3%); zero dyld warnings; live packet capture unavailable and not tested", "session": "X11"}]},
   {"name": "YARG", "kind": "game", "made_with": "Unity 6", "site": "https://yarg.in", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu", "session": "X11"},
     {"date": "2026-12-30", "rating": "opens", "seen": "anti-piracy notice, main menu (v0.15) and Settings (General tab) render crisply with zero dyld warnings; toggling Don't Show Again, clicking I Understand and opening Settings responded cleanly to mouse clicks; persistence across restart, songs and audio not checked", "session": "X11"},

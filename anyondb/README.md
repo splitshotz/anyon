@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 16 | Usable; what is missing or was not tried is named |
-| Opens | 37 | The first screen is right. Nobody has used it further |
+| Mostly works | 17 | Usable; what is missing or was not tried is named |
+| Opens | 36 | The first screen is right. Nobody has used it further |
 | Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -36,7 +36,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. Hovering until the tooltip appears leaves the pointer and focus where they are, and clicks after it switch V-Sync on and off. No game tried. |
-| draw.io | Electron | X11 | Opens | editor draws with an empty diagram |
+| draw.io | Electron | X11 | Opens | added Rectangle and Note shapes and typed text into the Note shape, drawing crisply in software fallback; ANGLE's Metal backend failed to initialize because Iridium rejected blitIntFS (output member 0 of kind air.function_constant is not supported), exiting the GPU process; saving and reopening files not tested |
 | DuckStation | Qt | X11 | Opens | first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
@@ -95,7 +95,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
 | Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
-| Wireshark | Qt | X11 | Opens | start page draws; it may not capture on this PC, no file opened |
+| Wireshark | Qt | X11 | Mostly works | opened a synthetic 3-packet pcap (DNS, TCP SYN, ICMP), selected packet 2 to update details and hex panes, and applied display filter udp (1 of 3 displayed, 33.3%); zero dyld warnings; live packet capture unavailable and not tested |
 | YARG | Unity 6 | X11 | Opens | Selected Don’t Show Again on the notice and opened Settings. The next launch went straight to the main menu. Songs and audio were not tested. |
 | Zed | GPUI, Metal | Wayland | Mostly works | Opened, edited, saved and reopened a text file in Restricted Mode. On the first run, typing and Save reached the editor behind the project trust prompt. On a later run the prompt closed and editing worked with restrictions still on. |
 | Zed | GPUI, Metal | X11 | Mostly works | opens, edits and saves files with Ctrl+S; typing reached the editor behind the Restricted Mode modal; LSP and terminal not tried |
