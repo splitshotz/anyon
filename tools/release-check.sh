@@ -24,7 +24,7 @@ apps() {
   [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
 }
 guest() { # one line for each test program
-  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText -framework CoreMedia -framework CoreVideo -framework VideoToolbox" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework AVFoundation -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText -framework CoreMedia -framework CoreVideo -framework VideoToolbox" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
 proxies() { # web requests, web views and Network's Swift interface go through the proxy that the program chose
@@ -41,6 +41,15 @@ javascript() {
   local s=webkit_javascript
   if DPREFIX=$X/rcjs HT=65 T=55 timeout 100 tools/swifttest.sh "engine/src/external/swift/overlays/tests/$s.swift" -lswift_Concurrency >"$O/$s.txt" 2>&1 &&
      grep -qx "PASS: $s" "$O/$s.txt"; then
+    echo "PASS $s"
+  else
+    echo "FAIL $s: see $s.txt"
+  fi
+}
+avfoundation_keys() {
+  local s=avfoundation_player_item_keys
+  if DPREFIX=$X/rcav HT=65 T=55 timeout 100 tools/swifttest.sh "engine/src/external/swift/overlays/tests/$s.swift" >"$O/$s.txt" 2>&1 &&
+     grep -qx "PASS" "$O/$s.txt"; then
     echo "PASS $s"
   else
     echo "FAIL $s: see $s.txt"
@@ -111,12 +120,12 @@ apps >"$O/1-apps.txt" &
     $C/appkit-{toolbar-controls-aqua,focus-ring,recessed-pulldown-aqua-controls,secure-text-field,segment-momentary-highlight}.m \
     $C/appkit-bitmapimagerep-cgimage-lifetime.m $C/appkit-textview-detach-timer.m $C/appkit-x11-hover-panel.m \
     $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/coregraphics-context-stroke-outline.c $C/quartzcore-animation-{frame-rate,transforms,values,timing-function}.m $C/quartzcore-{layer-mask,layer-shadow,shadow-reuse,keyframe-animation-render}.m $C/appkit-glass-content-layout.m $C/appkit-view-extended-range-gl-surface.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/appkit-image-unset-size.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
-    engine/src/external/foundation/tests/nstask-nil-current-directory.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/src/external/cfnetwork/tests/nsurlsessiontask-progress.m engine/tests/src/{metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,close_in_signal_handler.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c} \
+    engine/src/external/foundation/tests/{nstask-nil-current-directory,nsattributedstring-class-of-instance}.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/src/external/cfnetwork/tests/nsurlsessiontask-progress.m engine/tests/src/{metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,close_in_signal_handler.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c,avfoundation_player_item_loaded_keys.m} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed,mtl_many_textures_fd_limit}.m; } >"$O/2-tests.txt" &
 { DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
   timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"
   bash engine/src/external/xnu/darling/tests/run-fsgetpath-volumes-host.sh >"$O/fsgetpath-volumes-host.txt" 2>&1 && echo "PASS fsgetpath_volumes_host" || echo "FAIL fsgetpath_volumes_host"; } >"$O/3-desktop.txt" 2>&1 &
-{ quits; proxies; javascript; camera; } >"$O/4-quit.txt" &
+{ quits; proxies; javascript; avfoundation_keys; camera; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
 tools/swiftui.sh >"$O/8-swiftui.txt"
