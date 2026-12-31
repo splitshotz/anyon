@@ -49,6 +49,7 @@ person who opens it must be able to explain every line and answers questions per
 | OpenGL: 4.1 core contexts on NVIDIA; memory-object support is asked of the host's driver | darling, cocotron | **none yet** | candidate |
 | Argument buffers of tier 2 for shaders compiled from source (our resource-heap lowering, `uses_resource_heap`, and texel buffers at heap bindings 5–6) | metal, indium, mslc | `msl_argument_buffers_tier2.m`, `device_capability_queries.m`, `device_queries.m` | candidate |
 | Recycle released sampler slots without writing invalid null samplers to Vulkan | indium | `msl_argument_buffers_tier2.m`, upstream `argument-buffer-tier2` | candidate |
+| Unwrap `air.function_constant` wrapper on vertex and fragment output member descriptors | indium | `output-function-constant.cpp` | candidate |
 | Stencil output on devices without stencil export, integer attachments, texture atomics, attachments of different sizes, packed vertex attributes | indium, metal | `stencil-export-unsupported.cpp`, `framebuffer_fetch.m` and 2 more | candidate |
 | Resource indices from function constants; arrays of textures and samplers in shaders compiled from source | indium, metal, mslc | `msl_resource_arrays.m`, `fc_resource_index_attribute_expression.metal` and 1 more | candidate |
 | Pipelines are compiled when they are made | metal, indium | `render-pipeline-topology.cpp` | candidate |
