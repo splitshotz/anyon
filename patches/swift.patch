@@ -22,6 +22,25 @@ index 3d9413d7c716a2ce5b1e2a289c734380dc1a86aa..35453a4e015f9a4cbe67bc8f10e80f06
  endif()
  
  include(swift_markers.cmake)
+diff --git a/overlays/AVFoundation/AVAsyncProperty.swift b/overlays/AVFoundation/AVAsyncProperty.swift
+index 256e1679bb46f0f6fd9039a036b86aacc73aac43..f00613873c2d0b990cfa18ad141f2b8ddb20558f 100644
+--- a/overlays/AVFoundation/AVAsyncProperty.swift
++++ b/overlays/AVFoundation/AVAsyncProperty.swift
+@@ -145,6 +145,14 @@ extension AVAsynchronousKeyValueLoading {
+     }
+ }
+ 
++extension AVPlayerItem {
++    /// Loads the values of the properties before the item is ready to play.
++    @MainActor @preconcurrency
++    public convenience init(asset: AVAsset, automaticallyLoadedAssetKeys: [AVPartialAsyncProperty<AVAsset>] = []) {
++        self.init(asset: asset, automaticallyLoadedAssetKeys: automaticallyLoadedAssetKeys.map(\.key))
++    }
++}
++
+ extension AVMutableComposition {
+     public func insertTimeRange(_ timeRange: CMTimeRange, of asset: AVAsset, at startTime: CMTime,
+                                 isolation: isolated (any Actor)? = #isolation) async throws {
 diff --git a/overlays/AppKit/CursorDirections.swift b/overlays/AppKit/CursorDirections.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a31ba01a0a
@@ -1054,6 +1073,58 @@ index 0000000000000000000000000000000000000000..92e606671ca1e86a4c7de6151fe765fb
 +    expect(false, "a donation fails, as nothing receives it")
 +} catch { expect(true, "a donation fails, as nothing receives it") }
 +print(failures == 0 ? "PASS" : "FAILED")
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/avfoundation_player_item_keys.swift b/overlays/tests/avfoundation_player_item_keys.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6b662b7e15b5fe5963a4e3b79351515d7cf4fbe
+--- /dev/null
++++ b/overlays/tests/avfoundation_player_item_keys.swift
+@@ -0,0 +1,46 @@
++// Copyright (C) 2026 Darling Developers
++//
++// AVPlayerItem.init(asset:automaticallyLoadedAssetKeys:) with typed properties: the item keeps the keys of the properties, and
++// each has a value when the item is ready to play.
++// https://developer.apple.com/documentation/avfoundation/avplayeritem/init(asset:automaticallyloadedassetkeys:)-5czjh
++// Prints a line per check and ends with PASS or FAIL.
++import AVFoundation
++import Foundation
++
++var failures = 0
++func check(_ condition: Bool, _ message: String) {
++    print("\(condition ? "ok" : "FAIL"): \(message)")
++    if !condition { failures += 1 }
++}
++
++// One second of silence: 8 kHz, one channel, 16 bits.
++func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
++var wave = Data("RIFF".utf8) + bytes(UInt32(36 + 16000)) + Data("WAVEfmt ".utf8) + bytes(UInt32(16))
++wave += bytes(UInt16(1)) + bytes(UInt16(1)) + bytes(UInt32(8000)) + bytes(UInt32(16000)) + bytes(UInt16(2)) + bytes(UInt16(16))
++wave += Data("data".utf8) + bytes(UInt32(16000)) + Data(count: 16000)
++let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
++try wave.write(to: file)
++
++let made: AVURLAsset? = AVURLAsset(url: file) // optional in Darling's headers
++let asset: AVAsset = made!
++let item = AVPlayerItem(asset: asset, automaticallyLoadedAssetKeys: [.isPlayable, .duration, .tracks])
++check(item.asset === asset, "the item has the asset")
++let keys = item.automaticallyLoadedAssetKeys as [String]? ?? []
++check(keys == ["playable", "duration", "tracks"], "the item has the keys of the properties (\(keys))")
++
++let player = AVPlayer(playerItem: item)
++for _ in 0 ..< 500 where item.status == .unknown { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
++check(item.status == .readyToPlay, "the item becomes ready to play")
++if case .loaded(let duration) = asset.status(of: .duration) {
++    check(abs(CMTimeGetSeconds(duration) - 1) < 0.01, "the duration is loaded (\(CMTimeGetSeconds(duration)) s)")
++} else {
++    check(false, "the duration is loaded")
++}
++if case .loaded(let playable) = asset.status(of: .isPlayable) { check(playable, "isPlayable is loaded") } else { check(false, "isPlayable is loaded") }
++let none = AVPlayerItem(asset: asset, automaticallyLoadedAssetKeys: [AVPartialAsyncProperty<AVAsset>]())
++check((none.automaticallyLoadedAssetKeys as [String]? ?? ["?"]).isEmpty, "no properties, no keys")
++_ = player
++try? FileManager.default.removeItem(at: file)
++
++print(failures == 0 ? "PASS" : "FAIL: \(failures) check(s)")
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/network_proxy_configuration.swift b/overlays/tests/network_proxy_configuration.swift
 new file mode 100644

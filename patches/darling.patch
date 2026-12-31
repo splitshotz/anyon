@@ -1831,6 +1831,39 @@ index 24d0e85fadea4e61c3d7a34a9b693dab8df48c2c..d767ba0c6a87c50dd849b3fd55bd0957
 +@property(nonatomic, readonly) CMTime minFrameDuration;
 +
  @end
+diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItem.h b/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItem.h
+index 946a20c376fe3a7c5fc4d4e8954ff6843a21ebad..cc7531b9151d829ab894bd612e42313115ed755b 100644
+--- a/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItem.h
++++ b/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItem.h
+@@ -61,12 +61,16 @@ extern NSString * const AVPlayerItemTimeJumpedOriginatingParticipantKey API_AVAI
+ 
+ + (instancetype)playerItemWithURL:(NSURL *)URL;
+ + (instancetype)playerItemWithAsset:(AVAsset *)asset;
+++ (instancetype)playerItemWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray<NSString *> *)automaticallyLoadedAssetKeys;
+ - (instancetype)initWithURL:(NSURL *)URL;
+ - (instancetype)initWithAsset:(AVAsset *)asset;
++- (instancetype)initWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray<NSString *> *)automaticallyLoadedAssetKeys;
+ 
+ @property (nonatomic, readonly) AVPlayerItemStatus status;
+ @property (nonatomic, readonly) NSError *error;
+ @property (nonatomic, readonly) AVAsset *asset;
++// The keys of the asset whose values are loaded before the item is ready to play.
++@property (nonatomic, readonly) NSArray<NSString *> *automaticallyLoadedAssetKeys;
+ @property (nonatomic, readonly) CMTime duration;
+ @property (nonatomic, readonly) CGSize presentationSize;
+ @property (nonatomic, readonly) NSArray<AVPlayerItemTrack *> *tracks;
+diff --git a/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItemInternal.h b/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItemInternal.h
+index 819e059886536f7816c9a76dea63f9c9be9da791..e13c61cb526cfe2886586a2bb0cb11cf8eaced87 100644
+--- a/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItemInternal.h
++++ b/src/frameworks/AVFoundation/include/AVFoundation/AVPlayerItemInternal.h
+@@ -26,6 +26,7 @@
+ @interface AVPlayerItemInternal : NSObject {
+ @public
+     AVAsset *asset;
++    NSArray *automaticallyLoadedAssetKeys;
+     int status;
+     NSError *error;
+     NSMutableArray *outputs;
 diff --git a/src/frameworks/AVFoundation/src/AVCaptureConnection.m b/src/frameworks/AVFoundation/src/AVCaptureConnection.m
 index 0ecc83ba82086ef79dde680ef9b89475c076242d..88ae7762cc07924a071cf4a946cbae90637daf99 100644
 --- a/src/frameworks/AVFoundation/src/AVCaptureConnection.m
@@ -3224,6 +3257,97 @@ index 3f63e272b12b38521cd98483b69e779b0b7730cb..3dfa16549102e7880e710d6a7297db78
  - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
      return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
  }
+diff --git a/src/frameworks/AVFoundation/src/AVPlayerInternal.m b/src/frameworks/AVFoundation/src/AVPlayerInternal.m
+index d5e37149fa0e952946cc032bd22062ab30115d66..b06f9640c2408d479c1a10a9d527262318cc5a7f 100644
+--- a/src/frameworks/AVFoundation/src/AVPlayerInternal.m
++++ b/src/frameworks/AVFoundation/src/AVPlayerInternal.m
+@@ -327,17 +327,26 @@ static void engineStarted(void *context)
+     // the call that gave the item to the player.
+     AVPlayerItem *current = item;
+     NSError *result = [failure retain];
+-    [self _onMain:^(AVPlayer *owner) {
+-        if (item != current)
+-            return;
+-        [owner willChangeValueForKey:@"status"];
+-        [owner willChangeValueForKey:@"error"];
+-        status = result ? AVPlayerStatusFailed : AVPlayerStatusReadyToPlay;
+-        error = [result retain];
+-        [owner didChangeValueForKey:@"error"];
+-        [owner didChangeValueForKey:@"status"];
+-        [current _setStatus:result ? AVPlayerItemStatusFailed : AVPlayerItemStatusReadyToPlay error:result];
+-    }];
++    void (^finish)(void) = ^{
++        [self _onMain:^(AVPlayer *owner) {
++            if (item != current)
++                return;
++            [owner willChangeValueForKey:@"status"];
++            [owner willChangeValueForKey:@"error"];
++            status = result ? AVPlayerStatusFailed : AVPlayerStatusReadyToPlay;
++            error = [result retain];
++            [owner didChangeValueForKey:@"error"];
++            [owner didChangeValueForKey:@"status"];
++            [current _setStatus:result ? AVPlayerItemStatusFailed : AVPlayerItemStatusReadyToPlay error:result];
++        }];
++    };
++    // The asset loads the item's keys before the item is ready to play. A key whose loading fails does not keep it from
++    // that: the documentation of the initializers names "failed" among the states a key can have then.
++    NSArray *keys = [current automaticallyLoadedAssetKeys];
++    if (!result && [keys count] > 0)
++        [asset loadValuesAsynchronouslyForKeys:keys completionHandler:finish];
++    else
++        finish();
+     [result release];
+ }
+ 
+diff --git a/src/frameworks/AVFoundation/src/AVPlayerItem.m b/src/frameworks/AVFoundation/src/AVPlayerItem.m
+index 0a48aa972b3a9dadac3bcc63b1c0e441421d478e..563d3a1fa4ee39122296c1fbc4fc0ee92cf7c9a1 100644
+--- a/src/frameworks/AVFoundation/src/AVPlayerItem.m
++++ b/src/frameworks/AVFoundation/src/AVPlayerItem.m
+@@ -34,16 +34,28 @@
+     return [[[self alloc] initWithAsset:asset] autorelease];
+ }
+ 
+++ (instancetype)playerItemWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray<NSString *> *)automaticallyLoadedAssetKeys
++{
++    return [[[self alloc] initWithAsset:asset automaticallyLoadedAssetKeys:automaticallyLoadedAssetKeys] autorelease];
++}
++
+ - (instancetype)initWithURL:(NSURL *)URL
+ {
+     return [self initWithAsset:[AVURLAsset URLAssetWithURL:URL options:nil]];
+ }
+ 
++// Documented as the same as with the key "duration".
+ - (instancetype)initWithAsset:(AVAsset *)asset
++{
++    return [self initWithAsset:asset automaticallyLoadedAssetKeys:@[ @"duration" ]];
++}
++
++- (instancetype)initWithAsset:(AVAsset *)asset automaticallyLoadedAssetKeys:(NSArray<NSString *> *)automaticallyLoadedAssetKeys
+ {
+     if ((self = [super init])) {
+         _playerItem = [[AVPlayerItemInternal alloc] init];
+         _playerItem->asset = [asset retain];
++        _playerItem->automaticallyLoadedAssetKeys = automaticallyLoadedAssetKeys ? [automaticallyLoadedAssetKeys copy] : [[NSArray alloc] init];
+         _playerItem->status = AVPlayerItemStatusUnknown;
+         _playerItem->outputs = [[NSMutableArray alloc] init];
+     }
+@@ -56,6 +68,7 @@
+         [self removeOutput:output];
+     [_playerItem->tracks makeObjectsPerformSelector:@selector(_setItem:) withObject:nil];
+     [_playerItem->tracks release];
++    [_playerItem->automaticallyLoadedAssetKeys release];
+     [_playerItem->audioTimePitchAlgorithm release];
+     [_playerItem release];
+     [super dealloc];
+@@ -77,6 +90,7 @@
+ - (AVPlayerItemStatus)status { return (AVPlayerItemStatus)_playerItem->status; }
+ - (NSError *)error { return _playerItem->error; }
+ - (AVAsset *)asset { return _playerItem->asset; }
++- (NSArray<NSString *> *)automaticallyLoadedAssetKeys { return _playerItem->automaticallyLoadedAssetKeys; }
+ - (CMTime)duration { return [_playerItem->asset duration]; }
+ - (CGSize)presentationSize { return [_playerItem->asset naturalSize]; }
+ // The tracks follow the tracks of the asset, one for each. They are made on first use, once the asset has
 diff --git a/src/frameworks/AVFoundation/src/camera/DarlingCameraBackend.h b/src/frameworks/AVFoundation/src/camera/DarlingCameraBackend.h
 index b30a00fc8785fa6b9683ca846abd4eaf157cc742..b7cc5321175de8316de633b083618f6774f3577f 100644
 --- a/src/frameworks/AVFoundation/src/camera/DarlingCameraBackend.h
@@ -11892,6 +12016,118 @@ index 0000000000000000000000000000000000000000..d843c89155d147dc1c46d1e571b6d425
 +		puts(failures ? "FAIL" : "PASS");
 +		return failures != 0;
 +	}
++}
+diff --git a/tests/src/avfoundation_player_item_loaded_keys.m b/tests/src/avfoundation_player_item_loaded_keys.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..383b7f8e2a9658c33a9636b412957f35d9c00ce0
+--- /dev/null
++++ b/tests/src/avfoundation_player_item_loaded_keys.m
+@@ -0,0 +1,106 @@
++// CFLAGS: -framework AVFoundation -framework CoreMedia -framework Foundation
++// Copyright (C) 2026 Darling Developers
++//
++// AVPlayerItem's automaticallyLoadedAssetKeys, from the documentation:
++// https://developer.apple.com/documentation/avfoundation/avplayeritem
++// The item keeps the keys; an item made without keys loads "duration"; the asset loads the value of each key before the
++// item is ready to play. The last is checked with an asset that takes its time to load.
++#import <AVFoundation/AVFoundation.h>
++#include <stdio.h>
++
++static int g_failures = 0;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
++
++static NSString *makeWav(NSString *dir)
++{
++	int rate = 8000, n = rate;
++	NSMutableData *d = [NSMutableData data];
++	uint32_t v; uint16_t s;
++#define W32(x) v = (x); [d appendBytes:&v length:4]
++#define W16(x) s = (x); [d appendBytes:&s length:2]
++	[d appendBytes:"RIFF" length:4]; W32(36 + n * 2); [d appendBytes:"WAVEfmt " length:8];
++	W32(16); W16(1); W16(1); W32(rate); W32(rate * 2); W16(2); W16(16);
++	[d appendBytes:"data" length:4]; W32(n * 2);
++	for (int i = 0; i < n; i++) { s = 0; [d appendBytes:&s length:2]; }
++	NSString *path = [dir stringByAppendingPathComponent:@"item-loaded-keys.wav"];
++	[d writeToFile:path atomically:NO];
++	return path;
++}
++
++// Loads half a second late and says when it has.
++@interface SlowAsset : AVURLAsset
++@end
++static NSArray *g_requested;
++static BOOL g_loaded;
++@implementation SlowAsset
++- (void)loadValuesAsynchronouslyForKeys:(NSArray<NSString *> *)keys completionHandler:(void (^)(void))handler
++{
++	g_requested = [keys copy];
++	void (^copy)(void) = [handler copy];
++	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
++		g_loaded = YES;
++		copy();
++		[copy release];
++	});
++}
++@end
++
++// Runs the main run loop until the item has a status; NO if the item was ready before the asset had loaded its keys.
++static BOOL waitForStatus(AVPlayerItem *item, BOOL slow)
++{
++	for (int i = 0; i < 500 && item.status == AVPlayerItemStatusUnknown; i++)
++		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
++	return !slow || g_loaded;
++}
++
++int main(void)
++{
++	@autoreleasepool {
++		NSURL *url = [NSURL fileURLWithPath:makeWav(NSTemporaryDirectory())];
++		AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
++
++		NSMutableArray *keys = [NSMutableArray arrayWithObjects:@"tracks", @"playable", nil];
++		AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset automaticallyLoadedAssetKeys:keys];
++		[keys removeAllObjects];
++		CHECK(item.asset == asset);
++		CHECK([item.automaticallyLoadedAssetKeys isEqual:(@[ @"tracks", @"playable" ])]);
++		CHECK([[AVPlayerItem playerItemWithAsset:asset].automaticallyLoadedAssetKeys isEqual:@[ @"duration" ]]);
++		CHECK([[AVPlayerItem playerItemWithURL:url].automaticallyLoadedAssetKeys isEqual:@[ @"duration" ]]);
++		AVPlayerItem *none = [[[AVPlayerItem alloc] initWithAsset:asset automaticallyLoadedAssetKeys:nil] autorelease];
++		CHECK([none.automaticallyLoadedAssetKeys count] == 0);
++
++		// Ready with and without keys, and the keys have their values then.
++		AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
++		CHECK(item.status == AVPlayerItemStatusUnknown);
++		waitForStatus(item, NO);
++		CHECK(item.status == AVPlayerItemStatusReadyToPlay);
++		CHECK([asset statusOfValueForKey:@"tracks" error:NULL] == AVKeyValueStatusLoaded);
++		[player replaceCurrentItemWithPlayerItem:none];
++		waitForStatus(none, NO);
++		CHECK(none.status == AVPlayerItemStatusReadyToPlay);
++
++		// An asset that needs time: the item waits for it.
++		SlowAsset *slow = [[[SlowAsset alloc] initWithURL:url options:nil] autorelease];
++		AVPlayerItem *waiting = [AVPlayerItem playerItemWithAsset:slow automaticallyLoadedAssetKeys:@[ @"duration", @"tracks" ]];
++		AVPlayer *second = [AVPlayer playerWithPlayerItem:waiting];
++		CHECK(waitForStatus(waiting, YES));
++		CHECK(waiting.status == AVPlayerItemStatusReadyToPlay);
++		CHECK(second.status == AVPlayerStatusReadyToPlay);
++		CHECK([g_requested isEqual:(@[ @"duration", @"tracks" ])]);
++
++		// An item that was replaced while its asset was loading does not become ready, and the player's new item does.
++		g_loaded = NO;
++		AVPlayerItem *replaced = [AVPlayerItem playerItemWithAsset:slow];
++		AVPlayerItem *next = [AVPlayerItem playerItemWithAsset:asset];
++		[second replaceCurrentItemWithPlayerItem:replaced];
++		[second replaceCurrentItemWithPlayerItem:next];
++		waitForStatus(next, NO);
++		CHECK(next.status == AVPlayerItemStatusReadyToPlay);
++		[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.8]];
++		CHECK(replaced.status == AVPlayerItemStatusUnknown);
++		CHECK(second.currentItem == next && next.status == AVPlayerItemStatusReadyToPlay);
++	}
++	if (g_failures == 0)
++		printf("PASS\n");
++	return g_failures ? 1 : 0;
 +}
 diff --git a/tests/src/close_in_signal_handler.c b/tests/src/close_in_signal_handler.c
 new file mode 100644
