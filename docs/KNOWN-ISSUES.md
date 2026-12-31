@@ -16,9 +16,10 @@ the RTX 4060 with X11 under gamescope: 5 runs in one of 3 pictures while drawing
 example, would draw in the wrong place.
 
 ## Surface tests that fail on this PC (open)
-On the RTX 4060, the same before and after the fix of 27 December for stale surfaces: `agl_surface_texture.c` (line 332, a texture does not
-turn blue), `iosurface_dmabuf.c` (line 321), `iosurface_dmabuf_export.c` and `iosurface_dmabuf_alignment.c` (the size of the exported
-buffer is not the size of the surface). Not looked into yet; whether the sizes come from our own change to the allocation is the first thing to check.
+On the RTX 4060, the same before and after the fix of 27 December for stale surfaces:
+- `iosurface_dmabuf_alignment.c` (6x `FAIL 186: buffer.size == allocSize`) and `iosurface_dmabuf_export.c` (2x `FAIL 156: buffer.size == IOSurfaceGetAllocSize(surface)`, 1x `FAIL 151: buffer.size <= IOSurfaceGetAllocSize(surface) - planeOffset`): not from our allocation change. Darling's `IOSurfaceObjC.m` (`kGPUGuardRows = 3` in `surfaceDataSize()` and `planeDMABuf()`) intentionally allocates 3 guard rows for llvmpipe past `allocSize`, so the exported DMA-BUF `buffer.size` is larger than `IOSurfaceGetAllocSize(surface)`. (Both also print `SKIP: no udmabuf size limit below 126 MiB`.)
+- `iosurface_dmabuf.c` (`FAIL 321: !direct`, 3x on BGRA/RGBA/ARGB `GL_TEXTURE_RECTANGLE_ARB`): on RTX 4060, `GL_TEXTURE_RECTANGLE_ARB` reports `path dmabuf-rect-gpucopy` and sees the CPU write directly before `CGLLockContext` (the 2D, `420v`, rendering, and child-process checks all pass).
+- `agl_surface_texture.c` (`FAIL line 332: quadIs(0, 0, 255)`, twice, reading `0,0,0`): still open; needs `-framework Carbon` to link.
 
 ## Symbols are drawn as one layer, and only those we have (open)
 SwiftUI's `symbolEffect` moves, scales and fades the whole symbol; effects that work layer by layer (`variableColor`, `drawOn`, `drawOff`)
