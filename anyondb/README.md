@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 17 | Usable; what is missing or was not tried is named |
-| Opens | 36 | The first screen is right. Nobody has used it further |
+| Mostly works | 18 | Usable; what is missing or was not tried is named |
+| Opens | 35 | The first screen is right. Nobody has used it further |
 | Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -58,7 +58,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Jumpy | Bevy, Metal | X11 | Faulty | A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match. |
 | KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
 | KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
-| LibreOffice | own toolkit | Wayland | Opens | start screen draws |
+| LibreOffice | own toolkit | Wayland | Mostly works | Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S typed an s instead of saving. Calc and printing were not tested on Wayland. |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
 | LocalSend | Flutter, Metal | X11 | Opens | all three pages answer clicks, toggling Animations persists across a restart and the local HTTPS server starts on port 53317; no transfer tried |
