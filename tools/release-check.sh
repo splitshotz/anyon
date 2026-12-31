@@ -106,8 +106,16 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   r=$(convert "$O/hyprland-popup.png" -fill black +opaque '#0000ff' -format '%[fx:int(mean.b*w*h)]' info: 2>/dev/null)
   [ "$r" -ge 19000 ] 2>/dev/null && echo "PASS hyprland popup" || echo "FAIL hyprland popup: $r blue pixels of 20000"
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-menu-glass.m -framework AppKit -framework QuartzCore 2>&1 | tail -1)
-  DPREFIX=$X/rcw HYPR_FLOAT=1 tools/hyprshot.sh 14 "$O/hyprland-menus.png" tools/waylandrun.sh "$b" >/dev/null 2>&1
-  grep -aq '^PASS' "$O/hyprland-menus.log" && echo "PASS hyprland menus" || echo "FAIL hyprland menus: $(grep -a FAIL "$O/hyprland-menus.log" | head -1)"
+  # The dark menu opens just after the stripes check and lasts 0.7 s.
+  # Check its tint (0.42, 0.08, 0.08 in appkit-menu-glass.m) on screen too.
+  if DPREFIX=$X/rcw HYPR_FLOAT=1 HYPR_SHOT_AFTER='ok: stripes cannot be told apart' tools/hyprshot.sh 14 "$O/hyprland-menus.png" tools/waylandrun.sh "$b" >/dev/null 2>&1 &&
+     grep -aqx 'PASS' "$O/hyprland-menus.log" &&
+     r=$(convert "$O/hyprland-menus.png" -alpha off -fuzz 5% -fill black +opaque '#6b1414' -fuzz 0 -fill white +opaque black -format '%[fx:int(mean*w*h)]' info: 2>/dev/null) &&
+     [ "$r" -ge 1000 ]; then
+    echo "PASS hyprland menus"
+  else
+    echo "FAIL hyprland menus: check hyprland-menus.log and the dark menu in hyprland-menus.png"
+  fi
   # each app has a prefix and a hidden desktop of its own
   printf '%s\n' dev.zed.Zed com.microsoft.VSCode md.obsidian org.audacityteam.audacity4 org.love2d.love org.mozilla.firefox org.localsend.localsendApp com.googlecode.iterm2 |
     xargs -P 3 -I{} bash -c 'n=$1; r=$(tools/hyprshot.sh 28 "$O/hyprland-$n.png" target/release/anyon run "$n" 2>/dev/null | tr "\n" " ")
