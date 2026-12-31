@@ -546,6 +546,18 @@ index 0000000000000000000000000000000000000000..729fabf13d1cbc8c27c2c18c122ec804
 +		set { __proxyConfigurations = ProxyConfiguration._objects(newValue) }
 +	}
 +}
+diff --git a/overlays/OpenSwiftUI/README.md b/overlays/OpenSwiftUI/README.md
+index 4980b81973ad661e9f28d96aa0cb488839b32e2b..93e7d1d47ddfc8c0fcf506d30d656154a56fa20b 100644
+--- a/overlays/OpenSwiftUI/README.md
++++ b/overlays/OpenSwiftUI/README.md
+@@ -114,6 +114,6 @@ Frameworks that ld64 cannot read in a build tree (it reads every library a flat
+ 
+ `tests/openswiftui_stage.sh` (staging the OpenSwiftUI submodule), `tests/openswiftui_check_undefined.sh` (the name check, with a stand-in `nm`), `tests/openswiftui_prerequisites.sh` (the submodule check, on stand-in trees). `tests/run_swiftui_smoke.sh` builds `swiftui_smoke.swift` against the module of the build, links it against an installed tree and runs it in a guest without `DYLD_INSERT_LIBRARIES`: a `View` and a `DragGesture` are made and read back, and `swiftui_load.swift` shows what `dlopen` does. With `-DENABLE_TESTS=ON` CTest has `openswiftui_sources` and `openswiftui_stage`, and `openswiftui_smoke` when `-DDARLING_OPENSWIFTUI_TEST_ROOT=<installed libexec/darling>` and `-DDARLING_OPENSWIFTUI_TEST_DARLING=<darling>` are given.
+ 
+-`tests/run_swiftui_gui.sh` does the same for the programs `tests/swiftui_gui_*.swift`, which host views in a window (`NSHostingView`) and read back what SwiftUI built: a view inside an `if` follows the `@State` it reads, and the switch of a `Toggle` writes its binding (`swiftui_gui_conditional_toggle.swift`: OpenAttributeGraph/0007 and OpenSwiftUI/0015), and a gradient is drawn with all its stops, also on a `RoundedRectangle`, and a long `Text` wraps, honours `lineLimit` and `multilineTextAlignment` (`swiftui_gui_gradient_text.swift`: OpenSwiftUI/0016, 0017 and OpenRenderBox/0002). Further programs cover controls, layouts, input and scenes (`swiftui_gui_{fixes,state_layout,input,drawing,scenes}.swift`). They need a compositor of your own: run `ctest -R openswiftui_gui` (with `-DDARLING_OPENSWIFTUI_TEST_GUI=ON`) with `DISPLAY` set to your Xvfb, or `WAYLAND_DISPLAY` (absolute socket path) and `XDG_RUNTIME_DIR` set to your headless compositor. A hosted switch or slider is only measured when AppKit has `-[NSView measureMin:max:ideal:]` (darling-cocotron#1191); the program installs a stand-in for it when AppKit does not.
++`tests/run_swiftui_gui.sh` does the same for the programs `tests/swiftui_gui_*.swift`, which host views in a window (`NSHostingView`) and read back what SwiftUI built: a view inside an `if` follows the `@State` it reads, and the switch of a `Toggle` writes its binding (`swiftui_gui_conditional_toggle.swift`: OpenAttributeGraph/0007 and OpenSwiftUI/0015), and a gradient is drawn with all its stops, also on a `RoundedRectangle`, and a long `Text` wraps, honours `lineLimit` and `multilineTextAlignment` (`swiftui_gui_gradient_text.swift`: OpenSwiftUI/0016, 0017 and OpenRenderBox/0002). `swiftui_gui_elliptical_gradient.swift` checks the pixels of an `EllipticalGradient`, whose center and radii are in the unit square that is stretched to the bounds. Further programs cover controls, layouts, input and scenes (`swiftui_gui_{fixes,state_layout,input,drawing,scenes}.swift`). They need a compositor of your own: run `ctest -R openswiftui_gui` (with `-DDARLING_OPENSWIFTUI_TEST_GUI=ON`) with `DISPLAY` set to your Xvfb, or `WAYLAND_DISPLAY` (absolute socket path) and `XDG_RUNTIME_DIR` set to your headless compositor. A hosted switch or slider is only measured when AppKit has `-[NSView measureMin:max:ideal:]` (darling-cocotron#1191); the program installs a stand-in for it when AppKit does not.
+ 
+ Not verified: Swift 6.4, an application on this build's output.
 diff --git a/overlays/OpenSwiftUI/extension-aliases.txt b/overlays/OpenSwiftUI/extension-aliases.txt
 new file mode 100644
 index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985dd0cf96f0
@@ -1519,10 +1531,18 @@ index 0000000000000000000000000000000000000000..2876c9e2abe1356ff58156822edee529
 +DispatchQueue.main.asyncAfter(deadline: .now() + 25) { exit(0) }
 +app.run()
 diff --git a/overlays/tests/swiftui_frozen_types.txt b/overlays/tests/swiftui_frozen_types.txt
-index 94536817c0027de876fd02244a47c733288b54bf..122c2ccd3f84ddefbacbd8ba8921a881a17656c9 100644
+index 94536817c0027de876fd02244a47c733288b54bf..12b106825ea4d9748054b05751887225975f7961 100644
 --- a/overlays/tests/swiftui_frozen_types.txt
 +++ b/overlays/tests/swiftui_frozen_types.txt
-@@ -167,6 +167,7 @@ _PushPopTransactionModifier
+@@ -30,6 +30,7 @@ ContentMode
+ Edge
+ EdgeInsets
+ Ellipse
++EllipticalGradient
+ EmptyAnimatableData
+ EmptyModifier
+ EmptyView
+@@ -167,6 +168,7 @@ _PushPopTransactionModifier
  _RotationEffect
  _SafeAreaIgnoringLayout
  _SafeAreaRegionsIgnoringLayout
@@ -2444,6 +2464,107 @@ index 0000000000000000000000000000000000000000..0aaef067dc5a54dceabf1f7f81aa04d0
 +_ = DragConfiguration(operationsWithinApp: .init(allowMove: true, allowDelete: true), operationsOutsideApp: .init(allowCopy: false))
 +
 +print(failures == 0 ? "PASS: swiftui_gui_drop_session" : "FAIL: \(failures) check(s)")
++exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/swiftui_gui_elliptical_gradient.swift b/overlays/tests/swiftui_gui_elliptical_gradient.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..1afb98a78b7592e497c8514eea3b70898191f4c7
+--- /dev/null
++++ b/overlays/tests/swiftui_gui_elliptical_gradient.swift
+@@ -0,0 +1,95 @@
++// SwiftUI.framework built from OpenSwiftUI, hosted in a window: EllipticalGradient, as a view and as a shape style.
++// https://developer.apple.com/documentation/swiftui/ellipticalgradient : the center and the radii are given in the unit square,
++// and that square is stretched to the bounds, so the circles of the gradient become ellipses.
++// Needs a window server (X11 or Wayland); run by run_swiftui_gui.sh (CTest: openswiftui_gui).
++import AppKit
++import CoreGraphics
++import QuartzCore
++import SwiftUI
++
++var failures = 0
++func check(_ condition: Bool, _ label: String) {
++    print(condition ? "ok:" : "FAIL:", label)
++    if !condition { failures += 1 }
++}
++
++func imageLayers(_ layer: CALayer) -> [CGImage] {
++    var found: [CGImage] = []
++    if let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == CGImageGetTypeID() {
++        found.append(contents as! CGImage)
++    }
++    for sub in layer.sublayers ?? [] { found += imageLayers(sub) }
++    return found
++}
++
++struct Pixel: CustomStringConvertible {
++    var r = -1, g = -1, b = -1, a = -1
++    var description: String { "\(r) \(g) \(b) \(a)" }
++    /// The color a red to blue gradient has at a location, give or take what a pixel's width and rounding make of it.
++    func isMix(_ location: Double) -> Bool {
++        a == 255 && g < 10 && abs(Double(r) - 255 * (1 - location)) < 12 && abs(Double(b) - 255 * location) < 12
++    }
++}
++
++/// The pixel at a unit point (from the top left) of the image a view of 200 x 100 points is drawn into.
++struct Drawn {
++    var image: CGImage?
++    func at(_ x: Double, _ y: Double) -> Pixel {
++        guard let image, let provider = CGImageGetDataProvider(image), let data = CGDataProviderCopyData(provider) else { return Pixel() }
++        let column = min(Int(x * Double(image.width)), image.width - 1), row = min(Int(y * Double(image.height)), image.height - 1)
++        let p = CFDataGetBytePtr(data)! + row * CGImageGetBytesPerRow(image) + column * 4
++        return Pixel(r: Int(p[0]), g: Int(p[1]), b: Int(p[2]), a: Int(p[3]))
++    }
++}
++
++let app = NSApplication.shared
++var windows: [NSWindow] = []
++func draw<V: View>(_ name: String, _ view: V) -> Drawn {
++    let size = NSSize(width: 200, height: 100)
++    let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
++    let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100), size: size), styleMask: [.titled], backing: .buffered, defer: false)
++    window.contentView = hosting
++    window.makeKeyAndOrderFront(nil)
++    windows.append(window)
++    RunLoop.main.run(until: Date(timeIntervalSinceNow: 1))
++    hosting.layer?.layoutIfNeeded()
++    let image = imageLayers(hosting.layer!).first { $0.width >= 200 && CGImageGetAlphaInfo($0) == .premultipliedLast }
++    check(image != nil, "\(name): the gradient is drawn into an image")
++    return Drawn(image: image)
++}
++
++let red = Color(.sRGB, red: 1, green: 0, blue: 0), blue = Color(.sRGB, red: 0, green: 0, blue: 1)
++
++// The defaults: from the center to half the unit square, which touches all four edges of the bounds.
++let plain = draw("colors", EllipticalGradient(colors: [red, blue]))
++check(plain.at(0.5, 0.5).isMix(0), "colors: the center has the first color (\(plain.at(0.5, 0.5)))")
++check(plain.at(0.75, 0.5).isMix(0.5), "colors: half way to the right edge is half way (\(plain.at(0.75, 0.5)))")
++check(plain.at(0.25, 0.5).isMix(0.5), "colors: half way to the left edge is half way (\(plain.at(0.25, 0.5)))")
++check(plain.at(0.5, 0.25).isMix(0.5), "colors: half way to the top edge is half way (\(plain.at(0.5, 0.25)))")
++check(plain.at(0.5, 0.75).isMix(0.5), "colors: half way to the bottom edge is half way (\(plain.at(0.5, 0.75)))")
++check(plain.at(0.999, 0.5).isMix(1), "colors: the right edge has the last color (\(plain.at(0.999, 0.5)))")
++check(plain.at(0.5, 0.999).isMix(1), "colors: the bottom edge has the last color (\(plain.at(0.5, 0.999)))")
++check(plain.at(0.01, 0.01).isMix(1), "colors: the corner beyond the end has the last color (\(plain.at(0.01, 0.01)))")
++
++// A center near the top left and both radii: the first color fills the inner ellipse.
++let moved = draw("gradient", EllipticalGradient(
++    gradient: Gradient(colors: [red, blue]), center: UnitPoint(x: 0.25, y: 0.25), startRadiusFraction: 0.2, endRadiusFraction: 0.6))
++check(moved.at(0.40, 0.25).isMix(0), "gradient: the first color up to the start radius, across (\(moved.at(0.40, 0.25)))")
++check(moved.at(0.25, 0.40).isMix(0), "gradient: the first color up to the start radius, down (\(moved.at(0.25, 0.40)))")
++check(moved.at(0.65, 0.25).isMix(0.5), "gradient: half way between the radii, across (\(moved.at(0.65, 0.25)))")
++check(moved.at(0.25, 0.65).isMix(0.5), "gradient: half way between the radii, down (\(moved.at(0.25, 0.65)))")
++check(moved.at(0.25, 0.90).isMix(1), "gradient: the last color from the end radius, down (\(moved.at(0.25, 0.90)))")
++
++// As the style of a shape, with stops: the shape clips it, and the bounds are the shape's.
++let stops = [Gradient.Stop(color: red, location: 0.5), Gradient.Stop(color: blue, location: 1)]
++let ellipse = draw("stops", Ellipse().fill(EllipticalGradient(stops: stops)))
++check(ellipse.at(0.70, 0.5).isMix(0), "stops: the first color up to the first stop (\(ellipse.at(0.70, 0.5)))")
++check(ellipse.at(0.5, 0.875).isMix(0.5), "stops: half way between the stops (\(ellipse.at(0.5, 0.875)))")
++check(ellipse.at(0.01, 0.01).a == 0, "stops: nothing outside the ellipse (\(ellipse.at(0.01, 0.01)))")
++let style = draw("style", Rectangle().fill(.ellipticalGradient(Gradient(colors: [red, blue]), center: .bottomTrailing, endRadiusFraction: 1)))
++check(style.at(0.999, 0.999).isMix(0), "style: the center is the bottom trailing corner (\(style.at(0.999, 0.999)))")
++check(style.at(0.5, 0.999).isMix(0.5), "style: half way along the bottom (\(style.at(0.5, 0.999)))")
++check(style.at(0.999, 0.5).isMix(0.5), "style: half way up the trailing edge (\(style.at(0.999, 0.5)))")
++
++print(failures == 0 ? "PASS: swiftui_gui_elliptical_gradient" : "FAIL: \(failures) check(s)")
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/swiftui_gui_focused_value.swift b/overlays/tests/swiftui_gui_focused_value.swift
 new file mode 100644
