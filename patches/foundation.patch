@@ -33,6 +33,23 @@ index 27cda084ddd2c364326176f6a0bdd4ebc7aa1de3..b5eff442d94e985c5ec353f146fa81a7
  @property SSLProtocol TLSMinimumSupportedProtocol;
  @property SSLProtocol TLSMaximumSupportedProtocol;
  @property BOOL HTTPShouldUsePipelining;
+diff --git a/src/NSAttributedString.m b/src/NSAttributedString.m
+index 2276146db4c551ba1e368e951b15b6dbaf779fe4..ba4bc49adb6ec818e9852f1d9f0e46f3626d63d0 100644
+--- a/src/NSAttributedString.m
++++ b/src/NSAttributedString.m
+@@ -76,6 +76,12 @@ OBJC_PROTOCOL_IMPL_POP
+     {
+         return [__NSPlaceholderAttributedString immutablePlaceholder];
+     }
++    else if (self == objc_getClass("__NSCFAttributedString"))
++    {
++        // The class of every attributed string made above, so [[string class] alloc] comes here. An instance of it is a
++        // CFAttributedString, which only the placeholders make. The class is a mutable one, and so is what it makes.
++        return [__NSPlaceholderAttributedString mutablePlaceholder];
++    }
+     else
+     {
+         return [super allocWithZone:zone];
 diff --git a/src/NSTask.m b/src/NSTask.m
 index 56d5ce397817c6080ee0a6fe97c397e833f5ff98..ad1b9e5f271778d9e2e71f57cf62c96de185d4a6 100644
 --- a/src/NSTask.m
@@ -54,6 +71,92 @@ index 56d5ce397817c6080ee0a6fe97c397e833f5ff98..ad1b9e5f271778d9e2e71f57cf62c96d
  		[NSException raise: NSInvalidArgumentException format: @"URL (%@) was not a file URL", currentDirectoryURL];
  	}
  	self.currentDirectoryPath = currentDirectoryURL.standardizedURL.path;
+diff --git a/tests/nsattributedstring-class-of-instance.m b/tests/nsattributedstring-class-of-instance.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a868df0d6d9b65e369c5490a3dd432b2c84231f
+--- /dev/null
++++ b/tests/nsattributedstring-class-of-instance.m
+@@ -0,0 +1,80 @@
++// The class of an attributed string makes attributed strings: [[string class] alloc] with each initializer, as code does that
++// makes another string of the same kind (type(of: string).init(attributedString:) in Swift).
++// CFLAGS: -framework Foundation
++#import <Foundation/Foundation.h>
++#include <stdio.h>
++#include <unistd.h>
++
++static int failures;
++static void check(BOOL ok, const char *what, const char *name)
++{
++    printf("%s: %s, %s\n", ok ? "ok" : "FAIL", name, what);
++    if (!ok)
++        failures++;
++}
++
++@interface Subclass : NSAttributedString
++@end
++@implementation Subclass
++- (NSString *)string { return @"sub"; }
++- (NSDictionary *)attributesAtIndex:(NSUInteger)index effectiveRange:(NSRangePointer)range
++{
++    if (range)
++        *range = NSMakeRange(0, 3);
++    return @{};
++}
++@end
++
++static void test(NSAttributedString *source, const char *name)
++{
++    Class cls = [source class];
++    @try {
++        NSAttributedString *copy = [[cls alloc] initWithAttributedString:source];
++        check(copy != source && [copy isEqualToAttributedString:source], "initWithAttributedString: gives an equal string", name);
++        check([[copy attribute:@"key" atIndex:0 effectiveRange:NULL] isEqual:@1], "it has the attributes", name);
++        if ([copy isKindOfClass:[NSMutableAttributedString class]]) {
++            [(NSMutableAttributedString *)copy addAttribute:@"key" value:@2 range:NSMakeRange(0, 1)];
++            check([[copy attribute:@"key" atIndex:0 effectiveRange:NULL] isEqual:@2], "a string of a mutable class changes", name);
++            check([[source attribute:@"key" atIndex:0 effectiveRange:NULL] isEqual:@1], "the first string does not", name);
++        }
++        [copy release];
++    } @catch (NSException *e) {
++        check(NO, [[e reason] UTF8String], name);
++    }
++    @try {
++        NSAttributedString *made = [[cls alloc] initWithString:@"xy" attributes:@{ @"key": @3 }];
++        check([[made string] isEqualToString:@"xy"] && [[made attribute:@"key" atIndex:1 effectiveRange:NULL] isEqual:@3],
++              "initWithString:attributes:", name);
++        [made release];
++    } @catch (NSException *e) {
++        check(NO, [[e reason] UTF8String], name);
++    }
++    @try {
++        NSAttributedString *made = [[cls alloc] initWithString:@"xyz"];
++        check([[made string] isEqualToString:@"xyz"], "initWithString:", name);
++        [made release];
++    } @catch (NSException *e) {
++        check(NO, [[e reason] UTF8String], name);
++    }
++}
++
++int main(void)
++{
++    alarm(20); // init used to give an object that never answers
++    setbuf(stdout, NULL);
++    @autoreleasepool {
++        NSAttributedString *plain = [[NSAttributedString alloc] initWithString:@"ab" attributes:@{ @"key": @1 }];
++        NSMutableAttributedString *changing = [[NSMutableAttributedString alloc] initWithAttributedString:plain];
++        test(plain, "NSAttributedString");
++        test(changing, "NSMutableAttributedString");
++        // A subclass still makes its own instances.
++        Subclass *sub = [[Subclass alloc] init];
++        check([sub isMemberOfClass:[Subclass class]] && [sub length] == 3, "alloc gives the subclass", "a subclass");
++        if (failures == 0) {
++            NSAttributedString *empty = [[[changing class] alloc] init];
++            check([empty length] == 0 && [[empty string] isEqualToString:@""], "init gives an empty string", "NSMutableAttributedString");
++        }
++    }
++    printf(failures ? "FAIL: %d check(s)\n" : "PASS\n", failures);
++    return failures ? 1 : 0;
++}
 diff --git a/tests/nstask-nil-current-directory.m b/tests/nstask-nil-current-directory.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..af77509fe8ac36d2726df012fa7191cff1bc5e78
