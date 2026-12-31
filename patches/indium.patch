@@ -2029,6 +2029,44 @@ index b67949d8a0191cc5278d20378545fde9cc9c2ed5..3def90018870215eb38accbcd08ea22d
  	// Without VK_FORMAT_A8_UNORM_KHR, A8Unorm is stored as the red channel of R8 and read through a swizzle that
  	// puts it in the alpha. A render pass writes it as an attachment of the R8 image: the pipeline moves the
  	// alpha of the fragment's output into the red (OutputClamp::alphaToRed), maps the blend equation and write mask
+diff --git a/src/iridium/air.cpp b/src/iridium/air.cpp
+index 6ffe310b2f4a82b5fb296995e0dfe1fe2ed3d878..ff6112ca985e621e5ab71decfb44ff0238a11262 100644
+--- a/src/iridium/air.cpp
++++ b/src/iridium/air.cpp
+@@ -10316,11 +10316,18 @@ void Iridium::AIR::Function::analyze(SPIRV::Builder& builder, OutputInfo& output
+ 	auto isRasterVertex = [&]() {
+ 		return funcInfo.type == FunctionType::Vertex || funcInfo.type == FunctionType::PostTessellationVertex;
+ 	};
++	// An output member present only when a function constant holds carries the wrapper
++	// `air.function_constant, <predicate>` before its kind, like a conditional parameter.
+ 	auto descriptorKind = [](LLVMValueRef descriptor) -> std::string_view {
+ 		std::vector<LLVMValueRef> info(DynamicLLVM::LLVMGetMDNodeNumOperands(descriptor));
+ 		DynamicLLVM::LLVMGetMDNodeOperands(descriptor, info.data());
+-		return !info.empty() && info[0] && DynamicLLVM::LLVMIsAMDString(info[0])
+-			? llvmMDStringToStringView(info[0]) : std::string_view();
++		size_t index = 0;
++		while (index + 2 < info.size() && info[index] && DynamicLLVM::LLVMIsAMDString(info[index])
++			&& llvmMDStringToStringView(info[index]) == "air.function_constant") {
++			index += 2;
++		}
++		return index < info.size() && info[index] && DynamicLLVM::LLVMIsAMDString(info[index])
++			? llvmMDStringToStringView(info[index]) : std::string_view();
+ 	};
+ 	auto addMode = [&](SPIRV::ExecutionMode mode) {
+ 		builder.addExecutionMode(entryFunction.id, { mode, false, {} });
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 45c3092ee6751758cab5ed524164638ab3c7b727..24dd79dd8b7cc00616a643ecdb09401c150bc001 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -253,6 +253,8 @@ add_iridium_check(indium-test-interpolation-qualifiers interpolation-qualifiers/
+ add_test(NAME interpolation-qualifiers COMMAND indium-test-interpolation-qualifiers)
+ add_iridium_check(indium-test-stage-interface stage-interface/stage-interface.cpp)
+ add_test(NAME stage-interface COMMAND indium-test-stage-interface)
++add_iridium_check(indium-test-output-function-constant stage-interface/output-function-constant.cpp)
++add_test(NAME output-function-constant COMMAND indium-test-output-function-constant)
+ add_iridium_check(indium-test-function-constants function-constants/function-constants.cpp)
+ add_test(NAME function-constants COMMAND indium-test-function-constants
+ 	"${CMAKE_CURRENT_SOURCE_DIR}/function-constants/function-constants.metallib"
 diff --git a/test/render-pipeline-topology/render-pipeline-topology.cpp b/test/render-pipeline-topology/render-pipeline-topology.cpp
 index dfc06093a03e507b1f7e38d95bb68def520fc85f..e7a530c2947f9ba4c90ef43edb1105eb53e036a3 100644
 --- a/test/render-pipeline-topology/render-pipeline-topology.cpp
@@ -2133,6 +2171,261 @@ index dfc06093a03e507b1f7e38d95bb68def520fc85f..e7a530c2947f9ba4c90ef43edb1105eb
  
  	pso.reset();
  	idle.reset();
+diff --git a/test/stage-interface/output-function-constant.cpp b/test/stage-interface/output-function-constant.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..d38c53dda3dd9343326192c89d2e26c71d4e8049
+--- /dev/null
++++ b/test/stage-interface/output-function-constant.cpp
+@@ -0,0 +1,249 @@
++// Copyright (C) 2026 The Anyon contributors
++// Public source: Metal Shading Language Specification (Function Constant Attributes).
++//
++// An output member of a vertex or fragment function that exists only when a function constant holds carries the
++// wrapper `!"air.function_constant", <predicate>` before its kind (the same wrapper conditional parameters carry),
++// e.g. `!"air.function_constant", !"kColor0", !"air.render_target", i32 0, ...`. Iridium unwraps it before reading
++// the output's kind so valid render-target, depth, and vertex-output members translate, while unsupported kinds
++// behind the wrapper are still rejected.
++//
++// The AIR is written by hand in the form Metal's compiler emits, with only the descriptors each case exercises.
++
++#include "../../src/iridium/air.cpp"
++#include <llvm-c/BitWriter.h>
++#include <llvm-c/IRReader.h>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <string>
++#include <vector>
++
++namespace {
++
++struct Case {
++	std::string function;
++	bool vertex;
++	bool singleReturn;
++	std::vector<std::string> returnFields;
++	std::vector<std::string> returnTypes;
++	bool expectFailure;
++	std::string expectedError;
++};
++
++std::string moduleOf(const std::vector<Case>& cases) {
++	std::string ir = "target triple = \"air64-apple-macosx10.15.0\"\n";
++	std::string metadata, vertexList, fragmentList;
++	unsigned next = 0;
++	auto node = [&](const std::string& body) {
++		metadata += "!" + std::to_string(next) + " = !{" + body + "}\n";
++		return "!" + std::to_string(next++);
++	};
++	for (size_t c = 0; c < cases.size(); ++c) {
++		const auto& test = cases[c];
++		std::string returnNodes;
++		for (size_t i = 0; i < test.returnFields.size(); ++i) {
++			returnNodes += (i ? ", " : "") + node(test.returnFields[i]);
++		}
++		if (test.singleReturn) {
++			ir += "define " + test.returnTypes[0] + " @" + test.function + "() {\n";
++			ir += "  ret " + test.returnTypes[0] + " zeroinitializer\n}\n";
++		} else {
++			std::string returnType = "%R" + std::to_string(c);
++			std::string fields;
++			for (size_t i = 0; i < test.returnTypes.size(); ++i) {
++				fields += (i ? ", " : "") + test.returnTypes[i];
++			}
++			ir += returnType + " = type { " + fields + " }\n";
++			ir += "define " + returnType + " @" + test.function + "() {\n";
++			std::string previous = "undef";
++			for (size_t i = 0; i < test.returnTypes.size(); ++i) {
++				std::string result = "%v" + std::to_string(i);
++				ir += "  " + result + " = insertvalue " + returnType + " " + previous + ", " + test.returnTypes[i] + " zeroinitializer, " + std::to_string(i) + "\n";
++				previous = result;
++			}
++			ir += "  ret " + returnType + " " + previous + "\n}\n";
++		}
++		auto function = node("ptr @" + test.function + ", " + node(returnNodes) + ", " + node(""));
++		(test.vertex ? vertexList : fragmentList) += (test.vertex ? vertexList : fragmentList).empty() ? function : ", " + function;
++	}
++	ir += metadata;
++	if (!vertexList.empty()) ir += "!air.vertex = !{" + vertexList + "}\n";
++	if (!fragmentList.empty()) ir += "!air.fragment = !{" + fragmentList + "}\n";
++	return ir;
++}
++
++void append(std::vector<uint8_t>& out, const void* data, size_t size) {
++	auto bytes = static_cast<const uint8_t*>(data);
++	out.insert(out.end(), bytes, bytes + size);
++}
++
++template<typename T>
++void appendInteger(std::vector<uint8_t>& out, T value) {
++	append(out, &value, sizeof(value));
++}
++
++void appendTag(std::vector<uint8_t>& out, const char* tag, const std::vector<uint8_t>& payload) {
++	append(out, tag, 4);
++	appendInteger<uint16_t>(out, payload.size());
++	append(out, payload.data(), payload.size());
++}
++
++std::vector<uint8_t> makeLibrary(const std::vector<uint8_t>& bitcode, const Case& test) {
++	std::vector<uint8_t> list;
++	appendInteger<uint32_t>(list, 1);
++	std::vector<uint8_t> group, payload(test.function.begin(), test.function.end());
++	payload.push_back(0);
++	appendTag(group, "NAME", payload);
++	appendTag(group, "TYPE", { static_cast<uint8_t>(test.vertex ? 0 : 1) });
++	payload.clear();
++	appendInteger<uint64_t>(payload, bitcode.size());
++	appendTag(group, "MDSZ", payload);
++	appendTag(group, "OFFT", std::vector<uint8_t>(24, 0));
++	append(group, "ENDT", 4);
++	appendInteger<uint32_t>(list, group.size() + 4);
++	append(list, group.data(), group.size());
++
++	constexpr uint64_t headerSize = 88;
++	uint64_t bitcodeOffset = headerSize + list.size();
++	std::vector<uint8_t> library;
++	append(library, "MTLB", 4);
++	appendInteger<uint16_t>(library, 0x8001);
++	appendInteger<uint16_t>(library, 1);
++	appendInteger<uint16_t>(library, 2);
++	appendInteger<uint8_t>(library, 0);
++	appendInteger<uint8_t>(library, 0x81);
++	appendInteger<uint16_t>(library, 10);
++	appendInteger<uint16_t>(library, 15);
++	for (uint64_t field: { bitcodeOffset + bitcode.size(), headerSize, uint64_t(list.size()), bitcodeOffset, uint64_t(0), bitcodeOffset, uint64_t(0), bitcodeOffset, uint64_t(bitcode.size()) }) {
++		appendInteger<uint64_t>(library, field);
++	}
++	append(library, list.data(), list.size());
++	append(library, bitcode.data(), bitcode.size());
++	return library;
++}
++
++std::vector<uint8_t> compileBitcode(const std::string& ir) {
++	LLVMContextRef context = LLVMContextCreate();
++	LLVMMemoryBufferRef source = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.data(), ir.size(), "output-function-constant");
++	LLVMModuleRef module = nullptr;
++	char* error = nullptr;
++	if (LLVMParseIRInContext(context, source, &module, &error)) {
++		std::printf("FAIL cannot parse AIR: %s\n", error);
++		std::exit(1);
++	}
++	LLVMMemoryBufferRef bitcodeBuffer = LLVMWriteBitcodeToMemoryBuffer(module);
++	auto start = reinterpret_cast<const uint8_t*>(LLVMGetBufferStart(bitcodeBuffer));
++	std::vector<uint8_t> bitcode(start, start + LLVMGetBufferSize(bitcodeBuffer));
++	LLVMDisposeMemoryBuffer(bitcodeBuffer);
++	LLVMDisposeModule(module);
++	LLVMContextDispose(context);
++	return bitcode;
++}
++
++}
++
++int main() {
++	if (!Iridium::DynamicLLVM::init()) {
++		return 2;
++	}
++
++	const std::vector<Case> cases {
++		{
++			"fragment_struct_fc_render_targets",
++			false,
++			false,
++			{
++				R"(!"air.function_constant", !"kColor0", !"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"int4", !"air.arg_name", !"color0")",
++				R"(!"air.function_constant", !"kColor1", !"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"uint4", !"air.arg_name", !"color1")",
++			},
++			{ "<4 x i32>", "<4 x i32>" },
++			false,
++			"",
++		},
++		{
++			"fragment_struct_fc_depth",
++			false,
++			false,
++			{
++				R"(!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"color0")",
++				R"(!"air.function_constant", !"kDepth", !"air.depth", !"air.depth_qualifier", !"air.any", !"air.arg_type_name", !"float", !"air.arg_name", !"depth")",
++			},
++			{ "<4 x float>", "float" },
++			false,
++			"",
++		},
++		{
++			"fragment_single_fc_render_target",
++			false,
++			true,
++			{
++				R"(!"air.function_constant", !"kColor0", !"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"color0")",
++			},
++			{ "<4 x float>" },
++			false,
++			"",
++		},
++		{
++			"vertex_struct_fc_output",
++			true,
++			false,
++			{
++				R"(!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position")",
++				R"m(!"air.function_constant", !"kUv", !"air.vertex_output", !"generated(2uvDv2_f)", !"air.arg_type_name", !"float2", !"air.arg_name", !"uv")m",
++			},
++			{ "<4 x float>", "<2 x float>" },
++			false,
++			"",
++		},
++		{
++			"fragment_struct_fc_unsupported",
++			false,
++			false,
++			{
++				R"(!"air.function_constant", !"kBad", !"air.unsupported_kind", !"air.arg_type_name", !"float4", !"air.arg_name", !"bad")",
++			},
++			{ "<4 x float>" },
++			true,
++			"air.unsupported_kind",
++		},
++	};
++
++	unsigned failures = 0;
++	for (const auto& test: cases) {
++		auto bitcode = compileBitcode(moduleOf({ test }));
++		auto library = makeLibrary(bitcode, test);
++		Iridium::OutputInfo outputInfo;
++		bool threw = false;
++		std::string error;
++		size_t spirvSize = 0;
++		try {
++			Iridium::AIR::Library lib(library.data(), library.size());
++			Iridium::SPIRV::Builder builder;
++			lib.buildModule(builder, outputInfo);
++			void* words = builder.finalize(spirvSize);
++			std::free(words);
++		} catch (const std::exception& e) {
++			threw = true;
++			error = e.what();
++		}
++
++		bool ok = false;
++		if (test.expectFailure) {
++			ok = threw && error.find(test.expectedError) != std::string::npos;
++			std::printf("%s %s: threw=%d error=\"%s\"\n", ok ? "PASS" : "FAIL", test.function.c_str(), threw, error.c_str());
++		} else {
++			ok = !threw && spirvSize > 0;
++			if (ok && test.function == "vertex_struct_fc_output") {
++				const auto& iface = outputInfo.functionInfos[test.function].stageInterface;
++				ok = iface.size() == 1 && iface[0].name == "uv" && iface[0].type == "Dv2_f" && iface[0].location == 0;
++				if (!ok) {
++					std::printf("FAIL %s: stageInterface size=%zu\n", test.function.c_str(), iface.size());
++				}
++			}
++			std::printf("%s %s: spirv=%zu%s%s\n", ok ? "PASS" : "FAIL", test.function.c_str(), spirvSize,
++				threw ? " error=" : "", threw ? error.c_str() : "");
++		}
++		failures += !ok;
++	}
++	return failures ? 1 : 0;
++}
 diff --git a/test/stencil-export-unsupported/stencil-export-unsupported.cpp b/test/stencil-export-unsupported/stencil-export-unsupported.cpp
 index a316e669238cd5eeaa2b51177b129335e30b37a4..3fd0457c62d613e53d6a14ba50e97c125af9b5c2 100644
 --- a/test/stencil-export-unsupported/stencil-export-unsupported.cpp
