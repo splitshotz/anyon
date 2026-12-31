@@ -22,6 +22,23 @@ WAYLAND_DISPLAY=parent Hyprland --config "$T/h.lua" >"$T/hyprland.txt" 2>&1 9>&-
 w=wayland-1; for _ in $(seq 75); do n=$(find "$T/run" -name 'wayland-?' | head -1); [ -n "$n" ] && w=${n##*/} && break; sleep .2; done; wait_for "$w"
 sleep 1; HYPRLAND_INSTANCE_SIGNATURE=$(ls "$T/run/hypr" | head -1); export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY=$w
 env -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$T/run/$w" "$@" >"${o%.png}.log" 2>&1 9>&- & p=$!
-sleep "$s"; timeout 10 grim "$o"; hyprctl clients -j | jq -r '.[]|"window \(.size[0])x\(.size[1]) \(.title)"'
+# For a short-lived scene, capture just after a test milestone, but still give
+# the program the full interval to finish its remaining assertions.
+if [ -n "${HYPR_SHOT_AFTER:-}" ]; then
+  sleep "$s" & timer=$!
+  while kill -0 "$timer" 2>/dev/null && kill -0 "$p" 2>/dev/null; do
+    if grep -aqFx -- "$HYPR_SHOT_AFTER" "${o%.png}.log"; then
+      sleep .25
+      timeout 10 grim "$o" || { wait "$timer"; exit 1; }
+      break
+    fi
+    sleep .05
+  done
+  wait "$timer"
+  [ -s "$o" ] || { echo "could not capture after $HYPR_SHOT_AFTER"; exit 1; }
+else
+  sleep "$s"; timeout 10 grim "$o"
+fi
+hyprctl clients -j | jq -r '.[]|"window \(.size[0])x\(.size[1]) \(.title)"'
 [ -s "$o" ] && identify -format '%f %wx%h, %k colours\n' "$o" || echo "no picture"
 kill -0 $p 2>/dev/null && echo "still running" || echo "exited"
