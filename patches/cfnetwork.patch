@@ -1,5 +1,5 @@
 diff --git a/include/CFNetwork/NSCFURLSession.h b/include/CFNetwork/NSCFURLSession.h
-index 0396aa3f8a876c7806378c9f1cf2823616f090f8..624fdfad28288dd9ac29878ae4fd6b8fa3f7c30d 100644
+index 0396aa3f8a876c7806378c9f1cf2823616f090f8..f72416825590d0ee922cf82d50f85f8401ad2253 100644
 --- a/include/CFNetwork/NSCFURLSession.h
 +++ b/include/CFNetwork/NSCFURLSession.h
 @@ -21,6 +21,7 @@ __attribute__((visibility("hidden")))
@@ -10,6 +10,35 @@ index 0396aa3f8a876c7806378c9f1cf2823616f090f8..624fdfad28288dd9ac29878ae4fd6b8f
      SSLProtocol _TLSMinimumSupportedProtocol;
      SSLProtocol _TLSMaximumSupportedProtocol;
      BOOL _HTTPShouldUsePipelining;
+@@ -133,6 +134,12 @@ __attribute__((visibility("hidden")))
+ - (_NSURLSessionTaskSettings *)_settings;
+ @end
+ 
++// The object behind -progress, retained: its cancel is the task's.
++__attribute__((visibility("hidden"))) NSProgress *_NSURLSessionCreateTaskProgress(NSURLSessionTask *task);
++// Observers run inside these; do not hold the task's lock.
++__attribute__((visibility("hidden"))) void _NSURLSessionSetTaskProgress(NSProgress *progress, int64_t completed, int64_t total);
++__attribute__((visibility("hidden"))) void _NSURLSessionFinishTaskProgress(NSProgress *progress);
++
+ @interface __NSCFURLSessionDataTask : NSURLSessionDataTask {
+     // Written under @synchronized(self), or on the transport thread.
+     __NSCFURLSession *_session;
+@@ -209,6 +216,7 @@ __attribute__((visibility("hidden")))
+     int _doneCode;
+     void (^_bodyObserver)(int64_t received, int64_t expected);
+     _NSURLSessionTaskSettings *_settings;
++    NSProgress *_progress;
+ }
+ 
+ - (id)_initWithSession:(__NSCFURLSession *)session request:(NSURLRequest *)request identifier:(NSUInteger)identifier completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *error))completionHandler;
+@@ -292,6 +300,7 @@ __attribute__((visibility("hidden")))
+     NSMutableArray *_messages;
+     NSMutableArray *_pongHandlers;
+     _NSURLSessionTaskSettings *_settings;
++    NSProgress *_progress;
+     uint32_t _nextPing;
+     NSMutableData *_fragments;
+     int _fragmentOpcode;
 diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
 index ff4eb9f974d5e2c093d7d5516c24c1046824846d..b7826ca1be17ba730a57d363c6f8295e819a1e33 100644
 --- a/src/CMakeLists.txt
@@ -23,7 +52,7 @@ index ff4eb9f974d5e2c093d7d5516c24c1046824846d..b7826ca1be17ba730a57d363c6f8295e
  	URL/NSURLSessionTLS.c
  	URL/NSURLSessionHTTPAuth.c
 diff --git a/src/URL/NSCFURLSession.m b/src/URL/NSCFURLSession.m
-index 9ff7e4b4d9c56aab5a13fbe526e643074d33889b..b2eea519fac5ae71913ee6513e299495bd90c5ac 100644
+index 9ff7e4b4d9c56aab5a13fbe526e643074d33889b..39610b150619ba8f5838c51039292611646b8d71 100644
 --- a/src/URL/NSCFURLSession.m
 +++ b/src/URL/NSCFURLSession.m
 @@ -12,6 +12,7 @@
@@ -34,7 +63,79 @@ index 9ff7e4b4d9c56aab5a13fbe526e643074d33889b..b2eea519fac5ae71913ee6513e299495
  #import "NSURLSessionCurlErrors.h"
  #import "NSURLRequestInternal.h"
  #import "CFHTTPInternal.h"
-@@ -1171,6 +1172,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+@@ -38,6 +39,7 @@
+ #import <Foundation/NSOperation.h>
+ #import <Foundation/NSPathUtilities.h>
+ #import <Foundation/NSProcessInfo.h>
++#import <Foundation/NSProgress.h>
+ #import <Foundation/NSSet.h>
+ #import <Foundation/NSString.h>
+ #import <Foundation/NSURL.h>
+@@ -113,6 +115,7 @@ static NSString * const kBodyStreamMode = @"org.darlinghq.NSURLSession.bodyStrea
+ - (void)_receivedHeaderLine:(const char *)bytes length:(size_t)length;
+ - (size_t)_receivedBody:(const char *)bytes length:(size_t)length;
+ - (void)_uploadedBytes:(int64_t)uploaded;
++- (void)_updateProgress;
+ - (long)_readBodyStream:(char *)buffer length:(size_t)length;
+ - (void)_sendRequest:(NSURLRequest *)request;
+ - (void)_sendRequest:(NSURLRequest *)request withBodyStream:(NSInputStream *)stream;
+@@ -639,6 +642,8 @@ static BOOL isSameOrigin(NSURL *a, NSURL *b)
+         _countOfBytesExpectedToSend = [[request HTTPBody] length];
+         _pendingHeaderLines = [[NSMutableArray alloc] init];
+         _settings = [[_NSURLSessionTaskSettings alloc] init];
++        _progress = _NSURLSessionCreateTaskProgress(self);
++        [self _updateProgress];
+         if ([_session _appleIDStatusCodes] != nil)
+             _appleIDContext = [[[_session _configurationNoCopy] _appleIDContext] copy];
+     }
+@@ -683,6 +688,7 @@ static BOOL isSameOrigin(NSURL *a, NSURL *b)
+     [_sentBodyStreams release];
+     [_delegate release];
+     [_settings release];
++    [_progress release];
+     free(_curlErrorBuffer);
+     [super dealloc];
+ }
+@@ -697,6 +703,38 @@ static BOOL isSameOrigin(NSURL *a, NSURL *b)
+     return _originalRequest;
+ }
+ 
++- (NSProgress *)progress
++{
++    return _progress;
++}
++
++// GUESS: Apple documents only that this is the overall progress, not the unit.
++// Like swift-corelibs-foundation, count the bytes of both bodies.
++- (void)_updateProgress
++{
++    int64_t sent, toSend, received, toReceive, total;
++    BOOL responded;
++    @synchronized(self)
++    {
++        sent = _countOfBytesSent;
++        toSend = _countOfBytesExpectedToSend;
++        received = _countOfBytesReceived;
++        toReceive = _countOfBytesExpectedToReceive;
++        responded = _response != nil;
++    }
++    if (toSend < 0 || (responded ? toReceive < 0 : toSend == 0))
++        total = NSURLSessionTransferSizeUnknown;
++    else if (!responded)
++        total = toSend + 1; // The response is still to come.
++    else
++    {
++        total = toSend + toReceive;
++        // Decoded data can be longer than what the server announced.
++        received = MIN(received, toReceive);
++    }
++    _NSURLSessionSetTaskProgress(_progress, sent + received, total);
++}
++
+ #define LOCKED_GETTER(type, name, ivar) \
+ - (type)name \
+ { \
+@@ -1171,6 +1209,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
      curl->easy_setopt(easy, CURLOPT_HEADERDATA, self);
      curl->easy_setopt(easy, CURLOPT_WRITEFUNCTION, writeCallback);
      curl->easy_setopt(easy, CURLOPT_WRITEDATA, self);
@@ -42,8 +143,86 @@ index 9ff7e4b4d9c56aab5a13fbe526e643074d33889b..b2eea519fac5ae71913ee6513e299495
  
      // libcurl's TLS backend decides server trust, using libcurl's CA bundle
      // (/etc/ssl/cert.pem) as the only anchors; SecTrust, the keychain and
+@@ -1239,6 +1278,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+         // -1 is NSURLSessionTransferSizeUnknown.
+         _countOfBytesExpectedToSend = bodyLength;
+     }
++    [self _updateProgress];
+ 
+     _sentCredential = _credential != nil && _NSURLSessionAuthApply(easy, curl->easy_setopt, _credentialMethod,
+         [[_credential user] UTF8String], [[_credential password] UTF8String], originOfURL(_credentialURL), originOfURL(url));
+@@ -1546,6 +1586,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+         _response = [response retain];
+         _countOfBytesExpectedToReceive = [response expectedContentLength];
+     }
++    [self _updateProgress];
+     if (_completionHandler != nil)
+         return;
+     id delegate = [_session _delegateForTask:self respondingTo:@selector(URLSession:dataTask:didReceiveResponse:completionHandler:)];
+@@ -1616,6 +1657,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+         expected = _countOfBytesExpectedToReceive;
+         observer = [_bodyObserver retain];
+     }
++    [self _updateProgress];
+     if (observer != nil)
+     {
+         observer(received, expected);
+@@ -1667,6 +1709,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+         sent = _countOfBytesSent;
+         expected = _countOfBytesExpectedToSend;
+     }
++    [self _updateProgress];
+     id delegate = [_session _delegateForTask:self respondingTo:@selector(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:)];
+     if (delegate == nil)
+         return;
+@@ -2010,6 +2053,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+     }
+     if (_easy != NULL)
+         [self _abortTransfer];
++    _NSURLSessionFinishTaskProgress(_progress);
+ 
+     NSData *data = nil;
+     if (error == nil)
+@@ -2078,6 +2122,7 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+     _taskBody = [body copy];
+     _taskBodyError = [error retain];
+     _countOfBytesExpectedToSend = [_taskBody length];
++    [self _updateProgress];
+ }
+ 
+ @end
+@@ -2191,6 +2236,10 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+     return _innerTask ? [_innerTask state] : _state;
+ }
+ 
++- (NSError *)error {
++    return _innerTask ? [_innerTask error] : _error;
++}
++
+ - (NSURLResponse *)response {
+     return _innerTask ? [_innerTask response] : _response;
+ }
+@@ -2249,6 +2298,18 @@ LOCKED_OBJECT_GETTER(id <NSURLSessionTaskDelegate>, delegate, _delegate)
+     return _innerTask ? [_innerTask countOfBytesExpectedToReceive] : _countOfBytesExpectedToReceive;
+ }
+ 
++- (int64_t)countOfBytesSent {
++    return [_innerTask countOfBytesSent];
++}
++
++- (int64_t)countOfBytesExpectedToSend {
++    return [_innerTask countOfBytesExpectedToSend];
++}
++
++- (NSProgress *)progress {
++    return [_innerTask progress];
++}
++
+ - (void)dealloc {
+     [_originalRequest release];
+     [_currentRequest release];
 diff --git a/src/URL/NSCFURLSessionWebSocketTask.m b/src/URL/NSCFURLSessionWebSocketTask.m
-index 531877bc32b4aa391605c9d4315f094b56d38ec9..a8e43c8312a6e298a26ee819a98acf79d56b836a 100644
+index 531877bc32b4aa391605c9d4315f094b56d38ec9..1443e7bbc543f718925011c68b440c0ae68a216c 100644
 --- a/src/URL/NSCFURLSessionWebSocketTask.m
 +++ b/src/URL/NSCFURLSessionWebSocketTask.m
 @@ -23,6 +23,7 @@
@@ -54,7 +233,37 @@ index 531877bc32b4aa391605c9d4315f094b56d38ec9..a8e43c8312a6e298a26ee819a98acf79
  #import "NSURLSessionCurlErrors.h"
  #import "NSURLRequestInternal.h"
  #import <CFNetwork/CFNSURLConnection.h>
-@@ -724,6 +725,7 @@ LOCKED_GETTER(NSURLSessionWebSocketCloseCode, closeCode, _closeCode)
+@@ -285,6 +286,8 @@ static BOOL containsTokenIgnoringCase(NSArray *tokens, NSString *token)
+         _messages = [[NSMutableArray alloc] init];
+         _pongHandlers = [[NSMutableArray alloc] init];
+         _settings = [[_NSURLSessionTaskSettings alloc] init];
++        // Indeterminate until the task ends: nobody knows how much will come.
++        _progress = _NSURLSessionCreateTaskProgress(self);
+     }
+     return self;
+ }
+@@ -304,6 +307,7 @@ static BOOL containsTokenIgnoringCase(NSArray *tokens, NSString *token)
+     [_error release];
+     [_delegate release];
+     [_settings release];
++    [_progress release];
+     [_closeReason release];
+     [_key release];
+     [_cookieHeader release];
+@@ -353,6 +357,12 @@ LOCKED_GETTER(NSURLSessionTaskState, state, _state)
+ LOCKED_GETTER(int64_t, countOfBytesReceived, _countOfBytesReceived)
+ LOCKED_GETTER(int64_t, countOfBytesSent, _countOfBytesSent)
+ LOCKED_GETTER(float, priority, _priority)
++
++- (NSProgress *)progress
++{
++    return _progress;
++}
++
+ LOCKED_GETTER(NSInteger, maximumMessageSize, _maximumMessageSize)
+ LOCKED_GETTER(NSURLSessionWebSocketCloseCode, closeCode, _closeCode)
+ 
+@@ -724,6 +734,7 @@ LOCKED_GETTER(NSURLSessionWebSocketCloseCode, closeCode, _closeCode)
      curl->easy_setopt(easy, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
      // Through an HTTP proxy, the connection is a tunnel to the server.
      curl->easy_setopt(easy, CURLOPT_HTTPPROXYTUNNEL, 1L);
@@ -62,11 +271,99 @@ index 531877bc32b4aa391605c9d4315f094b56d38ec9..a8e43c8312a6e298a26ee819a98acf79
      // As for data tasks: libcurl's TLS backend decides server trust.
      if (_NSURLSessionTLSConfigure(easy, curl->easy_setopt, curl->easy_getinfo, _NSURLSessionTLSVersionsOfConfiguration([_session _configurationNoCopy])) != CURLE_OK &&
          [[url scheme] caseInsensitiveCompare:@"https"] == NSOrderedSame)
+@@ -1374,6 +1385,7 @@ LOCKED_GETTER(NSURLSessionWebSocketCloseCode, closeCode, _closeCode)
+ 
+     NSURLSessionTaskMetrics *metrics = _metricsDelivered ? nil : [self _metrics];
+     _metricsDelivered = YES;
++    _NSURLSessionFinishTaskProgress(_progress);
+     __NSCFURLSession *session = _session;
+     [self retain];
+     [self _deliver:^{
 diff --git a/src/URL/NSURLSession.m b/src/URL/NSURLSession.m
-index 21551780d466ac18770a436d1c63c50c7f92d5b6..e2083a36f09cfd6848fa7f14787e73f7b03cf3f9 100644
+index 21551780d466ac18770a436d1c63c50c7f92d5b6..70acc91e68fe695d1c36d75b23176c3dc9345ce4 100644
 --- a/src/URL/NSURLSession.m
 +++ b/src/URL/NSURLSession.m
-@@ -341,7 +341,7 @@ static const NSInteger kDefaultMaximumConnectionsPerHost = 6;
+@@ -16,6 +16,8 @@
+ #import <Foundation/NSException.h>
+ #import <Foundation/NSPathUtilities.h>
+ #import <Foundation/NSProcessInfo.h>
++#import <Foundation/NSProgress.h>
++#import <objc/runtime.h>
+ 
+ const int64_t NSURLSessionTransferSizeUnknown = -1LL;
+ NSString* const NSURLSessionDownloadTaskResumeData = @"NSURLSessionDownloadTaskResumeData";
+@@ -139,7 +141,7 @@ static const NSInteger kDefaultMaximumConnectionsPerHost = 6;
+ 
+ @dynamic taskIdentifier, originalRequest, currentRequest, response;
+ @dynamic countOfBytesReceived, countOfBytesSent, countOfBytesExpectedToSend, countOfBytesExpectedToReceive;
+-@dynamic taskDescription, state, error, priority, delegate;
++@dynamic taskDescription, state, error, priority, delegate, progress;
+ 
+ - (id)copyWithZone:(NSZone *)zone
+ {
+@@ -148,6 +150,61 @@ static const NSInteger kDefaultMaximumConnectionsPerHost = 6;
+ 
+ @end
+ 
++// The progress and its handler can outlive the task, and must not keep it.
++@interface _NSURLSessionTaskReference : NSObject {
++@public
++    id _task;
++}
++@end
++
++@implementation _NSURLSessionTaskReference
++
++- (void)dealloc
++{
++    objc_storeWeak(&_task, nil);
++    [super dealloc];
++}
++
++@end
++
++NSProgress *_NSURLSessionCreateTaskProgress(NSURLSessionTask *task)
++{
++    // Without a parent: a task is not part of whatever progress is current.
++    NSProgress *progress = [[NSProgress alloc] initWithParent:nil userInfo:nil];
++    [progress setTotalUnitCount:NSURLSessionTransferSizeUnknown];
++    _NSURLSessionTaskReference *reference = [[_NSURLSessionTaskReference alloc] init];
++    objc_storeWeak(&reference->_task, task);
++    [progress setCancellationHandler:^{
++        @autoreleasepool
++        {
++            [(NSURLSessionTask *)objc_loadWeak(&reference->_task) cancel];
++        }
++    }];
++    [reference release];
++    return progress;
++}
++
++void _NSURLSessionSetTaskProgress(NSProgress *progress, int64_t completed, int64_t total)
++{
++    // A redirect starts the count again; lower it first, so that observers
++    // never see the old count reach the new total.
++    int64_t old = [progress completedUnitCount];
++    if (completed < old)
++        [progress setCompletedUnitCount:completed];
++    if (total != [progress totalUnitCount])
++        [progress setTotalUnitCount:total];
++    if (completed > old)
++        [progress setCompletedUnitCount:completed];
++}
++
++// However a task ends, nothing is left to do. swift-corelibs-foundation's
++// URLSessionTask.updateProgress() counts it as complete too.
++void _NSURLSessionFinishTaskProgress(NSProgress *progress)
++{
++    int64_t total = MAX([progress totalUnitCount], 1);
++    _NSURLSessionSetTaskProgress(progress, total, total);
++}
++
+ @implementation _NSURLSessionTaskSettings
+ 
+ @synthesize preconnect = _preconnect, isTopLevelNavigation = _isTopLevelNavigation;
+@@ -341,7 +398,7 @@ static const NSInteger kDefaultMaximumConnectionsPerHost = 6;
  
  @dynamic identifier, requestCachePolicy, timeoutIntervalForRequest, timeoutIntervalForResource;
  @dynamic networkServiceType, allowsCellularAccess, discretionary, sessionSendsLaunchEvents;
@@ -75,7 +372,7 @@ index 21551780d466ac18770a436d1c63c50c7f92d5b6..e2083a36f09cfd6848fa7f14787e73f7
  @dynamic HTTPShouldUsePipelining, HTTPShouldSetCookies, HTTPCookieAcceptPolicy, HTTPAdditionalHeaders;
  @dynamic HTTPMaximumConnectionsPerHost, HTTPCookieStorage, URLCredentialStorage, URLCache, protocolClasses;
  @dynamic waitsForConnectivity, allowsExpensiveNetworkAccess, allowsConstrainedNetworkAccess, requiresDNSSECValidation;
-@@ -438,6 +438,7 @@ static uint16_t versionOfSSLProtocol(SSLProtocol protocol)
+@@ -438,6 +495,7 @@ static uint16_t versionOfSSLProtocol(SSLProtocol protocol)
  @synthesize discretionary = _discretionary;
  @synthesize sessionSendsLaunchEvents = _sessionSendsLaunchEvents;
  @synthesize connectionProxyDictionary = _connectionProxyDictionary;
@@ -83,7 +380,7 @@ index 21551780d466ac18770a436d1c63c50c7f92d5b6..e2083a36f09cfd6848fa7f14787e73f7
  @synthesize TLSMinimumSupportedProtocol = _TLSMinimumSupportedProtocol;
  @synthesize TLSMaximumSupportedProtocol = _TLSMaximumSupportedProtocol;
  @synthesize HTTPShouldUsePipelining = _HTTPShouldUsePipelining;
-@@ -511,6 +512,7 @@ _NSURLSessionTLSVersions _NSURLSessionTLSVersionsOfConfiguration(NSURLSessionCon
+@@ -511,6 +569,7 @@ _NSURLSessionTLSVersions _NSURLSessionTLSVersionsOfConfiguration(NSURLSessionCon
  {
      [_identifier release];
      [_connectionProxyDictionary release];
@@ -91,7 +388,7 @@ index 21551780d466ac18770a436d1c63c50c7f92d5b6..e2083a36f09cfd6848fa7f14787e73f7
      [_HTTPAdditionalHeaders release];
      [_HTTPCookieStorage release];
      [_URLCredentialStorage release];
-@@ -540,6 +542,7 @@ _NSURLSessionTLSVersions _NSURLSessionTLSVersionsOfConfiguration(NSURLSessionCon
+@@ -540,6 +599,7 @@ _NSURLSessionTLSVersions _NSURLSessionTLSVersionsOfConfiguration(NSURLSessionCon
      copy->_discretionary = _discretionary;
      copy->_sessionSendsLaunchEvents = _sessionSendsLaunchEvents;
      copy->_connectionProxyDictionary = [_connectionProxyDictionary copy];
@@ -446,6 +743,292 @@ index 0000000000000000000000000000000000000000..32e8f447bbc7b91bce9bc100e4fb0f3d
 +           [NSString stringWithFormat:@"error %ld", (long)NSURLErrorCannotConnectToHost], "a proxy that is down");
 +
 +    printf(failures ? "FAILED: %d\n" : "PASS: nsurlsession-proxy\n", failures);
++    [pool drain];
++    return failures != 0;
++}
+diff --git a/tests/nsurlsessiontask-progress.m b/tests/nsurlsessiontask-progress.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..15e1ec548b71583f7d6bad22f9abb04aa013bebf
+--- /dev/null
++++ b/tests/nsurlsessiontask-progress.m
+@@ -0,0 +1,280 @@
++#import <Foundation/Foundation.h>
++#import <objc/runtime.h>
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <pthread.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++// NSURLSessionTask.progress, "a representation of the overall task progress"
++// (https://developer.apple.com/documentation/foundation/urlsessiontask/progress),
++// and what NSProgress documents: indeterminate while the total is not known,
++// fractionCompleted for observers, and cancel through the progress object
++// (https://developer.apple.com/documentation/foundation/progress).
++// The server sends or takes one half of a body and then waits for the test.
++
++static int failures = 0;
++
++static void expect(BOOL condition, NSString *message)
++{
++    if (!condition)
++    {
++        NSLog(@"FAIL: %@", message);
++        failures++;
++    }
++}
++
++enum { kHalf = 50000 };
++static int listener;
++static int port;
++static dispatch_semaphore_t halfDone, goOn;
++static id weakTask;
++
++static void sendAll(int fd, const char *bytes, size_t length)
++{
++    while (length > 0)
++    {
++        ssize_t n = write(fd, bytes, length);
++        if (n <= 0)
++            return;
++        bytes += n;
++        length -= n;
++    }
++}
++
++static void waitToGoOn(void)
++{
++    dispatch_semaphore_signal(halfDone);
++    dispatch_semaphore_wait(goOn, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
++}
++
++static void *answer(void *argument)
++{
++    int fd = (int)(intptr_t)argument;
++    static char half[kHalf];
++    char head[4096] = "", line[256];
++    size_t length = 0;
++    while (length < sizeof(head) - 1 && read(fd, head + length, 1) == 1)
++    {
++        length++;
++        if (length >= 4 && memcmp(head + length - 4, "\r\n\r\n", 4) == 0)
++            break;
++    }
++    if (strstr(head, " /upload ") != NULL)
++    {
++        // The whole body is taken, but nothing is answered yet.
++        char buffer[4096];
++        size_t taken = 0;
++        ssize_t n;
++        while (taken < 2 * kHalf && (n = read(fd, buffer, sizeof(buffer))) > 0)
++            taken += n;
++        waitToGoOn();
++        const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
++        sendAll(fd, response, strlen(response));
++    }
++    else if (strstr(head, " /empty ") != NULL)
++    {
++        const char *response = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
++        sendAll(fd, response, strlen(response));
++    }
++    else
++    {
++        BOOL known = strstr(head, " /unknown ") == NULL;
++        snprintf(line, sizeof(line), "Content-Length: %d\r\n", 2 * kHalf);
++        const char *status = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n";
++        sendAll(fd, status, strlen(status));
++        if (known)
++            sendAll(fd, line, strlen(line));
++        sendAll(fd, "\r\n", 2);
++        sendAll(fd, half, kHalf);
++        waitToGoOn();
++        sendAll(fd, half, kHalf);
++    }
++    close(fd);
++    return NULL;
++}
++
++static void *serve(void *unused)
++{
++    int fd;
++    while ((fd = accept(listener, NULL, NULL)) >= 0)
++    {
++        pthread_t thread;
++        int one = 1;
++        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
++        pthread_create(&thread, NULL, answer, (void *)(intptr_t)fd);
++        pthread_detach(thread);
++    }
++    return NULL;
++}
++
++static BOOL waitUntil(BOOL (^condition)(void))
++{
++    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:10];
++    while (!condition() && [limit timeIntervalSinceNow] > 0)
++        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
++    return condition();
++}
++
++static BOOL reachedHalf(void)
++{
++    return dispatch_semaphore_wait(halfDone, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0;
++}
++
++static NSURLRequest *request(NSString *path)
++{
++    return [NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/%@", port, path]]];
++}
++
++@interface Observer : NSObject {
++@public
++    double _last;
++    int _changes;
++    BOOL _fell;
++}
++@end
++
++@implementation Observer
++- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context
++{
++    double fraction = [object fractionCompleted];
++    @synchronized(self)
++    {
++        _fell |= fraction < _last;
++        _last = fraction;
++        _changes++;
++    }
++}
++@end
++
++static void checkLoad(NSString *name, NSURLSessionTask *task)
++{
++    NSProgress *progress = [task progress];
++    Observer *observer = [[[Observer alloc] init] autorelease];
++    expect([progress isKindOfClass:[NSProgress class]], [name stringByAppendingString:@": has a progress"]);
++    expect([task progress] == progress, [name stringByAppendingString:@": always the same progress"]);
++    expect([task conformsToProtocol:@protocol(NSProgressReporting)], [name stringByAppendingString:@": reports progress"]);
++    expect([progress isIndeterminate] && ![progress isFinished], [name stringByAppendingString:@": length unknown before the response"]);
++    [progress addObserver:observer forKeyPath:@"fractionCompleted" options:0 context:NULL];
++    [task resume];
++    expect(reachedHalf(), [name stringByAppendingString:@": the server sent one half"]);
++    expect(waitUntil(^{ return (BOOL)([progress fractionCompleted] == 0.5); }),
++        [NSString stringWithFormat:@"%@: half way, is %f", name, [progress fractionCompleted]]);
++    expect(![progress isIndeterminate] && ![progress isFinished], [name stringByAppendingString:@": running"]);
++    expect([task countOfBytesSent] == 0 && [task countOfBytesExpectedToSend] == 0, [name stringByAppendingString:@": sends no body"]);
++    dispatch_semaphore_signal(goOn);
++    expect(waitUntil(^{ return (BOOL)([task state] == NSURLSessionTaskStateCompleted && [progress isFinished]); }),
++        [name stringByAppendingString:@": finished"]);
++    expect([progress fractionCompleted] == 1.0 && ![progress isCancelled], [name stringByAppendingString:@": complete"]);
++    [progress removeObserver:observer forKeyPath:@"fractionCompleted"];
++    expect(observer->_changes >= 2 && !observer->_fell, [name stringByAppendingString:@": observers see it grow"]);
++}
++
++static void checkCancel(NSString *name, NSURLSessionTask *task, BOOL start)
++{
++    if (start)
++    {
++        [task resume];
++        expect(reachedHalf(), [name stringByAppendingString:@": started"]);
++    }
++    [[task progress] cancel];
++    expect([[task progress] isCancelled], [name stringByAppendingString:@": the progress is cancelled"]);
++    expect(waitUntil(^{ return (BOOL)([task state] == NSURLSessionTaskStateCompleted); }), [name stringByAppendingString:@": the task ends"]);
++    expect([[task error] code] == NSURLErrorCancelled, [name stringByAppendingString:@": with the error for a cancelled task"]);
++    if (start)
++        dispatch_semaphore_signal(goOn);
++}
++
++int main(void)
++{
++    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
++    struct sockaddr_in address = { .sin_family = AF_INET };
++    socklen_t size = sizeof(address);
++    pthread_t thread;
++    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    listener = socket(AF_INET, SOCK_STREAM, 0);
++    if (bind(listener, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(listener, 8) != 0)
++        return 2;
++    getsockname(listener, (struct sockaddr *)&address, &size);
++    port = ntohs(address.sin_port);
++    halfDone = dispatch_semaphore_create(0);
++    goOn = dispatch_semaphore_create(0);
++    pthread_create(&thread, NULL, serve, NULL);
++
++    NSURLSession *session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
++    if (![[session dataTaskWithRequest:request(@"known")] respondsToSelector:@selector(progress)])
++    {
++        NSLog(@"FAIL: tasks have no progress");
++        return 1;
++    }
++
++    // Creating a task does not add it to the progress that is current.
++    NSProgress *current = [NSProgress progressWithTotalUnitCount:1];
++    [current becomeCurrentWithPendingUnitCount:1];
++    NSURLSessionTask *data = [session dataTaskWithRequest:request(@"known")];
++    [current resignCurrent];
++    checkLoad(@"data", data);
++    checkLoad(@"download", [session downloadTaskWithRequest:request(@"known")]);
++
++    // Nobody knows how far a body without a length is, until it ends.
++    NSURLSessionTask *task = [session dataTaskWithRequest:request(@"unknown")];
++    [task resume];
++    expect(reachedHalf() && waitUntil(^{ return (BOOL)([task countOfBytesReceived] == kHalf); }), @"unknown: one half came");
++    expect([[task progress] isIndeterminate] && ![[task progress] isFinished], @"unknown: indeterminate");
++    expect([[task progress] completedUnitCount] == kHalf, @"unknown: counts what came");
++    dispatch_semaphore_signal(goOn);
++    expect(waitUntil(^{ return [[task progress] isFinished]; }), @"unknown: finished");
++
++    // Everything sent is not everything done: the answer is still to come.
++    NSMutableURLRequest *post = [[request(@"upload") mutableCopy] autorelease];
++    [post setHTTPMethod:@"POST"];
++    task = [session uploadTaskWithRequest:post fromData:[NSMutableData dataWithLength:2 * kHalf]];
++    expect(![[task progress] isIndeterminate] && [[task progress] fractionCompleted] == 0, @"upload: length known at the start");
++    [task resume];
++    expect(reachedHalf() && waitUntil(^{ return (BOOL)([task countOfBytesSent] == 2 * kHalf); }), @"upload: body sent");
++    expect(waitUntil(^{ return (BOOL)([[task progress] fractionCompleted] > 0.9); }), @"upload: mostly done");
++    expect(![[task progress] isFinished], @"upload: not finished without an answer");
++    dispatch_semaphore_signal(goOn);
++    expect(waitUntil(^{ return [[task progress] isFinished]; }) && [[task progress] fractionCompleted] == 1.0, @"upload: finished");
++
++    task = [session dataTaskWithRequest:request(@"empty")];
++    [task resume];
++    expect(waitUntil(^{ return [[task progress] isFinished]; }) && [[task progress] fractionCompleted] == 1.0, @"empty: finished");
++
++    checkCancel(@"cancel data", [session dataTaskWithRequest:request(@"known")], YES);
++    checkCancel(@"cancel download", [session downloadTaskWithRequest:request(@"known")], YES);
++    checkCancel(@"cancel before the start", [session dataTaskWithRequest:request(@"known")], NO);
++
++    // The length of a WebSocket's traffic is never known.
++    task = [session webSocketTaskWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"ws://127.0.0.1:%d/empty", port]]];
++    expect([[task progress] isIndeterminate], @"websocket: indeterminate");
++    checkCancel(@"cancel websocket", task, NO);
++    expect(waitUntil(^{ return [[task progress] isFinished]; }), @"websocket: finished");
++
++    // The progress does not keep its task, and may outlive it.
++    NSURLSession *other = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
++    NSProgress *left;
++    {
++        NSAutoreleasePool *inner = [[NSAutoreleasePool alloc] init];
++        NSURLSessionTask *gone = [other dataTaskWithRequest:request(@"known")];
++        objc_storeWeak(&weakTask, gone);
++        left = [[gone progress] retain];
++        [gone cancel];
++        [inner drain];
++    }
++    expect(waitUntil(^{
++        NSAutoreleasePool *inner = [[NSAutoreleasePool alloc] init];
++        BOOL gone = objc_loadWeak(&weakTask) == nil;
++        [inner drain];
++        return gone;
++    }), @"the progress does not keep the task");
++    [left cancel];
++    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
++    expect([left isCancelled] && [left isFinished], @"the progress outlives the task");
++    [left release];
++
++    NSLog(failures == 0 ? @"PASS" : @"%d failures", failures);
 +    [pool drain];
 +    return failures != 0;
 +}

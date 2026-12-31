@@ -5886,6 +5886,140 @@ index cd6b0e5e4705d1aa25da6d0844bced5ef5ca8c8e..a37f77cc1fd64f458c5947a015ffc0ee
  }
  
  @usableFromInline
+diff --git a/Sources/OpenSwiftUICore/Graphic/Gradient/EllipticalGradient.swift b/Sources/OpenSwiftUICore/Graphic/Gradient/EllipticalGradient.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c188f06723bef1e365ce0df88aa48b35c7a8739
+--- /dev/null
++++ b/Sources/OpenSwiftUICore/Graphic/Gradient/EllipticalGradient.swift
+@@ -0,0 +1,75 @@
++public import OpenCoreGraphicsShims
++
++/// A radial gradient that draws an ellipse.
++///
++/// The center and the radii are given in the unit square. The square is
++/// stretched to the bounds the gradient fills, so the circles of the gradient
++/// become ellipses when the bounds are not a square.
++@available(OpenSwiftUI_v3_0, *)
++@frozen
++public struct EllipticalGradient: PrimitiveShapeStyle, View {
++    package var gradient: Gradient
++    package var center: UnitPoint
++    package var startRadiusFraction: CGFloat
++    package var endRadiusFraction: CGFloat
++
++    public init(gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) {
++        self.gradient = gradient
++        self.center = center
++        self.startRadiusFraction = startRadiusFraction
++        self.endRadiusFraction = endRadiusFraction
++    }
++
++    public init(colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) {
++        self.init(
++            gradient: Gradient(colors: colors), center: center,
++            startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction
++        )
++    }
++
++    public init(stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5) {
++        self.init(
++            gradient: Gradient(stops: stops), center: center,
++            startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction
++        )
++    }
++
++    public typealias Body = _ShapeView<Rectangle, Self>
++
++    public func _apply(to shape: inout _ShapeStyle_Shape) {
++        gradient._apply(
++            kind: .elliptical, startPoint: center, endPoint: center,
++            startRadius: startRadiusFraction, endRadius: endRadiusFraction, to: &shape
++        )
++    }
++}
++
++@available(OpenSwiftUI_v3_0, *)
++extension ShapeStyle where Self == EllipticalGradient {
++    /// A radial gradient that draws an ellipse.
++    public static func ellipticalGradient(
++        _ gradient: Gradient, center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5
++    ) -> EllipticalGradient {
++        EllipticalGradient(
++            gradient: gradient, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction
++        )
++    }
++
++    /// A radial gradient that draws an ellipse, with evenly spaced colors.
++    public static func ellipticalGradient(
++        colors: [Color], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5
++    ) -> EllipticalGradient {
++        EllipticalGradient(
++            colors: colors, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction
++        )
++    }
++
++    /// A radial gradient that draws an ellipse, with color stops.
++    public static func ellipticalGradient(
++        stops: [Gradient.Stop], center: UnitPoint = .center, startRadiusFraction: CGFloat = 0, endRadiusFraction: CGFloat = 0.5
++    ) -> EllipticalGradient {
++        EllipticalGradient(
++            stops: stops, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction
++        )
++    }
++}
+diff --git a/Sources/OpenSwiftUICore/Graphic/Gradient/GradientPaint.swift b/Sources/OpenSwiftUICore/Graphic/Gradient/GradientPaint.swift
+index 170aeb694667179c1d6d5eee3d5bd348c256cb80..634870cd94a7d3a4066ed7650607dd6588e68e83 100644
+--- a/Sources/OpenSwiftUICore/Graphic/Gradient/GradientPaint.swift
++++ b/Sources/OpenSwiftUICore/Graphic/Gradient/GradientPaint.swift
+@@ -70,7 +70,9 @@ package struct GradientPaint: ResolvedPaint {
+         switch gradient.kind {
+         case .linear where geometry.start == geometry.end: return false
+         case .radial where !(geometry.endRadius > geometry.startRadius): return false
+-        case .linear, .radial, .angular: break
++        case .elliptical where !(geometry.endRadius > geometry.startRadius): return false
++        case .elliptical where bounds.width <= 0 || bounds.height <= 0: return false
++        case .linear, .radial, .elliptical, .angular: break
+         }
+         // Pass numeric components so Core Graphics needn't inspect each resolved CGColor.
+         let locations = gradient.stops.map(\.location)
+@@ -92,6 +94,14 @@ package struct GradientPaint: ResolvedPaint {
+                 cgGradient, startCenter: geometry.start, startRadius: geometry.startRadius,
+                 endCenter: geometry.end, endRadius: geometry.endRadius, options: options
+             )
++        case .elliptical:
++            context.translateBy(x: bounds.minX, y: bounds.minY)
++            context.scaleBy(x: bounds.width, y: bounds.height)
++            let center = CGPoint(x: gradient.startPoint.x, y: gradient.startPoint.y)
++            context.drawRadialGradient(
++                cgGradient, startCenter: center, startRadius: geometry.startRadius,
++                endCenter: center, endRadius: geometry.endRadius, options: options
++            )
+         case let .angular(start, end):
+             drawAngular(in: context, center: geometry.start, bounds: bounds, start: start, end: end)
+         }
+diff --git a/Sources/OpenSwiftUICore/Graphic/Gradient/ResolvedGradient.swift b/Sources/OpenSwiftUICore/Graphic/Gradient/ResolvedGradient.swift
+index d36ff697c13418492e176850f5f174ef1fd8a8a8..442e659536b43281c51d90c996969be00576c55c 100644
+--- a/Sources/OpenSwiftUICore/Graphic/Gradient/ResolvedGradient.swift
++++ b/Sources/OpenSwiftUICore/Graphic/Gradient/ResolvedGradient.swift
+@@ -12,6 +12,8 @@ package struct ResolvedGradient: Equatable {
+     package enum Kind: Equatable {
+         case linear
+         case radial
++        /// A radial gradient in the unit square, which is stretched to the bounds. The radii are fractions of the square's side.
++        case elliptical
+         /// The angles are in radians, measured clockwise from the positive x axis.
+         case angular(start: Double, end: Double)
+     }
+@@ -28,7 +30,8 @@ package struct ResolvedGradient: Equatable {
+     }
+ 
+     // Darling: the geometry and the stops. The unit points are worked out where the bounds of the shape the gradient fills
+-    // are known (geometry(in:)), because a style is resolved before that; the radii are in points, as in SwiftUI.
++    // are known (geometry(in:)), because a style is resolved before that; the radii are in points, as in SwiftUI,
++    // except those of an elliptical gradient.
+     package var kind: Kind
+     package var startPoint: UnitPoint
+     package var endPoint: UnitPoint
 diff --git a/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift b/Sources/OpenSwiftUICore/Graphic/GraphicsContext+Image.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..7cc98bd5d680b7e943552ca1eaa0299ee99890d6

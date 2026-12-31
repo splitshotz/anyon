@@ -49,3 +49,14 @@ is left alone, and that only if its size hints are fixed or it does not have exa
 So windows at the pop-up menu level or above without a title bar that cannot become key are override-redirect with a fixed
 size hint (`appkit-x11-hover-panel.m`). An untitled panel that cannot become key at a lower level, such as the floating
 one, is still managed and still takes the focus under Gamescope when it is shown.
+
+## A signal handler that closes a descriptor can stop a thread inside `kevent()` (open)
+`close()`, `dup()`, `dup2()` and `fcntl(F_DUPFD)` may be called from a signal handler and are safe against each other (`close_in_signal_handler.c`).
+`kevent()` still is not: it holds the lock of its kqueue while it takes changes and hands out events, and a handler that closes a descriptor on that
+thread waits for the same lock forever. A loop of `kevent()` with `EVFILT_USER` changes and a second thread that signals it stops within a second.
+- Do not simply block signals around it as `close()` does: the `EVFILT_SIGNAL` filter blocks its signal inside `kevent()` for good, and giving the old
+  mask back would undo that. The mask given back has to include what the filter added, in one step, or an event is lost.
+- Tried on 30 December and taken back: signals blocked in `kevent()` and `kqueue()` around the locked parts but not around the wait, with the
+  filter's signal kept in the mask. The loop above, 17 kqueue and signal tests and 2000 watched signals passed, but in the full release check
+  programs of all kinds now and then waited forever at the start or at the end, on an idle PC. The cause was not found. Run the whole release
+  check on any new try; the small tests do not show it.

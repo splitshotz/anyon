@@ -63,6 +63,36 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
  int vchroot_fdpath(struct vchroot_fdpath_args* args)
  {
  #ifndef TEST
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c
+index 2bd3471cccfc91e4e07d04ce199cad0716fdfbc5..7c25683e4925c8b823d5a677319c19999cf1fae3 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c
+@@ -49,6 +49,8 @@ extern int sprintf(char *str, const char *format, ...);
+ long sys_readlink(const char* path, char* buf, unsigned long bsize);
+ 
+ extern void kqueue_dup(int oldfd, int newfd);
++extern void ksyn_block_signals(unsigned long long* old);
++extern void ksyn_restore_signals(const unsigned long long* old);
+ 
+ static short int flock_type_linux_to_bsd(short int linux) {
+ 	switch (linux) {
+@@ -537,11 +539,16 @@ static long sys_fcntl_common(int fd, int cmd, long arg, bool cancelable)
+ 		case F_DUPFD_CLOEXEC:
+ 			ret = nofile_limit_check_new(ret);
+ 			if (ret >= 0) {
++				unsigned long long sigmask;
++
++				// for a handler that uses descriptors, see sys_close_nocancel()
++				ksyn_block_signals(&sigmask);
+ 				kqueue_dup(fd, ret);
+ 				bpf_device_dup(fd, ret);
+ 				nosigpipe_dup(fd, ret);
+ 				route_socket_dup(fd, ret);
+ 				fd_confined_dup(fd, ret);
++				ksyn_restore_signals(&sigmask);
+ 			}
+ 			break;
+ 	}
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 index 32c5756766e1aa7181180a7aa1e2d941baa9e4e1..9c6fc6c1e5d06f9a616908b99546eb74b99087d7 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
@@ -113,6 +143,149 @@ index 5259c72c0313916823e8e08e44fa1d66683e33db..1f75769e67a32cfc102384d5afaf07de
  		libsimple_lock_init(&fork_sync_lock);
  		LINUX_SYSCALL(__NR_close, sync_pipe[0]);
  		for (struct fork_sync_node* n = fork_sync_readers; n != NULL; n = n->next)
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
+index 6a78dbd27237aab3e4583eb7c4f6780a403da8a9..da7bdf4158539ca70ec42b1b79360a99c362bc78 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
+@@ -15,6 +15,9 @@
+ #include <darling/emulation/xnu_syscall/bsd/helper/network/sockopt_extra.h>
+ #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kqueue.h>
+ 
++extern void ksyn_block_signals(unsigned long long* old);
++extern void ksyn_restore_signals(const unsigned long long* old);
++
+ long sys_close(int fd)
+ {
+ 	CANCELATION_POINT();
+@@ -24,8 +27,14 @@ long sys_close(int fd)
+ long sys_close_nocancel(int fd)
+ {
+ 	int ret;
++	unsigned long long sigmask;
++
++	// A signal handler may call close(), dup() and dup2() (sigaction(2)). What is kept about descriptors
++	// is behind locks, so no handler may run on this thread while it holds one.
++	ksyn_block_signals(&sigmask);
+ 
+ 	if (guard_table_check(fd, guard_flag_prevent_close)) {
++		ksyn_restore_signals(&sigmask);
+ 		// we should crash, actually.
+ 		// for now, let's silently (as far as the caller is concerned) ignore it.
+ 		__simple_kprintf("*** Someone tried to close a guarded FD (%d) via close! ***", fd);
+@@ -37,8 +46,10 @@ long sys_close_nocancel(int fd)
+ 	// A kqueue can be watched too, so this comes before kqueue_close().
+ 	kqueue_closed_fd(fd);
+ 
+-	if (kqueue_close(fd))
++	if (kqueue_close(fd)) {
++		ksyn_restore_signals(&sigmask);
+ 		return 0;
++	}
+ 
+ 	// Forget BPF device state first, so that a descriptor number reused by
+ 	// another thread right after the close is not taken for the device.
+@@ -49,6 +60,9 @@ long sys_close_nocancel(int fd)
+ 	select_fd_closed(fd);
+ 	sockopt_extra_closed(fd);
+ 
++	// close() itself can wait, and a signal may end that.
++	ksyn_restore_signals(&sigmask);
++
+ 	ret = LINUX_SYSCALL1(__NR_close, fd);
+ 	if (ret < 0)
+ 		ret = errno_linux_to_bsd(ret);
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
+index 56864377a51d007acdf140ef8aa6f211fe6f16bd..2d9ed64a052cf470ca58f087cf81638c919e831a 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
+@@ -13,6 +13,9 @@ __attribute__((weak))
+ __attribute__((visibility("default")))
+ void kqueue_dup(int oldfd, int newfd) { }
+ 
++extern void ksyn_block_signals(unsigned long long* old);
++extern void ksyn_restore_signals(const unsigned long long* old);
++
+ long sys_dup(int fd)
+ {
+ 	int ret;
+@@ -23,11 +26,16 @@ long sys_dup(int fd)
+ 	else {
+ 		ret = nofile_limit_check_new(ret);
+ 		if (ret >= 0) {
++			unsigned long long sigmask;
++
++			// for a handler that uses descriptors, see sys_close_nocancel()
++			ksyn_block_signals(&sigmask);
+ 			kqueue_dup(fd, ret);
+ 			bpf_device_dup(fd, ret);
+ 			nosigpipe_dup(fd, ret);
+ 			route_socket_dup(fd, ret);
+ 			fd_confined_dup(fd, ret);
++			ksyn_restore_signals(&sigmask);
+ 		}
+ 	}
+ 
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
+index ca73f489f1cf1bef158ef39d4318bf5a21537356..0c6c639872b0e03cc45b9ac1537266ae7fecef03 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
+@@ -1,3 +1,4 @@
++#include <stdbool.h>
+ #include <darling/emulation/xnu_syscall/bsd/impl/unistd/dup2.h>
+ 
+ #include <darling/emulation/common/base.h>
+@@ -16,6 +17,8 @@
+ #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kqueue.h>
+ 
+ extern void kqueue_dup(int oldfd, int newfd);
++extern void ksyn_block_signals(unsigned long long* old);
++extern void ksyn_restore_signals(const unsigned long long* old);
+ 
+ static long dup2_once(int fd_from, int fd_to)
+ {
+@@ -53,7 +56,12 @@ long sys_dup2(int fd_from, int fd_to)
+ 	if (fd_from < 0 || fd_to < 0 || nofile_limit_exceeded(fd_to))
+ 		return -EBADF;
+ 
+-	if (fd_from != fd_to && guard_table_check(fd_to, guard_flag_prevent_close)) {
++	// for a handler that uses descriptors, see sys_close_nocancel()
++	unsigned long long sigmask;
++	ksyn_block_signals(&sigmask);
++	bool guarded = fd_from != fd_to && guard_table_check(fd_to, guard_flag_prevent_close);
++	ksyn_restore_signals(&sigmask);
++	if (guarded) {
+ 		__simple_kprintf("*** Someone tried to close a guarded FD (%d) via dup2! ***", fd_to);
+ 		__simple_abort();
+ 	}
+@@ -81,6 +89,7 @@ long sys_dup2(int fd_from, int fd_to)
+ 		// fd_to was closed and now refers to fd_from's file: libkqueue's registrations
+ 		// of the old file must not follow the number. The replacement is atomic, so no
+ 		// other thread can get fd_to in between, unlike with close().
++		ksyn_block_signals(&sigmask);
+ 		kqueue_closed_fd(fd_to);
+ 		kqueue_dup(fd_from, fd_to);
+ 		bpf_device_close(fd_to);
+@@ -89,6 +98,7 @@ long sys_dup2(int fd_from, int fd_to)
+ 		route_socket_close(fd_to);
+ 		route_socket_dup(fd_from, fd_to);
+ 		fd_confined_dup(fd_from, fd_to);
++		ksyn_restore_signals(&sigmask);
+ 	}
+ 
+ 	return ret;
+diff --git a/darling/tests/close-kqueue-host.c b/darling/tests/close-kqueue-host.c
+index dfc1e1e1f6d859f9a8a857e494d7ca2b7be151ce..b160b9bfb26b4d2be197cddaad2adb347a3d64e7 100644
+--- a/darling/tests/close-kqueue-host.c
++++ b/darling/tests/close-kqueue-host.c
+@@ -42,6 +42,8 @@ void bpf_device_close(int fd) { (void)fd; }
+ void nosigpipe_close(int fd) { (void)fd; }
+ void select_fd_closed(int fd) { (void)fd; }
+ void sockopt_extra_closed(int fd) { (void)fd; }
++void ksyn_block_signals(unsigned long long* old) { *old = 0; }
++void ksyn_restore_signals(const unsigned long long* old) { (void)old; }
+ bool pthread_testcancel_presyscall(void) { return false; }
+ int errno_linux_to_bsd(int error) { return error; }
+ 
 diff --git a/darling/tests/fsgetpath-volumes-host.c b/darling/tests/fsgetpath-volumes-host.c
 new file mode 100644
 index 0000000000000000000000000000000000000000..6527eeeaae1274f3cbc36f797c96b8b3ac8fc81c
