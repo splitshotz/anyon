@@ -107,4 +107,27 @@ for scenario in timeout silent failure normal; do
   fi
   echo "FAIL swiftui $scenario"; cat 8-swiftui.txt; bad=1
 done
+cat >tools/swifttest.sh <<'BUILD'
+#!/bin/bash
+[[ $1 = --build-only && $scenario != build ]]
+BUILD
+cat >tools/hid.sh <<'RUN'
+#!/bin/bash
+touch started
+echo "PASS: drag"
+[[ $scenario != timeout ]]
+RUN
+chmod +x tools/swifttest.sh
+for scenario in build timeout normal; do
+  export scenario
+  rm -f started
+  swift_drag >results
+  if [[ $scenario = normal ]] && grep -qx 'PASS: drag' results && [[ -f started ]]; then
+    echo "PASS drag normal"
+  elif [[ $scenario != normal ]] && grep -q '^FAIL' results && [[ $scenario != build || ! -f started ]]; then
+    echo "PASS drag $scenario"
+  else
+    echo "FAIL drag $scenario"; cat results; bad=1
+  fi
+done
 exit "$bad"

@@ -48,6 +48,14 @@ for scenario in silent warn fail; do
   echo "PASS link $scenario"
 done
 
+# Building for a separate input driver must not start a display.
+export scenario=silent
+: >ran
+echo new >probe.swift
+tools/swifttest.sh --build-only probe.swift >log 2>&1
+if [[ -s ran ]] || ! cmp -s probe.swift "$a/tests/probe"; then echo "FAIL build only"; exit 1; fi
+echo "PASS build only"
+
 # Check the parallel runner independently of the compiler and hidden display.
 cp "$root/tools/swiftui.sh" tools/
 : >tools/testenv.sh

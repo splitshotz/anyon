@@ -61,6 +61,16 @@ camera() { # finds, configures and reads cameras that a PipeWire and a portal of
   DPREFIX=$X/rcv timeout 150 python3 $T/fake_camera.py bash -c 'T=100 ANYON_ENV="PIPEWIRE_RUNTIME_DIR=$PIPEWIRE_RUNTIME_DIR" ANYON_TEST_BUS=$DBUS_SESSION_BUS_ADDRESS tools/run.sh "$0"' "$b" >"$O/$s.txt" 2>&1
   grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
 }
+swift_drag() {
+  local src=engine/src/external/swift/overlays/tests log="$O/swift-drag.log"
+  if tools/swifttest.sh --build-only "$src/swiftui_drag_session_live.swift" >"$log" 2>&1 &&
+     DPREFIX=$X/rcw HT=110 tools/hid.sh bash "$src/swiftui_drag_session_live.sh" tools/run.sh "$HOME/.local/share/anyon/tests/swiftui_drag_session_live" >>"$log" 2>&1 &&
+     grep -aq '^PASS:' "$log" && ! grep -aq '^FAIL' "$log"; then
+    grep -a '^PASS:' "$log"
+  else
+    grep -a '^FAIL' "$log" || echo "FAIL drag (SwiftUI): see swift-drag.log"
+  fi
+}
 swiftui() {
   local log="$O/8-swiftui.txt"
   # An interrupted driver can leave only passing tests in the summary.
@@ -132,15 +142,14 @@ wayland() { # as a native Wayland client: against a compositor that has no linea
   n=0; for r in 1 2 3 4 5 6; do DPREFIX=$X/rcw tools/hid.sh tools/run.sh "$b" 2>&1 | grep -aq '^PASS' && n=$((n+1)); done
   [ $n = 6 ] && echo "PASS redrawn surface" || echo "FAIL redrawn surface: $n of 6"
   # Dragging with a real pointer: within a program, on both kinds of display, and between SwiftUI views
-  local v=$O/pointer x=wlr-virtual-pointer-unstable-v1 T=engine/src/external/swift/overlays/tests; mkdir -p $v
+  local v=$O/pointer x=wlr-virtual-pointer-unstable-v1; mkdir -p $v
   wayland-scanner client-header $C/$x.xml $v/$x-client-protocol.h && wayland-scanner private-code $C/$x.xml $v/$x.c &&
     cc -w -I$v -o $v/pointer $C/wayland-virtual-pointer.c $v/$x.c -lwayland-client -lm || echo "FAIL drag: no virtual pointer"
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-drag-local-operations.m -framework AppKit 2>&1 | tail -1)
   DPREFIX=$X/rcw HT=70 tools/hid.sh bash $C/appkit-drag-local-operations.sh tools/run.sh "$b" 2>&1 | grep -aE '^(PASS|FAIL)' | sed 's/$/ (X11)/' | grep . || echo "FAIL drag (X11)"
   VIRTUAL_POINTER=$v/pointer DPREFIX=$X/rcw tools/hyprshot.sh 16 "$v/drag.png" bash $C/appkit-drag-local-operations.sh tools/waylandrun.sh "$b" >/dev/null 2>&1
   grep -aE '^(PASS|FAIL)' "$v/drag.log" | sed 's/$/ (Hyprland)/' | grep . || echo "FAIL drag (Hyprland)"
-  DPREFIX=$X/rcw HT=5 tools/swifttest.sh $T/swiftui_drag_session_live.swift >/dev/null 2>&1
-  DPREFIX=$X/rcw HT=110 tools/hid.sh bash $T/swiftui_drag_session_live.sh tools/run.sh ~/.local/share/anyon/tests/swiftui_drag_session_live 2>&1 | grep -aE '^(PASS|FAIL)' | grep . || echo "FAIL drag (SwiftUI)"
+  swift_drag
   b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $W/color-session-probe.m -framework AppKit 2>&1 | tail -1)
   for m in color output preferred preferred-failed; do
     ANYON_ENV="MallocScribble=1" DPREFIX=$X/rcw T=70 timeout 100 bash $W/wayland-color-session.sh $m "$PWD/tools/waylandrun.sh" "$b" >"$O/wayland-color-$m.txt" 2>&1 && echo "PASS wayland color $m" || echo "FAIL wayland color $m: see wayland-color-$m.txt"
