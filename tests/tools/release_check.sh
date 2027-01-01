@@ -65,4 +65,26 @@ for scenario in timeout silent partial crash mixed build normal; do
   fi
   echo "FAIL quit $scenario"; cat results; bad=1
 done
+mkdir -p tests/desktop
+cat >tests/desktop/run.sh <<'RUN'
+#!/bin/bash
+case $scenario in
+  build) echo "compilation failed"; exit 1;;
+  timeout) echo "PASS notifications"; exit 124;;
+  silent) exit 0;;
+  failure) echo "FAIL theme"; exit 1;;
+  normal) echo "PASS notifications"; echo "PASS theme";;
+esac
+RUN
+chmod +x tests/desktop/run.sh
+for scenario in build timeout silent failure normal; do
+  export scenario
+  desktop >results
+  if [[ $scenario = normal ]]; then
+    if [[ $(grep -c '^PASS' results) = 2 ]] && ! grep -q '^FAIL' results; then echo "PASS desktop $scenario"; continue; fi
+  elif [[ $(grep -c '^FAIL' results) = 1 ]]; then
+    echo "PASS desktop $scenario"; continue
+  fi
+  echo "FAIL desktop $scenario"; cat results; bad=1
+done
 exit "$bad"
