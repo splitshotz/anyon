@@ -100,7 +100,7 @@
   {"name": "LibreOffice", "kind": "app", "made_with": "own toolkit", "site": "https://www.libreoffice.org", "reports": [
     {"date": "2026-12-26", "rating": "mostly", "seen": "typing in Writer and a formula in Calc work; opening, saving and printing not tried", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "Wayland (Hyprland)"},
-    {"date": "2026-12-31", "rating": "mostly", "seen": "Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S typed an s instead of saving. Calc and printing were not tested on Wayland.", "session": "Wayland (Hyprland)", "version": "26.8.4.1"}]},
+    {"date": "2026-12-31", "rating": "mostly", "seen": "Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S saved a typed letter to the file. Calc and printing were not tested on Wayland.", "session": "Wayland (Hyprland)", "version": "26.8.4.1"}]},
   {"name": "LocalSend", "kind": "app", "made_with": "Flutter, Metal", "site": "https://localsend.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "all three pages draw and answer to clicks, no transfer tried", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first page draws, not used further", "session": "Wayland (Hyprland)"},

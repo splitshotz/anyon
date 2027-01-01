@@ -68,7 +68,7 @@ quits() { # closing the last window ends an app as on the desktop, see the .sh
 }
 shortcuts() {
   local b m; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-control-acts-as-command.m -framework AppKit 2>&1 | tail -1)
-  for m in paste late off; do (DPREFIX=$X/rcs$m HT=60 tools/hid.sh bash $C/appkit-control-acts-as-command-x11.sh tools/run.sh "$b" $m 2>&1 | grep -E 'PASS|FAIL') & done; wait
+  for m in paste late delegate off; do (DPREFIX=$X/rcs$m HT=60 tools/hid.sh bash $C/appkit-control-acts-as-command-x11.sh tools/run.sh "$b" $m 2>&1 | grep -E 'PASS|FAIL') & done; wait
 }
 clipboard() {
   local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-pasteboard-own-then-host.m -framework AppKit 2>&1 | tail -1)
