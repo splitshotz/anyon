@@ -35,6 +35,7 @@ jobs:
       - run: bash tests/tools/engine_sh.sh
       - run: bash tests/tools/release_check.sh
       - run: bash tests/tools/swifttest.sh
+      - run: bash tests/tools/testenv.sh
       - run: shellcheck -S error tools/*.sh ui/install.sh tests/*/*.sh
   patches: # do they still apply, one after the other, to the versions they name?
     runs-on: ubuntu-latest
