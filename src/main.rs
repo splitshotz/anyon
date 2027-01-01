@@ -47,11 +47,11 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
         }
         ["watch"] => watch(&Anyon::open()?)?,
         // --log: print to the app's log file. --from-menu: also show the window when it fails, as there is no terminal to tell.
-        ["run", flag @ ("--log" | "--from-menu"), app, given @ ..] => {
+        ["run", flag @ ("--log" | "--from-menu"), app, ..] => {
             let anyon = Anyon::open()?;
             let app = anyon.find(app)?;
-            let items: Vec<String> = given.iter().filter_map(|g| session::item(g)).collect();
-            let end = run_or_ask(&anyon, &app, &[], &items, true);
+            let (extra, items) = split_run_args(*flag == "--from-menu", &args[3..]);
+            let end = run_or_ask(&anyon, &app, extra, &items, true);
             if *flag == "--from-menu" && (end.is_err() || anyon.session(&app.id).failure.is_some()) {
                 let window = std::env::current_exe()?.with_file_name("anyon-app");
                 let _ = std::process::Command::new(window).args(["--show", &app.id]).status();
@@ -60,9 +60,7 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
         }
         ["run", app, ..] => {
             let anyon = Anyon::open()?;
-            // Files and links are opened; as soon as there is anything else, all of it is for the program
-            let items: Option<Vec<String>> = args[2..].iter().map(|g| session::item(g)).collect();
-            let (extra, items) = match items { Some(i) => (&[][..], i), None => (&args[2..], vec![]) };
+            let (extra, items) = split_run_args(false, &args[2..]);
             std::process::exit(run_or_ask(&anyon, &anyon.find(app)?, extra, &items, false)?);
         }
         ["stop", app] => {
@@ -116,6 +114,18 @@ fn go(args: &[String], as_json: bool) -> Result<()> {
     Ok(())
 }
 
+/// Files and links are opened; as soon as there is anything else, all of it is for the program.
+/// Launches from a desktop menu entry (`only_items = true`) only accept files and links.
+fn split_run_args<'a>(only_items: bool, given: &'a [String]) -> (&'a [String], Vec<String>) {
+    if only_items {
+        return (&[], given.iter().filter_map(|g| session::item(g)).collect());
+    }
+    match given.iter().map(|g| session::item(g)).collect::<Option<Vec<_>>>() {
+        Some(items) => (&[], items),
+        None => (given, vec![]),
+    }
+}
+
 /// Starting an app that is open brings it to the front, and gives it what there is to open.
 fn run_or_ask(anyon: &Anyon, app: &App, extra: &[String], items: &[String], to_log: bool) -> Result<i32> {
     if extra.is_empty() && anyon.is_open(&app.id) { return anyon.ask(app, items).map(|_| 0) }
@@ -134,5 +144,56 @@ fn watch(anyon: &Anyon) -> Result<()> {
             last = now;
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_run_args;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_file(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("anyon-main-test-{tag}-{}-{nanos}", std::process::id()));
+        fs::write(&path, b"test").unwrap();
+        path
+    }
+
+    #[test]
+    fn split_run_args_keeps_flags_and_opens_items() {
+        let file = temp_file("items");
+        let file_arg = file.to_string_lossy().into_owned();
+
+        let flags = vec!["--norestore".into(), "-env:UserInstallation=file:///tmp/lo".into()];
+        let (extra, items) = split_run_args(false, &flags);
+        assert_eq!(extra, flags.as_slice());
+        assert!(items.is_empty());
+
+        let url = "https://example.com".to_owned();
+        let both_items = vec![file_arg.clone(), url.clone()];
+        let (extra, items) = split_run_args(false, &both_items);
+        assert!(extra.is_empty());
+        assert_eq!(items.len(), 2);
+        assert!(items[0].starts_with("file://") && items[0].contains(&file_arg));
+        assert_eq!(items[1], url);
+
+        let mixed = vec![file_arg.clone(), "--no-sandbox".into()];
+        let (extra, items) = split_run_args(false, &mixed);
+        assert_eq!(extra, mixed.as_slice());
+        assert!(items.is_empty());
+
+        let (extra, items) = split_run_args(false, &[]);
+        assert!(extra.is_empty());
+        assert!(items.is_empty());
+
+        let menu = vec!["--no-sandbox".into(), file_arg.clone()];
+        let (extra, items) = split_run_args(true, &menu);
+        assert!(extra.is_empty());
+        assert_eq!(items.len(), 1);
+        assert!(items[0].starts_with("file://") && items[0].contains(&file_arg));
+
+        let _ = fs::remove_file(&file);
     }
 }
