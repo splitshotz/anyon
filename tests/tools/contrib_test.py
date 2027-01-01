@@ -83,4 +83,4 @@ class T(unittest.TestCase):
     def test_open(self): self.bad('open; 2',open_prs=3); self.good(open_prs=2)
     def test_hints(self):
         self.assertTrue(run(files={Q:PATCH.replace('+b\n','+if ([id isEqual: @"com.microsoft.VSCode"])\n')})[1]); self.assertFalse(run(files={Q:PATCH.replace('+b\n','+x = @"com.apple.foo.bar";\n')})[1])
-unittest.main()
+if __name__=='__main__': unittest.main()

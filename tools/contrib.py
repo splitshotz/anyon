@@ -4,7 +4,7 @@ contrib.py github: the same for the pull request in $GITHUB_EVENT_PATH, with its
 It reads the change and never runs it. A person still reviews: this only stops what cannot be merged anyway."""
 import argparse,fnmatch,json,os,re,subprocess,sys
 HERE=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODELS=json.load(open(HERE+'/.github/ai-models.json'))
+with open(HERE+'/.github/ai-models.json',encoding='utf-8') as _f: MODELS=json.load(_f)
 MAX_LINES=800; SMALL=40; MAX_OPEN=2
 PROMISES=['clean room','understand','fails without']  # words of the boxes in the pull request form
 # also what files of macOS and its SDKs look like (docs/CLEAN-ROOM.md): none belongs here, whoever made it
@@ -111,9 +111,11 @@ def gh(path): return json.loads(subprocess.run(['gh','api',path],capture_output=
 def main():
     p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter); s=p.add_subparsers(dest='cmd',required=True)
     c=s.add_parser('check'); c.add_argument('--body',required=True); c.add_argument('--base',default='origin/main'); c.add_argument('--head',default='HEAD'); s.add_parser('github'); a=p.parse_args()
-    if a.cmd=='check': err,hint=check(open(a.body).read(),*from_git(a.base,a.head))
+    if a.cmd=='check':
+        with open(a.body,encoding='utf-8') as f: err,hint=check(f.read(),*from_git(a.base,a.head))
     else:
-        e=json.load(open(os.environ['GITHUB_EVENT_PATH'])); repo=e['repository']['full_name']; pr=gh(f'repos/{repo}/pulls/{e["pull_request"]["number"]}'); who=pr['user']['login']
+        with open(os.environ['GITHUB_EVENT_PATH'],encoding='utf-8') as f: e=json.load(f)
+        repo=e['repository']['full_name']; pr=gh(f'repos/{repo}/pulls/{e["pull_request"]["number"]}'); who=pr['user']['login']
         t=re.search(r'#(\d+)',field(re.sub(r'<!--.*?-->','',pr['body'] or '',flags=re.S),'Task')); task=None
         if t:
             try: task=gh(f'repos/{repo}/issues/{int(t[1])}')
@@ -122,7 +124,9 @@ def main():
         err,hint=check(pr['body'],*from_git(pr['base']['sha'],pr['head']['sha']),labels=[l['name'] for l in pr['labels']],task=task,author=who,open_prs=n)
     for h in hint: print('look at:',h)
     for x in err: print('fix:',x)
-    if os.environ.get('GITHUB_STEP_SUMMARY'): open(os.environ['GITHUB_STEP_SUMMARY'],'a').write('\n'.join(['### '+('To fix before review' if err else 'Follows the rules'),*('- '+x for x in err),*(['','For the reviewer:'] if hint else []),*('- '+x for x in hint)])+'\n')
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:
+            f.write('\n'.join(['### '+('To fix before review' if err else 'Follows the rules'),*('- '+x for x in err),*(['','For the reviewer:'] if hint else []),*('- '+x for x in hint)])+'\n')
     if not err: print('ok: ready for review')
     return bool(err)
 if __name__=='__main__': sys.exit(main())
