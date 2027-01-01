@@ -61,18 +61,59 @@ camera() { # finds, configures and reads cameras that a PipeWire and a portal of
   DPREFIX=$X/rcv timeout 150 python3 $T/fake_camera.py bash -c 'T=100 ANYON_ENV="PIPEWIRE_RUNTIME_DIR=$PIPEWIRE_RUNTIME_DIR" ANYON_TEST_BUS=$DBUS_SESSION_BUS_ADDRESS tools/run.sh "$0"' "$b" >"$O/$s.txt" 2>&1
   grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
 }
+desktop() {
+  local log="$O/desktop.log"
+  if DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh >"$log" 2>&1 &&
+     grep -aq '^PASS ' "$log" && ! grep -aEq '^(FAIL|not ok)' "$log"; then
+    grep -a '^PASS ' "$log"
+  else
+    grep -aE '^(FAIL|not ok)' "$log" || echo "FAIL desktop: see desktop.log"
+  fi
+}
 quits() { # closing the last window ends an app as on the desktop, see the .sh
-  local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-terminate-after-last-window.m -framework AppKit 2>&1 | tail -1)
-  printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture"; chmod +x "$O/quit-fixture"
-  DPREFIX=$X/rcq HT=200 tools/hid.sh sh $C/appkit-terminate-after-last-window.sh "$O/quit-fixture" 2>&1 | tee "$O/quit-output.txt" | grep -E '^(PASS|FAIL|ok|not ok)'
+  local b log="$O/quit-output.txt"
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh "$C/appkit-terminate-after-last-window.m" -framework AppKit 2>"$O/quit-build.log"); then
+    echo "FAIL quit: see quit-build.log"; return
+  fi
+  if ! printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture" || ! chmod +x "$O/quit-fixture"; then
+    echo "FAIL quit: cannot prepare quit-fixture"; return
+  fi
+  # A timeout can leave several passing scenarios in the log before the driver finishes.
+  if DPREFIX=$X/rcq HT=200 tools/hid.sh sh "$C/appkit-terminate-after-last-window.sh" "$O/quit-fixture" >"$log" 2>&1 &&
+     grep -axq 'ALL PASS' "$log" && grep -aq '^PASS:' "$log" && ! grep -aEq '^(FAIL|not ok)' "$log"; then
+    grep -aE '^(PASS|ok)' "$log"
+  else
+    grep -aE '^(FAIL|not ok)' "$log" || echo "FAIL quit: see quit-output.txt"
+  fi
+}
+key_test() {
+  # A display that never started produces no verdict. The summary counts only explicit failures.
+  local name=$1 expected=$2 log="$O/keys-$1.log"; shift 2
+  if HT=60 tools/hid.sh bash "$@" >"$log" 2>&1 &&
+     grep -aFxq "$expected" "$log" && ! grep -aq '^FAIL' "$log"; then
+    echo "PASS $name"
+  else
+    echo "FAIL $name: see keys-$name.log"
+  fi
 }
 shortcuts() {
-  local b m; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-control-acts-as-command.m -framework AppKit 2>&1 | tail -1)
-  for m in paste late delegate off; do (DPREFIX=$X/rcs$m HT=60 tools/hid.sh bash $C/appkit-control-acts-as-command-x11.sh tools/run.sh "$b" $m 2>&1 | grep -E 'PASS|FAIL') & done; wait
+  local b m expected
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh "$C/appkit-control-acts-as-command.m" -framework AppKit 2>"$O/keys-build.log"); then
+    echo "FAIL shortcuts: see keys-build.log"; return
+  fi
+  for m in paste late delegate off; do
+    expected="PASS: control acts as command"
+    [ "$m" = off ] && expected="PASS: control stays control"
+    DPREFIX=$X/rcs$m key_test "shortcut-$m" "$expected" "$C/appkit-control-acts-as-command-x11.sh" tools/run.sh "$b" "$m" &
+  done
+  wait
 }
 clipboard() {
-  local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-pasteboard-own-then-host.m -framework AppKit 2>&1 | tail -1)
-  DPREFIX=$X/rcc HT=60 tools/hid.sh bash $C/appkit-pasteboard-own-then-host-x11.sh tools/run.sh "$b" 2>&1 | grep -oE '^(PASS|FAIL)' | sed 's/$/ clipboard/'
+  local b
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh "$C/appkit-pasteboard-own-then-host.m" -framework AppKit 2>"$O/clipboard-build.log"); then
+    echo "FAIL clipboard: see clipboard-build.log"; return
+  fi
+  DPREFIX=$X/rcc key_test clipboard PASS "$C/appkit-pasteboard-own-then-host-x11.sh" tools/run.sh "$b"
 }
 wayland() { # as a native Wayland client: against a compositor that has no linear buffers, and on Hyprland, both as on a desktop with an NVIDIA card
   local b m n r W=engine/src/external/cocotron/AppKit/Wayland.backend/tests; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-wayland-release-after-done.m -framework AppKit 2>&1 | tail -1)
@@ -130,7 +171,7 @@ apps >"$O/1-apps.txt" &
     $C/coretext-font-descriptor-attributes.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/coregraphics-context-stroke-outline.c $C/quartzcore-animation-{frame-rate,transforms,values,timing-function}.m $C/quartzcore-{layer-mask,layer-shadow,shadow-reuse,keyframe-animation-render}.m $C/appkit-glass-content-layout.m $C/appkit-view-extended-range-gl-surface.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/appkit-image-unset-size.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
     engine/src/external/foundation/tests/{nstask-nil-current-directory,nsattributedstring-class-of-instance}.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/src/external/cfnetwork/tests/nsurlsessiontask-progress.m engine/tests/src/{metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,close_in_signal_handler.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c,avfoundation_player_item_loaded_keys.m} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed,mtl_many_textures_fd_limit}.m; } >"$O/2-tests.txt" &
-{ DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
+{ desktop; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
   timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"
   bash engine/src/external/xnu/darling/tests/run-fsgetpath-volumes-host.sh >"$O/fsgetpath-volumes-host.txt" 2>&1 && echo "PASS fsgetpath_volumes_host" || echo "FAIL fsgetpath_volumes_host"; } >"$O/3-desktop.txt" 2>&1 &
 { quits; proxies; javascript; avfoundation_keys; camera; } >"$O/4-quit.txt" &

@@ -18,7 +18,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome question over the main window", "session": "X11"}]},
   {"name": "calibre", "kind": "app", "made_with": "Qt", "site": "https://calibre-ebook.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first page of its welcome questions", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "the same page", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the same page", "session": "Wayland (Hyprland)"},
+    {"date": "2027-01-01", "rating": "faulty", "seen": "imported a text file, converted it to EPUB and kept both formats after relaunch. Verified the text in the EPUB. The reader did not appear in two attempts. Anyon reported a crash at the end of the first session", "session": "X11", "version": "9.20.0"}]},
   {"name": "CC Switch", "kind": "app", "made_with": "", "site": "https://github.com/farion1231/cc-switch", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [
@@ -49,7 +50,8 @@
     {"date": "2026-12-29", "rating": "opens", "seen": "Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. Hovering until the tooltip appears leaves the pointer and focus where they are, and clicks after it switch V-Sync on and off. No game tried.", "session": "X11"}]},
   {"name": "draw.io", "kind": "app", "made_with": "Electron", "site": "https://www.diagrams.net", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "editor draws with an empty diagram", "session": "X11"},
-    {"date": "2026-12-31", "rating": "opens", "seen": "added Rectangle and Note shapes and typed text into the Note shape, drawing crisply in software fallback; ANGLE's Metal backend failed to initialize because Iridium rejected blitIntFS (output member 0 of kind air.function_constant is not supported), exiting the GPU process; saving and reopening files not tested", "session": "X11"}]},
+    {"date": "2026-12-31", "rating": "opens", "seen": "added Rectangle and Note shapes and typed text into the Note shape, drawing crisply in software fallback; ANGLE's Metal backend failed to initialize because Iridium rejected blitIntFS (output member 0 of kind air.function_constant is not supported), exiting the GPU process; saving and reopening files not tested", "session": "X11"},
+    {"date": "2027-01-01", "rating": "mostly", "seen": "Opened a local diagram, renamed a rectangle, added a labeled diamond and saved with Ctrl+S. Both edits survived reopening. The GPU process stayed up. Ctrl+Q did not quit. Export and printing untested.", "session": "X11", "version": "33.0.9"}]},
   {"name": "DuckStation", "kind": "app", "made_with": "Qt", "site": "https://www.duckstation.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "its window, no game tried", "session": "X11"},
     {"date": "2026-12-30", "rating": "opens", "seen": "first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried", "session": "X11"}]},
