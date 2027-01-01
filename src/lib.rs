@@ -14,6 +14,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
+// darlingserver/src/server.cpp binds this pathname directly in Linux's sockaddr_un.
+const MAX_PREFIX: usize = 107 - "/.darlingserver.sock".len();
+
 /// What the user's desktop session needs to pass to an app. Nothing else (tokens, keys, proxies) reaches it.
 const ENV_ALLOWED: &[&str] = &[
     "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "PATH", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
@@ -141,13 +144,21 @@ impl Anyon {
     }
 
     fn app_dir(&self, id: &str) -> PathBuf { self.home.join("apps").join(id) }
-    /// The app's own environment, named after its id. The engine keeps sockets inside, and Linux allows those paths 107 bytes, so
-    /// an id too long for that is shortened, with a checksum that keeps it unique.
+    /// Keep existing prefix names, including the old cutoff for shellspawn (now reached through a directory fd).
     pub fn prefix(&self, id: &str) -> PathBuf {
-        let full = self.home.join("prefixes").join(id);
+        let dir = self.home.join("prefixes");
+        let full = dir.join(id);
         if full.as_os_str().len() + "/var/run/shellspawn.sock".len() <= 107 { return full }
-        let start: String = id.chars().filter(char::is_ascii_alphanumeric).take(6).collect();
-        self.home.join("prefixes").join(format!("{start}-{:016x}", checksum(id)))
+        // Shorten only the readable part. In a deep library even the separator may not fit.
+        let room = MAX_PREFIX.saturating_sub(dir.as_os_str().len() + 1);
+        let hash = format!("{:016x}", checksum(id));
+        if room <= hash.len() {
+            // Keep bare ids shorter than the hash so they can't be mistaken for one.
+            return if id.len() < hash.len() { full } else { dir.join(hash) }
+        }
+        let keep = 6.min(room - hash.len() - 1);
+        let start: String = id.chars().filter(char::is_ascii_alphanumeric).take(keep).collect();
+        dir.join(format!("{start}-{hash}"))
     }
 
     pub fn list(&self) -> Result<Vec<App>> {
@@ -316,10 +327,14 @@ impl Anyon {
     }
 
     fn engine_command(&self, id: &str) -> Result<Command> {
+        let prefix = self.prefix(id);
+        if prefix.as_os_str().len() > MAX_PREFIX {
+            bail!("The path to the app's environment is too long. Use a shorter path for the Anyon library.")
+        }
         let mut c = Command::new(self.engine()?.join("bin/darling"));
         c.env_clear();
         c.envs(std::env::vars_os().filter(|(k, _)| k.to_str().map_or(false, |k| ENV_ALLOWED.contains(&k))));
-        c.env("DARLING_ROOTLESS", "1").env("DPREFIX", self.prefix(id));
+        c.env("DARLING_ROOTLESS", "1").env("DPREFIX", prefix);
         Ok(c)
     }
 
@@ -707,6 +722,35 @@ mod tests {
         assert!(a.prefix("org.example.demo").ends_with("org.example.demo"));
         let (x, y) = (a.prefix(&format!("com.{}.one", "x".repeat(90))), a.prefix(&format!("com.{}.two", "x".repeat(90))));
         assert!(x != y && x.as_os_str().len() + 24 <= 107, "{x:?}");
+    }
+    #[test]
+    fn deep_libraries_leave_room_for_the_server_socket() {
+        let (_t, mut a) = anyon();
+        let id = "org.example.long.application";
+        let base = Path::new("/café");
+        let used = base.join("prefixes/x/.darlingserver.sock").as_os_str().len();
+        for room in (16..=23).rev() {
+            a.home = base.join("x".repeat(107 - used - room));
+            let p = a.prefix(id);
+            assert_ne!(p, a.prefix("org.example.other"));
+            let hash = format!("{:016x}", checksum(id));
+            assert!(p.file_name().unwrap().to_str().unwrap().ends_with(&hash));
+            if room == 23 { assert!(p.ends_with(format!("orgexa-{hash}"))); }
+            if room == 16 {
+                assert_ne!(p, a.prefix(&hash));
+                assert!(a.prefix("org.example.app").ends_with("org.example.app"));
+            }
+            let socket = p.join(".darlingserver.sock");
+            assert_eq!(socket.as_os_str().len(), 107);
+            std::os::unix::net::SocketAddr::from_pathname(&socket).unwrap_or_else(|e| panic!("{socket:?}: {e}"));
+        }
+    }
+    #[test]
+    fn an_impossibly_long_library_path_is_reported_before_launch() {
+        let (t, mut a) = anyon();
+        a.home = t.0.join("x".repeat(85));
+        let error = a.engine_command("org.example.demo").err().expect("path too long");
+        assert!(plain_error(&error).contains("shorter"), "{error}");
     }
     #[test]
     fn leftovers_of_a_killed_install_are_cleared() {
