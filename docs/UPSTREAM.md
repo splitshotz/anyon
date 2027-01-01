@@ -116,7 +116,7 @@ person who opens it must be able to explain every line and answers questions per
 | Fix | Part | Test | State |
 |---|---|---|---|
 | SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)` animate views with whole-view transforms and opacity using `@_spi(OpenSwiftUI)` effect/option metadata from `Symbols` (`variableColor`, `drawOn`, and `drawOff` animate whole-symbol opacity because SF Symbols are single-layer drawings) | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift`, `swiftui_gui_symbol_effect_animation.swift` | candidate |
-| SwiftUI: `EllipticalGradient` as a view and as a shape style (`.ellipticalGradient`), with colors, stops, center and radius fractions | OpenSwiftUI, swift | `swiftui_gui_elliptical_gradient.swift`: does not build before, 23 pixel checks pass after | candidate |
+| SwiftUI: `EllipticalGradient` as a view and as a shape style (`.ellipticalGradient`), with colors, stops, center and radius fractions | OpenSwiftUI, swift | `swiftui_gui_elliptical_gradient.swift`: does not build before, 23 pixel checks pass after | prepared |
 | `AVPlayerItem.automaticallyLoadedAssetKeys` and its initializers, also with typed properties in Swift: the asset loads the keys before the item is ready to play | darling, swift | `avfoundation_player_item_loaded_keys.m`, `avfoundation_player_item_keys.swift`: do not build before, pass after | candidate |
 | `[[string class] alloc]` of an attributed string gave an object that no initializer works on | foundation | `nsattributedstring-class-of-instance.m`: 6 checks fail before, 14 pass after | prepared |
 | SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |
