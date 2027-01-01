@@ -28,7 +28,7 @@ person who opens it must be able to explain every line and answers questions per
 | `NSTask` rejected a nil current directory URL instead of letting the child inherit the parent directory | foundation | `nstask-nil-current-directory.m` | prepared |
 | `CFArray` equality rejected pairs using `kCFTypeArrayCallBacks` (`CFEqual`) and `NSMutableArray`'s `sNSCFArrayCallBacks`, so JSON-parsed arrays did not equal `NSMutableArray` or its copy | corefoundation | `cfarray-nscfarray-equal.m` | prepared |
 | MetricKit: secure coding and `dictionaryRepresentation`/`JSONRepresentation` for payloads, diagnostics, stack trees, metadata and signposts (local property-name archive keys; no collector) | darling | `metrickit_payload_coding.m` | candidate |
-| Empty main nib and storyboard names made AppKit try to load a resource with no name | cocotron | `appkit-application-main-empty-nib-names.m` | candidate |
+| Empty main nib and storyboard names made AppKit try to load a resource with no name | cocotron | `appkit-application-main-empty-nib-names.m` | prepared |
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
@@ -86,7 +86,7 @@ person who opens it must be able to explain every line and answers questions per
 | NSStackView: hidden views, the center area | cocotron | `appkit-stack-view-gravity-areas.m`, `appkit-stack-view-hidden-detaches-by-default.m` and 2 more | candidate |
 | Font descriptions: enabled, format, registration scope, characters and languages; programs read them without a check (LibreOffice ended) | cocotron | `coretext-font-descriptor-attributes.m` | candidate |
 | `-displayRectIgnoringOpacity:inContext:` | cocotron | `appkit-display-rect-in-context.m` | candidate |
-| The content view fills a borderless window whose frame view is the program's own | cocotron | `appkit-borderless-frame-content-size.m` | candidate |
+| The content view fills a borderless window whose frame view is the program's own | cocotron | `appkit-borderless-frame-content-size.m` | prepared |
 | Wayland: a popup waits until its window is on the screen, not only configured | cocotron | `appkit-popup-before-parent-contents.m` | candidate |
 | Wayland menus over an attached panel use the enclosing window as the popup parent. The panel is a subsurface with no xdg_surface of its own | cocotron | `appkit-menu-glass.m` on Hyprland | candidate |
 | Onyx2D applied clip coverage twice to the edges of a gradient, leaving a pale seam | cocotron | `onyx2d-shading-clip-coverage.c` | candidate |
