@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 20 | Usable; what is missing or was not tried is named |
-| Opens | 32 | The first screen is right. Nobody has used it further |
+| Mostly works | 21 | Usable; what is missing or was not tried is named |
+| Opens | 31 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -22,7 +22,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Bitwarden | Electron | X11 | Opens | login page draws, nobody signed in |
 | Blender | own toolkit, Metal | Wayland | Mostly works | created a scene by script, saved and reopened it, then switched to rendered shading with the mouse. An unexpected save prompt appeared on two scripted launches. Cycles and sculpting untested |
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
-| Bruno | Electron | X11 | Opens | welcome question over the main window |
+| Bruno | Electron | X11 | Mostly works | Sent a local GET request, saved it with Ctrl+S and reopened it after restarting. Sending it again showed the updated JSON. Editing a query parameter changed the request on the server and in the saved file. A missing page showed 404 and the response body. No authentication, scripts or external APIs tested. |
 | calibre | Qt | Wayland | Opens | the same page |
 | calibre | Qt | X11 | Faulty | imported a text file, converted it to EPUB and kept both formats after relaunch. Verified the text in the EPUB. The reader did not appear in two attempts. Anyon reported a crash at the end of the first session |
 | CC Switch |  | X11 | Opens | first window draws |

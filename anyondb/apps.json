@@ -15,7 +15,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "Wayland (Hyprland)"},
     {"date": "2026-12-27", "rating": "mostly", "seen": "created a scene by script, saved and reopened it, then switched to rendered shading with the mouse. An unexpected save prompt appeared on two scripted launches. Cycles and sculpting untested", "session": "Wayland (Hyprland)", "version": "4.5.18 LTS"}]},
   {"name": "Bruno", "kind": "app", "made_with": "Electron", "site": "https://www.usebruno.com", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "welcome question over the main window", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "welcome question over the main window", "session": "X11"},
+    {"date": "2027-01-01", "version": "4.4.0", "rating": "mostly", "seen": "Sent a local GET request, saved it with Ctrl+S and reopened it after restarting. Sending it again showed the updated JSON. Editing a query parameter changed the request on the server and in the saved file. A missing page showed 404 and the response body. No authentication, scripts or external APIs tested.", "session": "X11"}]},
   {"name": "calibre", "kind": "app", "made_with": "Qt", "site": "https://calibre-ebook.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first page of its welcome questions", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "the same page", "session": "Wayland (Hyprland)"},
