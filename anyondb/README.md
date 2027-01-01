@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 19 | Usable; what is missing or was not tried is named |
-| Opens | 33 | The first screen is right. Nobody has used it further |
+| Mostly works | 20 | Usable; what is missing or was not tried is named |
+| Opens | 32 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -27,8 +27,8 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | calibre | Qt | X11 | Faulty | imported a text file, converted it to EPUB and kept both formats after relaunch. Verified the text in the EPUB. The reader did not appear in two attempts. Anyon reported a crash at the end of the first session |
 | CC Switch |  | X11 | Opens | first window draws |
 | Cemu | wxWidgets | X11 | Opens | first-run setup assistant, Preview version dialog, main window, Options menu and General settings tabs (General, Graphics, Audio) render crisply with macOS 27 controls (minor: CubeB popup text sits close to arrows, audio devices show Disabled, Escape did not dismiss General settings); unchecking Automatically check for updates wrote <check_update>false</check_update> to settings.xml and relaunch opened the main window directly (Discord Presence stayed true when terminated while settings remained open); no Wii U game/audio tried |
-| Chrome | Chromium | Wayland | Opens | the same |
-| Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
+| Chrome | Chromium | Wayland | Mostly works | Typed and submitted a local HTTP form, reloaded with Ctrl+R and followed a link back to the saved value. Ctrl+W closed the tab. The welcome dialog stayed over the page. A GPU process exited after a missing CAContext createFencePort call. No external sites, sign-in or media tested. |
+| Chrome | Chromium | X11 | Mostly works | Submitted a local HTTP form, went back, followed a link and reloaded with Ctrl+R. The page read its saved value after a restart. Holding Ctrl+Q for two seconds left the quit prompt up. After a forced stop Chrome offered to restore pages. No external sites, sign-in or media tested. |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | exits before a terminal window appears. The log reports missing symbols in seven libraries including ExtensionKit and SwiftUI. The cause of the exit is unclear |
