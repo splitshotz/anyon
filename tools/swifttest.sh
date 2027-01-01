@@ -10,4 +10,6 @@ $A/buildtools/swift/usr/bin/swiftc -c -target x86_64-apple-macosx26.0 -sdk $SDK 
 fw=; for m in $(grep -oE '^(@testable |@_spi\([A-Za-z]+\) )?import [A-Za-z]+' "$s" | awk '{print $NF}' | sort -u) Combine Symbols; do [ -e $F/$m.framework/Versions/A/$m ] && fw="$fw $F/$m.framework/Versions/A/$m"; done
 for m in $(grep -oE '^import [A-Za-z]+' "$s" | awk '{print $NF}' | sort -u); do [ -e $R/usr/lib/swift/libswift$m.dylib ] && fw="$fw $R/usr/lib/swift/libswift$m.dylib"; done
 $B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld -arch x86_64 -platform_version macos 26.0 26.0 -syslibroot $R -o $o $o.o -L $R/usr/lib -L $R/usr/lib/swift -F $F -lSystem -lobjc $fw "$@" -undefined dynamic_lookup 2>&1 | grep -av '^ld: warning'
+# A quiet link leaves grep with no matches. Check ld before running a possibly stale binary.
+rc=${PIPESTATUS[0]}; [ "$rc" = 0 ] || exit "$rc"
 exec $P/tools/hid.sh $P/tools/run.sh $o
