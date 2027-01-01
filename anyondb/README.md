@@ -7,8 +7,8 @@ How well Mac apps and games run with Anyon.
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
 | Mostly works | 19 | Usable; what is missing or was not tried is named |
-| Opens | 34 | The first screen is right. Nobody has used it further |
-| Faulty | 5 | Something shows, but it cannot be used as it should |
+| Opens | 33 | The first screen is right. Nobody has used it further |
+| Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -24,7 +24,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
 | Bruno | Electron | X11 | Opens | welcome question over the main window |
 | calibre | Qt | Wayland | Opens | the same page |
-| calibre | Qt | X11 | Opens | first page of its welcome questions |
+| calibre | Qt | X11 | Faulty | imported a text file, converted it to EPUB and kept both formats after relaunch. Verified the text in the EPUB. The reader did not appear in two attempts. Anyon reported a crash at the end of the first session |
 | CC Switch |  | X11 | Opens | first window draws |
 | Cemu | wxWidgets | X11 | Opens | first-run setup assistant, Preview version dialog, main window, Options menu and General settings tabs (General, Graphics, Audio) render crisply with macOS 27 controls (minor: CubeB popup text sits close to arrows, audio devices show Disabled, Escape did not dismiss General settings); unchecking Automatically check for updates wrote <check_update>false</check_update> to settings.xml and relaunch opened the main window directly (Discord Presence stayed true when terminated while settings remained open); no Wii U game/audio tried |
 | Chrome | Chromium | Wayland | Opens | the same |

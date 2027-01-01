@@ -18,7 +18,8 @@
     {"date": "2026-12-26", "rating": "opens", "seen": "welcome question over the main window", "session": "X11"}]},
   {"name": "calibre", "kind": "app", "made_with": "Qt", "site": "https://calibre-ebook.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first page of its welcome questions", "session": "X11"},
-    {"date": "2026-12-26", "rating": "opens", "seen": "the same page", "session": "Wayland (Hyprland)"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "the same page", "session": "Wayland (Hyprland)"},
+    {"date": "2027-01-01", "rating": "faulty", "seen": "imported a text file, converted it to EPUB and kept both formats after relaunch. Verified the text in the EPUB. The reader did not appear in two attempts. Anyon reported a crash at the end of the first session", "session": "X11", "version": "9.20.0"}]},
   {"name": "CC Switch", "kind": "app", "made_with": "", "site": "https://github.com/farion1231/cc-switch", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first window draws", "session": "X11"}]},
   {"name": "Cemu", "kind": "app", "made_with": "wxWidgets", "site": "https://cemu.info", "reports": [
