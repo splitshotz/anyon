@@ -25,10 +25,10 @@ person who opens it must be able to explain every line and answers questions per
 | Drags: a program's own windows were offered what other programs may do (X11) or what both lists share (Wayland), so "move here, copy elsewhere" was refused | cocotron | `appkit-drag-local-operations.sh` | candidate |
 | SwiftUI: the last drop destination of a window never registered its types, so a window with one took no drops | OpenSwiftUI | `swiftui_gui_drop_destination.swift` | candidate |
 | Missing system imports at launch produce warnings. Missing classes and data are empty, and calling a missing function ends the process with its name. This lets unused imports through but leaves the APIs unsupported | dyld | `dyld_missing_imports.sh` | ask first |
-| `NSTask` rejected a nil current directory URL instead of letting the child inherit the parent directory | foundation | `nstask-nil-current-directory.m` | candidate |
-| `CFArray` equality rejected pairs using `kCFTypeArrayCallBacks` (`CFEqual`) and `NSMutableArray`'s `sNSCFArrayCallBacks`, so JSON-parsed arrays did not equal `NSMutableArray` or its copy | corefoundation | `cfarray-nscfarray-equal.m` | candidate |
+| `NSTask` rejected a nil current directory URL instead of letting the child inherit the parent directory | foundation | `nstask-nil-current-directory.m` | prepared |
+| `CFArray` equality rejected pairs using `kCFTypeArrayCallBacks` (`CFEqual`) and `NSMutableArray`'s `sNSCFArrayCallBacks`, so JSON-parsed arrays did not equal `NSMutableArray` or its copy | corefoundation | `cfarray-nscfarray-equal.m` | prepared |
 | MetricKit: secure coding and `dictionaryRepresentation`/`JSONRepresentation` for payloads, diagnostics, stack trees, metadata and signposts (local property-name archive keys; no collector) | darling | `metrickit_payload_coding.m` | candidate |
-| Empty main nib and storyboard names made AppKit try to load a resource with no name | cocotron | `appkit-application-main-empty-nib-names.m` | candidate |
+| Empty main nib and storyboard names made AppKit try to load a resource with no name | cocotron | `appkit-application-main-empty-nib-names.m` | prepared |
 | `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
@@ -64,7 +64,7 @@ person who opens it must be able to explain every line and answers questions per
 | Rounded push buttons draw their bezel colour and choose contrasting plain titles and template images | cocotron | `appkit-button-aqua.m` | candidate |
 | Standalone or windowless rounded `NSButtonCell` with an unmodified Return key equivalent draws as a prominent default button (falling back when `inView:` is nil), and `NSWindow._hasKeyAppearance` chains to `hasKeyAppearance` | cocotron | `appkit-button-aqua.m` | candidate |
 | `close()`, `dup()`, `dup2()` and `fcntl(F_DUPFD)` keep signal handlers out while they hold the locks of the descriptor bookkeeping: a handler that closes a descriptor stopped the thread for good | xnu, darling | `close_in_signal_handler.c` | candidate |
-| `NSURLSessionTask.progress`: a real `NSProgress` fed by the byte counts of data, upload and download tasks, whose cancel cancels the task without keeping it; download tasks also answer `error`, `countOfBytesSent` and `countOfBytesExpectedToSend` | cfnetwork, foundation | `nsurlsessiontask-progress.m` | candidate |
+| `NSURLSessionTask.progress`: a real `NSProgress` fed by the byte counts of data, upload and download tasks, whose cancel cancels the task without keeping it; download tasks also answer `error`, `countOfBytesSent` and `countOfBytesExpectedToSend` | cfnetwork, foundation | `nsurlsessiontask-progress.m` | prepared |
 | Stop a text view’s repeating insertion point timer when it leaves its window, even if it never had keyboard focus | cocotron | `appkit-textview-detach-timer.m` | candidate |
 | `-[NSBitmapImageRep CGImage]` snapshots pixel plane bytes instead of aliasing mutable or freed plane memory | cocotron | `appkit-bitmapimagerep-cgimage-lifetime.m` | candidate |
 | Indium tracks each texture's last submission timeline instead of allocating a Vulkan timeline semaphore per texture (prevents `/dev/nvidia0` fd exhaustion in apps with many textures) | indium, cocotron | `mtl_many_textures_fd_limit.m` | candidate |
@@ -81,12 +81,12 @@ person who opens it must be able to explain every line and answers questions per
 | Chromium: `-[_NSServicesMenuUpdater plugMenu:intoMenu:]` and entries that become items (it ends the program without the first); VoiceOver's state observed by the application object | cocotron | `appkit-services-menu-plug.m`, `appkit-application-observes-voiceover.m` | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
-| Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | candidate |
+| Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | prepared |
 | X11 clipboard: every copy is noticed, with XFixes | cocotron, darling | `appkit-pasteboard-own-then-host-x11.sh`, `appkit-pasteboard-own-then-host.m` | candidate |
 | NSStackView: hidden views, the center area | cocotron | `appkit-stack-view-gravity-areas.m`, `appkit-stack-view-hidden-detaches-by-default.m` and 2 more | candidate |
 | Font descriptions: enabled, format, registration scope, characters and languages; programs read them without a check (LibreOffice ended) | cocotron | `coretext-font-descriptor-attributes.m` | candidate |
 | `-displayRectIgnoringOpacity:inContext:` | cocotron | `appkit-display-rect-in-context.m` | candidate |
-| The content view fills a borderless window whose frame view is the program's own | cocotron | `appkit-borderless-frame-content-size.m` | candidate |
+| The content view fills a borderless window whose frame view is the program's own | cocotron | `appkit-borderless-frame-content-size.m` | prepared |
 | Wayland: a popup waits until its window is on the screen, not only configured | cocotron | `appkit-popup-before-parent-contents.m` | candidate |
 | Wayland menus over an attached panel use the enclosing window as the popup parent. The panel is a subsurface with no xdg_surface of its own | cocotron | `appkit-menu-glass.m` on Hyprland | candidate |
 | Onyx2D applied clip coverage twice to the edges of a gradient, leaving a pale seam | cocotron | `onyx2d-shading-clip-coverage.c` | candidate |
@@ -102,7 +102,7 @@ person who opens it must be able to explain every line and answers questions per
 | SwiftUI: `focusedValue`, `saturation`; color effects in rendered images | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
 | SwiftUI of macOS 15 and 26: pointer styles, glass drawn by `NSGlassEffectView` with its variants and tint, `GlassEffectContainer`, `ConcentricRectangle`, a text field's selection; the cursors for columns and rows | OpenSwiftUI, swift | `swiftui_gui_glass_pointer.swift` | split |
 | Scrollers created after the scroller style was set have that style | cocotron | `appkit-scroller-created-after-style.m` | candidate |
-| `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | candidate |
+| `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | prepared |
 | CAOpenGLLayer: color space | cocotron | `appkit-view-extended-range-surface.m` and 1 more | candidate |
 | Onyx2D: alpha-only bitmaps, empty pattern cells; CIE L\*a\*b\* colors | cocotron | `onyx2d-alpha-only-with-color-space.m`, `appkit-pattern-color-empty-image.m` and 1 more | candidate |
 | `NSApplicationMain()` when the principal class is not an application | cocotron | **none yet** | candidate |
@@ -116,7 +116,7 @@ person who opens it must be able to explain every line and answers questions per
 | Fix | Part | Test | State |
 |---|---|---|---|
 | SwiftUI: `symbolEffect(_:options:isActive:)` and `symbolEffect(_:options:value:)` animate views with whole-view transforms and opacity using `@_spi(OpenSwiftUI)` effect/option metadata from `Symbols` (`variableColor`, `drawOn`, and `drawOff` animate whole-symbol opacity because SF Symbols are single-layer drawings) | OpenSwiftUI, swift | `swiftui_gui_symbol_effect.swift`, `swiftui_gui_symbol_effect_animation.swift` | candidate |
-| SwiftUI: `EllipticalGradient` as a view and as a shape style (`.ellipticalGradient`), with colors, stops, center and radius fractions | OpenSwiftUI, swift | `swiftui_gui_elliptical_gradient.swift`: does not build before, 23 pixel checks pass after | candidate |
+| SwiftUI: `EllipticalGradient` as a view and as a shape style (`.ellipticalGradient`), with colors, stops, center and radius fractions | OpenSwiftUI, swift | `swiftui_gui_elliptical_gradient.swift`: does not build before, 23 pixel checks pass after | prepared |
 | `AVPlayerItem.automaticallyLoadedAssetKeys` and its initializers, also with typed properties in Swift: the asset loads the keys before the item is ready to play | darling, swift | `avfoundation_player_item_loaded_keys.m`, `avfoundation_player_item_keys.swift`: do not build before, pass after | candidate |
 | `[[string class] alloc]` of an attributed string gave an object that no initializer works on | foundation | `nsattributedstring-class-of-instance.m`: 6 checks fail before, 14 pass after | prepared |
 | SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |

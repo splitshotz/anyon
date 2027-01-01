@@ -11,11 +11,12 @@ RATINGS={
     'faulty':('Faulty','#b35900','Something shows, but it cannot be used as it should'),
     'no':('Does not start','#c62828','No window, or it ends at once')}
 ORDER=list(RATINGS); FIELDS={'date','rating','seen','session'}; OPTIONAL={'system','version','issue'}
-def load(): return json.load(open(F,encoding='utf-8'))
+def load():
+    with open(F,encoding='utf-8') as f: return json.load(f)
 def save(db): # one line for each report, so that two people's reports do not collide
     J=lambda x: json.dumps(x,ensure_ascii=False)
     apps=[J({k:v for k,v in a.items() if k!='reports'})[:-1]+', "reports": [\n'+',\n'.join('    '+J(r) for r in a['reports'])+']}' for a in sorted(db['apps'],key=lambda a:a['name'].casefold())]
-    open(F,'w',encoding='utf-8').write('{"system": '+J(db['system'])+',\n "apps": [\n'+',\n'.join('  '+a for a in apps)+'\n ]}\n')
+    with open(F,'w',encoding='utf-8') as f: f.write('{"system": '+J(db['system'])+',\n "apps": [\n'+',\n'.join('  '+a for a in apps)+'\n ]}\n')
 def kind(session): return 'Wayland' if session.lower().startswith('wayland') else 'X11'
 def latest(app): # the newest report from X11 and from Wayland
     new={}
@@ -64,7 +65,7 @@ def table():
     for a in db['apps']:
         for k,r in sorted(latest(a).items()): o.append(f'| {cell(a["name"])} | {cell(a["made_with"])} | {k} | {RATINGS[r["rating"]][0]} | {cell(r["seen"])} |')
     o+=['','The data is `apps.json`. `tools/anyondb.py site <folder>` makes a website of it that can be searched; maintainers take over a report with `tools/anyondb.py add <issue>`.']
-    open(H+'/anyondb/README.md','w',encoding='utf-8').write('\n'.join(o)+'\n')
+    with open(H+'/anyondb/README.md','w',encoding='utf-8') as f: f.write('\n'.join(o)+'\n')
 def site(out):
     db=load(); bad=check(db); E=lambda s: html.escape(str(s),quote=True)
     if bad: sys.exit('\n'.join(bad))
@@ -80,9 +81,12 @@ def site(out):
     css=''.join(f'.{k}{{--c:{v[1]}}}' for k,v in RATINGS.items())
     bar=''.join(f'<i class="{k}" style="flex:{n[k]}" title="{RATINGS[k][0]}: {n[k]}"></i>' for k in ORDER if n[k])
     legend=''.join(f'<li><button type="button" class="pill {k}" data-filter="{k}" aria-pressed="false">{v[0]} <b>{n[k]}</b></button> {v[2]}.</li>' for k,v in RATINGS.items())
-    page=open(H+'/anyondb/page.html',encoding='utf-8').read()
+    with open(H+'/anyondb/page.html',encoding='utf-8') as f: page=f.read()
     for k,v in dict(CSS=css,BAR=bar,LEGEND=legend,APPS='\n'.join(rows),TOTAL=total,REPO=REPO,DATE=max(r['date'] for a in db['apps'] for r in a['reports'])).items(): page=page.replace('{{'+k+'}}',str(v))
-    os.makedirs(out,exist_ok=True); open(out+'/index.html','w',encoding='utf-8').write(page); open(out+'/apps.json','w',encoding='utf-8').write(open(F,encoding='utf-8').read()); print(f'{total} apps: {out}/index.html')
+    os.makedirs(out,exist_ok=True)
+    with open(out+'/index.html','w',encoding='utf-8') as f: f.write(page)
+    with open(F,encoding='utf-8') as src, open(out+'/apps.json','w',encoding='utf-8') as dst: dst.write(src.read())
+    print(f'{total} apps: {out}/index.html')
 if __name__=='__main__':
     c=sys.argv[1:]
     if c==['table']: table()
