@@ -66,13 +66,34 @@ quits() { # closing the last window ends an app as on the desktop, see the .sh
   printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture"; chmod +x "$O/quit-fixture"
   DPREFIX=$X/rcq HT=200 tools/hid.sh sh $C/appkit-terminate-after-last-window.sh "$O/quit-fixture" 2>&1 | tee "$O/quit-output.txt" | grep -E '^(PASS|FAIL|ok|not ok)'
 }
+key_test() {
+  # A display that never started produces no verdict. The summary counts only explicit failures.
+  local name=$1 expected=$2 log="$O/keys-$1.log"; shift 2
+  if HT=60 tools/hid.sh bash "$@" >"$log" 2>&1 &&
+     grep -aFxq "$expected" "$log" && ! grep -aq '^FAIL' "$log"; then
+    echo "PASS $name"
+  else
+    echo "FAIL $name: see keys-$name.log"
+  fi
+}
 shortcuts() {
-  local b m; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-control-acts-as-command.m -framework AppKit 2>&1 | tail -1)
-  for m in paste late delegate off; do (DPREFIX=$X/rcs$m HT=60 tools/hid.sh bash $C/appkit-control-acts-as-command-x11.sh tools/run.sh "$b" $m 2>&1 | grep -E 'PASS|FAIL') & done; wait
+  local b m expected
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh "$C/appkit-control-acts-as-command.m" -framework AppKit 2>"$O/keys-build.log"); then
+    echo "FAIL shortcuts: see keys-build.log"; return
+  fi
+  for m in paste late delegate off; do
+    expected="PASS: control acts as command"
+    [ "$m" = off ] && expected="PASS: control stays control"
+    DPREFIX=$X/rcs$m key_test "shortcut-$m" "$expected" "$C/appkit-control-acts-as-command-x11.sh" tools/run.sh "$b" "$m" &
+  done
+  wait
 }
 clipboard() {
-  local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-pasteboard-own-then-host.m -framework AppKit 2>&1 | tail -1)
-  DPREFIX=$X/rcc HT=60 tools/hid.sh bash $C/appkit-pasteboard-own-then-host-x11.sh tools/run.sh "$b" 2>&1 | grep -oE '^(PASS|FAIL)' | sed 's/$/ clipboard/'
+  local b
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh "$C/appkit-pasteboard-own-then-host.m" -framework AppKit 2>"$O/clipboard-build.log"); then
+    echo "FAIL clipboard: see clipboard-build.log"; return
+  fi
+  DPREFIX=$X/rcc key_test clipboard PASS "$C/appkit-pasteboard-own-then-host-x11.sh" tools/run.sh "$b"
 }
 wayland() { # as a native Wayland client: against a compositor that has no linear buffers, and on Hyprland, both as on a desktop with an NVIDIA card
   local b m n r W=engine/src/external/cocotron/AppKit/Wayland.backend/tests; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-wayland-release-after-done.m -framework AppKit 2>&1 | tail -1)

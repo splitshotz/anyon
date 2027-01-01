@@ -1,0 +1,53 @@
+#!/bin/bash
+# Run the release script's keyboard and clipboard checks without an engine or a display.
+set -u
+cd "$(dirname "$0")/../.." || exit 1
+# Load just the functions. The top level starts the full suite and clears its output folder.
+source <(sed -n '/^[a-z_]*() {/,/^}/p' tools/release-check.sh)
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp" || exit 1
+mkdir tools
+export ANYON_ENGINE=$tmp X=$tmp C=$tmp O=$tmp
+cat >tools/macbuild.sh <<'BUILD'
+#!/bin/bash
+echo /bin/true
+[[ $scenario != build ]]
+BUILD
+cat >tools/hid.sh <<'RUN'
+#!/bin/bash
+case $scenario in
+  timeout) exit 124;;
+  silent) exit 0;;
+  wrong) echo 'PASS: unrelated'; exit 0;;
+  one) [[ $DPREFIX != */rcsdelegate ]] || exit 124;;
+  mixed) echo 'FAIL: missing input';;
+esac
+case $DPREFIX in
+  */rcc) echo PASS;;
+  */rcsoff) echo 'PASS: control stays control';;
+  */rcspaste|*/rcslate|*/rcsdelegate) echo 'PASS: control acts as command';;
+  *) exit 2;;
+esac
+[[ $scenario != crash ]]
+RUN
+chmod +x tools/*.sh
+bad=0
+check() {
+  export scenario=$1
+  { shortcuts; clipboard; } >results
+  if [[ $(grep -c '^PASS' results) = "$2" && $(grep -c '^FAIL' results) = "$3" ]]; then
+    echo "PASS $1"
+  else
+    echo "FAIL $1: expected $2 successes and $3 failures"; cat results; bad=1
+  fi
+}
+check timeout 0 5
+check silent 0 5
+check wrong 0 5
+check one 4 1
+check crash 0 5
+check mixed 0 5
+check build 0 2
+check normal 5 0
+exit "$bad"
