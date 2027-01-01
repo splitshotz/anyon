@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 21 | Usable; what is missing or was not tried is named |
-| Opens | 31 | The first screen is right. Nobody has used it further |
+| Mostly works | 22 | Usable; what is missing or was not tried is named |
+| Opens | 30 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -66,7 +66,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
-| OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
+| OBS Studio | Qt | X11 | Mostly works | Recorded a 17-second H.264 MOV of a color source with the mixer muted. Decoding the video confirmed that the source disappeared and returned when toggled. Ctrl+Q exited. No live audio, screen capture, camera or streaming tested. |
 | Obsidian | Electron | Wayland | Mostly works | opens the local vault, edits and saves a Markdown note to disk, and renders Graph view over WebGL/Metal |
 | Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk, and renders Graph view over WebGL/Metal |
 | Ollama |  | X11 | Opens | welcome page draws |

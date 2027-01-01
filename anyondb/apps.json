@@ -120,7 +120,8 @@
   {"name": "Notion", "kind": "app", "made_with": "Electron", "site": "https://www.notion.com", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "login page draws, nobody signed in", "session": "X11"}]},
   {"name": "OBS Studio", "kind": "app", "made_with": "Qt", "site": "https://obsproject.com", "reports": [
-    {"date": "2026-12-26", "rating": "opens", "seen": "question about permissions draws, not used further", "session": "X11"}]},
+    {"date": "2026-12-26", "rating": "opens", "seen": "question about permissions draws, not used further", "session": "X11"},
+    {"date": "2027-01-01", "version": "33.0.3", "rating": "mostly", "seen": "Recorded a 17-second H.264 MOV of a color source with the mixer muted. Decoding the video confirmed that the source disappeared and returned when toggled. Ctrl+Q exited. No live audio, screen capture, camera or streaming tested.", "session": "X11"}]},
   {"name": "Obsidian", "kind": "app", "made_with": "Electron", "site": "https://obsidian.md", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "start screen draws", "session": "Wayland (Hyprland)"},
