@@ -62,9 +62,20 @@ camera() { # finds, configures and reads cameras that a PipeWire and a portal of
   grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
 }
 quits() { # closing the last window ends an app as on the desktop, see the .sh
-  local b; b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh $C/appkit-terminate-after-last-window.m -framework AppKit 2>&1 | tail -1)
-  printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture"; chmod +x "$O/quit-fixture"
-  DPREFIX=$X/rcq HT=200 tools/hid.sh sh $C/appkit-terminate-after-last-window.sh "$O/quit-fixture" 2>&1 | tee "$O/quit-output.txt" | grep -E '^(PASS|FAIL|ok|not ok)'
+  local b log="$O/quit-output.txt"
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh "$C/appkit-terminate-after-last-window.m" -framework AppKit 2>"$O/quit-build.log"); then
+    echo "FAIL quit: see quit-build.log"; return
+  fi
+  if ! printf '#!/bin/bash\nexec %q %q "$@"\n' "$PWD/tools/run.sh" "$b" >"$O/quit-fixture" || ! chmod +x "$O/quit-fixture"; then
+    echo "FAIL quit: cannot prepare quit-fixture"; return
+  fi
+  # A timeout can leave several passing scenarios in the log before the driver finishes.
+  if DPREFIX=$X/rcq HT=200 tools/hid.sh sh "$C/appkit-terminate-after-last-window.sh" "$O/quit-fixture" >"$log" 2>&1 &&
+     grep -axq 'ALL PASS' "$log" && grep -aq '^PASS:' "$log" && ! grep -aEq '^(FAIL|not ok)' "$log"; then
+    grep -aE '^(PASS|ok)' "$log"
+  else
+    grep -aE '^(FAIL|not ok)' "$log" || echo "FAIL quit: see quit-output.txt"
+  fi
 }
 key_test() {
   # A display that never started produces no verdict. The summary counts only explicit failures.

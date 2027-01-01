@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the release script's keyboard and clipboard checks without an engine or a display.
+# Exercise the release script's verdicts without an engine or a display.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 # Load just the functions. The top level starts the full suite and clears its output folder.
@@ -24,6 +24,11 @@ case $scenario in
   mixed) echo 'FAIL: missing input';;
 esac
 case $DPREFIX in
+  */rcq)
+    echo 'PASS: first'
+    [[ $scenario != partial ]] || exit 0
+    echo 'PASS: second'
+    echo 'ALL PASS';;
   */rcc) echo PASS;;
   */rcsoff) echo 'PASS: control stays control';;
   */rcspaste|*/rcslate|*/rcsdelegate) echo 'PASS: control acts as command';;
@@ -50,4 +55,14 @@ check crash 0 5
 check mixed 0 5
 check build 0 2
 check normal 5 0
+for scenario in timeout silent partial crash mixed build normal; do
+  export scenario
+  quits >results
+  if [[ $scenario = normal ]]; then
+    if [[ $(grep -c '^PASS:' results) = 2 ]] && ! grep -q '^FAIL' results; then echo "PASS quit $scenario"; continue; fi
+  elif grep -q '^FAIL' results; then
+    echo "PASS quit $scenario"; continue
+  fi
+  echo "FAIL quit $scenario"; cat results; bad=1
+done
 exit "$bad"
