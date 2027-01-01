@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 18 | Usable; what is missing or was not tried is named |
-| Opens | 35 | The first screen is right. Nobody has used it further |
+| Mostly works | 19 | Usable; what is missing or was not tried is named |
+| Opens | 34 | The first screen is right. Nobody has used it further |
 | Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -36,7 +36,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | DBeaver | Java, SWT | X11 | Opens | workspace toolbar, tab, panel, info, and Download driver button icons now draw crisply at 16x16; Show details still has a blue pill highlight; wizard logo not re-checked, driver download/query not tried |
 | Discord | Electron | X11 | Opens | first window draws |
 | Dolphin | Qt | X11 | Opens | Opened Options and switched between Config tabs. Graphics → Enhancements now shows complete tracks and knobs for the disabled Depth and Convergence sliders. Close returns to the main window. Hovering until the tooltip appears leaves the pointer and focus where they are, and clicks after it switch V-Sync on and off. No game tried. |
-| draw.io | Electron | X11 | Opens | added Rectangle and Note shapes and typed text into the Note shape, drawing crisply in software fallback; ANGLE's Metal backend failed to initialize because Iridium rejected blitIntFS (output member 0 of kind air.function_constant is not supported), exiting the GPU process; saving and reopening files not tested |
+| draw.io | Electron | X11 | Mostly works | Opened a local diagram, renamed a rectangle, added a labeled diamond and saved with Ctrl+S. Both edits survived reopening. The GPU process stayed up. Ctrl+Q did not quit. Export and printing untested. |
 | DuckStation | Qt | X11 | Opens | first-run wizard renders crisply (minor clip on the bottom descender of Advanced Settings label and an empty expanded Advanced Settings card on the BIOS page); unchecking Enable Automatic Updates wrote CheckAtStartup = false to settings.ini, Next advances to BIOS Image, no BIOS/game/audio tried |
 | Factorio (demo) | own engine, Metal | X11 | Mostly works | first three objectives of the tutorial played |
 | Firefox | Gecko | Wayland | Opens | welcome page |
