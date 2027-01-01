@@ -81,7 +81,7 @@ person who opens it must be able to explain every line and answers questions per
 | Chromium: `-[_NSServicesMenuUpdater plugMenu:intoMenu:]` and entries that become items (it ends the program without the first); VoiceOver's state observed by the application object | cocotron | `appkit-services-menu-plug.m`, `appkit-application-observes-voiceover.m` | candidate |
 | `-wantsLayer` overridden to YES gives a layer (GTK); layers made before the initializer are visible | cocotron | `appkit-view-wants-layer-override.m`, `appkit-layer-before-init.m` | candidate |
 | Keys without a binding are `noop:`, not a typed space | cocotron | `appkit-interpret-key-events-function-key.m` | candidate |
-| Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | candidate |
+| Separators of menus keep being separators when a title is set (Qt) | cocotron | `appkit-menuitem-separator-title.m` | prepared |
 | X11 clipboard: every copy is noticed, with XFixes | cocotron, darling | `appkit-pasteboard-own-then-host-x11.sh`, `appkit-pasteboard-own-then-host.m` | candidate |
 | NSStackView: hidden views, the center area | cocotron | `appkit-stack-view-gravity-areas.m`, `appkit-stack-view-hidden-detaches-by-default.m` and 2 more | candidate |
 | Font descriptions: enabled, format, registration scope, characters and languages; programs read them without a check (LibreOffice ended) | cocotron | `coretext-font-descriptor-attributes.m` | candidate |
@@ -102,7 +102,7 @@ person who opens it must be able to explain every line and answers questions per
 | SwiftUI: `focusedValue`, `saturation`; color effects in rendered images | OpenSwiftUI | `swiftui_gui_focused_value.swift` | candidate |
 | SwiftUI of macOS 15 and 26: pointer styles, glass drawn by `NSGlassEffectView` with its variants and tint, `GlassEffectContainer`, `ConcentricRectangle`, a text field's selection; the cursors for columns and rows | OpenSwiftUI, swift | `swiftui_gui_glass_pointer.swift` | split |
 | Scrollers created after the scroller style was set have that style | cocotron | `appkit-scroller-created-after-style.m` | candidate |
-| `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | candidate |
+| `CGColorCreateGenericGrayGamma2_2` | cocotron | `coregraphics-gray-gamma22-color.m` | prepared |
 | CAOpenGLLayer: color space | cocotron | `appkit-view-extended-range-surface.m` and 1 more | candidate |
 | Onyx2D: alpha-only bitmaps, empty pattern cells; CIE L\*a\*b\* colors | cocotron | `onyx2d-alpha-only-with-color-space.m`, `appkit-pattern-color-empty-image.m` and 1 more | candidate |
 | `NSApplicationMain()` when the principal class is not an application | cocotron | **none yet** | candidate |
