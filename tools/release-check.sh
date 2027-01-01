@@ -23,8 +23,25 @@ apps() {
   # what had no picture gets a second chance with more time: a busy PC is slow, a broken app stays broken
   [ -f "$O/again" ] && while read -r a; do app 55 $a </dev/null & done <"$O/again"; wait
 }
+guest_ctest() {
+  if [[ ${1##*/} != audiotoolbox-auaudiounit-hardware.m ]]; then
+    tools/ctest.sh "$1"
+    return
+  fi
+  # This test needs real render callbacks. Use the engine's null sink, with
+  # hardware discovery off. Only the private Pulse socket goes to the guest.
+  (
+    session=engine/src/libpipewire/tests/guest/session.sh
+    dir=$(mktemp -d /tmp/anyon-audio.XXXXXXXX) || exit 1
+    trap 'if [ -f "$dir/pids" ]; then bash "$session" stop "$dir"; fi; rm -rf "$dir"' EXIT
+    env -i HOME="$dir" PATH="$PATH" DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent \
+      bash "$session" start "$dir" audio </dev/null || exit 1
+    [ -S "$dir/pulse/native" ] || { echo "Missing private Pulse socket"; exit 1; }
+    ANYON_ENV="PULSE_SERVER=unix:$dir/pulse/native" tools/ctest.sh "$1"
+  )
+}
 guest() { # one line for each test program
-  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework AVFoundation -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText -framework CoreMedia -framework CoreVideo -framework VideoToolbox" DPREFIX=$X/rc$j HT=60 tools/ctest.sh "$t" >"$O/$(basename "$t").txt" 2>&1
+  local j=0 t; for t in "$@"; do j=$((j+1)); (FW="-framework AppKit -framework AVFoundation -framework CoreServices -framework QuartzCore -framework OpenGL -framework Metal -framework IOSurface -framework AudioToolbox -framework CoreAudio -framework ApplicationServices -framework CoreText -framework CoreMedia -framework CoreVideo -framework VideoToolbox" DPREFIX=$X/rc$j HT=60 guest_ctest "$t" >"$O/$(basename "$t").txt" 2>&1
     grep -q '^== .* rc=0$' "$O/$(basename "$t").txt" && echo "PASS $(basename "$t")" || echo "FAIL $(basename "$t"): see $(basename "$t").txt") & [ $((j % 5)) = 0 ] && wait; done; wait
 }
 proxies() { # web requests, web views and Network's Swift interface go through the proxy that the program chose
