@@ -47,3 +47,41 @@ for scenario in silent warn fail; do
   fi
   echo "PASS link $scenario"
 done
+
+# Check the parallel runner independently of the compiler and hidden display.
+cp "$root/tools/swiftui.sh" tools/
+: >tools/testenv.sh
+cat >tools/swifttest.sh <<'RUN'
+#!/bin/bash
+name=$(basename "$1" .swift)
+case $name in
+  *_silent) exit 0;;
+  *_other) echo "PASS: ${name}_other"; exit 0;;
+  *_mixed) echo "FAIL: one assertion";;
+  *_twice) echo "PASS: $name";;
+esac
+echo "PASS: $name"
+if [[ $name = *_crash ]]; then exit 13; fi
+RUN
+src=engine/src/external/swift/overlays/tests
+mkdir -p "$src"
+bad=0
+check_group() {
+  local name=$1 expected=$2 rc=0
+  shift 2
+  tools/swiftui.sh "$@" >results 2>&1 || rc=$?
+  if [[ $expected = PASS && $rc = 0 ]] && grep -qx 'PASS swiftui_gui_normal' results; then
+    echo "PASS group $name"
+  elif [[ $expected = FAIL && $rc != 0 ]] && grep -q '^FAIL ' results; then
+    echo "PASS group $name"
+  else
+    echo "FAIL group $name: status $rc"; cat results; bad=1
+  fi
+}
+check_group empty FAIL
+touch "$src/swiftui_gui_normal.swift"
+check_group normal PASS
+for scenario in silent other mixed twice crash; do
+  check_group "$scenario" FAIL normal "$scenario"
+done
+exit "$bad"

@@ -61,6 +61,13 @@ camera() { # finds, configures and reads cameras that a PipeWire and a portal of
   DPREFIX=$X/rcv timeout 150 python3 $T/fake_camera.py bash -c 'T=100 ANYON_ENV="PIPEWIRE_RUNTIME_DIR=$PIPEWIRE_RUNTIME_DIR" ANYON_TEST_BUS=$DBUS_SESSION_BUS_ADDRESS tools/run.sh "$0"' "$b" >"$O/$s.txt" 2>&1
   grep -q "^PASS: $s" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
 }
+swiftui() {
+  local log="$O/8-swiftui.txt"
+  # An interrupted driver can leave only passing tests in the summary.
+  if ! tools/swiftui.sh >"$log" || ! grep -q '^PASS ' "$log"; then
+    grep -q '^FAIL' "$log" || echo "FAIL SwiftUI: suite did not finish or reported no results" >>"$log"
+  fi
+}
 desktop() {
   local log="$O/desktop.log"
   if DPREFIX=$X/rcd timeout 100 tests/desktop/run.sh >"$log" 2>&1 &&
@@ -177,7 +184,7 @@ apps >"$O/1-apps.txt" &
 { quits; proxies; javascript; avfoundation_keys; camera; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
-tools/swiftui.sh >"$O/8-swiftui.txt"
+swiftui
 # these type and wait for answers, so not while the apps start
 { shortcuts; clipboard; } >"$O/6-keys.txt"
 wayland >"$O/7-wayland.txt" # alone: these use the test apps' own data, which the first group had open
