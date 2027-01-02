@@ -30,6 +30,7 @@ person who opens it must be able to explain every line and answers questions per
 | Missing system imports at launch produce warnings. Missing classes and data are empty, and calling a missing function ends the process with its name. This lets unused imports through but leaves the APIs unsupported | dyld | `dyld_missing_imports.sh` | ask first |
 | `-[NSManagedObjectContext reset]` kept every inserted object in the undo group that is open for the current event, so memory grew with each reset | cocotron | `coredata-reset-frees-objects.m` | candidate |
 | A fixed-pitch font that stands in for one of macOS had the monospace trait, its description from the list of fonts had not (Noto Sans Mono) | cocotron | `coretext-collection-monospace-trait.m` | candidate |
+| `-[NSFontManager availableFontNamesWithTraits:]` returned duplicate font names when standard-family stand-ins shared PostScript names with installed faces | cocotron | `appkit-nsfontmanager-font-names-with-traits.m` | prepared |
 | `NSTask` rejected a nil current directory URL instead of letting the child inherit the parent directory | foundation | `nstask-nil-current-directory.m` | prepared |
 | `CFArray` equality rejected pairs using `kCFTypeArrayCallBacks` (`CFEqual`) and `NSMutableArray`'s `sNSCFArrayCallBacks`, so JSON-parsed arrays did not equal `NSMutableArray` or its copy | corefoundation | `cfarray-nscfarray-equal.m` | prepared |
 | MetricKit: secure coding and `dictionaryRepresentation`/`JSONRepresentation` for payloads, diagnostics, stack trees, metadata and signposts (local property-name archive keys; no collector) | darling | `metrickit_payload_coding.m` | candidate |
@@ -49,7 +50,7 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | Layer-backed views are shown opaque on Wayland where the driver has `EGL_EXT_present_opaque` (since "CGL: show the window surfaces of an opaque context opaque") | cocotron | `appkit-empty-layer-above-layer.m`, `appkit-layer-backed-transparency.m` | candidate |
 | IOSurface: a lock waits for the GPU work of every process, and flushes the CPU's cache | darling, metal | `iosurface_gpu_write.m` | candidate |
-| CAMetalLayer: switching to a native surface discarded the only frame submitted before the first render pass | cocotron | `quartzcore-metal-first-present.m` | prepared |
+| CAMetalLayer: switching to a native surface while a drawable was active or while idle after a GL frame dropped that frame or covered it with an empty child window; defer until the next frame | cocotron | `quartzcore-metal-first-present.m`, `quartzcore-metal-idle-plane-switch.m` | candidate |
 | CAMetalLayer: presents are composited in place while the main thread stays busy, locks around the queue | cocotron | `quartzcore-metal-drawable-blocked-main-thread.m`, `quartzcore-metal-present-busy-main-thread.m` | candidate |
 | OpenGL: 4.1 core contexts on NVIDIA; memory-object support is asked of the host's driver | darling, cocotron | **none yet** | candidate |
 | Argument buffers of tier 2 for shaders compiled from source (our resource-heap lowering, `uses_resource_heap`, and texel buffers at heap bindings 5–6) | metal, indium, mslc | `msl_argument_buffers_tier2.m`, `device_capability_queries.m`, `device_queries.m` | candidate |

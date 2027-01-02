@@ -1763,6 +1763,33 @@ index 0fa5a6205809eaa8a27d7c970f61d462f80d7774..67384be30a4249924330007120be9884
  }
  
  - (NSFont *) fontWithSize: (CGFloat) fontSize {
+diff --git a/AppKit/NSFontManager.m b/AppKit/NSFontManager.m
+index 15ce82935f05bb4646515313fc9d5f4693dc4e1f..83ed1bc8320477d69d26d75f6eff1313f2d05f34 100644
+--- a/AppKit/NSFontManager.m
++++ b/AppKit/NSFontManager.m
+@@ -256,13 +256,20 @@ static Class _fontPanelFactory;
+     if (traits == 0)
+         return result;
+ 
++    // Standard-family stand-ins share the PostScript names of the installed faces they map to.
++    NSMutableSet *seen = [NSMutableSet set];
+     for (NSString *familyName in [NSFontFamily allFontFamilyNames]) {
+         NSFontFamily *family =
+                 [NSFontFamily installedFontFamilyWithName: familyName];
+ 
+         for (NSFontTypeface *typeface in [family typefaces])
+-            if (([typeface traits] & traits) == traits)
+-                [result addObject: [typeface name]];
++            if (([typeface traits] & traits) == traits) {
++                NSString *name = [typeface name];
++                if (name != nil && ![seen containsObject: name]) {
++                    [seen addObject: name];
++                    [result addObject: name];
++                }
++            }
+     }
+ 
+     return result;
 diff --git a/AppKit/NSGlassEffectView.m b/AppKit/NSGlassEffectView.m
 index 10fea9c046dd0e7e621bbf364464df881ea9aaa8..f7937247cf8e5056a200fb32905c8430f7ce9ecb 100644
 --- a/AppKit/NSGlassEffectView.m
@@ -14274,7 +14301,7 @@ index e56112a4d0d26b21b007e04054de6cc5e024d3a8..75cbeec85143cf978fed33b29d94fa91
  
  public:
 diff --git a/QuartzCore/CAMetalLayer.mm b/QuartzCore/CAMetalLayer.mm
-index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f1a306a2e 100644
+index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f9bc6af4ca3b7440b5bf222d0bcf9a775dcd0d8c 100644
 --- a/QuartzCore/CAMetalLayer.mm
 +++ b/QuartzCore/CAMetalLayer.mm
 @@ -947,6 +947,16 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
@@ -14307,7 +14334,26 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  	_drawableSizeExplicitlySet = YES;
  	_drawableSize = drawableSize;
  	[self recreateDrawables];
-@@ -1026,6 +1042,12 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1020,12 +1036,70 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 	[_drawableCondition unlock];
+ }
+ 
++- (BOOL)hasActiveGLDrawablesLocked
++{
++	if (_queuedDrawableCount > 0) {
++		return YES;
++	}
++	for (size_t i = 0; i < _drawables.size(); ++i) {
++		if (_drawables[i] && !(_usableDrawablesBitmap & (1u << i))) {
++			return YES;
++		}
++	}
++	return NO;
++}
++
+ - (id<CAMetalDrawable>)nextDrawableForLayer: (CAMetalLayer*)layer
+ {
+ 	if ([self presentsThroughSwapchain]) {
  		return [self nextSwapchainDrawableForLayer: layer];
  	}
  
@@ -14317,10 +14363,49 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
 +		return nil;
 +	}
 +
++	if (_planeDeferred) {
++		if ([NSThread isMainThread]) {
++			BOOL pendingFlush;
++			@synchronized(self) {
++				pendingFlush = _lastPresentedDrawable != nullptr;
++			}
++			[_drawableCondition lock];
++			BOOL active = [self hasActiveGLDrawablesLocked];
++			[_drawableCondition unlock];
++			if (!active && !pendingFlush) {
++				CALayerContext* context = NS_EXTRA(CALayer, self)->_context;
++				id subwindow = [context subwindow];
++				_planeAllowed = !forcesOpenGLPresentation() && !_showsFrameFromBefore && CALayerCanPresentOnOwnPlane([self layerInTree], [context layer]);
++				if (subwindow != nil && _planeAllowed) {
++					_planeDeferred = NO;
++					[_drawableCondition lock];
++					_deferredNextDrawableCount = 0;
++					[_drawableCondition unlock];
++					_attemptedSubwindow = subwindow;
++					_attemptedDevice = _device;
++					_attemptedPlane = YES;
++					[self recreateDrawables];
++					if ([self presentsThroughSwapchain]) {
++						return [self nextSwapchainDrawableForLayer: layer];
++					}
++				} else if (!_planeAllowed) {
++					_planeDeferred = NO;
++					[_drawableCondition lock];
++					_deferredNextDrawableCount = 0;
++					[_drawableCondition unlock];
++				}
++			}
++		} else {
++			[_drawableCondition lock];
++			++_deferredNextDrawableCount;
++			[_drawableCondition unlock];
++		}
++	}
++
  	std::shared_ptr<CAMetalDrawableActual> drawable = nullptr;
  
  	[_drawableCondition lock];
-@@ -1079,6 +1101,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1079,6 +1153,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  			if ([dropTime timeIntervalSinceNow] > 0) {
  				[_drawableCondition waitUntilDate: dropTime];
  			} else if (_queuedDrawableCount > 0 && _drawables[_queuedDrawables[0]]->texture()->waitForRendering(0)) {
@@ -14328,7 +14413,7 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  				[self dropOldestQueuedPresent];
  			} else if (_allowsNextDrawableTimeout && [endTime timeIntervalSinceNow] <= 0) {
  				break;
-@@ -1137,7 +1160,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1137,7 +1212,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	if (_usableDrawablesBitmap == 0) {
  		// timeout reached
@@ -14339,7 +14424,7 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  		return nil;
  	}
  
-@@ -1638,7 +1664,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1638,7 +1716,7 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	swapchain->setFramebufferSize(surface.pixelSize.width, surface.pixelSize.height);
  	swapchain->setImageCount(_maximumDrawableCount);
@@ -14348,7 +14433,7 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  	swapchain->setDisplayRefreshRate([subwindow respondsToSelector: @selector(refreshMillihertz)] ? [subwindow refreshMillihertz] : 0);
  	// Where an in-order present can block for ever (see metalSurfacePresentsCanStall) the swapchain replaces the
  	// queued frame instead, and -nextDrawable keeps to the display's rate.
-@@ -1733,6 +1759,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1733,6 +1811,96 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	return [[[CAMetalDrawableInternal alloc] initWithLayer: layer drawable: wrapped] autorelease];
  }
  
@@ -14445,7 +14530,7 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  - (void)releaseSwapchainDrawable
  {
  	[_drawableCondition lock];
-@@ -1743,6 +1859,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1743,6 +1911,26 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  	[_drawableCondition unlock];
  }
  
@@ -14472,7 +14557,7 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  - (void)queuePresent: (CAMetalDrawableActual*)drawable
  {
  	std::shared_ptr<CAMetalDrawableActual> overflowed;
-@@ -1803,7 +1939,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+@@ -1803,7 +1991,14 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  
  	// Get the presented drawable composited. Not through -display: presenting
  	// does not ask the delegate to display the layer again.
@@ -14488,29 +14573,65 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  }
  
  // Reports the drawable shown by the last composited present as presented, which
-@@ -2030,6 +2173,21 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
- 		// pass in a window is where a swapchain can be set up; it is tried again when the window or the
- 		// device changes, or when the layer becomes uncovered.
+@@ -2024,6 +2219,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 		// Covered or changed in a way a plane cannot show: back to compositing, with the drawables
+ 		// it presents from now on.
+ 		_attemptedPlane = NO;
++		_planeDeferred = NO;
++		[_drawableCondition lock];
++		_deferredNextDrawableCount = 0;
++		[_drawableCondition unlock];
+ 		[self recreateDrawables];
+ 	} else {
+ 		// The layer's context gets its native window after the layer was configured, so the first render
+@@ -2032,15 +2231,40 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  		id subwindow = [context subwindow];
-+		// Switching pools drops a drawable acquired before the first render pass, even
-+		// if it is the only frame the application ever presents. Wait for it to be
-+		// queued or returned. Keep a queued first frame on screen just like one that
-+		// arrived before the window (see -_setContext:).
-+		if (subwindow != nil && _planeAllowed && !_texWritten && !_wantsExtendedDynamicRangeContent) {
-+			[_drawableCondition lock];
-+			for (size_t i = 0; i < _drawables.size(); ++i) {
-+				if (_drawables[i] && !(_usableDrawablesBitmap & (1u << i))) {
-+					_planeAllowed = NO;
-+					_showsFrameFromBefore = _queuedDrawableCount > 0;
-+					break;
-+				}
-+			}
-+			[_drawableCondition unlock];
-+		}
  		if (subwindow != nil && _planeAllowed &&
  		    (subwindow != _attemptedSubwindow || _device != _attemptedDevice || !_attemptedPlane)) {
- 			_attemptedSubwindow = subwindow;
-@@ -2058,6 +2216,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+-			_attemptedSubwindow = subwindow;
+-			_attemptedDevice = _device;
+-			_attemptedPlane = YES;
+-			[self recreateDrawables];
+-			if ([self presentsThroughSwapchain]) {
+-				return;
++			// Switching pools drops in-flight/queued drawables, and switching while idle
++			// replaces an already-composited GL frame with an empty native child window.
++			// Defer until the next frame is requested (or a background renderer keeps drawing).
++			BOOL pendingFlush;
++			@synchronized(self) {
++				pendingFlush = _lastPresentedDrawable != nullptr;
++			}
++			[_drawableCondition lock];
++			BOOL active = [self hasActiveGLDrawablesLocked];
++			NSUInteger deferredCalls = _deferredNextDrawableCount;
++			[_drawableCondition unlock];
++			BOOL defer = active || pendingFlush ||
++			             (_texWritten && !_wantsExtendedDynamicRangeContent && deferredCalls < 2);
++			if (defer) {
++				_planeDeferred = YES;
++			} else {
++				_planeDeferred = NO;
++				[_drawableCondition lock];
++				_deferredNextDrawableCount = 0;
++				[_drawableCondition unlock];
++				_attemptedSubwindow = subwindow;
++				_attemptedDevice = _device;
++				_attemptedPlane = YES;
++				[self recreateDrawables];
++				if ([self presentsThroughSwapchain]) {
++					return;
++				}
+ 			}
+ 		} else if (!_planeAllowed) {
+ 			_attemptedPlane = NO;
++			_planeDeferred = NO;
++			[_drawableCondition lock];
++			_deferredNextDrawableCount = 0;
++			[_drawableCondition unlock];
+ 		}
+ 	}
+ 
+@@ -2058,6 +2282,9 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
  		drawable = _drawables[_queuedDrawables[0]];
  		--_queuedDrawableCount;
  		++_takenPresentCount;
@@ -14520,8 +14641,19 @@ index 5a8a8f796c328a1dff0be3dff4a9fa8efaadd60e..f4464d838f5eef8f043688273392b60f
  		std::copy(_queuedDrawables.begin() + 1, _queuedDrawables.end(), _queuedDrawables.begin());
  	}
  	[_drawableCondition unlock];
+@@ -2299,6 +2526,10 @@ static CFStringRef defaultColorspaceName(MTLPixelFormat pixelFormat)
+ 	// the next render pass decides it for the new context, and tries for a plane again
+ 	_planeAllowed = NO;
+ 	_attemptedPlane = NO;
++	_planeDeferred = NO;
++	[_drawableCondition lock];
++	_deferredNextDrawableCount = 0;
++	[_drawableCondition unlock];
+ 
+ 	// Drop the old drawables and, once there is a GL context, make new ones in
+ 	// it. A layer is usually configured (device, drawableSize) before it is put
 diff --git a/QuartzCore/CAMetalLayerInternal.h b/QuartzCore/CAMetalLayerInternal.h
-index bbc773cf2ceed5439fda85eedae8530ba72d45a8..cdd1e41bacaa5bfbbae68782d3bf4a60422ca1ae 100644
+index bbc773cf2ceed5439fda85eedae8530ba72d45a8..e41f3427f1fbaa33c40d5ed1c42b32c1b83c56d3 100644
 --- a/QuartzCore/CAMetalLayerInternal.h
 +++ b/QuartzCore/CAMetalLayerInternal.h
 @@ -42,7 +42,12 @@ namespace IndiumKit {
@@ -14559,7 +14691,19 @@ index bbc773cf2ceed5439fda85eedae8530ba72d45a8..cdd1e41bacaa5bfbbae68782d3bf4a60
  	// Drawables handed out and not presented yet, and the next drawable ID; guarded by _drawableCondition.
  	NSUInteger _swapchainOutstanding;
  	NSUInteger _nextSwapchainDrawableID;
-@@ -147,6 +159,8 @@ namespace IndiumKit {
+@@ -126,6 +138,11 @@ namespace IndiumKit {
+ 	id _attemptedSubwindow;
+ 	id _attemptedDevice;
+ 	BOOL _attemptedPlane;
++	// A native plane is eligible, but switching is deferred until the app requests
++	// a new drawable (or background requests keep coming) so a visible GL frame is
++	// not covered by an empty swapchain while idle.
++	BOOL _planeDeferred;
++	NSUInteger _deferredNextDrawableCount;
+ 	// Whether the layer, where it is in its tree, may be shown on a native surface of its own above the
+ 	// composited tree (CALayerCanPresentOnOwnPlane). Decided by every render pass, on the main thread.
+ 	BOOL _planeAllowed;
+@@ -147,6 +164,8 @@ namespace IndiumKit {
  - (void)releaseDrawable: (CAMetalDrawableActual*)drawable;
  // A drawable from the swapchain is no longer in use.
  - (void)releaseSwapchainDrawable;
@@ -23443,6 +23587,161 @@ index 0000000000000000000000000000000000000000..f7b3af3d997f1e7569e178efcf062200
 +        failures += check([CAMetalLayer class], queue);
 +        [queue release];
 +        return failures != 0;
++    }
++}
+diff --git a/tests/quartzcore-metal-idle-plane-switch.m b/tests/quartzcore-metal-idle-plane-switch.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..23117441ab964627e4553e08984dbf17a47ac8cf
+--- /dev/null
++++ b/tests/quartzcore-metal-idle-plane-switch.m
+@@ -0,0 +1,149 @@
++// CFLAGS: -framework AppKit -framework QuartzCore -framework Metal
++// A layer that already drew through OpenGL and then went idle must not switch
++// to an empty native plane with zero frames presented into it. Once the app
++// asks for a new drawable, switching to the native plane is safe because that
++// frame is rendered straight into the swapchain.
++// https://developer.apple.com/documentation/metal/mtldrawable/presentedtime
++#import <AppKit/AppKit.h>
++#import <Metal/Metal.h>
++#import <QuartzCore/QuartzCore.h>
++#include <objc/runtime.h>
++#include <stdatomic.h>
++#include <stdio.h>
++
++@interface IdlePlaneLayer : CAMetalLayer
++@end
++@implementation IdlePlaneLayer
++@end
++
++@interface CAMetalLayer (DarlingPlaneQuery)
++- (BOOL)presentsThroughSwapchain;
++@end
++
++static void spin(double seconds) {
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow: seconds];
++    while ([end timeIntervalSinceNow] > 0)
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
++}
++
++static BOOL onPlane(CAMetalLayer *layer) {
++    if (![layer respondsToSelector: @selector(presentsThroughSwapchain)])
++        return NO;
++    return [layer presentsThroughSwapchain];
++}
++
++static int presentColor(CAMetalLayer *layer, id<MTLCommandQueue> queue, double r, double g, double b) {
++    __block atomic_int shown = 0;
++    id<CAMetalDrawable> drawable = [layer nextDrawable];
++    if (!drawable)
++        return -2;
++    [drawable addPresentedHandler: ^(id<MTLDrawable> frame) {
++        atomic_store(&shown, frame.presentedTime > 0 ? 1 : -1);
++    }];
++    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
++    pass.colorAttachments[0].texture = drawable.texture;
++    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
++    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++    pass.colorAttachments[0].clearColor = MTLClearColorMake(r, g, b, 1);
++    id<MTLCommandBuffer> buffer = [queue commandBuffer];
++    [[buffer renderCommandEncoderWithDescriptor: pass] endEncoding];
++    [buffer presentDrawable: drawable];
++    [buffer commit];
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow: 3];
++    while (!atomic_load(&shown) && [end timeIntervalSinceNow] > 0)
++        [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
++    return atomic_load(&shown);
++}
++
++static int check(Class cls, id<MTLCommandQueue> queue) {
++    int failures = 0;
++    const char *name = class_getName(cls);
++    NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(40, 100, 300, 200)
++                                                   styleMask: NSWindowStyleMaskTitled
++                                                     backing: NSBackingStoreBuffered defer: NO];
++    [window setReleasedWhenClosed: NO];
++    NSView *view = [window contentView];
++    [view setWantsLayer: YES];
++
++    CAMetalLayer *layer = [cls layer];
++    layer.device = queue.device;
++    layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
++    layer.frame = view.layer.bounds;
++    layer.opaque = YES;
++    [view.layer addSublayer: layer];
++
++    CALayer *cover = [CALayer layer];
++    cover.frame = NSMakeRect(0, 0, 120, 120);
++    CGColorRef blue = CGColorCreateGenericRGB(0, 0, 1, 1);
++    cover.backgroundColor = blue;
++    CGColorRelease(blue);
++    [view.layer addSublayer: cover];
++
++    [window orderFront: nil];
++    layer.drawableSize = [view convertSizeToBacking: view.bounds.size];
++
++    int r1 = presentColor(layer, queue, 1, 0, 0);
++    int r2 = presentColor(layer, queue, 1, 0, 0);
++    spin(0.3);
++    if (r1 != 1 || r2 != 1) {
++        printf("FAIL %s initial composited frames: r1=%d r2=%d\n", name, r1, r2);
++        failures++;
++    }
++    if (onPlane(layer)) {
++        printf("FAIL %s unexpectedly on plane while covered\n", name);
++        failures++;
++    }
++
++    // Become eligible for a native plane while idle (no nextDrawable call).
++    [CATransaction begin];
++    [CATransaction setDisableActions: YES];
++    [cover setHidden: YES];
++    [CATransaction commit];
++    spin(0.4);
++
++    if (onPlane(layer)) {
++        printf("FAIL %s switched to empty native plane while idle\n", name);
++        failures++;
++    } else {
++        printf("PASS %s stayed composited while idle\n", name);
++    }
++
++    // Asking for the next frame promotes to the native plane and presents cleanly.
++    int r3 = presentColor(layer, queue, 0, 1, 0);
++    spin(0.4);
++    if (r3 != 1) {
++        printf("FAIL %s frame after uncovering: r3=%d\n", name, r3);
++        failures++;
++    } else {
++        printf("PASS %s frame after uncovering: shown\n", name);
++    }
++    if (!onPlane(layer)) {
++        printf("FAIL %s did not promote to native plane on next frame\n", name);
++        failures++;
++    } else {
++        printf("PASS %s promoted to native plane on next frame\n", name);
++    }
++
++    [window close];
++    [window release];
++    return failures;
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp finishLaunching];
++        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++        if (!device) {
++            printf("SKIP: no Metal device\n");
++            return 0;
++        }
++        id<MTLCommandQueue> queue = [device newCommandQueue];
++        int failures = 0;
++        failures += check([CAMetalLayer class], queue);
++        failures += check([IdlePlaneLayer class], queue);
++        [queue release];
++        [device release];
++        return failures ? 1 : 0;
 +    }
 +}
 diff --git a/tests/quartzcore-metal-present-busy-main-thread.m b/tests/quartzcore-metal-present-busy-main-thread.m
