@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 22 | Usable; what is missing or was not tried is named |
-| Opens | 30 | The first screen is right. Nobody has used it further |
+| Mostly works | 23 | Usable; what is missing or was not tried is named |
+| Opens | 29 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -57,7 +57,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Faulty | A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match. |
 | KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
-| KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
+| KeePassXC | Qt | X11 | Mostly works | created and saved a KDBX 4 database (weak-password warning confirmed, Save As to Documents), added an entry with title, username, password and URL, saved with Ctrl+S (1782 to 2262 bytes), relaunched and unlocked the database to verify the entry persisted; zero dyld warnings. Top-left of the icon in the update prompt was clipped and Ctrl+Q did not quit within 2 s. Auto-Type, browser integration, TOTP, key files and Wayland not tested |
 | LibreOffice | own toolkit | Wayland | Mostly works | Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S saved a typed letter to the file. Calc and printing were not tested on Wayland. |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
