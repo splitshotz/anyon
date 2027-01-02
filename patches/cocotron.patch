@@ -1577,6 +1577,21 @@ index 1d56c26f8e0ba07a7bc2e43b9131cbe541c46aa0..85967facaa8998e585e0be6cd6aed781
          CGFloat xscale = frameSize.width / imageSize.width;
          CGFloat yscale = frameSize.height / imageSize.height;
          CGFloat scale = MIN(xscale, yscale);
+diff --git a/AppKit/NSCell.m b/AppKit/NSCell.m
+index fa5835378dc09a1fe009ea799c7a21c265bce398..21eff2c5169d724c38791ba14eb4dcbb47997435 100644
+--- a/AppKit/NSCell.m
++++ b/AppKit/NSCell.m
+@@ -1470,6 +1470,10 @@ static BOOL bindingValueIsTrue(id value) {
+             [view addSubview: clipView];
+         }
+ 
++        // The clip view is part of the editor: it draws the background of the cell (see -setUpFieldEditorAttributes:),
++        // none for a label. Test: tests/appkit-selected-label-background.m
++        [clipView setDrawsBackground: [editor drawsBackground]];
++        [clipView setBackgroundColor: [editor backgroundColor]];
+         [clipView
+                 setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+         [editor setAutoresizingMask: 0];
 diff --git a/AppKit/NSColor.subproj/NSColor.m b/AppKit/NSColor.subproj/NSColor.m
 index dddf1f4cc1e3f7e8bd88021e9aea3314791e5dcd..57c48543573545648048ec68868e48ace5fd9ae3 100644
 --- a/AppKit/NSColor.subproj/NSColor.m
@@ -6751,6 +6766,34 @@ index 2c8bd4f77251e5d94c205799336582aa8d9ffb15..de1a080673fb44836ca69005ab78b3c1
              mainStoryboard = [[self storyboardWithName: name bundle: nil] retain];
      }
      pthread_mutex_unlock(&lock);
+diff --git a/AppKit/NSTableView.m b/AppKit/NSTableView.m
+index 2dd7bd136ccc70eea40564dfb38e62c67066200d..ea8a3f9039ff027255dbf617677324400a3371ca 100644
+--- a/AppKit/NSTableView.m
++++ b/AppKit/NSTableView.m
+@@ -4050,7 +4050,10 @@ static void markSubtreeNeedsDisplay(NSView *view) {
+ // missing (a row view that stayed when its cell views were reloaded has none), and sends the row view, when it needs
+ // display (a cell view the table makes needs display, and so does its row view), -viewWillDraw before the row is drawn;
+ // it passes it on to the cell views.
+-// Test: tests/appkit-outline-view-label-subview.m
++// The cycle's layout pass is over by then as well. NSView and NSWindow document layout as the pass before display, so the
++// row is laid out here first: a reused cell view was drawn with its constraints solved for the text it had before, and
++// kept those frames when nothing asked for another display cycle.
++// Tests: tests/appkit-outline-view-label-subview.m, tests/appkit-table-cell-view-laid-out-when-drawn.m
+ - (void) _viewWillDrawViewsOfRow: (NSInteger) row {
+     NSTableRowView *rowView = [self _rowViewForRow: row make: YES];
+     BOOL group = [self _isGroupRow: row];
+@@ -4058,8 +4061,10 @@ static void markSubtreeNeedsDisplay(NSView *view) {
+     for (NSInteger column = 0; column < (group ? 1 : (NSInteger) [_tableColumns count]); column++)
+         if (group || ![[_tableColumns objectAtIndex: column] isHidden])
+             [self _cellViewAtColumn: column row: row make: YES];
+-    if ([rowView needsDisplay])
++    if ([rowView needsDisplay]) {
++        [rowView layoutSubtreeIfNeeded];
+         [rowView viewWillDraw];
++    }
+ }
+ 
+ // The view shown at a cell. It is asked of the delegate once, when the cell
 diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
 index e003483cbd795b43847a0d4b77e6a2b8b423198f..b5086f3b31c39aaccf0a18e521a93fbcdd8d346a 100644
 --- a/AppKit/NSTextInput.m
@@ -22062,6 +22105,50 @@ index 47288588b4c5b51d4bbdbaa7ff6ce13578284ba5..9749445282650f802a00735b2d79e43f
  
  static int failures;
  #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+diff --git a/tests/appkit-selected-label-background.m b/tests/appkit-selected-label-background.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..c06b513a67a8db0521e680013d2962961341e3f0
+--- /dev/null
++++ b/tests/appkit-selected-label-background.m
+@@ -0,0 +1,38 @@
++// CFLAGS: -framework AppKit
++// A text field that draws no background (-[NSTextField drawsBackground], as a label) draws none while its text is being
++// selected either: the window shows through. One that draws its own colour shows that around the field editor too.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++static int failures;
++static void look(NSWindow *w, NSTextField *f, const char *what) {
++	NSView *v = w.contentView; [v display];
++	NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
++	int white = 0, red = 0; NSRect r = f.frame; CGFloat h = NSHeight(v.bounds);
++	for (int y = h - NSMaxY(r) + 2; y < h - NSMinY(r) - 2; y++) for (int x = NSMinX(r) + 2; x < NSMaxX(r) - 2; x++) {
++		NSColor *c = [[rep colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
++		if (c.redComponent > .95 && c.greenComponent > .95) white++; else if (c.redComponent > .9 && c.greenComponent < .1) red++; }
++	NSText *e = f.currentEditor; printf("%s: %s: %d white, %d of the window's colour; editor %s drawsBackground %d\n", white < 20 && red > 1000 ? "PASS" : "FAIL", what, white, red, object_getClassName(e ?: (id) NSNull.null), e.drawsBackground);
++	failures += !(white < 20 && red > 1000);
++}
++@interface Red : NSView @end
++@implementation Red
++- (void)drawRect:(NSRect)r { [[NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1] set]; NSRectFill(self.bounds); }
++@end
++int main(void) { @autoreleasepool {
++	[NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++	NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 120) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
++	w.contentView = [[[Red alloc] initWithFrame:NSMakeRect(0, 0, 300, 120)] autorelease];
++	for (int i = 0; i < 2; i++) {
++		NSTextField *f = [[[NSTextField alloc] initWithFrame:NSMakeRect(20, 20, 260, 60)] autorelease];
++		if (i) f.attributedStringValue = [[[NSAttributedString alloc] initWithString:@"Some text that can be selected" attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11]}] autorelease]; else f.stringValue = @"Some text";
++		f.editable = NO; f.selectable = YES; f.bordered = NO; f.drawsBackground = NO; [w.contentView addSubview:f];
++		[w makeKeyAndOrderFront:nil]; look(w, f, "not selected");
++		[w makeFirstResponder:f]; f.currentEditor.selectedRange = NSMakeRange(0, 0); look(w, f, "being selected");
++		[w makeFirstResponder:nil]; [f removeFromSuperview];
++	}
++	NSTextField *own = [[[NSTextField alloc] initWithFrame:NSMakeRect(20, 20, 260, 60)] autorelease];
++	own.stringValue = @"Some text"; own.editable = NO; own.selectable = YES; own.bordered = NO; own.drawsBackground = YES;
++	own.backgroundColor = [NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1]; [w.contentView addSubview:own];
++	[w makeFirstResponder:own]; own.currentEditor.selectedRange = NSMakeRange(0, 0); look(w, own, "a field with a colour of its own");
++	puts(failures ? "FAIL" : "PASS");
++} return failures != 0; }
 diff --git a/tests/appkit-services-menu-plug.m b/tests/appkit-services-menu-plug.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..821fe8b3988e6c11799a77333204dc4cb5302468
@@ -22776,6 +22863,135 @@ index 0000000000000000000000000000000000000000..85221c9f636f02464b4b1eaf603979a8
 +    if (failures == 0)
 +        printf("PASS\n");
 +    return failures ? 1 : 0;
++}
+diff --git a/tests/appkit-table-cell-view-laid-out-when-drawn.m b/tests/appkit-table-cell-view-laid-out-when-drawn.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cc910d39f780008e9965ae66e996e30f6eea453
+--- /dev/null
++++ b/tests/appkit-table-cell-view-laid-out-when-drawn.m
+@@ -0,0 +1,123 @@
++// CFLAGS: -framework AppKit
++// The cell views of a table are laid out before they are drawn: the documentation of -[NSView layoutSubtreeIfNeeded] and
++// -[NSWindow layoutIfNeeded] has the layout pass before the display pass. Also a row whose view is made, or taken from
++// the reuse queue and given a longer text, in the last display cycle that one request leads to: nothing lays it out later.
++// Transmission's list showed a transfer as "anyo...txt", at the width of the name that the reused view had before.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures, drawn, early;
++
++static void expect(BOOL ok, NSString *what)
++{
++    printf("%s: %s\n", ok ? "PASS" : "FAIL", what.UTF8String);
++    failures += !ok;
++}
++
++static CGFloat room(NSTextField *field) { return [field alignmentRectForFrame:field.frame].size.width; }
++
++@interface Cell : NSTableCellView
++@property (assign) NSTextField *title;
++@end
++@implementation Cell
++- (void)drawRect:(NSRect)rect
++{
++    drawn++;
++    early += room(self.title) < self.title.intrinsicContentSize.width - 0.5;
++}
++@end
++
++@interface Source : NSObject <NSTableViewDataSource, NSTableViewDelegate>
++@property (retain) NSArray *names;
++@end
++@implementation Source
++- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return self.names.count; }
++- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row
++{
++    Cell *cell = [table makeViewWithIdentifier:@"Cell" owner:self];
++    if (cell == nil) {
++        cell = [[[Cell alloc] initWithFrame:NSMakeRect(0, 0, 300, 30)] autorelease];
++        cell.identifier = @"Cell";
++        NSTextField *title = [NSTextField labelWithString:@"x"];
++        title.translatesAutoresizingMaskIntoConstraints = NO;
++        title.lineBreakMode = NSLineBreakByTruncatingMiddle;
++        [cell addSubview:title];
++        cell.title = title;
++        [title.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:5].active = YES;
++        [title.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor].active = YES;
++        [title.trailingAnchor constraintLessThanOrEqualToAnchor:cell.trailingAnchor].active = YES;
++    }
++    cell.title.stringValue = self.names[row];
++    return cell;
++}
++@end
++
++// Gives the table other rows while the window is being drawn
++@interface Reloader : NSView
++@property (assign) NSTableView *table;
++@property (retain) NSArray *names;
++@end
++@implementation Reloader
++- (void)drawRect:(NSRect)rect
++{
++    if (self.names == nil)
++        return;
++    [(Source *) self.table.dataSource setNames:self.names];
++    self.names = nil;
++    [self.table reloadData];
++}
++@end
++
++static void settle(void) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]]; }
++
++static void check(NSTableView *table, NSString *what)
++{
++    settle();
++    NSMutableString *wrong = [NSMutableString string];
++    for (NSInteger row = 0; row < table.numberOfRows; row++) {
++        Cell *cell = [table viewAtColumn:0 row:row makeIfNecessary:NO];
++        if (cell == nil || room(cell.title) < cell.title.intrinsicContentSize.width - 0.5)
++            [wrong appendFormat:@" %@ has %g of %g", cell.title.stringValue, cell ? room(cell.title) : 0, cell.title.intrinsicContentSize.width];
++    }
++    expect(wrong.length == 0, [NSString stringWithFormat:@"%@: every title has its room%@", what, wrong]);
++    expect(drawn > 0 && early == 0, [NSString stringWithFormat:@"%@: and had it when it was drawn (%d of %d not)", what, early, drawn]);
++    drawn = early = 0;
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300) styleMask:NSWindowStyleMaskTitled
++                                                         backing:NSBackingStoreBuffered defer:NO];
++        NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 400, 250)] autorelease];
++        NSTableView *table = [[[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 380, 250)] autorelease];
++        NSTableColumn *column = [[[NSTableColumn alloc] initWithIdentifier:@"A"] autorelease];
++        column.width = 360;
++        [table addTableColumn:column];
++        table.headerView = nil;
++        table.rowHeight = 30;
++        Source *source = [Source new];
++        source.names = @[@"One", @"Two"];
++        table.dataSource = source;
++        table.delegate = source;
++        scroll.documentView = table;
++        Reloader *reloader = [[[Reloader alloc] initWithFrame:NSMakeRect(0, 250, 400, 50)] autorelease];
++        reloader.table = table;
++        [window.contentView addSubview:scroll];
++        [window.contentView addSubview:reloader];
++        [window makeKeyAndOrderFront:nil];
++        check(table, @"new rows");
++
++        source.names = @[@"One", @"A name that is a good deal longer"];
++        [table reloadData];
++        check(table, @"reused for a longer text");
++
++        reloader.names = @[@"Another name that is long", @"One", @"Three of them now"];
++        [reloader setNeedsDisplay:YES];
++        check(table, @"reloaded while the window is drawn");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
 +}
 diff --git a/tests/appkit-table-header-aqua.m b/tests/appkit-table-header-aqua.m
 index 5aeec810da3bea5f3aa2feb5ac083f8536cc3cf9..aff1793b6060ffa2dfed786e6a07df9e4add9e79 100644

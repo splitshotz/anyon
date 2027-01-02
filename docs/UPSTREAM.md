@@ -149,6 +149,8 @@ person who opens it must be able to explain every line and answers questions per
 | `xpc_transaction_exit_clean()` did nothing: secd and trustd ignore `SIGTERM` and call it instead, so they never ended, and WebKit's processes call it to end | libxpc, launchd (liblaunch) | `transaction-exit-clean.c`: fails before, passes after | candidate |
 | A nib's File's Owner was awakened before the objects of the nib; Apple's Resource Programming Guide has it last. Transmission's Add dialog showed no files | cocotron | `appkit-nib-owner-awakened-last.m`: fails before, passes after | candidate |
 | A pop-up button did not count the images of its items in its width and cut off the title beside one; its layout did not follow an item that changes later | cocotron | `appkit-popup-item-image-width.m`: fails before, passes after | candidate |
+| A label whose text can be selected turned white when it was clicked: the field editor's clip view did not take the editor's own background settings | cocotron | `appkit-selected-label-background.m`: fails before, passes after | candidate |
+| The cell views of a table were drawn before they were laid out, and a reused one could keep the width of its old text. Transmission cut a name to "anyo…txt" | cocotron | `appkit-table-cell-view-laid-out-when-drawn.m`: fails before, passes after; Transmission cut it in 3 of 46 starts before, in none of 52 after | candidate |
 
 ## Only for Anyon
 
