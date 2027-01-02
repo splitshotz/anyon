@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 3d9413d7c716a2ce5b1e2a289c734380dc1a86aa..35453a4e015f9a4cbe67bc8f10e80f062063a236 100644
+index a664bc6f48695bb416058f92a3b6d28fe6809788..bf221df0221bedeedf2821d03db1b1c10fe44cb7 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -548,15 +548,15 @@ install(TARGETS swiftWebKit DESTINATION libexec/darling/usr/lib/swift)
+@@ -559,15 +559,15 @@ install(TARGETS swiftWebKit DESTINATION libexec/darling/usr/lib/swift)
  if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
  	add_darling_swift_object(WebKit
  		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/overlays/WebKit/WebKit.swift"
@@ -21,12 +21,12 @@ index 3d9413d7c716a2ce5b1e2a289c734380dc1a86aa..35453a4e015f9a4cbe67bc8f10e80f06
 +	add_dependencies(swiftWebKit swiftFoundation swiftNetwork)
  endif()
  
- include(swift_markers.cmake)
+ include(runtime/runtime.cmake)
 diff --git a/overlays/AVFoundation/AVAsyncProperty.swift b/overlays/AVFoundation/AVAsyncProperty.swift
-index 256e1679bb46f0f6fd9039a036b86aacc73aac43..f00613873c2d0b990cfa18ad141f2b8ddb20558f 100644
+index f2e028bc8a59b3a5669b0c1bc556162519c4c66c..1650f1a497e0ea37a5f5e172890fcdca730fd1f0 100644
 --- a/overlays/AVFoundation/AVAsyncProperty.swift
 +++ b/overlays/AVFoundation/AVAsyncProperty.swift
-@@ -145,6 +145,14 @@ extension AVAsynchronousKeyValueLoading {
+@@ -146,6 +146,14 @@ extension AVAsynchronousKeyValueLoading {
      }
  }
  
@@ -43,10 +43,10 @@ index 256e1679bb46f0f6fd9039a036b86aacc73aac43..f00613873c2d0b990cfa18ad141f2b8d
                                  isolation: isolated (any Actor)? = #isolation) async throws {
 diff --git a/overlays/AppKit/CursorDirections.swift b/overlays/AppKit/CursorDirections.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a31ba01a0a
+index 0000000000000000000000000000000000000000..185b74fbba47c269121d700e50ea2bac6130f5ce
 --- /dev/null
 +++ b/overlays/AppKit/CursorDirections.swift
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,134 @@
 +// The cursors for resizing frames, columns and rows with the directions as Swift option sets (macOS 15).
 +// Provenance: Apple's public documentation and the names that applications import.
 +
@@ -62,6 +62,27 @@ index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a3
 +        public static var left: Set { Set(.left) }
 +        public static var right: Set { Set(.right) }
 +        public static var all: Set { [.left, .right] }
++
++        public func contains(_ member: NSHorizontalDirection) -> Bool { isSuperset(of: Set(member)) }
++
++        @discardableResult
++        public mutating func insert(_ newMember: NSHorizontalDirection) -> (inserted: Bool, memberAfterInsert: NSHorizontalDirection) {
++            (update(with: newMember) == nil, newMember)
++        }
++
++        @discardableResult
++        public mutating func remove(_ member: NSHorizontalDirection) -> NSHorizontalDirection? {
++            guard contains(member) else { return nil }
++            subtract(Set(member))
++            return member
++        }
++
++        @discardableResult
++        public mutating func update(with newMember: NSHorizontalDirection) -> NSHorizontalDirection? {
++            let old = contains(newMember) ? newMember : nil
++            formUnion(Set(newMember))
++            return old
++        }
 +    }
 +}
 +
@@ -77,6 +98,27 @@ index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a3
 +        public static var up: Set { Set(.up) }
 +        public static var down: Set { Set(.down) }
 +        public static var all: Set { [.up, .down] }
++
++        public func contains(_ member: NSVerticalDirection) -> Bool { isSuperset(of: Set(member)) }
++
++        @discardableResult
++        public mutating func insert(_ newMember: NSVerticalDirection) -> (inserted: Bool, memberAfterInsert: NSVerticalDirection) {
++            (update(with: newMember) == nil, newMember)
++        }
++
++        @discardableResult
++        public mutating func remove(_ member: NSVerticalDirection) -> NSVerticalDirection? {
++            guard contains(member) else { return nil }
++            subtract(Set(member))
++            return member
++        }
++
++        @discardableResult
++        public mutating func update(with newMember: NSVerticalDirection) -> NSVerticalDirection? {
++            let old = contains(newMember) ? newMember : nil
++            formUnion(Set(newMember))
++            return old
++        }
 +    }
 +}
 +
@@ -93,6 +135,27 @@ index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a3
 +            public static var inward: Set { Set(.inward) }
 +            public static var outward: Set { Set(.outward) }
 +            public static var all: Set { [.inward, .outward] }
++
++            public func contains(_ member: NSCursor.FrameResizeDirection) -> Bool { isSuperset(of: Set(member)) }
++
++            @discardableResult
++            public mutating func insert(_ newMember: NSCursor.FrameResizeDirection) -> (inserted: Bool, memberAfterInsert: NSCursor.FrameResizeDirection) {
++                (update(with: newMember) == nil, newMember)
++            }
++
++            @discardableResult
++            public mutating func remove(_ member: NSCursor.FrameResizeDirection) -> NSCursor.FrameResizeDirection? {
++                guard contains(member) else { return nil }
++                subtract(Set(member))
++                return member
++            }
++
++            @discardableResult
++            public mutating func update(with newMember: NSCursor.FrameResizeDirection) -> NSCursor.FrameResizeDirection? {
++                let old = contains(newMember) ? newMember : nil
++                formUnion(Set(newMember))
++                return old
++            }
 +        }
 +    }
 +
@@ -118,6 +181,126 @@ index 0000000000000000000000000000000000000000..9c753a78a5e5ebb73bfdbff7fa5744a3
 +        directions == .up ? .resizeUp : directions == .down ? .resizeDown : .resizeUpDown
 +    }
 +}
+diff --git a/overlays/AppKit/CursorFrameResize.swift b/overlays/AppKit/CursorFrameResize.swift
+deleted file mode 100644
+index d0db7bbbc3ef37d2a9f3d15677e863e54dd63d32..0000000000000000000000000000000000000000
+--- a/overlays/AppKit/CursorFrameResize.swift
++++ /dev/null
+@@ -1,114 +0,0 @@
+-// SPDX-License-Identifier: GPL-3.0-only
+-// Copyright (C) 2026 Darling Developers
+-//
+-// NSCursor frame-resize Swift API (macOS 15), forwarding to AppKit's Objective-C
+-// +[NSCursor frameResizeCursorFromPosition:inDirections:].
+-// Provenance: rung 3 (Apple public AppKit documentation) and rung 5 (demand analysis).
+-
+-@_exported import AppKit
+-
+-@available(macOS 15.0, *)
+-extension NSCursor {
+-    /// The directions in which a rectangular frame can be resized.
+-    public enum FrameResizeDirection: Sendable, Hashable {
+-        case inward
+-        case outward
+-
+-        /// A set of frame resize directions.
+-        public struct Set: SetAlgebra, Hashable, Sendable {
+-            public typealias Element = NSCursor.FrameResizeDirection
+-
+-            fileprivate var bits: UInt
+-
+-            fileprivate init(bits: UInt) {
+-                self.bits = bits
+-            }
+-
+-            public init() {
+-                self.bits = 0
+-            }
+-
+-            public init(_ direction: NSCursor.FrameResizeDirection) {
+-                self.bits = Self.bit(for: direction)
+-            }
+-
+-            public static var inward: Set { Set(.inward) }
+-            public static var outward: Set { Set(.outward) }
+-            public static var all: Set { Set(bits: NSCursorFrameResizeDirections.all.rawValue) }
+-
+-            private static func bit(for direction: NSCursor.FrameResizeDirection) -> UInt {
+-                switch direction {
+-                case .inward: return NSCursorFrameResizeDirections.inward.rawValue
+-                case .outward: return NSCursorFrameResizeDirections.outward.rawValue
+-                }
+-            }
+-
+-            public func contains(_ member: NSCursor.FrameResizeDirection) -> Bool {
+-                (bits & Self.bit(for: member)) != 0
+-            }
+-
+-            public func union(_ other: Set) -> Set {
+-                Set(bits: bits | other.bits)
+-            }
+-
+-            public func intersection(_ other: Set) -> Set {
+-                Set(bits: bits & other.bits)
+-            }
+-
+-            public func symmetricDifference(_ other: Set) -> Set {
+-                Set(bits: bits ^ other.bits)
+-            }
+-
+-            @discardableResult
+-            public mutating func insert(
+-                _ newMember: NSCursor.FrameResizeDirection
+-            ) -> (inserted: Bool, memberAfterInsert: NSCursor.FrameResizeDirection) {
+-                let mask = Self.bit(for: newMember)
+-                let inserted = (bits & mask) == 0
+-                bits |= mask
+-                return (inserted, newMember)
+-            }
+-
+-            @discardableResult
+-            public mutating func remove(
+-                _ member: NSCursor.FrameResizeDirection
+-            ) -> NSCursor.FrameResizeDirection? {
+-                let mask = Self.bit(for: member)
+-                guard (bits & mask) != 0 else { return nil }
+-                bits &= ~mask
+-                return member
+-            }
+-
+-            @discardableResult
+-            public mutating func update(
+-                with newMember: NSCursor.FrameResizeDirection
+-            ) -> NSCursor.FrameResizeDirection? {
+-                let mask = Self.bit(for: newMember)
+-                let existed = (bits & mask) != 0
+-                bits |= mask
+-                return existed ? newMember : nil
+-            }
+-
+-            public mutating func formUnion(_ other: Set) {
+-                bits |= other.bits
+-            }
+-
+-            public mutating func formIntersection(_ other: Set) {
+-                bits &= other.bits
+-            }
+-
+-            public mutating func formSymmetricDifference(_ other: Set) {
+-                bits ^= other.bits
+-            }
+-        }
+-    }
+-
+-    /// Returns the cursor for resizing a frame from the specified position in the given directions.
+-    public static func frameResize(
+-        position: NSCursor.FrameResizePosition,
+-        directions: NSCursor.FrameResizeDirection.Set
+-    ) -> NSCursor {
+-        let raw = NSCursorFrameResizeDirections(rawValue: directions.bits)
+-        return Self.frameResize(from: position, in: raw)
+-    }
+-}
 diff --git a/overlays/AppKit/NSScreen.swift b/overlays/AppKit/NSScreen.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..37f0fa2345404cf6332ee21808d4b2c8b3feb187
@@ -177,7 +360,7 @@ index 37b543a6006cf02c391e672183e592bcce29ef3d..992509c42f0c0cebad525b783966da64
      /// An identifier which can be used to compare two file system objects for equality using `isEqual`.
      ///
 diff --git a/overlays/Network/NWConnection.swift b/overlays/Network/NWConnection.swift
-index 666bda0ec94758d63df3fdd8c66f7a8f6f1ee267..97d7f1be043a84bdf792c272812c05d035ee46a0 100644
+index e976a0f331ff7ce8f3b3099b910475aeca2c991f..41189462bec0edd8e7c9b4fc8b8ffaf162fc2f79 100644
 --- a/overlays/Network/NWConnection.swift
 +++ b/overlays/Network/NWConnection.swift
 @@ -348,6 +348,8 @@ public final class NWConnection : CustomDebugStringConvertible {
@@ -186,19 +369,19 @@ index 666bda0ec94758d63df3fdd8c66f7a8f6f1ee267..97d7f1be043a84bdf792c272812c05d0
  						metadataArray.append(NWProtocolTLS.Metadata(metadata))
 +					} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_ws(metadata) {
 +						metadataArray.append(NWProtocolWebSocket.Metadata(metadata))
+ 					} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_framer_message(metadata) {
+ 						metadataArray.append(NWProtocolFramer.Message(metadata))
  					}
-                 }
-                 return metadataArray
-@@ -365,6 +367,8 @@ public final class NWConnection : CustomDebugStringConvertible {
+@@ -367,6 +369,8 @@ public final class NWConnection : CustomDebugStringConvertible {
  					return NWProtocolIP.Metadata(metadata)
  				} else if nw_protocol_metadata_is_tls(metadata) {
  					return NWProtocolTLS.Metadata(metadata)
 +				} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_ws(metadata) {
 +					return NWProtocolWebSocket.Metadata(metadata)
+ 				} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), nw_protocol_metadata_is_framer_message(metadata) {
+ 					return NWProtocolFramer.Message(metadata)
  				}
- 			}
- 			return nil
-@@ -564,6 +568,8 @@ public final class NWConnection : CustomDebugStringConvertible {
+@@ -568,6 +572,8 @@ public final class NWConnection : CustomDebugStringConvertible {
  				return NWProtocolIP.Metadata(metadata)
  			} else if nw_protocol_metadata_is_tls(metadata) {
  				return NWProtocolTLS.Metadata(metadata)
@@ -207,25 +390,8 @@ index 666bda0ec94758d63df3fdd8c66f7a8f6f1ee267..97d7f1be043a84bdf792c272812c05d0
  			}
  			return NWProtocolMetadata(metadata)
  		} else {
-diff --git a/overlays/Network/NWListener.swift b/overlays/Network/NWListener.swift
-index 054fdee0a89db7c395046087d00b97c86080024c..31d8fe643a4e687775d59a51cc0445a38bb05ca0 100644
---- a/overlays/Network/NWListener.swift
-+++ b/overlays/Network/NWListener.swift
-@@ -153,6 +153,12 @@ public final class NWListener: CustomDebugStringConvertible {
- 	}
- 
- 	private var _state : State = .setup
-+
-+	/// The current state of the listener
-+	public var state: NWListener.State {
-+		return _state
-+	}
-+
- 	private let nw: nw_listener_t
- 
- 	private var _stateUpdateHandler: ((_ state: NWListener.State) -> Void)?
 diff --git a/overlays/Network/NWParameters.swift b/overlays/Network/NWParameters.swift
-index face2df7c8989b10949d8b6735d70c42022f2b23..808a8fc1af3423385ea7afcdf451a7fc92de7746 100644
+index b63b1fc3691f08716b1528f3036fa48b775be7df..ed03400ecbc8840621737457cad52ba276578897 100644
 --- a/overlays/Network/NWParameters.swift
 +++ b/overlays/Network/NWParameters.swift
 @@ -444,6 +444,9 @@ public final class NWParameters : CustomDebugStringConvertible {
@@ -235,9 +401,9 @@ index face2df7c8989b10949d8b6735d70c42022f2b23..808a8fc1af3423385ea7afcdf451a7fc
 +					} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *),
 +						nw_protocol_definition_is_equal(applicationDefinition, NWProtocolWebSocket.definition.nw) {
 +						applicationProtocols.append(NWProtocolWebSocket.Options(protocolOptions))
- 					}
- 				}
- 				return applicationProtocols
+ 					} else if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *) {
+ 						// The other application protocols are custom ones.
+ 						applicationProtocols.append(NWProtocolFramer.Options(protocolOptions))
 diff --git a/overlays/Network/NWProtocolWebSocket.swift b/overlays/Network/NWProtocolWebSocket.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..3aeb91637d905d4e8934214c17b1cf1c2a66cf63
@@ -577,16 +743,15 @@ index 4980b81973ad661e9f28d96aa0cb488839b32e2b..93e7d1d47ddfc8c0fcf506d30d656154
 +`tests/run_swiftui_gui.sh` does the same for the programs `tests/swiftui_gui_*.swift`, which host views in a window (`NSHostingView`) and read back what SwiftUI built: a view inside an `if` follows the `@State` it reads, and the switch of a `Toggle` writes its binding (`swiftui_gui_conditional_toggle.swift`: OpenAttributeGraph/0007 and OpenSwiftUI/0015), and a gradient is drawn with all its stops, also on a `RoundedRectangle`, and a long `Text` wraps, honours `lineLimit` and `multilineTextAlignment` (`swiftui_gui_gradient_text.swift`: OpenSwiftUI/0016, 0017 and OpenRenderBox/0002). `swiftui_gui_elliptical_gradient.swift` checks the pixels of an `EllipticalGradient`, whose center and radii are in the unit square that is stretched to the bounds. Further programs cover controls, layouts, input and scenes (`swiftui_gui_{fixes,state_layout,input,drawing,scenes}.swift`). They need a compositor of your own: run `ctest -R openswiftui_gui` (with `-DDARLING_OPENSWIFTUI_TEST_GUI=ON`) with `DISPLAY` set to your Xvfb, or `WAYLAND_DISPLAY` (absolute socket path) and `XDG_RUNTIME_DIR` set to your headless compositor. A hosted switch or slider is only measured when AppKit has `-[NSView measureMin:max:ideal:]` (darling-cocotron#1191); the program installs a stand-in for it when AppKit does not.
  
  Not verified: Swift 6.4, an application on this build's output.
-diff --git a/overlays/OpenSwiftUI/extension-aliases.txt b/overlays/OpenSwiftUI/extension-aliases.txt
-new file mode 100644
-index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985dd0cf96f0
---- /dev/null
-+++ b/overlays/OpenSwiftUI/extension-aliases.txt
-@@ -0,0 +1,34 @@
-+# <our name> <second name> (ld64's -alias_list), for SwiftUICore.
-+# Edge.Corner is declared in an extension of Edge. macOS has the two in different modules (SwiftUI and SwiftUICore), so its
-+# names say "extension in SwiftUI" (AAE); ours are one module, and then the compiler leaves that out. Applications bind the
-+# names of macOS.
+diff --git a/overlays/OpenSwiftUI/aae-aliases.txt b/overlays/OpenSwiftUI/aae-aliases.txt
+index c292f16c6b605058ef7699612d6a3a624f5c2b40..14afe3014352f66a983f6e4b8f56fa06c1929b0b 100644
+--- a/overlays/OpenSwiftUI/aae-aliases.txt
++++ b/overlays/OpenSwiftUI/aae-aliases.txt
+@@ -1156,3 +1156,34 @@ _$s7SwiftUI13ImageRendererCAAE8_contentACyxGx_tcfC _$s7SwiftUI13ImageRendererC8_
+ _$s7SwiftUI15DynamicTypeSizeOAAEyACSgSo09UIContentE8CategoryacfC _$s7SwiftUI15DynamicTypeSizeOyACSgSo09UIContentE8CategoryacfC
+ _$s7SwiftUI15LayoutDirectionOAAEyACSgSo018UITraitEnvironmentcD0VcfC _$s7SwiftUI15LayoutDirectionOyACSgSo018UITraitEnvironmentcD0VcfC
+ _$s7SwiftUI22UserInterfaceSizeClassOAAEyACSgSo06UIUserdeF0VcfC _$s7SwiftUI22UserInterfaceSizeClassOyACSgSo06UIUserdeF0VcfC
++# Edge.Corner and ConcentricRectangle: the names that applications bind.
 +_$s7SwiftUI19ConcentricRectangleV7corners9isUniformAcA4EdgeO6CornerO5StyleV_SbtcfC _$s7SwiftUI19ConcentricRectangleV7corners9isUniformAcA4EdgeOAAE6CornerO5StyleV_SbtcfC
 +_$s7SwiftUI4EdgeO6CornerO10topLeadingyA2EmFWC _$s7SwiftUI4EdgeOAAE6CornerO10topLeadingyA2EmFWC
 +_$s7SwiftUI4EdgeO6CornerO11topTrailingyA2EmFWC _$s7SwiftUI4EdgeOAAE6CornerO11topTrailingyA2EmFWC
@@ -618,27 +783,10 @@ index 0000000000000000000000000000000000000000..c1d076a614e63aa58b46276cfc83985d
 +_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
 +_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
 diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
-index 63420b4ba76e8af6757ec1fdeda51e7a8c0b5e61..61fb563d10709107aea108bafd688ed879b48fc6 100644
+index 8359bd13d25b04d7fce61d662cfceb8b1fbf4cd7..ba4c6b9ba0acdf404f635429fb781552e75ddea2 100644
 --- a/overlays/OpenSwiftUI/openswiftui.cmake
 +++ b/overlays/OpenSwiftUI/openswiftui.cmake
-@@ -599,7 +599,7 @@ add_darling_swift_library(SwiftUICore
- 	FRAMEWORK
- 	MODULES ${osui_modules}
- 	OBJECTS ${osui_exported_objects} ${osui_core_shim_objects} ${OpenAttributeGraphShims_OBJECT}
--	LINK_FLAGS ${osui_link_flags} "-Wl,-alias_list,\"${osui_core_alias_list}\""
-+	LINK_FLAGS ${osui_link_flags} "-Wl,-alias_list,\"${osui_core_alias_list}\"" "-Wl,-alias_list,${OPENSWIFTUI_DIR}/extension-aliases.txt"
- 	LIBRARIES ${osui_link_libraries})
- add_darling_swift_library(SwiftUI
- 	FRAMEWORK
-@@ -621,6 +621,7 @@ endif()
- add_dependencies(OpenSwiftUIAliasLists ${osui_library_dependencies})
- add_dependencies(swiftSwiftUICore OpenSwiftUIAliasLists ${osui_library_dependencies})
- add_dependencies(swiftSwiftUI swiftSwiftUICore OpenSwiftUIAliasLists ${osui_library_dependencies})
-+set_property(TARGET swiftSwiftUICore APPEND PROPERTY LINK_DEPENDS "${OPENSWIFTUI_DIR}/extension-aliases.txt")
- foreach(library IN ITEMS swiftSwiftUICore swiftSwiftUI)
- 	reexport(${library} OpenSwiftUIStubCoreTransferable
- 		"${CMAKE_CURRENT_BINARY_DIR}/libopenswiftui-stub-CoreTransferable.dylib")
-@@ -679,6 +680,10 @@ if (COMPONENT_gui)
+@@ -679,6 +679,10 @@ if (COMPONENT_gui)
  		if (declaration)
  			list(APPEND swiftui_uikit_flags -DOPENSWIFTUI_HAS_LIST_ROW_MODIFIERS)
  		endif()
@@ -648,9 +796,9 @@ index 63420b4ba76e8af6757ec1fdeda51e7a8c0b5e61..61fb563d10709107aea108bafd688ed8
 +		endif()
  	endforeach()
  	add_darling_swift_object(SwiftUIUIKit
- 		SOURCES "${swiftui_uikit_dir}/UIViewRepresentable.swift" "${swiftui_uikit_dir}/Compatibility.swift"
+ 		SOURCES "${swiftui_uikit_dir}/UIViewRepresentable.swift"
 diff --git a/overlays/SwiftUIUIKit/Compatibility.swift b/overlays/SwiftUIUIKit/Compatibility.swift
-index af7a9db114ea590517489236e0a02014f69f1781..488bcbbea8dffacc645173405d5f07b9a2f21a64 100644
+index 79a30405de6043edb2bb0fe846b84f69c3c94f34..100cca6a18e9f38a684aa55b8f5836ebf5035af6 100644
 --- a/overlays/SwiftUIUIKit/Compatibility.swift
 +++ b/overlays/SwiftUIUIKit/Compatibility.swift
 @@ -5,12 +5,15 @@
@@ -685,8 +833,8 @@ index af7a9db114ea590517489236e0a02014f69f1781..488bcbbea8dffacc645173405d5f07b9
  	public func navigationViewStyle<S: NavigationViewStyle>(_ style: S) -> some View { self }
 +	#endif
  	public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { self }
- 	public func navigationBarItems<L: View>(leading: L) -> some View { self }
  	public func keyboardType(_ type: UIKeyboardType) -> some View { self }
+ 
 diff --git a/overlays/Symbols/Symbols.swift b/overlays/Symbols/Symbols.swift
 index 1e5d69abf26557aabce34e6a349196937bcf164b..6e0c85b66f68c8b83e469db4756cbe892ab4126a 100644
 --- a/overlays/Symbols/Symbols.swift
@@ -1074,6 +1222,27 @@ index 0000000000000000000000000000000000000000..92e606671ca1e86a4c7de6151fe765fb
 +} catch { expect(true, "a donation fails, as nothing receives it") }
 +print(failures == 0 ? "PASS" : "FAILED")
 +exit(failures == 0 ? 0 : 1)
+diff --git a/overlays/tests/appkit_cursor_diffable.swift b/overlays/tests/appkit_cursor_diffable.swift
+index ba67492abed94b37e7d1e101c4721390dc6a84dd..2d59514813b0b4e7574b4d97100db61721660138 100644
+--- a/overlays/tests/appkit_cursor_diffable.swift
++++ b/overlays/tests/appkit_cursor_diffable.swift
+@@ -41,6 +41,16 @@ MainActor.assumeIsolated {
+         check(mutableDirs.insert(.outward).inserted && mutableDirs == .outward, "insert adds direction")
+         check(mutableDirs.remove(.outward) == .outward && mutableDirs.isEmpty, "remove clears direction")
+ 
++        check(mutableDirs.update(with: .inward) == nil && mutableDirs.update(with: .inward) == .inward, "update tells whether the direction was there")
++        // An option set, as documented: https://developer.apple.com/documentation/appkit/nscursor/frameresizedirection/set
++        check(NSCursor.FrameResizeDirection.Set(rawValue: allDirs.rawValue) == .all, "FrameResizeDirection.Set is made from its raw value")
++        check(NSCursor.FrameResizeDirection.allCases.count == 2, "FrameResizeDirection has all its cases")
++        var columns = NSHorizontalDirection.Set.left
++        check(columns.contains(NSHorizontalDirection.left) && !columns.contains(NSHorizontalDirection.right), "NSHorizontalDirection.Set contains")
++        check(columns.insert(NSHorizontalDirection.right).inserted && columns == .all, "NSHorizontalDirection.Set insert")
++        var rows = NSVerticalDirection.Set.all
++        check(rows.remove(NSVerticalDirection.up) == .up && rows == .down, "NSVerticalDirection.Set remove")
++
+         for pos: NSCursor.FrameResizePosition in [.top, .bottom, .left, .right, .topLeft, .topRight, .bottomLeft, .bottomRight] {
+             let c = NSCursor.frameResize(position: pos, directions: .all)
+             check(c !== NSCursor.arrow, "frameResize cursor created for position \(pos.rawValue)")
 diff --git a/overlays/tests/avfoundation_player_item_keys.swift b/overlays/tests/avfoundation_player_item_keys.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..b6b662b7e15b5fe5963a4e3b79351515d7cf4fbe
@@ -1128,7 +1297,7 @@ index 0000000000000000000000000000000000000000..b6b662b7e15b5fe5963a4e3b79351515
 +exit(failures == 0 ? 0 : 1)
 diff --git a/overlays/tests/network_proxy_configuration.swift b/overlays/tests/network_proxy_configuration.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4076bf3a505a510012e24cd12244d2005e98a1bf
+index 0000000000000000000000000000000000000000..04a4b25ced7edbd5871ddafe6aa8eaaa7ca00c34
 --- /dev/null
 +++ b/overlays/tests/network_proxy_configuration.swift
 @@ -0,0 +1,59 @@
@@ -1151,7 +1320,7 @@ index 0000000000000000000000000000000000000000..4076bf3a505a510012e24cd12244d200
 +    NWEndpoint.Port(ProcessInfo.processInfo.environment[name] ?? "1")!
 +}
 +func load(_ configurations: [ProxyConfiguration], _ url: String) -> String {
-+    let sessionConfiguration = URLSessionConfiguration.ephemeral()
++    let sessionConfiguration = URLSessionConfiguration.ephemeral
 +    sessionConfiguration.proxyConfigurations = configurations
 +    let done = DispatchSemaphore(value: 0)
 +    var result = "no answer"
@@ -2370,6 +2539,29 @@ index 0000000000000000000000000000000000000000..467f1dc1ff9a03c0cf989b84839ea338
 +    exit(failures == 0 ? 0 : 1)
 +}
 +app.run()
+diff --git a/overlays/tests/swiftui_gui_default_menu_items.swift b/overlays/tests/swiftui_gui_default_menu_items.swift
+index ce1984f519e736bdd6ca7258eec68eca944b139d..46d1aec67d94b509611c3252d1ce04302f9e848e 100644
+--- a/overlays/tests/swiftui_gui_default_menu_items.swift
++++ b/overlays/tests/swiftui_gui_default_menu_items.swift
+@@ -51,12 +51,14 @@ func spin() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
+ @MainActor func run() {
+     let bar = NSApp.mainMenu?.items.map { $0.submenu?.title ?? "" } ?? []
+     let name = bar.first ?? ""
+-    check(Array(bar.dropFirst()) == ["File", "Edit", "Window", "Help"], "the menus and their order: \(bar)")
+-    check(titles(0) == ["About \(name)", "-", "Hide \(name)", "-", "Quit \(name)"], "the app menu")
++    check(Array(bar.dropFirst()) == ["File", "Edit", "View", "Window", "Help"], "the menus and their order: \(bar)")
++    check(titles(0) == ["About \(name)", "-", "Services", "-", "Hide \(name)", "Hide Others", "Show All", "-", "Quit \(name)"],
++          "the app menu: \(titles(0))")
+     check(titles(1) == ["New Window", "-", "Close"], "File")
+     check(titles(2) == ["Undo", "Redo", "-", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All"], "Edit")
+-    check(titles(3) == ["Minimize", "Zoom"], "Window")
+-    check(titles(4) == ["\(name) Help"], "Help")
++    check(titles(3) == ["Enter Full Screen"], "View: \(titles(3))")
++    check(titles(4).starts(with: ["Minimize", "Zoom", "-", "Bring All to Front"]), "Window: \(titles(4))")
++    check(titles(5) == ["\(name) Help"], "Help: \(titles(5))")
+     let board = NSPasteboard.general
+     board.clearContents()
+     check(isEnabled(2, "Undo") == false, "nothing to undo")
 diff --git a/overlays/tests/swiftui_gui_drop_destination.swift b/overlays/tests/swiftui_gui_drop_destination.swift
 index 28413ecc98d93aa3ad1a6d4c2e05a540f4eb6530..4572d894c1ab95252587db5c18e67631c8449857 100644
 --- a/overlays/tests/swiftui_gui_drop_destination.swift

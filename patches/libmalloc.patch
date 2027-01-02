@@ -1,0 +1,125 @@
+diff --git a/src/nanov2_malloc.c b/src/nanov2_malloc.c
+index 6cb00b91d3a10142e25a8b718285a24b2875640a..7b04416d2533d4d0014f29518ed3a6d3e4c33474 100644
+--- a/src/nanov2_malloc.c
++++ b/src/nanov2_malloc.c
+@@ -401,11 +401,14 @@ static MALLOC_ALWAYS_INLINE MALLOC_INLINE nanov2_arena_t *
+ nanov2_limit_arena_for_region(nanozonev2_t *nanozone, nanov2_region_t *region)
+ {
+ 	// The first arena is colocated with the region itself.
+-	nanov2_arena_t *limit_arena;
++	nanov2_arena_t *limit_arena = nanov2_first_arena_for_region(region + 1);
+ 	if (region == nanozone->current_region_base) {
+-		limit_arena = nanozone->current_region_next_arena;
+-	} else {
+-		limit_arena = nanov2_first_arena_for_region(region + 1);
++		// Without the regions lock the next arena can be one of a region that
++		// was added in between: this one is full then.
++		nanov2_arena_t *next_arena = nanozone->current_region_next_arena;
++		if (next_arena < limit_arena) {
++			limit_arena = next_arena;
++		}
+ 	}
+ 	return limit_arena;
+ }
+@@ -2073,7 +2076,8 @@ nanov2_allocate_region(nanov2_region_t *region)
+ 
+ // Allocates a new region adjacent to the current one. If the allocation fails,
+ // keep sliding up by the size of a region until we either succeed or run out of
+-// address space. The caller must own the Nanozone regions lock.
++// address space. The caller must own the Nanozone regions lock. The first arena
++// of the new region is in use when this returns.
+ MALLOC_NOEXPORT boolean_t
+ nanov2_allocate_new_region(nanozonev2_t *nanozone)
+ {
+@@ -2086,7 +2090,8 @@ nanov2_allocate_new_region(nanozonev2_t *nanozone)
+ 	while ((void *)next_region <= nanov2_max_region_base.addr) {
+ 		if (nanov2_allocate_region(next_region)) {
+ 			nanozone->current_region_base = next_region;
+-			nanozone->current_region_next_arena = (nanov2_arena_t *)next_region;
++			nanozone->current_region_next_arena =
++					nanov2_first_arena_for_region(next_region) + 1;
+ 			nanozone->current_region_limit = next_region + 1;
+ 			nanozone->statistics.allocated_regions++;
+ 			result = TRUE;
+@@ -2097,14 +2102,19 @@ nanov2_allocate_new_region(nanozonev2_t *nanozone)
+ 	}
+ 
+ 	if (result) {
+-		// Link this region to the previous one.
++		// Link this region to the previous one. Threads that look for a block
++		// follow the link without the lock and can allocate from the first
++		// arena at once, so it has to be there last: a block above
++		// current_region_next_arena is not taken for a nano block, and freeing
++		// it aborted the process (tests/darling_nano_region_race.c).
+ 		nanov2_region_linkage_t *current_region_linkage =
+ 				nanov2_region_linkage_for_region(nanozone, current_region);
+ 		nanov2_region_linkage_t *next_region_linkage =
+ 				nanov2_region_linkage_for_region(nanozone, next_region);
+ 		uint16_t offset = next_region - current_region;
+-		current_region_linkage->next_region_offset = offset;
+ 		next_region_linkage->next_region_offset = 0;
++		os_atomic_store(&current_region_linkage->next_region_offset, offset,
++				release);
+ 	}
+ 
+ 	return result;
+@@ -2526,7 +2536,8 @@ retry:
+ 		if ((void *)arena >= nanozone->current_region_limit) {
+ 			// Reached the end of the region. Allocate a new one, if we can.
+ 			if (nanov2_allocate_new_region(nanozone)) {
+-				arena = nanozone->current_region_next_arena++;
++				arena = nanov2_first_arena_for_region(
++						nanozone->current_region_base);
+ 			} else {
+ 				failed = TRUE;
+ 			}
+diff --git a/tests/darling_nano_region_race.c b/tests/darling_nano_region_race.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..e71f440bc8ee2eb3058abc8578e673e270995082
+--- /dev/null
++++ b/tests/darling_nano_region_race.c
+@@ -0,0 +1,44 @@
++/* Copyright (C) 2026 Darling Developers */
++/* A block is known to its zone as soon as malloc() returns it, also the first ones of a new region of the nano zone, which other
++ * threads find while the region is being added. The gap is short, so one run of this met it in about every second (on a busy
++ * computer with 28 threads): run it some times. It takes 6 GB of memory, or the number of MB given as an argument. */
++#include <malloc/malloc.h>
++#include <pthread.h>
++#include <stdatomic.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++#define THREADS 96
++#define SIZE 256
++
++static _Atomic long taken;
++static _Atomic int lost;
++static _Atomic(void *) last;
++static long limit;
++
++static void *work(void *unused)
++{
++	while (atomic_fetch_add_explicit(&taken, SIZE, memory_order_relaxed) < limit) {
++		void *p = malloc(SIZE);
++		if (p && malloc_size(p) != SIZE) {
++			lost++;
++			last = p;
++		}
++	}
++	return NULL;
++}
++
++int main(int argc, char **argv)
++{
++	pthread_t threads[THREADS];
++
++	limit = (argc > 1 ? atol(argv[1]) : 6000) << 20;
++	for (int i = 0; i < THREADS; i++)
++		if (pthread_create(&threads[i], NULL, work, NULL))
++			return 2;
++	for (int i = 0; i < THREADS; i++)
++		pthread_join(threads[i], NULL);
++	printf("%s: %d of %ld blocks were not known to their zone, the last at %p\n",
++			lost ? "FAIL" : "PASS", lost, taken / SIZE, last);
++	return lost != 0;
++}

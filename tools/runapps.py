@@ -9,7 +9,7 @@ def out(*a,**k): return sp.run(a,capture_output=True,text=True,errors='replace',
 def run(t):
     a=[p for p in out('find',f'{A}/testapps/{t}/x','-maxdepth','5','-name','*.app','-not','-path','*.app/*').split('\n') if p][0]
     pl=plistlib.load(open(a+'/Contents/Info.plist','rb')); ex=f"{a}/Contents/MacOS/{pl['CFBundleExecutable']}"; sp.run(['chmod','-R','u+rwX',a]); os.chmod(ex,0o755)
-    env={k:SAFE[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH','XDG_CONFIG_HOME','PULSE_SERVER','DBUS_SESSION_BUS_ADDRESS') if k in SAFE}
+    env={k:SAFE[k] for k in ('HOME','USER','LANG','XDG_RUNTIME_DIR','PATH','XDG_CONFIG_HOME','PULSE_SERVER','PIPEWIRE_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS') if k in SAFE}
     env.update(DPREFIX=f'{A}/testhome/prefixes/t-{t}',DARLING_ROOTLESS='1'); env.update(e.split('=',1) for e in EXTRA)
     log=f'{OUT}/{t}.log'; dn=f'{OUT}/{t}.display'
     for f in [dn,log,*glob.glob(f'{OUT}/{t}-*.png')]:  # never judge a run by the last one's leftovers

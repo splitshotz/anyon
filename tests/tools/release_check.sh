@@ -87,4 +87,47 @@ for scenario in build timeout silent failure normal; do
   fi
   echo "FAIL desktop $scenario"; cat results; bad=1
 done
+cat >tools/swiftui.sh <<'RUN'
+#!/bin/bash
+[[ $scenario != silent ]] || exit 0
+echo 'PASS swiftui_gui_first'
+case $scenario in
+  timeout) exit 124;;
+  failure) echo 'FAIL swiftui_gui_second'; exit 123;;
+esac
+RUN
+chmod +x tools/swiftui.sh
+for scenario in timeout silent failure normal; do
+  export scenario
+  swiftui
+  if [[ $scenario = normal ]]; then
+    if [[ $(cat 8-swiftui.txt) = 'PASS swiftui_gui_first' ]]; then echo "PASS swiftui $scenario"; continue; fi
+  elif [[ $(grep -c '^FAIL' 8-swiftui.txt) = 1 ]]; then
+    echo "PASS swiftui $scenario"; continue
+  fi
+  echo "FAIL swiftui $scenario"; cat 8-swiftui.txt; bad=1
+done
+cat >tools/swifttest.sh <<'BUILD'
+#!/bin/bash
+[[ $1 = --build-only && $scenario != build ]]
+BUILD
+cat >tools/hid.sh <<'RUN'
+#!/bin/bash
+touch started
+echo "PASS: drag"
+[[ $scenario != timeout ]]
+RUN
+chmod +x tools/swifttest.sh
+for scenario in build timeout normal; do
+  export scenario
+  rm -f started
+  swift_drag >results
+  if [[ $scenario = normal ]] && grep -qx 'PASS: drag' results && [[ -f started ]]; then
+    echo "PASS drag normal"
+  elif [[ $scenario != normal ]] && grep -q '^FAIL' results && [[ $scenario != build || ! -f started ]]; then
+    echo "PASS drag $scenario"
+  else
+    echo "FAIL drag $scenario"; cat results; bad=1
+  fi
+done
 exit "$bad"

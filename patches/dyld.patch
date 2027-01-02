@@ -113,10 +113,10 @@ index 9acf2c590a3439a974f248a62ff1e8b76eacb6d5..82d1885eeb30b3cc038775df73629d77
  // `notFound` is false when a file was there but could not be used (wrong architecture, malformed). One line per referrer and
  // library.
 diff --git a/src/ImageLoader.cpp b/src/ImageLoader.cpp
-index 99da41fc5ef383ad797c2683f06a9fc6f483bb86..7269d137711e8c4208a1e99a4c6b26abfacc292a 100644
+index f7b948496fd5b1119b5ce5ef2ae6cc431ab8cb91..f46ee959cdf4540b4076ee7ddcbd6a139dbdc970 100644
 --- a/src/ImageLoader.cpp
 +++ b/src/ImageLoader.cpp
-@@ -821,6 +821,12 @@ void ImageLoader::recursiveLoadLibraries(const LinkContext& context, bool prefli
+@@ -825,6 +825,12 @@ void ImageLoader::recursiveLoadLibraries(const LinkContext& context, bool prefli
  					dyld3::darling::collectMissingLibrary(referrer, requiredLibInfo.name, i + 1, !required, strstr(msg, "image not found") != NULL);
  					required = false;
  				}
@@ -130,10 +130,10 @@ index 99da41fc5ef383ad797c2683f06a9fc6f483bb86..7269d137711e8c4208a1e99a4c6b26ab
  				if ( required ) {
  					fState = dyld_image_state_mapped;
 diff --git a/src/ImageLoaderMachOCompressed.cpp b/src/ImageLoaderMachOCompressed.cpp
-index 2d7c9f2ae9ef08122b36836e92667e50b2fe2ff2..97d9d1a89bb75a5ae481ba86cb4d38e6c75f4d41 100644
+index b2f7079b651ef8b3c4e1ef3d6a739190cd7586da..b7b44ad4ed5037a228efb926915542cc6178630e 100644
 --- a/src/ImageLoaderMachOCompressed.cpp
 +++ b/src/ImageLoaderMachOCompressed.cpp
-@@ -855,6 +855,9 @@ uintptr_t ImageLoaderMachOCompressed::resolveTwolevel(const LinkContext& context
+@@ -869,6 +869,9 @@ uintptr_t ImageLoaderMachOCompressed::resolveTwolevel(const LinkContext& context
  		// the ordinal is signed (-1 is the main executable): resolve() passed it through an unsigned parameter
  		return darlingCollectMissing(this, symbolName, expectedIn, (long)(int)requestorOrdinalOfDef, weak_import);
  	}
@@ -143,7 +143,7 @@ index 2d7c9f2ae9ef08122b36836e92667e50b2fe2ff2..97d9d1a89bb75a5ae481ba86cb4d38e6
  #endif
  	if ( weak_import ) {
  		// definition can't be found anywhere, ok because it is weak, just return 0
-@@ -937,6 +940,15 @@ uintptr_t ImageLoaderMachOCompressed::resolve(const LinkContext& context, const
+@@ -951,6 +954,15 @@ uintptr_t ImageLoaderMachOCompressed::resolve(const LinkContext& context, const
  				// if target library not loaded and reference is weak or library is weak return 0
  				symbolAddress = 0;
  			}
@@ -160,10 +160,10 @@ index 2d7c9f2ae9ef08122b36836e92667e50b2fe2ff2..97d9d1a89bb75a5ae481ba86cb4d38e6
  				// Try get the path from the load commands
  				if ( const char* depPath = libPath((unsigned int)libraryOrdinal-1) ) {
 diff --git a/src/dyld2.cpp b/src/dyld2.cpp
-index 69cd54ec5f27aefde879060cef8f836813c0961b..04130bda7436d0d7e56b16f0d86d2c3cf2ac1131 100644
+index 0e46387db59f35a5260f351396de0c544d2741dc..dc847388e9b394371f56f75b64f9d4b329b2a6cd 100644
 --- a/src/dyld2.cpp
 +++ b/src/dyld2.cpp
-@@ -2789,6 +2789,10 @@ static void checkEnvironmentVariables(const char* envp[])
+@@ -2797,6 +2797,10 @@ static void checkEnvironmentVariables(const char* envp[])
  			sEnv.LD_LIBRARY_PATH = parseColonList(path, NULL);
  		}
  #ifdef DARLING

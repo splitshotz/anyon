@@ -6,10 +6,10 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 19 | Usable; what is missing or was not tried is named |
-| Opens | 33 | The first screen is right. Nobody has used it further |
+| Mostly works | 26 | Usable; what is missing or was not tried is named |
+| Opens | 27 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
-| Does not start | 4 | No window, or it ends at once |
+| Does not start | 3 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
 
@@ -22,13 +22,13 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Bitwarden | Electron | X11 | Opens | login page draws, nobody signed in |
 | Blender | own toolkit, Metal | Wayland | Mostly works | created a scene by script, saved and reopened it, then switched to rendered shading with the mouse. An unexpected save prompt appeared on two scripted launches. Cycles and sculpting untested |
 | Blender | own toolkit, Metal | X11 | Mostly works | modelling, Material Preview and rendering with EEVEE work; Cycles and sculpting not tried |
-| Bruno | Electron | X11 | Opens | welcome question over the main window |
+| Bruno | Electron | X11 | Mostly works | Sent a local GET request, saved it with Ctrl+S and reopened it after restarting. Sending it again showed the updated JSON. Editing a query parameter changed the request on the server and in the saved file. A missing page showed 404 and the response body. No authentication, scripts or external APIs tested. |
 | calibre | Qt | Wayland | Opens | the same page |
 | calibre | Qt | X11 | Faulty | imported a text file, converted it to EPUB and kept both formats after relaunch. Verified the text in the EPUB. The reader did not appear in two attempts. Anyon reported a crash at the end of the first session |
 | CC Switch |  | X11 | Opens | first window draws |
 | Cemu | wxWidgets | X11 | Opens | first-run setup assistant, Preview version dialog, main window, Options menu and General settings tabs (General, Graphics, Audio) render crisply with macOS 27 controls (minor: CubeB popup text sits close to arrows, audio devices show Disabled, Escape did not dismiss General settings); unchecking Automatically check for updates wrote <check_update>false</check_update> to settings.xml and relaunch opened the main window directly (Discord Presence stayed true when terminated while settings remained open); no Wii U game/audio tried |
-| Chrome | Chromium | Wayland | Opens | the same |
-| Chrome | Chromium | X11 | Opens | new tab page and its question about restoring pages draw, no other page opened |
+| Chrome | Chromium | Wayland | Mostly works | Typed and submitted a local HTTP form, reloaded with Ctrl+R and followed a link back to the saved value. Ctrl+W closed the tab. The welcome dialog stayed over the page. A GPU process exited after a missing CAContext createFencePort call. No external sites, sign-in or media tested. |
+| Chrome | Chromium | X11 | Mostly works | Submitted a local HTTP form, went back, followed a link and reloaded with Ctrl+R. The page read its saved value after a restart. Holding Ctrl+Q for two seconds left the quit prompt up. After a forced stop Chrome offered to restore pages. No external sites, sign-in or media tested. |
 | Clash Verge | Tauri (WebKit) | X11 | Opens | Profiles, Logs and Settings work, Dark theme persists across restart and sidecar starts with live logs; no proxy profile or traffic tried |
 | Claude | Electron | X11 | Opens | first window draws, nobody signed in |
 | cmux |  | X11 | Does not start | exits before a terminal window appears. The log reports missing symbols in seven libraries including ExtensionKit and SwiftUI. The cause of the exit is unclear |
@@ -57,16 +57,16 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
 | Jumpy | Bevy, Metal | X11 | Faulty | A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match. |
 | KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
-| KeePassXC | Qt | X11 | Opens | dismissed update check, advanced Create Database wizard through name and encryption settings to credentials page; saving a .kdbx file not tried yet |
+| KeePassXC | Qt | X11 | Mostly works | created and saved a KDBX 4 database (weak-password warning confirmed, Save As to Documents), added an entry with title, username, password and URL, saved with Ctrl+S (1782 to 2262 bytes), relaunched and unlocked the database to verify the entry persisted; zero dyld warnings. Top-left of the icon in the update prompt was clipped and Ctrl+Q did not quit within 2 s. Auto-Type, browser integration, TOTP, key files and Wayland not tested |
 | LibreOffice | own toolkit | Wayland | Mostly works | Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S saved a typed letter to the file. Calc and printing were not tested on Wayland. |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
-| LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
-| LocalSend | Flutter, Metal | X11 | Opens | all three pages answer clicks, toggling Animations persists across a restart and the local HTTPS server starts on port 53317; no transfer tried |
+| LocalSend | Flutter, Metal | Wayland | Mostly works | received an 83-byte text file over local loopback Protocol v2 HTTPS with mutual TLS (port 53317) as a native Wayland client, clicked Accept with a virtual pointer, saw Finished and verified the saved file in Downloads matched the sent SHA-256 byte for byte; both prepare-upload and upload returned HTTP 200 and zero dyld warnings. UDP multicast LAN discovery, sending to another peer and multi-file transfers not tested |
+| LocalSend | Flutter, Metal | X11 | Mostly works | received an 83-byte text file over local loopback Protocol v2 HTTPS with mutual TLS (port 53317), accepted the incoming prompt in the UI and verified the saved file in Downloads matched the sent SHA-256 byte for byte; both prepare-upload and upload returned HTTP 200 and zero dyld warnings. Ctrl+Q did not quit within 2 s. UDP multicast LAN discovery, sending to another peer, multi-file transfers and Wayland not tested |
 | LÖVE | SDL | Wayland | Mostly works | Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested. |
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
 | Notion | Electron | X11 | Opens | login page draws, nobody signed in |
-| OBS Studio | Qt | X11 | Opens | question about permissions draws, not used further |
+| OBS Studio | Qt | X11 | Mostly works | Recorded a 17-second H.264 MOV of a color source with the mixer muted. Decoding the video confirmed that the source disappeared and returned when toggled. Ctrl+Q exited. No live audio, screen capture, camera or streaming tested. |
 | Obsidian | Electron | Wayland | Mostly works | opens the local vault, edits and saves a Markdown note to disk, and renders Graph view over WebGL/Metal |
 | Obsidian | Electron | X11 | Mostly works | creates a local vault without --no-sandbox, edits and saves Markdown notes to disk, and renders Graph view over WebGL/Metal |
 | Ollama |  | X11 | Opens | welcome page draws |
@@ -90,9 +90,9 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Telegram | Qt | Wayland | Opens | welcome page |
 | Telegram | Qt | X11 | Opens | welcome page |
 | Thrive | Godot, .NET | X11 | Mostly works | Started a new game in safe mode, saved, then reloaded on a normal launch. Moved through the Microbe Stage tutorial to gathering glucose. The vent scene was very dark. Later stages and sound were not tested. |
-| Transmission | AppKit | Wayland | Opens | welcome question draws |
-| Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
-| Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
+| Transmission | AppKit | Wayland | Mostly works | Native Wayland (xwayland: false) on Hyprland: accepted the welcome disclaimer, clicked Add on a local private .torrent, announced started/completed to a local 127.0.0.1 HTTP tracker, and downloaded all 5 pieces (73,100 bytes, exact SHA-256 match) from an incoming 127.0.0.1 peer (zero dyld warnings or missing stand-ins; logged unimplemented NSDateComponentsFormatter phrase properties and failed quarantine). Minor: Add dialog Group/Priority popups truncate slightly. Outbound peer initiation, external peers, DHT, magnet links, and encryption were not tested. |
+| Transmission | AppKit | X11 | Mostly works | Accepted the welcome disclaimer, opened a local private .torrent via the Add dialog, announced started/completed to a local 127.0.0.1 HTTP tracker, downloaded all 5 pieces (71,400 bytes, exact SHA-256 match) from an incoming 127.0.0.1 peer on port 53217, uploaded piece 0 (16,384 bytes, exact match) back to a local peer, checked Inspector Info/Trackers/Peers tabs, and relaunched with the completed seeding transfer persisted (zero dyld warnings or missing stand-ins). Minor: Add dialog Group/Priority popups truncate slightly and Ctrl+Q did not quit within 3 s on X11; Transmission did not initiate outbound connections to the 127.0.0.1 peer returned by the tracker. External peers, DHT, magnet links, and encryption were not tested. |
+| Veloren | Rust, wgpu | X11 | Mostly works | After adding MTLDevice's newComputePipelineStateWithDescriptor:error: shorthand, reaches the 3D main menu, creates a Singleplayer world (16 factions, 200 sites, 1,867 NPCs) and character (TrailHero), enters the world, and moves/jumps cleanly (119,311 pixels changed between frames, 95k to 123k colours, minimap, lighting, shadows, and voxel terrain render crisply; zero dyld warnings or missing stand-ins). Audio (isolated), multiplayer, combat, saving/reopening, and Wayland were not tested. |
 | Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Mostly works | opened a synthetic 3-packet pcap (DNS, TCP SYN, ICMP), selected packet 2 to update details and hex panes, and applied display filter udp (1 of 3 displayed, 33.3%); zero dyld warnings; live packet capture unavailable and not tested |
