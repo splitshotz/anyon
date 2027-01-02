@@ -61,7 +61,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | LibreOffice | own toolkit | Wayland | Mostly works | Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S saved a typed letter to the file. Calc and printing were not tested on Wayland. |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
 | LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
-| LocalSend | Flutter, Metal | X11 | Opens | all three pages answer clicks, toggling Animations persists across a restart and the local HTTPS server starts on port 53317; no transfer tried |
+| LocalSend | Flutter, Metal | X11 | Mostly works | received an 83-byte text file over local loopback Protocol v2 HTTPS with mutual TLS (port 53317), accepted the incoming prompt in the UI and verified the saved file in Downloads matched the sent SHA-256 byte for byte; both prepare-upload and upload returned HTTP 200 and zero dyld warnings. Ctrl+Q did not quit within 2 s. UDP multicast LAN discovery, sending to another peer, multi-file transfers and Wayland not tested |
 | LÖVE | SDL | Wayland | Mostly works | Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested. |
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
 | Maccy | SwiftUI, SwiftData | X11 | Does not start | SwiftData is missing |
