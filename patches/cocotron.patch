@@ -5325,6 +5325,102 @@ index 287d69d5edb08625dffe50122a88cd3a73d08885..1ba4c092604d43b30bb4fcc2a2c70283
  
  #include <math.h>
  @interface NSOpenGLContext (DrawableScale)
+diff --git a/AppKit/NSPopUpButtonCell.m b/AppKit/NSPopUpButtonCell.m
+index ab98f4ea9a53cb3d0291c87940e518129aca36f4..511e14bcde4dd30a2056d40b95a95cd266b11030 100644
+--- a/AppKit/NSPopUpButtonCell.m
++++ b/AppKit/NSPopUpButtonCell.m
+@@ -98,12 +98,28 @@ extern void _NSMenuTrackingEnd(id session);
+     }
+ }
+ 
++// A pop-up button is as wide as its widest item (see -_widestItemWidthForPopUp). Only for the button whose cell this
++// is: a table draws its rows with a cell that is given another selection for each.
++- (void) _widestItemMayHaveChanged {
++    NSView *view = [self controlView];
++
++    if ([view isKindOfClass: [NSPopUpButton class]] && [(NSPopUpButton *) view cell] == self)
++        [view invalidateIntrinsicContentSize];
++}
++
++- (void) _menuDidChangeItem: (NSNotification *) note {
++    // Selecting an item changes its state, not its width
++    if (!NS_EXTRA(NSPopUpButtonCell, self)->_isSettingItemState)
++        [self _widestItemMayHaveChanged];
++}
++
+ // A pop-up without a selection selects its first item when its menu is given one, and keeps its selected item when
+ // one is inserted before it; a pull-down has no such selection. Black-box observation of NSPopUpButtonCell on macOS
+ // 26.7.3. Test: appkit-popup-selects-added-item.
+ - (void) _menuDidAddItem: (NSNotification *) note {
+     NSInteger index = [[[note userInfo] objectForKey: @"NSMenuItemIndex"] integerValue];
+     [self _adoptItem: [_menu itemAtIndex: index]];
++    [self _widestItemMayHaveChanged];
+ 
+     if (NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown)
+         return;
+@@ -126,13 +142,18 @@ extern void _NSMenuTrackingEnd(id session);
+                                              selector: @selector(_menuDidAddItem:)
+                                                  name: NSMenuDidAddItemNotification
+                                                object: _menu];
++    [[NSNotificationCenter defaultCenter] addObserver: self
++                                             selector: @selector(_menuDidChangeItem:)
++                                                 name: NSMenuDidChangeItemNotification
++                                               object: _menu];
++    [self _widestItemMayHaveChanged];
+ }
+ 
+ - (void) _leaveMenu {
+-    if (_menu != nil)
+-        [[NSNotificationCenter defaultCenter] removeObserver: self
+-                                                        name: NSMenuDidAddItemNotification
+-                                                      object: _menu];
++    if (_menu == nil)
++        return;
++    [[NSNotificationCenter defaultCenter] removeObserver: self name: NSMenuDidAddItemNotification object: _menu];
++    [[NSNotificationCenter defaultCenter] removeObserver: self name: NSMenuDidChangeItemNotification object: _menu];
+ }
+ 
+ - initWithCoder: (NSCoder *) coder {
+@@ -657,8 +678,11 @@ extern void _NSMenuTrackingEnd(id session);
+ - (void) _setStateOfItemAtIndex: (NSInteger) index to: (NSControlStateValue) state {
+     if (!NS_EXTRA(NSPopUpButtonCell, self)->_altersStateOfSelectedItem || NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown)
+         return;
+-    if (index >= 0 && index < [_menu numberOfItems])
++    if (index >= 0 && index < [_menu numberOfItems]) {
++        NS_EXTRA(NSPopUpButtonCell, self)->_isSettingItemState = YES;
+         [[_menu itemAtIndex: index] setState: state];
++        NS_EXTRA(NSPopUpButtonCell, self)->_isSettingItemState = NO;
++    }
+ }
+ 
+ - (void) _synchronizeTitleWithDisplayedItemFromOldAttributedTitle: (NSAttributedString *) oldAttr {
+@@ -894,16 +918,23 @@ static void texturedPopUpTitleInsets(BOOL pullsDown, NSControlSize size, CGFloat
+ // 156, 135 and 113 points at the three control sizes, probe mac-probes/ua5-intrinsic.m of the
+ // Darling research notes; 26.7.3 differs and is not followed.
+ // Test: tests/appkit-popup-stepper-intrinsic-size.m (test_quirk_popup_widest_item_width)
++// The image of an item counts with the distance to the title that the cell is drawn with; for the evidence see
++// tests/appkit-popup-item-image-width.m.
+ - (CGFloat) _widestItemWidthForPopUp {
+     NSFont *font = [self font];
+     NSDictionary *attributes = font != nil ? [NSDictionary dictionaryWithObject: font forKey: NSFontAttributeName] : nil;
++    NSCellImagePosition position = [self imagePosition];
++    BOOL besideTitle = position != NSImageOnly && position != NSImageAbove && position != NSImageBelow &&
++                       position != NSImageOverlaps;
+     CGFloat widest = 0;
+ 
+     for (NSMenuItem *item in [self itemArray]) {
+-        NSString *title = [item title];
++        if ([item isSeparatorItem])
++            continue;
++        NSImage *image = besideTitle ? [item image] : nil;
++        CGFloat imageWidth = image != nil ? [image size].width + 4 : 0;
+ 
+-        if (![item isSeparatorItem])
+-            widest = MAX(widest, [title sizeWithAttributes: attributes].width);
++        widest = MAX(widest, imageWidth + [[item title] sizeWithAttributes: attributes].width);
+     }
+     return widest;
+ }
 diff --git a/AppKit/NSPopUpView.m b/AppKit/NSPopUpView.m
 index b4711e0711fb6ab7cec912d38c59446e795c2318..d07c7fbe9ee17e33b0e92793c672c229b318604b 100644
 --- a/AppKit/NSPopUpView.m
@@ -11930,6 +12026,18 @@ index 95c6f83afce341d0ecad3deceae2fe0ae8d73564..c35e3c78d7abe55e306bccca7e46526a
  
  - (null_unspecified NSString *) _mainMenuTitle;
  
+diff --git a/AppKit/include/AppKit/NSPopUpButtonCell.h b/AppKit/include/AppKit/NSPopUpButtonCell.h
+index 09e8eb71976af135b11690cc1e16af736d491c46..7b3e60f174adc4c1c0ec040c022503d3b324b72c 100644
+--- a/AppKit/include/AppKit/NSPopUpButtonCell.h
++++ b/AppKit/include/AppKit/NSPopUpButtonCell.h
+@@ -44,6 +44,7 @@ typedef NS_ENUM(NSUInteger, NSPopUpArrowPosition) {
+         NSRectEdge _preferredEdge;
+         BOOL _syncTitleNeeded;
+         BOOL _altersStateOfSelectedItem;
++        BOOL _isSettingItemState;
+         BOOL _matchMenuItemImageSizeToPopUp;
+         id _delegate;
+         BOOL _attached;
 diff --git a/AppKit/include/AppKit/NSPressGestureRecognizer.h b/AppKit/include/AppKit/NSPressGestureRecognizer.h
 index 400410db43d50725a2b249d41b0feb66cf15c5cd..e31ba6bd6eb5a5bb9eb87af258d300759813dcf6 100644
 --- a/AppKit/include/AppKit/NSPressGestureRecognizer.h
@@ -12089,6 +12197,27 @@ index 1f7ade2b2ffe11185e560af3a43eee7c9501b732..9ef368c2aa14272752957190e650dcc0
  - (nullable NSURL *) URLForApplicationWithBundleIdentifier:
          (NSString *) bundleIdentifier;
  - (nullable NSString *) fullPathForApplication: (NSString *) appName;
+diff --git a/AppKit/nib.subproj/NSNib.m b/AppKit/nib.subproj/NSNib.m
+index dc130f9c0208e452453c95448ae50753a7134c3c..be8174f82179e3600da2847c7208562f6814baee 100644
+--- a/AppKit/nib.subproj/NSNib.m
++++ b/AppKit/nib.subproj/NSNib.m
+@@ -418,6 +418,16 @@ static BOOL NSNibDataIsKeyed(NSData *data) {
+         // they get put into the uid->object table already Do we send
+         // awakeFromNib to objects in the nameTable *not* present in the nib ?
+ 
++        // "In OS X, Cocoa tries to call the awakeFromNib method of File's Owner last" (Apple's Resource Programming
++        // Guide, "Nib Files", The Object Loading Process). The owner is decoded before most other objects.
++        // Test: tests/appkit-nib-owner-awakened-last.m
++        id awakenedLast = [_nameTable objectForKey: NSNibOwner];
++        NSUInteger ownerIndex = awakenedLast != nil ? [_allObjects indexOfObjectIdenticalTo: awakenedLast] : NSNotFound;
++        if (ownerIndex != NSNotFound) {
++            [_allObjects addObject: awakenedLast];
++            [_allObjects removeObjectAtIndex: ownerIndex];
++        }
++
+         count = [_allObjects count];
+ 
+         for (i = 0; i < count; i++) {
 diff --git a/AppKit/private-include/AppKit/DarlingDisplay.h b/AppKit/private-include/AppKit/DarlingDisplay.h
 index 62e642fd03efd9ee0f1af3ea69690920c615d1bc..974f56a482d107678239251ddabaa131d30a08c0 100644
 --- a/AppKit/private-include/AppKit/DarlingDisplay.h
@@ -20519,6 +20648,114 @@ index 0000000000000000000000000000000000000000..3fbaefcba4777edc6939ece26432f30d
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-nib-owner-awakened-last.m b/tests/appkit-nib-owner-awakened-last.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e413078c4302279f568e69f6ca752b9830a3968
+--- /dev/null
++++ b/tests/appkit-nib-owner-awakened-last.m
+@@ -0,0 +1,102 @@
++// CFLAGS: -framework AppKit
++// "In OS X, Cocoa tries to call the awakeFromNib method of File's Owner last" (Apple's Resource Programming Guide,
++// "Nib Files", The Object Loading Process). Programs rely on it: a controller in Transmission's Add dialog empties its
++// list in awakeFromNib, and the window controller that owns the nib fills the list in its own.
++// Each object is awakened once, also when the owner is among the other objects' connections.
++// The nib is an archive of stand-in classes whose names are then changed to the nib classes'.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static NSMutableArray *awakened;
++static int failures;
++
++static void expect(BOOL ok, const char *what)
++{
++    printf("%s: %s (%s)\n", ok ? "PASS" : "FAIL", what, [[awakened componentsJoinedByString:@" "] UTF8String]);
++    failures += !ok;
++}
++
++@interface Owner : NSObject
++@end
++@implementation Owner
++- (void)awakeFromNib { [awakened addObject:@"owner"]; }
++@end
++@interface Child : NSObject
++@end
++@implementation Child
++- (void)awakeFromNib { [awakened addObject:@"child"]; }
++@end
++
++@interface StandInCustomObject : NSObject <NSCoding>
++@property (copy) NSString *name;
++@end
++@implementation StandInCustomObject
++- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:self.name forKey:@"NSClassName"]; }
++- (id)initWithCoder:(NSCoder *)coder { return [self init]; }
++@end
++
++@interface StandInObjectData : NSObject <NSCoding>
++@property (retain) id root;
++@property (retain) NSArray *objects;
++@end
++@implementation StandInObjectData
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++    NSMutableArray *parents = [NSMutableArray array];
++    for (NSUInteger i = 0; i < self.objects.count; i++)
++        [parents addObject:self.root];
++    [coder encodeObject:self.root forKey:@"NSRoot"]; // decoded before the other objects, as in a compiled nib
++    [coder encodeObject:self.objects forKey:@"NSObjectsKeys"];
++    [coder encodeObject:parents forKey:@"NSObjectsValues"];
++}
++- (id)initWithCoder:(NSCoder *)coder { return [self init]; }
++@end
++
++static StandInCustomObject *custom(NSString *name)
++{
++    StandInCustomObject *object = [[StandInCustomObject new] autorelease];
++    object.name = name;
++    return object;
++}
++
++static NSNib *nib(void)
++{
++    StandInObjectData *data = [[StandInObjectData new] autorelease];
++    data.root = custom(@"NSObject");
++    data.objects = @[custom(@"Child"), custom(@"Child")];
++    NSMutableData *archive = [NSMutableData data];
++    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:archive] autorelease];
++    [archiver encodeObject:data forKey:@"IB.objectdata"];
++    [archiver finishEncoding];
++
++    NSMutableDictionary *plist = [NSPropertyListSerialization propertyListWithData:archive
++        options:NSPropertyListMutableContainersAndLeaves format:NULL error:NULL];
++    NSDictionary *renames = @{@"StandInCustomObject": @"NSCustomObject", @"StandInObjectData": @"NSIBObjectData"};
++    for (id object in plist[@"$objects"]) {
++        NSString *name = [object isKindOfClass:[NSMutableDictionary class]] ? renames[object[@"$classname"]] : nil;
++        if (name != nil) {
++            object[@"$classes"] = @[name, @"NSObject"];
++            object[@"$classname"] = name;
++        }
++    }
++    NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
++    return [[[NSNib alloc] initWithNibData:bytes bundle:nil] autorelease];
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        awakened = [NSMutableArray new];
++        NSArray *top = nil;
++        BOOL loaded = [nib() instantiateWithOwner:[[Owner new] autorelease] topLevelObjects:&top];
++        expect(loaded && top.count == 2, "the nib loads with its two objects");
++        expect([awakened isEqual:(@[@"child", @"child", @"owner"])], "the owner is awakened once, after the nib's objects");
++
++        [awakened removeAllObjects];
++        expect([nib() instantiateWithOwner:nil topLevelObjects:&top] && [awakened isEqual:(@[@"child", @"child"])],
++            "without an owner only the objects are");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-pasteboard-own-then-host-x11.sh b/tests/appkit-pasteboard-own-then-host-x11.sh
 new file mode 100644
 index 0000000000000000000000000000000000000000..b74e31a8ec6dfdf497e6b19391670adb6f033e7a
@@ -20764,6 +21001,104 @@ index 0000000000000000000000000000000000000000..31cb5cce3740b8b351a06fa63572e46e
 +  [w makeKeyAndOrderFront: nil]; [w addChildWindow: panel ordered: NSWindowAbove];
 +  for (int i = 0; i < 20; i++) [NSTimer scheduledTimerWithTimeInterval: 2 + i * .2 target: v selector: @selector(paint) userInfo: nil repeats: NO];
 +  [NSApp run]; } }
+diff --git a/tests/appkit-popup-item-image-width.m b/tests/appkit-popup-item-image-width.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..faf242f5eee6d7b3f976958aac1fc55de9e08307
+--- /dev/null
++++ b/tests/appkit-popup-item-image-width.m
+@@ -0,0 +1,92 @@
++// CFLAGS: -framework AppKit
++// A pop-up button is wide enough for the images of its items, not just for their titles. Evidence: in Transmission's
++// AddWindow.xib (4.1.5), as Interface Builder wrote it, the pop-up button with the items High, Normal and Low, each with
++// a 12 point image, is 90 points wide; the title Normal alone needs 76 (see appkit-popup-stepper-intrinsic-size.m).
++// The distance of 4 points between image and title is the one the cell draws with.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expect(BOOL ok, const char *what, CGFloat value, CGFloat wanted)
++{
++    printf("%s: %s (%g, %g)\n", ok ? "PASS" : "FAIL", what, value, wanted);
++    failures += !ok;
++}
++
++// Notes the area the title is drawn in
++@interface Cell : NSPopUpButtonCell
++@property NSRect drawn;
++@end
++@implementation Cell
++- (NSRect)drawTitle:(NSAttributedString *)title withFrame:(NSRect)frame inView:(NSView *)view
++{
++    self.drawn = frame;
++    return [super drawTitle:title withFrame:frame inView:view];
++}
++@end
++
++static NSImage *image(CGFloat width)
++{
++    NSImage *image = [[[NSImage alloc] initWithSize:NSMakeSize(width, 12)] autorelease];
++    [image lockFocus];
++    NSRectFill(NSMakeRect(0, 0, width, 12));
++    [image unlockFocus];
++    return image;
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 100) styleMask:NSWindowStyleMaskTitled
++                                                         backing:NSBackingStoreBuffered defer:NO];
++        NSPopUpButton *button = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(10, 10, 90, 24) pullsDown:NO];
++        button.cell = [[[Cell alloc] initTextCell:@"" pullsDown:NO] autorelease];
++        button.bezelStyle = NSBezelStyleRounded;
++        button.font = [NSFont systemFontOfSize:13];
++        [button addItemsWithTitles:@[@"High", @"Normal", @"Low"]];
++        [button selectItemAtIndex:1];
++        [window.contentView addSubview:button];
++        CGFloat plain = button.intrinsicContentSize.width;
++
++        [button itemAtIndex:1].image = image(12);
++        CGFloat wide = button.intrinsicContentSize.width;
++        expect(wide == plain + 16, "the image of the widest item counts", wide, plain + 16);
++        [button sizeToFit];
++        [window orderFront:nil];
++        [button display];
++        CGFloat needed = ceil([@"Normal" sizeWithAttributes:@{NSFontAttributeName: button.font}].width);
++        CGFloat room = [(Cell *) button.cell drawn].size.width;
++        expect(room >= needed, "the title has the room it needs", room, needed);
++
++        [button itemAtIndex:0].image = image(60);
++        CGFloat high = button.intrinsicContentSize.width;
++        expect(high > wide, "a wide image makes another item the widest", high, wide);
++        [button selectItemAtIndex:2];
++        expect(button.intrinsicContentSize.width == high, "the selection does not matter", button.intrinsicContentSize.width, high);
++
++        for (NSMenuItem *item in button.itemArray)
++            item.image = nil;
++        expect(button.intrinsicContentSize.width == plain, "without images as before", button.intrinsicContentSize.width, plain);
++
++        [button itemAtIndex:1].image = image(12);
++        button.imagePosition = NSImageOverlaps;
++        expect(button.intrinsicContentSize.width == plain, "one that is not beside the title adds nothing", button.intrinsicContentSize.width, plain);
++        button.imagePosition = NSImageLeft;
++
++        // In Auto Layout the button follows an image that is set later
++        for (NSMenuItem *item in button.itemArray)
++            item.image = nil;
++        button.translatesAutoresizingMaskIntoConstraints = NO;
++        [button.leadingAnchor constraintEqualToAnchor:window.contentView.leadingAnchor].active = YES;
++        [button.topAnchor constraintEqualToAnchor:window.contentView.topAnchor].active = YES;
++        [window layoutIfNeeded];
++        CGFloat before = button.frame.size.width;
++        [button itemAtIndex:1].image = image(12);
++        [window layoutIfNeeded];
++        expect(button.frame.size.width == before + 16, "the layout follows an image that is set later", button.frame.size.width, before + 16);
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-portal-file-chooser-mapping.m b/tests/appkit-portal-file-chooser-mapping.m
 index 3ab078568740db6b7b2411c89e3b4dbc542b2c04..b3f085bcc68c3c641e4fbd3b50099ae5fd7aad2c 100644
 --- a/tests/appkit-portal-file-chooser-mapping.m

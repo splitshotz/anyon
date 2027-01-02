@@ -147,6 +147,8 @@ person who opens it must be able to explain every line and answers questions per
 | A kqueue kept one registration of a signal: a program's own `SIGTERM` source went silent when libdispatch watched the signal for an XPC listener, or the other way round (`EV_UDATA_SPECIFIC`). Reading the signalfd also took the signal from the thread that was about to handle it, so about a third of the services with an XPC listener survived `SIGTERM` | libkqueue, xnu | `signal-udata-specific.c`: fails before, passes after | candidate |
 | `proc_track_dirty()` and its relatives did nothing, XPC and `os_transaction` transactions neither, so launchd could not tell an idle service and every `darling shutdown` waited its 5 seconds for securityd | darlingserver, xnu, libxpc | `proc-dirty-tracking.c`, `transactions.c`: fail before, pass after; shutdown takes 30 ms | candidate |
 | `xpc_transaction_exit_clean()` did nothing: secd and trustd ignore `SIGTERM` and call it instead, so they never ended, and WebKit's processes call it to end | libxpc, launchd (liblaunch) | `transaction-exit-clean.c`: fails before, passes after | candidate |
+| A nib's File's Owner was awakened before the objects of the nib; Apple's Resource Programming Guide has it last. Transmission's Add dialog showed no files | cocotron | `appkit-nib-owner-awakened-last.m`: fails before, passes after | candidate |
+| A pop-up button did not count the images of its items in its width and cut off the title beside one; its layout did not follow an item that changes later | cocotron | `appkit-popup-item-image-width.m`: fails before, passes after | candidate |
 
 ## Only for Anyon
 
