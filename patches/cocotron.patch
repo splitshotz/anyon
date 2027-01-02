@@ -7052,7 +7052,7 @@ index 6ff65c0903cdd69bc1c726740c715b0d090fdc52..4c83df8d480d965b72ef36f53197bb38
  - (void) _closeOnBehalfOfUser;
  // Clicks the button that has the Escape key. Returns NO when there is none.
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 857451e2d755b35a7d2755007953c676fa41e59d..dda8bbba40c5b87857e5e49b70f636f8cd2a7311 100644
+index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6c108b656 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -35,6 +35,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -7419,7 +7419,49 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..dda8bbba40c5b87857e5e49b70f636f8
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -6082,8 +6190,23 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -5924,8 +6032,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+ // The update has to follow the size change of the window, which a window
+ // system reports before or after it confirms the full screen state: it is sent
+ // at each size change of the transition, and when the confirmation came first
+-// at the size change that follows it (or, when the window does not change
+-// size, once the confirmation has been handled).
++// at the size change that follows it (or, when none follows, see
++// _fullScreenSizeIsAwaited).
+ - (void) _updateOpenGLContextsForFullScreenChange {
+     [NSOpenGLContext _updateContextsAttachedToWindow: self];
+ }
+@@ -5938,6 +6046,17 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+         [self postNotificationName: name];
+ }
+ 
++// How long the new size may follow the confirmation. EWMH gives no order for the two, and a window manager need not send
++// them together: KWin and Gamescope do not.
++static const NSTimeInterval FullScreenSizeTimeout = 0.5;
++
++// Whether a confirmed change still has to bring the window a new size: in full screen it is as large as its screen, and it
++// rarely is after leaving.
++- (BOOL) _fullScreenSizeIsAwaited: (BOOL) entered {
++    NSScreen *screen = [self screen];
++    return screen != nil && NSEqualSizes(_frame.size, [screen frame].size) != entered;
++}
++
+ - (void) _fullScreenChangeConfirmed: (NSNotificationName) didNotification {
+     NS_EXTRA(NSWindow, self)->_fullScreenNotificationPending = didNotification;
+     if (NS_EXTRA(NSWindow, self)->_fullScreenSized) {
+@@ -5946,9 +6065,11 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+         return;
+     }
+     NS_EXTRA(NSWindow, self)->_fullScreenUpdatePending = YES;
++    BOOL entered = [didNotification isEqualToString: NSWindowDidEnterFullScreenNotification];
++    [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(_fullScreenSettled) object: nil];
+     [self performSelector: @selector(_fullScreenSettled)
+                withObject: nil
+-               afterDelay: 0
++               afterDelay: [self _fullScreenSizeIsAwaited: entered] ? FullScreenSizeTimeout : 0
+                   inModes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
+ }
+ 
+@@ -6082,8 +6203,23 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
      [_toolbar runCustomizationPalette: sender];
  }
  
@@ -7444,7 +7486,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..dda8bbba40c5b87857e5e49b70f636f8
          return;
      // A window that is its own first responder passes a key it does not handle along the responder chain
      // (an application can put its own responder after the window), the window controller included: a controller
-@@ -6941,6 +7064,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6941,6 +7077,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -12150,7 +12192,7 @@ index 2598284ddd98c59fefbdc4c162421ef0810898c7..c6d9082f4b2227515d7cd087fdefadd5
  	BOOL _miniaturized;
  	BOOL _miniaturizedReported;
 diff --git a/CoreGraphics/X11.backend/CGSWindowX11.m b/CoreGraphics/X11.backend/CGSWindowX11.m
-index 8dd237b381d99e8562e32c4088a816974c5909b5..e432cde75409c679c01ac62d5122d4e86a38e8d5 100644
+index 8dd237b381d99e8562e32c4088a816974c5909b5..9898ff6366245fa5df43bf5cf134b3179c58434e 100644
 --- a/CoreGraphics/X11.backend/CGSWindowX11.m
 +++ b/CoreGraphics/X11.backend/CGSWindowX11.m
 @@ -1502,6 +1502,7 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
@@ -12161,7 +12203,7 @@ index 8dd237b381d99e8562e32c4088a816974c5909b5..e432cde75409c679c01ac62d5122d4e8
  	_miniaturizedKnown = NO;
  	_occluded = NO;
  	_configureKnown = NO;
-@@ -2121,6 +2122,35 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
+@@ -2121,6 +2122,32 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
  	return X11FullscreenRectIsMonitor(_display, rect);
  }
  
@@ -12182,22 +12224,19 @@ index 8dd237b381d99e8562e32c4088a816974c5909b5..e432cde75409c679c01ac62d5122d4e8
 +	if (!ours)
 +		return;
 +
-+	const CGRect before = _frameBeforeFullscreen;
-+	if (!fullscreen && !CGRectIsEmpty(before))
++	X11FullscreenWriteState(_display, _window, fullscreen);
++	if (!fullscreen && !CGRectIsEmpty(_frameBeforeFullscreen))
 +	{
-+		XMoveResizeWindow(_display, _window, before.origin.x, before.origin.y, before.size.width, before.size.height);
++		XMoveResizeWindow(_display, _window, _frameBeforeFullscreen.origin.x, _frameBeforeFullscreen.origin.y,
++			_frameBeforeFullscreen.size.width, _frameBeforeFullscreen.size.height);
 +		_frameBeforeFullscreen = CGRectZero;
 +	}
-+	// The state last: an application that is told of the change finds the window with its new size.
-+	if (fullscreen || !CGRectIsEmpty(before))
-+		X11FullscreenWaitForSize(_display, _window, fullscreen, before.size.width, before.size.height);
-+	X11FullscreenWriteState(_display, _window, fullscreen);
 +}
 +
  -(CGError) setToplevelFullscreen:(BOOL) fullscreen force:(BOOL) force
  {
  	if (!_toplevel)
-@@ -2144,7 +2174,7 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
+@@ -2144,7 +2171,7 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
  	}
  	else if (force || fullscreen != _fullscreenRequested)
  	{
@@ -12458,19 +12497,18 @@ index 9834d7fd4971ad987e87ba8de64c055d4a499b39..e1325d10da0d0018b82483fa11efcc30
  		xkbfile
  )
 diff --git a/CoreGraphics/X11.backend/X11Fullscreen.h b/CoreGraphics/X11.backend/X11Fullscreen.h
-index 1683441f86e5080bf9db97b0dc2ec9d3d45fd554..56900c21a5a4fb9a205fc4e72753a9e93b9bf508 100644
+index 1683441f86e5080bf9db97b0dc2ec9d3d45fd554..7ba926f9c304582e52152a7fdb14c2c340d10448 100644
 --- a/CoreGraphics/X11.backend/X11Fullscreen.h
 +++ b/CoreGraphics/X11.backend/X11Fullscreen.h
-@@ -14,6 +14,8 @@
+@@ -14,6 +14,7 @@
  #include <X11/Xlib.h>
  #include "X11Xrandr.h"
  #include <stdbool.h>
 +#include <string.h>
-+#include <unistd.h>
  
  typedef struct {
      int x, y; /* root coordinates, device pixels */
-@@ -85,4 +87,71 @@ static inline bool X11FullscreenIsSet(Display *display, Window window) {
+@@ -85,4 +86,55 @@ static inline bool X11FullscreenIsSet(Display *display, Window window) {
      return set;
  }
  
@@ -12501,22 +12539,6 @@ index 1683441f86e5080bf9db97b0dc2ec9d3d45fd554..56900c21a5a4fb9a205fc4e72753a9e9
 +    if (data)
 +        XFree(data);
 +    return ours;
-+}
-+
-+/* Waits until the server has the size of a window that enters fullscreen (a monitor's) or leaves it (width and height), so
-+ * that whoever changes the state afterwards has the resize come before the change. At most half a second: a window manager
-+ * need not resize a window that is not in front. */
-+static inline void X11FullscreenWaitForSize(Display *display, Window window, bool fullscreen, unsigned int width,
-+                                            unsigned int height) {
-+    for (int i = 0; i < 100; i++) {
-+        XWindowAttributes now;
-+        if (!XGetWindowAttributes(display, window, &now))
-+            return;
-+        X11FullscreenRect rect = {now.x, now.y, (unsigned int) now.width, (unsigned int) now.height};
-+        if (fullscreen ? X11FullscreenRectIsMonitor(display, rect) : rect.width == width && rect.height == height)
-+            return;
-+        usleep(5000);
-+    }
 +}
 +
 +/* Adds _NET_WM_STATE_FULLSCREEN to the window's _NET_WM_STATE or takes it out, and leaves the other states. */
