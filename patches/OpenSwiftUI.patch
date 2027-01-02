@@ -1,39 +1,3 @@
-diff --git a/Sources/OpenSwiftUI/Accessibility/AccessibilityActionKind.swift b/Sources/OpenSwiftUI/Accessibility/AccessibilityActionKind.swift
-index 18c3c4c380de2d0949066ecc7ac3f2195514faa8..b3ce7733969d314bdd6de54ba71f4c2ad40596c1 100644
---- a/Sources/OpenSwiftUI/Accessibility/AccessibilityActionKind.swift
-+++ b/Sources/OpenSwiftUI/Accessibility/AccessibilityActionKind.swift
-@@ -95,10 +95,31 @@ extension View {
-     ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-         attaching(AccessibilityAttachment(actions: [.init(name: .localized(nameKey), handler: handler)]))
-     }
-+
-+    nonisolated public func accessibilityAction(
-+        named name: Text,
-+        _ handler: @escaping () -> Void
-+    ) -> ModifiedContent<Self, AccessibilityAttachmentModifier> {
-+        attaching(AccessibilityAttachment(actions: [.init(name: .text(name), handler: handler)]))
-+    }
- }
- 
- @available(OpenSwiftUI_v2_0, *)
- extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
-+    nonisolated public func accessibilityAction(
-+        named nameKey: LocalizedStringKey,
-+        _ handler: @escaping () -> Void
-+    ) -> Self {
-+        updatingAttachment { $0.actions.append(.init(name: .localized(nameKey), handler: handler)) }
-+    }
-+
-+    nonisolated public func accessibilityAction(
-+        named name: Text,
-+        _ handler: @escaping () -> Void
-+    ) -> Self {
-+        updatingAttachment { $0.actions.append(.init(name: .text(name), handler: handler)) }
-+    }
-+
-     @_disfavoredOverload
-     nonisolated public func accessibilityAction<S: StringProtocol>(
-         named name: S,
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
 index 1232ddae7a60cca13cca74bc3271ab9c7d787ab7..bb4adde942cf85bce07d777b9c598e48631a652d 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppKitAppDelegate.swift
@@ -87,7 +51,7 @@ index 1232ddae7a60cca13cca74bc3271ab9c7d787ab7..bb4adde942cf85bce07d777b9c598e48
      }
  
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift
-index 2abd26a323be0ad6060bd51baf72f046243bf1b9..00513a08f974e5ff07898d3b49784ed8a0396ff3 100644
+index eafdd4d9f790ebf2f16d501d274b67fecd9d279c..00513a08f974e5ff07898d3b49784ed8a0396ff3 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppKitMainMenu.swift
 @@ -24,84 +24,23 @@ struct StandardMenuItem: View {
@@ -252,7 +216,7 @@ index 2abd26a323be0ad6060bd51baf72f046243bf1b9..00513a08f974e5ff07898d3b49784ed8
          let removed = previous.filter { old in !menus.contains { $0 === old } }
          removed.forEach { $0.detach() }
          // This may run inside a callback of a removed menu.
-@@ -160,81 +101,16 @@ final class AppKitCommandMenus {
+@@ -160,82 +101,16 @@ final class AppKitCommandMenus {
          }
      }
  
@@ -320,6 +284,7 @@ index 2abd26a323be0ad6060bd51baf72f046243bf1b9..00513a08f974e5ff07898d3b49784ed8
 -            item("Minimize", "performMiniaturize:", "m")
 -            item("Zoom", "performZoom:")
 -        })
+-        initialize(.help, item("\(appName) Help", "showHelp:"))
 -    }
 -
 +    /// Puts the menus into the bar.
@@ -339,7 +304,7 @@ index 2abd26a323be0ad6060bd51baf72f046243bf1b9..00513a08f974e5ff07898d3b49784ed8
          for item in items {
              mainMenu.addItem(item)
          }
-@@ -243,35 +119,55 @@ final class AppKitCommandMenus {
+@@ -244,35 +119,55 @@ final class AppKitCommandMenus {
  
  // MARK: - AppKitCommandMenu
  
@@ -407,7 +372,7 @@ index 2abd26a323be0ad6060bd51baf72f046243bf1b9..00513a08f974e5ff07898d3b49784ed8
      }
  }
  
-@@ -286,6 +182,24 @@ func makeMenuItem(_ entry: MenuEntry, tag: Int, target: AnyObject, action: Selec
+@@ -287,6 +182,24 @@ func makeMenuItem(_ entry: MenuEntry, tag: Int, target: AnyObject, action: Selec
          item.isEnabled = isEnabled
          return item
      }
@@ -681,11 +646,11 @@ index 0000000000000000000000000000000000000000..eaba5b9aafe59b6168b686042ca5999c
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift b/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
-index 6d01a630ffdda2ef6d6e19d6fb82ed63a1b06ce0..4b2028d33ac888a03d6e9dfa13cc260a6d7aa564 100644
+index b24f0521047e3df2e39063af2f583748a13500ca..5c237bb199148c04c95b43dfd7389e63533f6a1f 100644
 --- a/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
 +++ b/Sources/OpenSwiftUI/App/App/AppKit/AppWindowsController.swift
-@@ -85,10 +85,10 @@ final class AppWindowsController {
-         }
+@@ -101,10 +101,10 @@ final class AppWindowsController {
+         entries.filter(matches).compactMap(\.windowController.window)
      }
  
 -    static func open<D>(id: String, value: D) where D: Decodable & Encodable & Hashable {
@@ -697,41 +662,10 @@ index 6d01a630ffdda2ef6d6e19d6fb82ed63a1b06ce0..4b2028d33ac888a03d6e9dfa13cc260a
                  return
              }
              let value = AnyHashable(value)
-@@ -104,6 +104,54 @@ final class AppWindowsController {
+@@ -120,6 +120,23 @@ final class AppWindowsController {
          }
      }
  
-+    /// Closes the window that has the keyboard, if it is one of a scene.
-+    static func dismissKeyWindow() {
-+        afterUpdate { controller in
-+            let key = NSApplication.shared.keyWindow
-+            controller.entries.first { $0.windowController.window === key }?.windowController.window?.close()
-+        }
-+    }
-+
-+    /// Closes every window of the scene called `id`.
-+    static func dismiss(id: String) {
-+        afterUpdate { controller in
-+            guard let item = controller.graph.rootSceneList?.windowScene(id: id) else { return }
-+            controller.close { $0.sceneID == item.id }
-+        }
-+    }
-+
-+    /// Closes the window that presents `value`.
-+    static func dismiss<D>(id: String? = nil, value: D) where D: Decodable & Encodable & Hashable {
-+        afterUpdate { controller in
-+            guard let item = controller.graph.rootSceneList?.windowGroup(id: id, presenting: D.self) else { return }
-+            let value = AnyHashable(value)
-+            controller.close { $0.sceneID == item.id && $0.presentedValue.value == value }
-+        }
-+    }
-+
-+    private func close(where matches: (Entry) -> Bool) {
-+        for entry in entries.filter(matches) {
-+            entry.windowController.window?.close()
-+        }
-+    }
-+
 +    /// Shows a window of the app's first window scene: what a click on the Dock icon does when no window is left, and
 +    /// the New Window menu item. False if there is no such scene.
 +    @discardableResult
@@ -752,7 +686,7 @@ index 6d01a630ffdda2ef6d6e19d6fb82ed63a1b06ce0..4b2028d33ac888a03d6e9dfa13cc260a
      private static func afterUpdate(_ body: @escaping @MainActor (AppWindowsController) -> Void) {
          // Calls arrive from view bodies and under the update lock, where building another view graph is re-entrant.
          DispatchQueue.main.async {
-@@ -381,14 +429,22 @@ final class WindowController<Content>: NSWindowController where Content: View {
+@@ -404,14 +421,22 @@ final class WindowController<Content>: NSWindowController where Content: View {
              window.titlebarAppearsTransparent = true
              window.titleVisibility = .hidden
          }
@@ -781,7 +715,7 @@ index 6d01a630ffdda2ef6d6e19d6fb82ed63a1b06ce0..4b2028d33ac888a03d6e9dfa13cc260a
          if let level = item.windowLevel {
              window.level = level.windowLevel
          }
-@@ -402,6 +458,14 @@ final class WindowController<Content>: NSWindowController where Content: View {
+@@ -425,6 +450,14 @@ final class WindowController<Content>: NSWindowController where Content: View {
              return
          }
          let proposal = item.defaultSize.map { _ProposedSize($0) } ?? WindowSizeConstants.defaultProposedSize
@@ -1134,7 +1068,7 @@ index 4cab7e1e70e8eac65e9ac5e2ea4eec0ca7e6bbc2..9959e7b3372039a3d36ce31d0ec15e63
 +@available(*, unavailable)
 +extension ToolbarCommands: Sendable {}
 diff --git a/Sources/OpenSwiftUI/App/Scene/SceneList.swift b/Sources/OpenSwiftUI/App/Scene/SceneList.swift
-index d5a93df0f2cad3d1a1a36373c54b77e07598232a..ecb1df6279b889ecf3da0c414770fbb5d636c4af 100644
+index fd39dee286ebbeaeacf943a34efeea6cd0ee811c..0a72c80a75ad0cad63df815c2be8db7cdc74e3c9 100644
 --- a/Sources/OpenSwiftUI/App/Scene/SceneList.swift
 +++ b/Sources/OpenSwiftUI/App/Scene/SceneList.swift
 @@ -88,6 +88,9 @@ extension SceneList {
@@ -1144,10 +1078,10 @@ index d5a93df0f2cad3d1a1a36373c54b77e07598232a..ecb1df6279b889ecf3da0c414770fbb5
 +        /// The window has neither a title bar nor a background.
 +        var isPlain = false
 +        var toolbarRole: WindowToolbarRole = .automatic
+         var defaultVisibility = Visibility.automatic
          // var restorationBehavior: SceneRestorationBehavior.Role
          // var windowManagerRole: WindowManagerRole
-         #if os(iOS) || os(visionOS)
-@@ -174,6 +177,8 @@ struct MenuBarExtraConfiguration: WindowSceneConfigurationAttributes {
+@@ -175,6 +178,8 @@ struct MenuBarExtraConfiguration: WindowSceneConfigurationAttributes {
      /// What `insertion` said when the scene was evaluated.
      var isInserted: Bool
      var insertion: Binding<Bool>?
@@ -1289,50 +1223,19 @@ index 18fc6b0a16cb27a0ed835b27fe8a5b85a21e8511..1eaee1ce7b9fbc1233781a6020855710
      @MainActor
 diff --git a/Sources/OpenSwiftUI/App/Window/WindowActions.swift b/Sources/OpenSwiftUI/App/Window/WindowActions.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..681375379a1f1e210f0804c40940f42208609a17
+index 0000000000000000000000000000000000000000..ec85df4bea5daeedad67d81c5bc4cfac72a8d5bc
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/App/Window/WindowActions.swift
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,67 @@
 +//
 +//  WindowActions.swift
 +//  OpenSwiftUI
 +//
-+//  Written from Apple's public SwiftUI documentation: dismissWindow, openSettings and SettingsLink.
++//  Written from Apple's public SwiftUI documentation: openSettings and SettingsLink.
 +
 +#if os(macOS)
 +import Foundation
 +public import OpenSwiftUICore
-+
-+/// An action that dismisses a window associated to a particular scene.
-+@available(OpenSwiftUI_v5_0, *)
-+@MainActor
-+@preconcurrency
-+public struct DismissWindowAction {
-+    nonisolated init() {}
-+
-+    /// Dismisses the current window.
-+    public func callAsFunction() {
-+        AppWindowsController.dismissKeyWindow()
-+    }
-+
-+    /// Dismisses the window that's associated with the specified identifier.
-+    public func callAsFunction(id: String) {
-+        AppWindowsController.dismiss(id: id)
-+    }
-+
-+    /// Dismisses the window defined by the window group that is presenting the specified value type.
-+    public func callAsFunction<D>(value: D) where D: Decodable, D: Encodable, D: Hashable {
-+        AppWindowsController.dismiss(value: value)
-+    }
-+
-+    /// Dismisses the window with the identifier that is presenting the specified value.
-+    public func callAsFunction<D>(id: String, value: D) where D: Decodable, D: Encodable, D: Hashable {
-+        AppWindowsController.dismiss(id: id, value: value)
-+    }
-+}
-+
-+@available(*, unavailable)
-+extension DismissWindowAction: Sendable {}
 +
 +/// An action that presents the settings scene for an app.
 +@available(OpenSwiftUI_v5_0, *)
@@ -1352,9 +1255,6 @@ index 0000000000000000000000000000000000000000..681375379a1f1e210f0804c40940f422
 +
 +@available(OpenSwiftUI_v5_0, *)
 +extension EnvironmentValues {
-+    /// A window dismissal action stored in a view's environment.
-+    public var dismissWindow: DismissWindowAction { .init() }
-+
 +    /// A settings presentation action stored in a view's environment.
 +    public var openSettings: OpenSettingsAction { .init() }
 +}
@@ -1395,7 +1295,7 @@ index 0000000000000000000000000000000000000000..681375379a1f1e210f0804c40940f422
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/App/Window/WindowDefaults.swift b/Sources/OpenSwiftUI/App/Window/WindowDefaults.swift
-index 983dee8378dd9b6570c4a8b70adf070b895bcc9f..d8c17e6cd8fa49971ae9cc76ae7dc4106f0dcdbd 100644
+index 69b78aa67c12c25397838c7dc1b252f176c7b5af..b53a1b5caa06f1e42caac01de9e06bfcae2868c5 100644
 --- a/Sources/OpenSwiftUI/App/Window/WindowDefaults.swift
 +++ b/Sources/OpenSwiftUI/App/Window/WindowDefaults.swift
 @@ -188,6 +188,15 @@ extension Scene {
@@ -1421,10 +1321,10 @@ index 983dee8378dd9b6570c4a8b70adf070b895bcc9f..d8c17e6cd8fa49971ae9cc76ae7dc410
 +        case plain(Bool)
 +        case toolbarRole(WindowToolbarRole)
 +        case menuBarExtraShowsWindow(Bool)
+         case visibility(Visibility)
      }
  
-     var property: Property
-@@ -250,6 +262,17 @@ struct WindowDefaultsPropertyModifier: PrimitiveSceneModifier {
+@@ -251,6 +263,17 @@ struct WindowDefaultsPropertyModifier: PrimitiveSceneModifier {
                      item.windowLevel = level
                  case let .movableByBackground(isMovable):
                      item.isMovableByBackground = isMovable
@@ -1439,9 +1339,9 @@ index 983dee8378dd9b6570c4a8b70adf070b895bcc9f..d8c17e6cd8fa49971ae9cc76ae7dc410
 +                        item.value = .menuBarExtra(configuration)
 +                    }
 +                    #endif
+                 case let .visibility(visibility):
+                     item.defaultVisibility = visibility
                  }
-                 return item
-             })
 diff --git a/Sources/OpenSwiftUI/App/Window/WindowGroupTitles.swift b/Sources/OpenSwiftUI/App/Window/WindowGroupTitles.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..2e589a64077dddecd57fff98806e6e93d50c7c7a
@@ -1898,24 +1798,6 @@ index 0000000000000000000000000000000000000000..5b294da6482613982c081bc50f6675d3
 +        #endif
 +    }
 +}
-diff --git a/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift b/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
-index b0d563f7a99ea383a33f4948804215ccadd7ae46..1b3069c65833e07de2d690809a0c66167836d57a 100644
---- a/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
-+++ b/Sources/OpenSwiftUI/Integration/Hosting/AppKit/View/NSHostingView.swift
-@@ -760,6 +760,13 @@ open class NSHostingView<Content>: NSView, NSUserInterfaceValidations, XcodeView
-         }
-     }
- 
-+    // MARK: - Context menu
-+
-+    // A click that no view inside takes comes up to here.
-+    open override func menu(for event: NSEvent) -> NSMenu? {
-+        ContextMenuMarkerView.menu(for: event, in: self) ?? super.menu(for: event)
-+    }
-+
-     // MARK: - Responder Commands
- 
-     open override func keyDown(with event: NSEvent) {
 diff --git a/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift b/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift
 index 4e4dffd9a9e748f0db1790b7c338d204ddb9d223..007a68c66359fb441b2b5318ade620b64adbfb9f 100644
 --- a/Sources/OpenSwiftUI/Integration/PlatformItemList/PlatformItemList.swift
@@ -1943,18 +1825,359 @@ index 7585b2acef54a1dd5a8c1a47ff3e9953cadc77fa..85d762200eab268e1b37993adc6e4f2e
      @inlinable
      nonisolated public init(
          value: Value,
+diff --git a/Sources/OpenSwiftUI/Shape/ConcentricRectangle.swift b/Sources/OpenSwiftUI/Shape/ConcentricRectangle.swift
+index a1eb3d06222494193710335b1d71abd59113de7a..eabb013a478dad3d0ebe50400e81b6bddc65fb71 100644
+--- a/Sources/OpenSwiftUI/Shape/ConcentricRectangle.swift
++++ b/Sources/OpenSwiftUI/Shape/ConcentricRectangle.swift
+@@ -10,7 +10,7 @@ public import OpenSwiftUICore
+ @available(OpenSwiftUI_v7_0, *)
+ extension Edge {
+     /// A corner of a rectangular shape.
+-    public enum Corner: Sendable, Hashable, CaseIterable {
++    public enum Corner: Int8, Sendable, Hashable, CaseIterable {
+         case topLeading
+         case topTrailing
+         case bottomLeading
+@@ -81,65 +81,139 @@ public struct ConcentricRectangle: Shape, Sendable, Equatable {
+     package var topTrailingCorner: Edge.Corner.Style
+     package var bottomLeadingCorner: Edge.Corner.Style
+     package var bottomTrailingCorner: Edge.Corner.Style
+-    package var isUniform: Bool
++    /// The edges whose two corners both get the radius of the rounder one. All edges: all four corners are alike.
++    package var uniformEdges: Edge.Set
+ 
+-    /// Creates a concentric rectangle applying the same corner style to all
+-    /// four corners.
+-    public init(corners: Edge.Corner.Style = .concentric, isUniform: Bool = false) {
+-        self.topLeadingCorner = corners
+-        self.topTrailingCorner = corners
+-        self.bottomLeadingCorner = corners
+-        self.bottomTrailingCorner = corners
+-        self.isUniform = isUniform
++    package var isUniform: Bool { uniformEdges == .all }
++
++    private init(
++        _ topLeading: Edge.Corner.Style,
++        _ topTrailing: Edge.Corner.Style,
++        _ bottomLeading: Edge.Corner.Style,
++        _ bottomTrailing: Edge.Corner.Style,
++        uniform edges: Edge.Set
++    ) {
++        topLeadingCorner = topLeading
++        topTrailingCorner = topTrailing
++        bottomLeadingCorner = bottomLeading
++        bottomTrailingCorner = bottomTrailing
++        uniformEdges = edges
++    }
++
++    // https://developer.apple.com/documentation/swiftui/concentricrectangle
++
++    /// Creates a rectangle using the concentric corner style on each corner individually.
++    public init() {
++        self.init(corners: .concentric)
++    }
++
++    /// Creates a rectangle with the same corner style set on four corners.
++    public init(corners: Edge.Corner.Style, isUniform: Bool = false) {
++        self.init(corners, corners, corners, corners, uniform: isUniform ? .all : [])
++    }
++
++    /// Creates a rectangle with individual corner styles on all four corners.
++    public init(
++        topLeadingCorner: Edge.Corner.Style = .concentric,
++        topTrailingCorner: Edge.Corner.Style = .concentric,
++        bottomLeadingCorner: Edge.Corner.Style = .concentric,
++        bottomTrailingCorner: Edge.Corner.Style = .concentric
++    ) {
++        self.init(topLeadingCorner, topTrailingCorner, bottomLeadingCorner, bottomTrailingCorner, uniform: [])
++    }
++
++    /// Creates a rectangle with one style for the top two corners uniformly, and another for the bottom two.
++    public init(
++        uniformTopCorners: Edge.Corner.Style = .concentric,
++        uniformBottomCorners: Edge.Corner.Style = .concentric
++    ) {
++        self.init(
++            uniformTopCorners, uniformTopCorners, uniformBottomCorners, uniformBottomCorners, uniform: .vertical
++        )
++    }
++
++    /// Creates a rectangle with one style for the leading two corners uniformly, and another for the trailing two.
++    public init(
++        uniformLeadingCorners: Edge.Corner.Style = .concentric,
++        uniformTrailingCorners: Edge.Corner.Style = .concentric
++    ) {
++        self.init(
++            uniformLeadingCorners, uniformTrailingCorners, uniformLeadingCorners, uniformTrailingCorners,
++            uniform: .horizontal
++        )
++    }
++
++    /// Creates a rectangle with a style for the top two corners uniformly, and two for the bottom corners.
++    public init(
++        uniformTopCorners: Edge.Corner.Style = .concentric,
++        bottomLeadingCorner: Edge.Corner.Style = .concentric,
++        bottomTrailingCorner: Edge.Corner.Style = .concentric
++    ) {
++        self.init(uniformTopCorners, uniformTopCorners, bottomLeadingCorner, bottomTrailingCorner, uniform: .top)
+     }
+ 
+-    /// Creates a concentric rectangle with individually configured corners.
+-    @_disfavoredOverload
++    /// Creates a rectangle with a style for the bottom two corners uniformly, and two for the top corners.
+     public init(
+-        topLeadingCorner: Edge.Corner.Style? = nil,
+-        topTrailingCorner: Edge.Corner.Style? = nil,
+-        bottomLeadingCorner: Edge.Corner.Style? = nil,
+-        bottomTrailingCorner: Edge.Corner.Style? = nil,
+-        isUniform: Bool = false
++        uniformBottomCorners: Edge.Corner.Style = .concentric,
++        topLeadingCorner: Edge.Corner.Style = .concentric,
++        topTrailingCorner: Edge.Corner.Style = .concentric
+     ) {
+-        self.topLeadingCorner = topLeadingCorner ?? .fixed(0)
+-        self.topTrailingCorner = topTrailingCorner ?? .fixed(0)
+-        self.bottomLeadingCorner = bottomLeadingCorner ?? .fixed(0)
+-        self.bottomTrailingCorner = bottomTrailingCorner ?? .fixed(0)
+-        self.isUniform = isUniform
++        self.init(topLeadingCorner, topTrailingCorner, uniformBottomCorners, uniformBottomCorners, uniform: .bottom)
+     }
+ 
+-    /// Creates a concentric rectangle with uniform top and bottom corner styles.
+-    @_disfavoredOverload
++    /// Creates a rectangle with a style for the leading two corners uniformly, and two for the trailing corners.
+     public init(
+-        uniformTopCorners: Edge.Corner.Style? = nil,
+-        uniformBottomCorners: Edge.Corner.Style? = nil
++        uniformLeadingCorners: Edge.Corner.Style = .concentric,
++        topTrailingCorner: Edge.Corner.Style = .concentric,
++        bottomTrailingCorner: Edge.Corner.Style = .concentric
+     ) {
+-        let top = uniformTopCorners ?? .fixed(0)
+-        let bottom = uniformBottomCorners ?? .fixed(0)
+-        self.topLeadingCorner = top
+-        self.topTrailingCorner = top
+-        self.bottomLeadingCorner = bottom
+-        self.bottomTrailingCorner = bottom
+-        self.isUniform = true
++        self.init(
++            uniformLeadingCorners, topTrailingCorner, uniformLeadingCorners, bottomTrailingCorner, uniform: .leading
++        )
+     }
+ 
+-    /// Creates a concentric rectangle with uniform leading and trailing corner styles.
+-    @_disfavoredOverload
++    /// Creates a rectangle with a style for the trailing two corners uniformly, and two for the leading corners.
+     public init(
+-        uniformLeadingCorners: Edge.Corner.Style? = nil,
+-        uniformTrailingCorners: Edge.Corner.Style? = nil
++        uniformTrailingCorners: Edge.Corner.Style = .concentric,
++        topLeadingCorner: Edge.Corner.Style = .concentric,
++        bottomLeadingCorner: Edge.Corner.Style = .concentric
+     ) {
+-        let leading = uniformLeadingCorners ?? .fixed(0)
+-        let trailing = uniformTrailingCorners ?? .fixed(0)
+-        self.topLeadingCorner = leading
+-        self.bottomLeadingCorner = leading
+-        self.topTrailingCorner = trailing
+-        self.bottomTrailingCorner = trailing
+-        self.isUniform = true
++        self.init(
++            topLeadingCorner, uniformTrailingCorners, bottomLeadingCorner, uniformTrailingCorners, uniform: .trailing
++        )
+     }
+ 
+-    package func resolvedCornerRadii(insetBy amount: CGFloat = 0) -> RectangleCornerRadii {
++    /// The radii inside a container whose corners, seen from this shape, have the radii `container`.
++    package func resolvedCornerRadii(
++        insetBy amount: CGFloat = 0,
++        in container: RectangleCornerRadii = RectangleCornerRadii()
++    ) -> RectangleCornerRadii {
++        func resolve(_ style: Edge.Corner.Style, _ containerRadius: CGFloat) -> CGFloat {
++            switch style.storage {
++            case .fixed: style.resolvedRadius
++            case .concentric: max(style.resolvedRadius, containerRadius)
++            }
++        }
++        var topLeading = resolve(topLeadingCorner, container.topLeading)
++        var topTrailing = resolve(topTrailingCorner, container.topTrailing)
++        var bottomLeading = resolve(bottomLeadingCorner, container.bottomLeading)
++        var bottomTrailing = resolve(bottomTrailingCorner, container.bottomTrailing)
++        func makeUniform(_ a: inout CGFloat, _ b: inout CGFloat) {
++            a = max(a, b)
++            b = a
++        }
++        if isUniform {
++            topLeading = max(topLeading, topTrailing, bottomLeading, bottomTrailing)
++            topTrailing = topLeading
++            bottomLeading = topLeading
++            bottomTrailing = topLeading
++        } else {
++            if uniformEdges.contains(.top) { makeUniform(&topLeading, &topTrailing) }
++            if uniformEdges.contains(.bottom) { makeUniform(&bottomLeading, &bottomTrailing) }
++            if uniformEdges.contains(.leading) { makeUniform(&topLeading, &bottomLeading) }
++            if uniformEdges.contains(.trailing) { makeUniform(&topTrailing, &bottomTrailing) }
++        }
++
+         func adjust(_ radius: CGFloat) -> CGFloat {
+             guard !radius.isNaN else { return 0 }
+             let adjusted = radius - amount
+@@ -147,10 +221,10 @@ public struct ConcentricRectangle: Shape, Sendable, Equatable {
+             return adjusted
+         }
+         return RectangleCornerRadii(
+-            topLeading: adjust(topLeadingCorner.resolvedRadius),
+-            bottomLeading: adjust(bottomLeadingCorner.resolvedRadius),
+-            bottomTrailing: adjust(bottomTrailingCorner.resolvedRadius),
+-            topTrailing: adjust(topTrailingCorner.resolvedRadius)
++            topLeading: adjust(topLeading),
++            bottomLeading: adjust(bottomLeading),
++            bottomTrailing: adjust(bottomTrailing),
++            topTrailing: adjust(topTrailing)
+         )
+     }
+ 
+@@ -159,7 +233,10 @@ public struct ConcentricRectangle: Shape, Sendable, Equatable {
+         guard !target.isNull else {
+             return Path()
+         }
+-        let radii = resolvedCornerRadii(insetBy: amount)
++        let container = GeometryProxy.current.flatMap {
++            $0.environment.containerConcentricRadii(in: rect, proxy: $0)
++        } ?? RectangleCornerRadii()
++        let radii = resolvedCornerRadii(insetBy: amount, in: container)
+         if radii.topLeading == radii.bottomLeading,
+            radii.topLeading == radii.bottomTrailing,
+            radii.topLeading == radii.topTrailing {
+@@ -213,31 +290,105 @@ extension ConcentricRectangle: RoundedRectangularShape {
+ 
+ @available(OpenSwiftUI_v7_0, *)
+ extension Shape where Self == ConcentricRectangle {
+-    /// A concentric rectangular shape with the given corner style.
++    /// Creates a rectangle with the same corner style set on four corners.
+     @_alwaysEmitIntoClient
+-    public static func rect(
+-        corners: Edge.Corner.Style,
+-        isUniform: Bool = false
+-    ) -> Self {
++    public static func rect(corners: Edge.Corner.Style, isUniform: Bool = false) -> Self {
+         .init(corners: corners, isUniform: isUniform)
+     }
+ 
+-    /// A concentric rectangular shape with individually configured corners.
+-    @_disfavoredOverload
++    /// Creates a rectangle with individual styles for each corner.
+     @_alwaysEmitIntoClient
+     public static func rect(
+-        topLeadingCorner: Edge.Corner.Style? = nil,
+-        topTrailingCorner: Edge.Corner.Style? = nil,
+-        bottomLeadingCorner: Edge.Corner.Style? = nil,
+-        bottomTrailingCorner: Edge.Corner.Style? = nil,
+-        isUniform: Bool = false
++        topLeadingCorner: Edge.Corner.Style,
++        topTrailingCorner: Edge.Corner.Style,
++        bottomLeadingCorner: Edge.Corner.Style,
++        bottomTrailingCorner: Edge.Corner.Style
+     ) -> Self {
+         .init(
+             topLeadingCorner: topLeadingCorner,
+             topTrailingCorner: topTrailingCorner,
+             bottomLeadingCorner: bottomLeadingCorner,
+-            bottomTrailingCorner: bottomTrailingCorner,
+-            isUniform: isUniform
++            bottomTrailingCorner: bottomTrailingCorner
++        )
++    }
++
++    /// Creates a rectangle with one style for the top two corners uniformly, and another for the bottom two.
++    @_alwaysEmitIntoClient
++    public static func rect(
++        uniformTopCorners: Edge.Corner.Style,
++        uniformBottomCorners: Edge.Corner.Style
++    ) -> Self {
++        .init(
++            uniformTopCorners: uniformTopCorners,
++            uniformBottomCorners: uniformBottomCorners
++        )
++    }
++
++    /// Creates a rectangle with one style for the leading two corners uniformly, and another for the trailing two.
++    @_alwaysEmitIntoClient
++    public static func rect(
++        uniformLeadingCorners: Edge.Corner.Style,
++        uniformTrailingCorners: Edge.Corner.Style
++    ) -> Self {
++        .init(
++            uniformLeadingCorners: uniformLeadingCorners,
++            uniformTrailingCorners: uniformTrailingCorners
++        )
++    }
++
++    /// Creates a rectangle with a style for the top two corners uniformly, and two for the bottom corners.
++    @_alwaysEmitIntoClient
++    public static func rect(
++        uniformTopCorners: Edge.Corner.Style,
++        bottomLeadingCorner: Edge.Corner.Style,
++        bottomTrailingCorner: Edge.Corner.Style
++    ) -> Self {
++        .init(
++            uniformTopCorners: uniformTopCorners,
++            bottomLeadingCorner: bottomLeadingCorner,
++            bottomTrailingCorner: bottomTrailingCorner
++        )
++    }
++
++    /// Creates a rectangle with a style for the bottom two corners uniformly, and two for the top corners.
++    @_alwaysEmitIntoClient
++    public static func rect(
++        uniformBottomCorners: Edge.Corner.Style,
++        topLeadingCorner: Edge.Corner.Style,
++        topTrailingCorner: Edge.Corner.Style
++    ) -> Self {
++        .init(
++            uniformBottomCorners: uniformBottomCorners,
++            topLeadingCorner: topLeadingCorner,
++            topTrailingCorner: topTrailingCorner
++        )
++    }
++
++    /// Creates a rectangle with a style for the leading two corners uniformly, and two for the trailing corners.
++    @_alwaysEmitIntoClient
++    public static func rect(
++        uniformLeadingCorners: Edge.Corner.Style,
++        topTrailingCorner: Edge.Corner.Style,
++        bottomTrailingCorner: Edge.Corner.Style
++    ) -> Self {
++        .init(
++            uniformLeadingCorners: uniformLeadingCorners,
++            topTrailingCorner: topTrailingCorner,
++            bottomTrailingCorner: bottomTrailingCorner
++        )
++    }
++
++    /// Creates a rectangle with a style for the trailing two corners uniformly, and two for the leading corners.
++    @_alwaysEmitIntoClient
++    public static func rect(
++        uniformTrailingCorners: Edge.Corner.Style,
++        topLeadingCorner: Edge.Corner.Style,
++        bottomLeadingCorner: Edge.Corner.Style
++    ) -> Self {
++        .init(
++            uniformTrailingCorners: uniformTrailingCorners,
++            topLeadingCorner: topLeadingCorner,
++            bottomLeadingCorner: bottomLeadingCorner
+         )
+     }
+ }
 diff --git a/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift b/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..4d0688b05c5c63d6efe85a961319506b3844b48d
+index 0000000000000000000000000000000000000000..e53ae7e60fd8f7c385ea7a35a93d4df009472895
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/ContextMenu/ContextMenu.swift
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,43 @@
 +// Copyright (C) 2026 The Anyon contributors
 +
 +public import OpenSwiftUICore
-+#if os(macOS)
-+import AppKit
-+#endif
 +
 +/// A container for views that are shown as menu items in a context menu.
 +///
@@ -1973,19 +2196,12 @@ index 0000000000000000000000000000000000000000..4d0688b05c5c63d6efe85a961319506b
 +
 +@available(OpenSwiftUI_v1_0, *)
 +extension View {
-+    /// Adds a context menu to the view, made of the views in `menuItems`. Without items there is no menu.
-+    nonisolated public func contextMenu<MenuItems>(
-+        @ViewBuilder menuItems: () -> MenuItems
-+    ) -> some View where MenuItems: View {
-+        contextMenu(ContextMenu(menuItems: menuItems))
-+    }
-+
 +    /// Adds a context menu to the view, or none for nil.
 +    nonisolated public func contextMenu<MenuItems>(
 +        _ contextMenu: ContextMenu<MenuItems>?
 +    ) -> some View where MenuItems: View {
 +        #if os(macOS)
-+        background(contextMenu.map { ContextMenuMarker(content: AnyView($0.menuItems)) })
++        modifier(ContextMenuItemsModifier(menuItems: AnyView(contextMenu?.menuItems)))
 +        #else
 +        self
 +        #endif
@@ -2002,66 +2218,12 @@ index 0000000000000000000000000000000000000000..4d0688b05c5c63d6efe85a961319506b
 +        contextMenu(menuItems: menuItems)
 +    }
 +}
-+
-+#if os(macOS)
-+/// Marks the area of a view with a context menu, without taking its clicks.
-+@available(OpenSwiftUI_v1_0, *)
-+private struct ContextMenuMarker: NSViewRepresentable {
-+    let content: AnyView
-+
-+    func makeNSView(context: Context) -> ContextMenuMarkerView { ContextMenuMarkerView() }
-+
-+    func updateNSView(_ view: ContextMenuMarkerView, context: Context) {
-+        view.content = content
-+        view.environment = context.environment
-+    }
-+
-+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ContextMenuMarkerView, context: Context) -> CGSize? {
-+        proposal.replacingUnspecifiedDimensions(by: .zero)
-+    }
-+}
-+
-+final class ContextMenuMarkerView: NSView {
-+    fileprivate var content: AnyView?
-+    fileprivate var environment = EnvironmentValues()
-+    // NSMenu does not retain the targets of its items or its delegate.
-+    private var shown: AppKitEntriesMenu?
-+
-+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-+
-+    /// The menu of the innermost view with one at the place of a click in `view`, or nil.
-+    static func menu(for event: NSEvent, in view: NSView) -> NSMenu? {
-+        // The marker is behind its view, so those of views inside it come later.
-+        for subview in view.subviews.reversed() where !subview.isHidden {
-+            guard subview.bounds.contains(subview.convert(event.locationInWindow, from: nil)) else { continue }
-+            if let marker = subview as? ContextMenuMarkerView {
-+                if let menu = marker.makeMenu() { return menu }
-+            } else if let menu = menu(for: event, in: subview) {
-+                return menu
-+            }
-+        }
-+        return nil
-+    }
-+
-+    private func makeMenu() -> NSMenu? {
-+        guard let content else { return nil }
-+        let environment = environment
-+        // AppKit asks again before it shows the menu.
-+        let menu = AppKitEntriesMenu { $0.setContent(content, environment: environment) }
-+        menu.menuNeedsUpdate(menu.menu)
-+        guard !menu.menu.items.isEmpty else { return nil }
-+        shown?.detach()
-+        shown = menu
-+        return menu.menu
-+    }
-+}
-+#endif
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
-index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830f0d487c1 100644
+index d1ae8f856d8d6a139919f399097a801386917c1a..c25eecfd5f69a0b14a4486f4a338f798534d9aac 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
 +++ b/Sources/OpenSwiftUI/View/Control/Picker/Picker.swift
-@@ -50,9 +50,6 @@ extension Picker: View {
-         _VariadicView.Tree(PickerOptions(selection: selection, label: label)) {
+@@ -96,9 +96,6 @@ extension Picker: View {
+         ) {
              content
          }
 -        #if os(macOS)
@@ -2070,7 +2232,7 @@ index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830
      }
  }
  
-@@ -89,6 +86,9 @@ private struct PickerOptions<Label: View, Selection: Hashable>: _VariadicView.Un
+@@ -165,6 +162,9 @@ private struct PickerOptions<Label: View, Selection: Hashable>: _VariadicView.Un
  @available(OpenSwiftUI_v1_0, *)
  private struct ResolvedPicker<Label: View, Selection: Hashable> {
      @Environment(\.pickerStyle) private var style
@@ -2079,8 +2241,8 @@ index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830
 +    #endif
      var selection: Binding<Selection>
      var label: Label
-     var children: _VariadicView.Children
-@@ -103,7 +103,19 @@ private struct ResolvedPicker<Label: View, Selection: Hashable> {
+     var currentValueLabelBox: (any AnyViewBox)?
+@@ -186,12 +186,29 @@ private struct ResolvedPicker<Label: View, Selection: Hashable> {
  @available(OpenSwiftUI_v1_0, *)
  extension ResolvedPicker: View {
      var body: some View {
@@ -2092,19 +2254,29 @@ index b6c22c7b92b1c19e04d1a98cee5ddae8fe8c0929..8f748981bc5fca04363adf37222a8830
 +                options: children.menuItems(selection: selection)
 +            )
 +        } else {
-+            style.makePicker(selection: selection, label: AnyView(label), children: children)
++            style.makePicker(
++                selection: selection,
++                label: AnyView(label),
++                currentValueLabel: currentValueLabelBox?.erased(),
++                children: children
++            )
 +        }
 +        #else
-         style.makePicker(selection: selection, label: AnyView(label), children: children)
+         style.makePicker(
+             selection: selection,
+             label: AnyView(label),
+             currentValueLabel: currentValueLabelBox?.erased(),
+             children: children
+         )
 +        #endif
      }
  }
  
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift b/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
-index 337137ca1d428cc34110d95663a29797f692fee7..664c535e46bcc0a45e593274994f139624e09e20 100644
+index b5ba22720d7f50f41163d1d95e71e83e258434f7..dea0f9e8f29da3e785e99bc65f559dbcc0ab5fa6 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
 +++ b/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
-@@ -184,6 +184,22 @@ extension _VariadicView.Children {
+@@ -276,6 +276,22 @@ extension _VariadicView.Children {
      }
  }
  
@@ -2128,7 +2300,7 @@ index 337137ca1d428cc34110d95663a29797f692fee7..664c535e46bcc0a45e593274994f1396
  @available(OpenSwiftUI_v1_0, *)
  private struct PickerFooter: View {
 diff --git a/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift b/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
-index cf512d110c736c751fc33a40278a442609ef67e1..e667e8f648808c343847b2143d12fccc291ea3f1 100644
+index 374276844dd4f43c8f191578368094361de610cb..877f61feafca9a412a9dd171799c7e4875d5defb 100644
 --- a/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
 +++ b/Sources/OpenSwiftUI/View/Control/TextEditor/TextEditor.swift
 @@ -47,8 +47,9 @@ private struct AppKitTextEditor: NSViewRepresentable {
@@ -2143,7 +2315,7 @@ index cf512d110c736c751fc33a40278a442609ef67e1..e667e8f648808c343847b2143d12fccc
          textView.isEditable = enabled
          if textView.string != text { textView.string = text }
 diff --git a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
-index 4060d559f2c49a11958aec0681a70d7c92705d0f..89dbcf509ea8614cbd0b3f80dbeaac85d2cf0261 100644
+index fab6a89b6bb1921fead163a7512e121a543e2b61..2bda7ca0b511a8da6251260713d24c941a86b62c 100644
 --- a/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
 +++ b/Sources/OpenSwiftUI/View/Control/TextField/TextField.swift
 @@ -15,6 +15,7 @@ public nonisolated struct TextField<Label: View>: View {
@@ -2170,7 +2342,7 @@ index 4060d559f2c49a11958aec0681a70d7c92705d0f..89dbcf509ea8614cbd0b3f80dbeaac85
                  onEditingChanged: onEditingChanged,
                  onCommit: onCommit,
                  parses: parses,
-@@ -224,6 +227,43 @@ extension TextField where Label == Text {
+@@ -263,6 +266,43 @@ extension TextField where Label == Text {
          self.init(text: text, label: Text(titleKey), prompt: prompt, axis: axis)
      }
  
@@ -2214,7 +2386,7 @@ index 4060d559f2c49a11958aec0681a70d7c92705d0f..89dbcf509ea8614cbd0b3f80dbeaac85
      /// Creates a field with a string title and a preferred axis for overflowing text.
      @available(OpenSwiftUI_v4_0, *)
      @_disfavoredOverload
-@@ -296,6 +336,7 @@ private struct AppKitTextField: NSViewRepresentable {
+@@ -362,6 +402,7 @@ private struct AppKitTextField: NSViewRepresentable {
      @Binding var text: String
      var prompt: Text?
      var axis: Axis
@@ -2222,7 +2394,7 @@ index 4060d559f2c49a11958aec0681a70d7c92705d0f..89dbcf509ea8614cbd0b3f80dbeaac85
      var onEditingChanged: (Bool) -> Void
      var onCommit: () -> Void
      var parses: ((String) -> Bool)?
-@@ -323,6 +364,7 @@ private struct AppKitTextField: NSViewRepresentable {
+@@ -389,6 +430,7 @@ private struct AppKitTextField: NSViewRepresentable {
          let placeholder = prompt?.resolveString(in: context.environment)
          if view.placeholderString != placeholder { view.placeholderString = placeholder }
          context.coordinator.show(text, in: view)
@@ -2230,7 +2402,7 @@ index 4060d559f2c49a11958aec0681a70d7c92705d0f..89dbcf509ea8614cbd0b3f80dbeaac85
          view.focus.configure(
              context.environment.observedFocusRequest,
              exitAction: context.environment.isEnabled ? context.environment.appKitExitAction : nil
-@@ -354,6 +396,26 @@ private struct AppKitTextField: NSViewRepresentable {
+@@ -420,6 +462,26 @@ private struct AppKitTextField: NSViewRepresentable {
          lazy var focus = AppKitFocusBinding(view: self)
          private var configuredAxis: Axis?
          private var configuredBorder = TextFieldBorder.square
@@ -3512,10 +3684,10 @@ index 0000000000000000000000000000000000000000..7e9a98c27f87cac1acf8fa03a28e1428
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/List/AppKitList.swift b/Sources/OpenSwiftUI/View/List/AppKitList.swift
-index c32a07cea2a9bfb1024cd069a1ace9a971b4a279..c1e83703ff302271af959855b699e97fd1c297ee 100644
+index 41524649a88168b892a434ff32feaf3bb6af86e4..5d48c2627b4f868f967ebcf1995a5dcfffaa3c25 100644
 --- a/Sources/OpenSwiftUI/View/List/AppKitList.swift
 +++ b/Sources/OpenSwiftUI/View/List/AppKitList.swift
-@@ -184,7 +184,9 @@ extension ListRows: View {
+@@ -205,7 +205,9 @@ extension ListRows: View {
              } else {
                  switch child[TagValueTraitKey<Value>.self] {
                  case let .tagged(tag): value = tag
@@ -3526,7 +3698,7 @@ index c32a07cea2a9bfb1024cd069a1ace9a971b4a279..c1e83703ff302271af959855b699e97f
                  }
              }
              return Row(id: .init(childID: childID, occurrence: occurrence), content: child,
-@@ -230,7 +232,8 @@ extension ListRows: View {
+@@ -252,7 +254,8 @@ extension ListRows: View {
      @ViewBuilder
      @MainActor
      private func selectableRow(_ row: Row, rows: [Row]) -> some View {
@@ -3536,18 +3708,15 @@ index c32a07cea2a9bfb1024cd069a1ace9a971b4a279..c1e83703ff302271af959855b699e97f
          let customBackground = row.content[ListRowBackgroundTraitKey.self]
          let background = rowBackground(selected: selected, index: row.index, hasCustom: customBackground != nil)
          let badge = row.content[BadgeTraitKey.self]
-@@ -238,7 +241,9 @@ extension ListRows: View {
-         // Always the same stacks, so that a row keeps its state when its badge comes or goes.
+@@ -261,6 +264,7 @@ extension ListRows: View {
          // The inner one keeps a Divider row horizontal.
          let content = HStack(spacing: 8) {
--            VStack(alignment: .leading, spacing: 0) { tintedRowContent(row) }
-+            VStack(alignment: .leading, spacing: 0) {
-+                tintedRowContent(row).environment(\.navigationLinkFillsRow, link != nil)
-+            }
+             rowContent(row, isProminent: selected && isFocused)
++                .environment(\.navigationLinkFillsRow, link != nil)
                  .frame(maxWidth: .infinity, alignment: .leading)
              if badge != 0 {
                  Text(verbatim: String(badge))
-@@ -272,6 +277,7 @@ extension ListRows: View {
+@@ -299,6 +303,7 @@ extension ListRows: View {
                              toggling: event.modifiers.contains(.command)
                          )
                          keyboard.click(value)
@@ -3555,7 +3724,7 @@ index c32a07cea2a9bfb1024cd069a1ace9a971b4a279..c1e83703ff302271af959855b699e97f
                          guard let primaryAction else { return }
                          guard event.modifiers.isDisjoint(with: [.command, .shift]) else {
                              lastClick = nil
-@@ -286,6 +292,8 @@ extension ListRows: View {
+@@ -313,6 +318,8 @@ extension ListRows: View {
                          }
                      }
              )
@@ -3565,7 +3734,7 @@ index c32a07cea2a9bfb1024cd069a1ace9a971b4a279..c1e83703ff302271af959855b699e97f
              view
          }
 diff --git a/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift b/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift
-index ca9785f3a501058a8b4d9bdfe32929fd6e18650f..147c2359327528ccd9417c0998ff3c159e4800b0 100644
+index 43cb4f6798d5568f9f340409f4cf580938fec06a..a7e31ae3be8099e81b8c0535aa1b9a1f51035b9a 100644
 --- a/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift
 +++ b/Sources/OpenSwiftUI/View/Modifier/ActionModifiers.swift
 @@ -10,7 +10,6 @@ public import OpenSwiftUICore
@@ -3576,30 +3745,13 @@ index ca9785f3a501058a8b4d9bdfe32929fd6e18650f..147c2359327528ccd9417c0998ff3c15
          case contextAction
          case sectionActions
          case accessibilityRepresentation
-@@ -30,16 +29,6 @@ struct ActionContentKey: HostPreferenceKey {
- 
- @available(OpenSwiftUI_v1_0, *)
- extension View {
--    /// Adds a context menu to the view, made of the views in `menuItems`.
--    ///
--    /// Stub: the menu items are recorded in the view hierarchy's preferences and no menu is shown; how a
--    /// hosted hierarchy turns menu item views into a native menu is not established.
--    nonisolated public func contextMenu<MenuItems>(
--        @ViewBuilder menuItems: () -> MenuItems
--    ) -> some View where MenuItems: View {
--        preference(key: ActionContentKey.self, value: [.init(kind: .contextMenu, content: AnyView(menuItems()))])
--    }
--
-     /// Registers the action that is performed with the selection of a table or list when the user activates
-     /// it with the context action.
-     ///
 diff --git a/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..d0fc92c128a00918e2ff2a18ae0a577c628a35e6
+index 0000000000000000000000000000000000000000..787cff42bec03749a6da26892d70ff26d1598508
 --- /dev/null
 +++ b/Sources/OpenSwiftUI/View/Modifier/GlassEffect.swift
-@@ -0,0 +1,106 @@
-+// The glass of macOS 26: Glass, View.glassEffect(_:in:) and GlassEffectContainer. The glass itself is NSGlassEffectView's.
+@@ -0,0 +1,87 @@
++// The glass of macOS 26: Glass and View.glassEffect(_:in:). The glass itself is NSGlassEffectView's.
 +
 +#if os(macOS)
 +import AppKit
@@ -3616,25 +3768,6 @@ index 0000000000000000000000000000000000000000..d0fc92c128a00918e2ff2a18ae0a577c
 +    }
 +}
 +
-+/// A container for views with glass effects.
-+///
-+/// Each glass is drawn by itself: glasses closer than `spacing` do not flow together yet.
-+@available(OpenSwiftUI_v7_0, *)
-+public struct GlassEffectContainer<Content: View>: View {
-+    let spacing: CGFloat?
-+    let content: Content
-+
-+    nonisolated public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
-+        self.spacing = spacing
-+        self.content = content()
-+    }
-+
-+    public var body: some View { content }
-+}
-+
-+@available(*, unavailable)
-+extension GlassEffectContainer: Sendable {}
-+
 +@available(OpenSwiftUI_v7_0, *)
 +private struct GlassEffectModifier<S: Shape>: ViewModifier {
 +    let glass: Glass
@@ -3647,7 +3780,7 @@ index 0000000000000000000000000000000000000000..d0fc92c128a00918e2ff2a18ae0a577c
 +
 +    func body(content: Content) -> some View {
 +        content.background {
-+            if glass.style != .identity {
++            if glass.variant != .identity {
 +                GlassPlate(glass: glass, shape: shape)
 +            }
 +        }
@@ -3662,9 +3795,9 @@ index 0000000000000000000000000000000000000000..d0fc92c128a00918e2ff2a18ae0a577c
 +    func makeNSView(context: Context) -> GlassPlateView { GlassPlateView(frame: .zero) }
 +
 +    func updateNSView(_ view: GlassPlateView, context: Context) {
-+        let style: NSGlassEffectViewStyle = glass.style == .clear ? .clear : .regular
++        let style: NSGlassEffectViewStyle = glass.variant == .clear ? .clear : .regular
 +        if view.style != style { view.style = style }
-+        let tint = glass.tint.flatMap { NSColor(cgColor: $0.resolve(in: context.environment).cgColor) }
++        let tint = glass.tintColor.flatMap { NSColor(cgColor: $0.resolve(in: context.environment).cgColor) }
 +        if view.tintColor != tint { view.tintColor = tint }
 +        let shape = shape
 +        view.path = { shape.path(in: $0) }
@@ -3817,7 +3950,7 @@ index e0e699299f1435e8349115605e8009d0e93af99e..3353f5d7dd29fd4b1bea2d3a652ac66f
  }
  
 diff --git a/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift b/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
-index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f067f7ce6e 100644
+index ae7b3112266c466c9651d3c21c775045a90ded2e..14764facc119a1c4918af3ecb3621af6a9a88934 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/AppKitNavigationSplitView.swift
 @@ -6,6 +6,31 @@ import Dispatch
@@ -3878,7 +4011,7 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
      }
  
      // A split view nested in a column or an inspector must not size it.
-@@ -34,7 +67,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
+@@ -35,7 +68,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
  
      @MainActor
      func makeCoordinator() -> AppKitSplitViewCoordinator {
@@ -3887,7 +4020,7 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
      }
  
      @MainActor
-@@ -42,7 +75,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
+@@ -43,7 +76,7 @@ nonisolated struct AppKitNavigationSplitView<Sidebar: View, Detail: View>: NSVie
          context.coordinator.makeView(
              sidebar: AnyView(sidebar),
              detail: AnyView(detail),
@@ -3896,7 +4029,7 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
          )
      }
  
-@@ -265,10 +298,23 @@ class AppKitSidePaneCoordinator: NSObject {
+@@ -267,6 +300,18 @@ class AppKitSidePaneCoordinator: NSObject {
  @available(OpenSwiftUI_v4_0, *)
  final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
      private var visibility: Binding<NavigationSplitViewVisibility> = .constant(.all)
@@ -3911,6 +4044,11 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
 +    override var defaultWidth: SplitColumnWidth {
 +        column == .content ? SplitColumnWidth(min: 180, ideal: 240, max: nil) : super.defaultWidth
 +    }
++
+     private var isFixedByEnvironment = false
+     private var isFixedByContent = false
+ 
+@@ -281,7 +326,9 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
  
      func makeView(sidebar: AnyView, detail: AnyView, isSidebarCollapsed: Bool) -> NSView {
          makeView(contents: [sidebar, detail], isSideCollapsed: isSidebarCollapsed) {
@@ -3921,7 +4059,7 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
          }
      }
  
-@@ -280,7 +326,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
+@@ -293,7 +340,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
          self.visibility = visibility
          // Without a binding the sidebar stays where the user left it.
          guard isBound else { return }
@@ -3930,7 +4068,7 @@ index 6ae645eae63d0d30aaa481fbffd6dc7f70763905..9b0e962199914b47ea19cc9a774673f0
      }
  
      override func root(_ content: AnyView, pane: Int) -> AnyView {
-@@ -290,7 +336,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
+@@ -308,7 +355,7 @@ final class AppKitSplitViewCoordinator: AppKitSidePaneCoordinator {
      }
  
      override func write(isSideCollapsed: Bool) {
@@ -4312,7 +4450,7 @@ index 0000000000000000000000000000000000000000..3e6ffcb2b610806db30c197859373d5f
 +    }
 +}
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift
-index 687eba13e24d613075a85144c16ade56b3bef6df..4f6ce137f57c5e023829f122f8bc50ac17424a9b 100644
+index 60a784d9d7265664a88e5c3474887066ebfa5a38..2dd5a179e7fd5c69463244f4f03a37b9fa68a2eb 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationLink.swift
 @@ -1,13 +1,14 @@
@@ -4509,17 +4647,22 @@ index 687eba13e24d613075a85144c16ade56b3bef6df..4f6ce137f57c5e023829f122f8bc50ac
      }
  }
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift
-index 84ffab5abec43fa2ef0a16f9b6b2b0dcb63940b6..1e79ced22edd40cee3517ecb823ed5cb8b96623a 100644
+index 8828327d0bd978810143a695cc5b5c94e43e5441..d03800bdbfc2ac0561d69936412a0976d9e381b6 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationModifiers.swift
-@@ -40,28 +40,10 @@ extension View {
+@@ -45,26 +45,6 @@ extension View {
  
  // MARK: - navigationDestination
  
 -/// A destination a `navigationDestination(for:destination:)` modifier registered for one data type.
--struct NavigationDestinationRegistration {
+-struct NavigationDestinationRegistration: Equatable {
 -    let dataType: ObjectIdentifier
--    let makeView: (AnyHashable) -> AnyView?
+-    let makeView: @MainActor (AnyHashable) -> AnyView?
+-
+-    // Equality keys on `dataType` only to avoid re-firing `onPreferenceChange` every render.
+-    static func == (lhs: Self, rhs: Self) -> Bool {
+-        lhs.dataType == rhs.dataType
+-    }
 -}
 -
 -/// The destinations registered by the views of a hierarchy, innermost first.
@@ -4534,46 +4677,81 @@ index 84ffab5abec43fa2ef0a16f9b6b2b0dcb63940b6..1e79ced22edd40cee3517ecb823ed5cb
  @available(OpenSwiftUI_v4_0, *)
  extension View {
      /// Associates a destination view with a presented data type for use within a navigation stack.
-     ///
--    /// Stub: no navigation container exists yet, so a registered destination is only recorded in the
--    /// view hierarchy's preferences and never presented; how a container resolves it is not established.
--    ///
-     /// - Parameters:
-     ///   - data: The type of data that this destination matches.
-     ///   - destination: A view builder that defines a view to display when the stack's navigation state
-@@ -70,9 +52,26 @@ extension View {
+@@ -77,67 +57,26 @@ extension View {
          for data: D.Type,
          @ViewBuilder destination: @escaping (D) -> C
      ) -> some View where D: Hashable, C: View {
 -        let registration = NavigationDestinationRegistration(dataType: ObjectIdentifier(data)) { value in
 -            (value.base as? D).map { AnyView(destination($0)) }
 -        }
--        return preference(key: NavigationDestinationsKey.self, value: [registration])
+-        return transformPreference(NavigationDestinationsKey.self) { registrations in
+-            registrations.append(registration)
+-        }
 +        modifier(NavigationDestinationRegistration(destination: destination))
-+    }
-+
+     }
+ 
+-    /// Associates a destination view with a binding that can be used to push
+-    /// the view onto a navigation stack.
+-    ///
+-    /// Note: currently overlays the destination inline on the modified view while `isPresented` is `true`.
 +    /// Associates a destination view with a binding that can be used to push the view onto a navigation stack.
-+    nonisolated public func navigationDestination<V>(
-+        isPresented: Binding<Bool>,
-+        @ViewBuilder destination: () -> V
-+    ) -> some View where V: View {
+     nonisolated public func navigationDestination<V>(
+         isPresented: Binding<Bool>,
+         @ViewBuilder destination: () -> V
+     ) -> some View where V: View {
+-        modifier(NavigationBooleanDestinationModifier(isPresented: isPresented, destination: destination()))
 +        modifier(NavigationBoundDestination(view: AnyView(destination()), isPresented: isPresented))
-+    }
-+}
-+
-+@available(OpenSwiftUI_v5_0, *)
-+extension View {
-+    /// Associates a destination view with a bound value for use within a navigation stack.
-+    nonisolated public func navigationDestination<D, C>(
-+        item: Binding<D?>,
-+        @ViewBuilder destination: @escaping (D) -> C
-+    ) -> some View where D: Hashable, C: View {
+     }
+ }
+ 
+ @available(OpenSwiftUI_v5_0, *)
+ extension View {
+     /// Associates a destination view with a bound value for use within a navigation stack.
+-    ///
+-    /// Note: currently overlays the destination inline on the modified view while `item` is non-`nil`.
+     nonisolated public func navigationDestination<D, C>(
+         item: Binding<D?>,
+         @ViewBuilder destination: @escaping (D) -> C
+     ) -> some View where D: Hashable, C: View {
+-        modifier(NavigationItemDestinationModifier(item: item, destination: destination))
+-    }
+-}
+-
+-@available(OpenSwiftUI_v4_0, *)
+-nonisolated struct NavigationBooleanDestinationModifier<Destination: View>: ViewModifier {
+-    let isPresented: Binding<Bool>
+-    let destination: Destination
+-
+-    @MainActor
+-    func body(content: Content) -> some View {
+-        ZStack {
+-            content
+-            if isPresented.wrappedValue {
+-                destination
+-            }
+-        }
+-    }
+-}
+-
+-@available(OpenSwiftUI_v5_0, *)
+-nonisolated struct NavigationItemDestinationModifier<Item: Hashable, Destination: View>: ViewModifier {
+-    let item: Binding<Item?>
+-    let destination: (Item) -> Destination
+-
+-    @MainActor
+-    func body(content: Content) -> some View {
+-        ZStack {
+-            content
+-            if let value = item.wrappedValue {
+-                destination(value)
+-            }
+-        }
 +        let view = item.wrappedValue.map { AnyView(destination($0).id($0)) } ?? AnyView(EmptyView())
 +        return modifier(NavigationBoundDestination(view: view, isPresented: item.projecting(OptionalIsPresent())))
      }
  }
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift
-index 0bdf012358687e6debc182d1ffb4e17392bb4ca7..4edfd04337e07460109edd4306a84dca81d9eb7f 100644
+index 9c177ede61f1af8e50d7a33cad47cd3aea66d2e0..776de99460977a4331ae59cb3ba8b0883dc79779 100644
 --- a/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationPath.swift
 @@ -17,6 +17,8 @@ public struct NavigationPath {
@@ -4585,7 +4763,7 @@ index 0bdf012358687e6debc182d1ffb4e17392bb4ca7..4edfd04337e07460109edd4306a84dca
      /// The number of values in the path.
      public var count: Int { entries.count }
  
-@@ -70,6 +72,16 @@ public struct NavigationPath {
+@@ -86,6 +88,16 @@ public struct NavigationPath {
          ))
      }
  
@@ -4872,69 +5050,146 @@ index 0add5e9a6fef8ef366023782d8aef16ddf3adb1d..5338133f35b35afa9629e8839d57d8d5
      }
  }
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c6af35f3b
---- /dev/null
+index 90b2233dbf29bffda9c9c8960c6b0e8734f5174d..5616328cfb1db60f2d61499ecc604b8c6af35f3b 100644
+--- a/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
 +++ b/Sources/OpenSwiftUI/View/Navigation/NavigationStack.swift
-@@ -0,0 +1,288 @@
+@@ -1,235 +1,288 @@
+-// Copyright (C) 2026 Darling contributors
 +// Copyright (C) 2026 The Anyon contributors
-+
+ 
 +#if os(macOS)
-+public import OpenSwiftUICore
+ public import OpenSwiftUICore
 +#if OPENSWIFTUI_OPENCOMBINE
 +import OpenCombine
 +#else
 +import Combine
 +#endif
-+
+ 
 +/// A view that shows a root view and the views pushed over it, of which the last one is visible.
 +///
 +/// See https://developer.apple.com/documentation/swiftui/navigationstack
-+@available(OpenSwiftUI_v4_0, *)
+ @available(OpenSwiftUI_v4_0, *)
+-private enum NavigationStackPathStorage<Data>: DynamicProperty {
+-    case internalPath
+-    case boundNavigationPath(Binding<NavigationPath>)
+-    case boundCollection(
+-        Binding<Data>,
+-        top: (Data) -> AnyHashable?,
+-        append: (inout Data, AnyHashable) -> Bool,
+-        popLast: (inout Data) -> Bool,
+-        count: (Data) -> Int
+-    )
+-}
+-
+-@available(OpenSwiftUI_v4_0, *)
+-private struct PushedViewEntry {
+-    let id: Int
+-    let basePathCount: Int
+-    let view: AnyView
+-}
+-
+-@available(OpenSwiftUI_v4_0, *)
+-private struct DestinationIdentity: Hashable {
+-    let pathDepth: Int
+-    let pushedViewID: Int?
+-    let pathValue: AnyHashable?
+-}
+-
+-/// A view that displays a root view and enables you to present additional views over the root view.
+-@available(OpenSwiftUI_v4_0, *)
+-public nonisolated struct NavigationStack<Data, Root>: View where Root: View {
+-    private var pathStorage: NavigationStackPathStorage<Data>
 +nonisolated public struct NavigationStack<Data, Root>: View where Root: View {
 +    @Binding private var path: Data
 +    @State private var ownPath = NavigationPath()
 +    private let isBound: Bool
 +    private let access: (Binding<Data>) -> NavigationStackPath
-+    private let root: Root
-+
+     private let root: Root
+ 
+-    @State private var ownedPath = NavigationPath()
+-    @State private var pushedViews: [PushedViewEntry] = []
+-    @State private var nextPushID = 0
+-    @State private var rootRegistrations: [NavigationDestinationRegistration] = []
+-    @State private var layerRegistrations: [Int: [NavigationDestinationRegistration]] = [:]
+-
+-    /// Creates a navigation stack that manages its own navigation state.
 +    /// A stack that keeps its path itself.
-+    public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
+     public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
+-        self.pathStorage = .internalPath
 +        _path = .constant(NavigationPath())
 +        isBound = false
 +        access = NavigationStackPath.init
-+        self.root = root()
-+    }
-+
+         self.root = root()
+     }
+ 
+-    /// Creates a navigation stack with heterogeneous navigation state that you can control.
+-    public init(
+-        path: Binding<NavigationPath>,
+-        @ViewBuilder root: () -> Root
+-    ) where Data == NavigationPath {
+-        self.pathStorage = .boundNavigationPath(path)
 +    /// A stack with a path of values of several types.
 +    public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
 +        _path = path
 +        isBound = true
 +        access = NavigationStackPath.init
-+        self.root = root()
-+    }
-+
+         self.root = root()
+     }
+ 
+-    /// Creates a navigation stack with homogeneous navigation state that you can control.
 +    /// A stack with a path of values of one type.
-+    public init(
-+        path: Binding<Data>,
-+        @ViewBuilder root: () -> Root
-+    ) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
+     public init(
+         path: Binding<Data>,
+         @ViewBuilder root: () -> Root
+     ) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
+-        self.pathStorage = .boundCollection(
+-            path,
+-            top: { $0.last.map(AnyHashable.init) },
+-            append: { collection, value in
+-                guard let typed = value.base as? Data.Element else { return false }
+-                collection.append(typed)
+-                return true
+-            },
+-            popLast: { collection in
+-                guard !collection.isEmpty else { return false }
+-                collection.removeLast()
+-                return true
+-            },
+-            count: { $0.count }
+-        )
 +        _path = path
 +        isBound = true
 +        access = NavigationStackPath.init
-+        self.root = root()
-+    }
-+
-+    @MainActor
+         self.root = root()
+     }
+ 
+     @MainActor
+-    var pathDepth: Int {
+-        switch pathStorage {
+-        case .internalPath:
+-            return ownedPath.count
+-        case let .boundNavigationPath(binding):
+-            return binding.wrappedValue.count
+-        case let .boundCollection(binding, _, _, _, count):
+-            return count(binding.wrappedValue)
+-        }
 +    @preconcurrency
 +    public var body: some View {
 +        NavigationStackLevels(path: isBound ? access($path) : NavigationStackPath($ownPath), root: root)
-+    }
+     }
 +}
-+
+ 
+-    @MainActor
+-    var activePushedCount: Int {
+-        let depth = pathDepth
+-        return pushedViews.filter { $0.basePathCount <= depth }.count
+-    }
 +@available(*, unavailable)
 +extension NavigationStack: Sendable {}
-+
+ 
+-    @MainActor
+-    var currentDepth: Int {
+-        pathDepth + activePushedCount
 +/// The values of a path, and how to change it, whatever its type.
 +struct NavigationStackPath {
 +    let values: [AnyHashable]
@@ -4951,8 +5206,17 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +            }
 +            path.wrappedValue = new
 +        }
-+    }
-+
+     }
+ 
+-    @MainActor
+-    var topPathValue: AnyHashable? {
+-        switch pathStorage {
+-        case .internalPath:
+-            return ownedPath.lastElement
+-        case let .boundNavigationPath(binding):
+-            return binding.wrappedValue.lastElement
+-        case let .boundCollection(binding, top, _, _, _):
+-            return top(binding.wrappedValue)
 +    init<Data>(_ path: Binding<Data>)
 +    where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
 +        values = path.wrappedValue.map { AnyHashable($0) }
@@ -4965,10 +5229,14 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +                new.append(element)
 +            }
 +            path.wrappedValue = new
-+        }
-+    }
+         }
+     }
 +}
-+
+ 
+-    @MainActor
+-    private var topPushedViewEntry: PushedViewEntry? {
+-        let depth = pathDepth
+-        return pushedViews.last { $0.basePathCount == depth }
 +/// What is over the root of one stack: the values of the path, and the views of links without a value.
 +@MainActor
 +final class NavigationStackModel: ObservableObject, NavigationContainer {
@@ -4985,8 +5253,15 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +            self.view = view
 +            self.onEnd = onEnd
 +        }
-+    }
-+
+     }
+ 
+-    @MainActor
+-    func handleActivation(_ request: NavigationLinkRequest) {
+-        let depth = pathDepth
+-        // Prune any view entries and layer registrations orphaned by an external pop on the bound path.
+-        pushedViews.removeAll { $0.basePathCount > depth }
+-        let liveDepth = currentDepth
+-        layerRegistrations = layerRegistrations.filter { $0.key <= liveDepth }
 +    let destinations = NavigationDestinations()
 +    @Published private(set) var pushed: [PushedView] = []
 +    var path: NavigationStackPath?
@@ -4995,16 +5270,38 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +
 +    func present(_ request: NavigationLinkRequest, by presenter: NavigationPresenter, from column: Int, onEnd: @escaping () -> Void) {
 +        let count = path?.values.count ?? 0
-+        switch request {
-+        case let .view(view):
+         switch request {
+         case let .view(view):
+-            nextPushID += 1
+-            pushedViews.append(PushedViewEntry(id: nextPushID, basePathCount: depth, view: view))
+-        case let .value(value):
+-            guard let value else { return }
+-            switch pathStorage {
+-            case .internalPath:
+-                ownedPath.appendAnyHashable(value)
+-            case let .boundNavigationPath(binding):
+-                binding.wrappedValue.appendAnyHashable(value)
+-            case let .boundCollection(binding, _, append, _, _):
+-                _ = append(&binding.wrappedValue, value)
+-            }
 +            pushed.append(PushedView(presenter: presenter, depth: count, view: view, onEnd: onEnd))
 +        case let .value(value?):
 +            path?.change(count, value)
 +        case .value(nil):
 +            break
-+        }
-+    }
-+
+         }
+     }
+ 
+-    @MainActor
+-    @discardableResult
+-    func pop() -> Bool {
+-        let depth = pathDepth
+-        pushedViews.removeAll { $0.basePathCount > depth }
+-        let layerBeforePop = currentDepth
+-        if let index = pushedViews.lastIndex(where: { $0.basePathCount == depth }) {
+-            pushedViews.remove(at: index)
+-            layerRegistrations = layerRegistrations.filter { $0.key < layerBeforePop }
+-            return true
 +    func update(_ view: AnyView, of presenter: NavigationPresenter) {
 +        guard let level = pushed.first(where: { $0.presenter === presenter }) else { return }
 +        // A turn later: this runs while the graph updates.
@@ -5036,14 +5333,28 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +            removeViews(from: pushed.count - 1)
 +        } else if count > 0 {
 +            path?.change(count - 1, nil)
-+        }
+         }
+-        let popped: Bool
+-        switch pathStorage {
+-        case .internalPath:
+-            guard !ownedPath.isEmpty else { return false }
+-            ownedPath.removeLast()
+-            popped = true
+-        case let .boundNavigationPath(binding):
+-            guard !binding.wrappedValue.isEmpty else { return false }
+-            binding.wrappedValue.removeLast()
+-            popped = true
+-        case let .boundCollection(binding, _, _, popLast, _):
+-            popped = popLast(&binding.wrappedValue)
 +    }
 +
 +    /// Removes the views over values that the path no longer has.
 +    func trim(to count: Int) {
 +        if let index = pushed.firstIndex(where: { $0.depth > count }) {
 +            removeViews(from: index)
-+        }
+         }
+-        if popped {
+-            layerRegistrations = layerRegistrations.filter { $0.key < layerBeforePop }
 +    }
 +
 +    private func removeViews(from index: Int) {
@@ -5072,9 +5383,14 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +            case let .value(index, value): .value(index, value)
 +            case let .view(pushed): .view(ObjectIdentifier(pushed))
 +            }
-+        }
-+    }
-+
+         }
+-        return popped
+     }
+ 
+-    @MainActor
+-    func resolveTopDestination(from registrations: [NavigationDestinationRegistration]) -> AnyView? {
+-        if let pushed = topPushedViewEntry {
+-            return pushed.view
 +    let path: NavigationStackPath
 +    let root: Root
 +    @StateObject private var model = NavigationStackModel()
@@ -5098,7 +5414,11 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +        model.path = path
 +        if let outer, let columns = outer.container as? NavigationColumnsContainer {
 +            columns.adopt(model, in: outer.column)
-+        }
+         }
+-        guard let value = topPathValue else { return nil }
+-        for registration in registrations {
+-            if let view = registration.makeView(value) {
+-                return view
 +        let levels = levels
 +        let top = levels.last?.id
 +        return ZStack {
@@ -5107,14 +5427,37 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +                content(of: level)
 +                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 +                    .modifier(NavigationStackLevel(isRoot: level.id == .root, isTop: level.id == top, model: model))
-+            }
-+        }
+             }
+         }
+-        return nil
 +        .environment(\.navigationContext, NavigationContext(
 +            container: model, column: 0, presented: model.pushed.map(\.presenter)
 +        ))
 +        .onChange(of: path.values.count) { model.trim(to: path.values.count) }
-+    }
-+
+     }
+ 
+-    @MainActor
+-    @preconcurrency
+-    public var body: some View {
+-        let depth = pathDepth
+-        let pushedEntry = topPushedViewEntry
+-        let topValue = topPathValue
+-        let layer = currentDepth
+-        let ancestorRegistrations: [NavigationDestinationRegistration] =
+-            layer > 1
+-            ? (1 ..< layer).reversed().flatMap { layerRegistrations[$0] ?? [] } + rootRegistrations
+-            : rootRegistrations
+-        let activeDestination = resolveTopDestination(from: ancestorRegistrations)
+-        let identity = DestinationIdentity(
+-            pathDepth: depth,
+-            pushedViewID: pushedEntry?.id,
+-            pathValue: pushedEntry == nil ? topValue : nil
+-        )
+-        ZStack {
+-            root
+-                .environment(\.navigationLinkActivation) { request in
+-                    MainActor.assumeIsolated {
+-                        handleActivation(request)
 +    @ViewBuilder
 +    private func content(of level: Level) -> some View {
 +        switch level {
@@ -5158,12 +5501,30 @@ index 0000000000000000000000000000000000000000..5616328cfb1db60f2d61499ecc604b8c
 +                    ToolbarItem(placement: .navigation) {
 +                        Button(action: { model.pop() }) { Image(systemName: "chevron.left") }
 +                            .accessibilityLabel("Back")
-+                    }
-+                }
+                     }
+                 }
+-                .onPreferenceChange(NavigationDestinationsKey.self) { registrations in
+-                    rootRegistrations = registrations
+-                }
+-            if let activeDestination {
+-                activeDestination
+-                    .id(identity)
+-                    .environment(\.navigationLinkActivation) { request in
+-                        MainActor.assumeIsolated {
+-                            handleActivation(request)
+-                        }
+-                    }
+-                    .onPreferenceChange(NavigationDestinationsKey.self) { registrations in
+-                        layerRegistrations[layer] = registrations
+-                    }
+-            }
 +                .transformEnvironment(\.self) { $0.setPresented { [weak model] in model?.pop() } }
-+        }
-+    }
-+}
+         }
+     }
+ }
+-
+-@available(*, unavailable)
+-extension NavigationStack: Sendable {}
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift b/Sources/OpenSwiftUI/View/Navigation/NavigationView.swift
 new file mode 100644
@@ -5281,154 +5642,11 @@ index 0000000000000000000000000000000000000000..ff7f4c0429e56829b3799c0d7683e927
 +    }
 +}
 +#endif
-diff --git a/Sources/OpenSwiftUI/View/Navigation/SidebarRowSize.swift b/Sources/OpenSwiftUI/View/Navigation/SidebarRowSize.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..a77f52aa8b61bb5dc48514cca0ae47b08b6a9952
---- /dev/null
-+++ b/Sources/OpenSwiftUI/View/Navigation/SidebarRowSize.swift
-@@ -0,0 +1,52 @@
-+//
-+//  SidebarRowSize.swift
-+//  OpenSwiftUI
-+//
-+//  Written from Apple's public SwiftUI documentation.
-+
-+#if os(macOS)
-+public import OpenSwiftUICore
-+
-+// MARK: - SidebarRowSize
-+
-+/// The standard sizes of sidebar rows, which people choose in the system settings.
-+@available(OpenSwiftUI_v4_0, *)
-+public enum SidebarRowSize: Sendable, Hashable {
-+    case small
-+    case medium
-+    case large
-+}
-+
-+private struct SidebarRowSizeKey: EnvironmentKey {
-+    static var defaultValue: Int { 1 }
-+}
-+
-+@available(OpenSwiftUI_v4_0, *)
-+extension EnvironmentValues {
-+    /// The current size of sidebar rows.
-+    public var sidebarRowSize: SidebarRowSize {
-+        get { [.small, .medium, .large][self[SidebarRowSizeKey.self]] }
-+        set { self[SidebarRowSizeKey.self] = newValue == .small ? 0 : newValue == .medium ? 1 : 2 }
-+    }
-+}
-+
-+// MARK: - ToolbarDefaultItemKind
-+
-+/// The kinds of toolbar items a navigation split view adds by default.
-+@available(OpenSwiftUI_v5_0, *)
-+public struct ToolbarDefaultItemKind {
-+    /// The sidebar toggle toolbar item.
-+    public static var sidebarToggle: ToolbarDefaultItemKind { .init() }
-+}
-+
-+@available(*, unavailable)
-+extension ToolbarDefaultItemKind: Sendable {}
-+
-+@available(OpenSwiftUI_v5_0, *)
-+extension View {
-+    /// Remove a toolbar item present by default. NavigationSplitView adds none here, so there is nothing to remove.
-+    nonisolated public func toolbar(removing defaultItemKind: ToolbarDefaultItemKind?) -> some View {
-+        modifier(EmptyModifier())
-+    }
-+}
-+#endif
-diff --git a/Sources/OpenSwiftUI/View/Presentation/FileImporter.swift b/Sources/OpenSwiftUI/View/Presentation/FileImporter.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..cba5d306077581ae09720e7da0954950c2334914
---- /dev/null
-+++ b/Sources/OpenSwiftUI/View/Presentation/FileImporter.swift
-@@ -0,0 +1,79 @@
-+//
-+//  FileImporter.swift
-+//  OpenSwiftUI
-+//
-+//  Written for Darling from Apple's public SwiftUI documentation.
-+
-+#if os(macOS)
-+import AppKit
-+public import Foundation
-+public import OpenSwiftUICore
-+public import UniformTypeIdentifiers
-+
-+@available(OpenSwiftUI_v2_0, *)
-+extension View {
-+    /// Presents a system interface for allowing the user to import an existing file.
-+    nonisolated public func fileImporter(
-+        isPresented: Binding<Bool>, allowedContentTypes: [UTType],
-+        onCompletion: @escaping (Result<URL, any Error>) -> Void
-+    ) -> some View {
-+        modifier(FileImporterModifier(isPresented: isPresented, types: allowedContentTypes, multiple: false) { urls in
-+            if let url = urls.first { onCompletion(.success(url)) }
-+        })
-+    }
-+
-+    /// Presents a system interface for allowing the user to import multiple files.
-+    nonisolated public func fileImporter(
-+        isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool,
-+        onCompletion: @escaping (Result<[URL], any Error>) -> Void
-+    ) -> some View {
-+        modifier(FileImporterModifier(
-+            isPresented: isPresented, types: allowedContentTypes, multiple: allowsMultipleSelection
-+        ) { onCompletion(.success($0)) })
-+    }
-+}
-+
-+/// Runs the open panel while the binding is true. As documented, cancelling only sets it to false.
-+@available(OpenSwiftUI_v2_0, *)
-+private struct FileImporterModifier: ViewModifier {
-+    var isPresented: Binding<Bool>
-+    var types: [UTType]
-+    var multiple: Bool
-+    var finish: ([URL]) -> Void
-+
-+    nonisolated init(isPresented: Binding<Bool>, types: [UTType], multiple: Bool, finish: @escaping ([URL]) -> Void) {
-+        self.isPresented = isPresented
-+        self.types = types
-+        self.multiple = multiple
-+        self.finish = finish
-+    }
-+
-+    func body(content: Content) -> some View {
-+        content
-+            .onAppear { if isPresented.wrappedValue { present() } }
-+            .onChange(of: isPresented.wrappedValue) { presented in
-+                if presented { present() }
-+            }
-+    }
-+
-+    private func present() {
-+        // Not inside the update that changed the binding: the panel runs its own event loop.
-+        DispatchQueue.main.async {
-+            let panel = NSOpenPanel()
-+            panel.canChooseFiles = true
-+            panel.canChooseDirectories = types.contains { $0.conforms(to: .directory) }
-+            panel.allowsMultipleSelection = multiple
-+            panel.allowedContentTypes = types
-+            let response = panel.runModal()
-+            isPresented.wrappedValue = false
-+            if response == .OK {
-+                #if OPENSWIFTUI_DARLING
-+                finish(panel.urls() as? [URL] ?? [])
-+                #else
-+                finish(panel.urls)
-+                #endif
-+            }
-+        }
-+    }
-+}
-+#endif
 diff --git a/Sources/OpenSwiftUI/View/Presentation/Sheet.swift b/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
-index 1088500694e51364549a4cb65e700157631026eb..12fddc9e048a93e069b369c90d9b6d8965d77e48 100644
+index beb020001f402bc74c05ce853554c50cd81c0899..ef1f34c8e1137bf428d7c9bfb296c482d99678d6 100644
 --- a/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
 +++ b/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
-@@ -82,6 +82,15 @@ extension EnvironmentValues {
+@@ -87,6 +87,15 @@ extension EnvironmentValues {
      }
  }
  
@@ -5471,7 +5689,7 @@ index 8b5c4f490b13548379a98b5af13c6bef70b0ab6c..b4cff3b8b293f703185406007e53fa16
      /// Sets the visibility of the scroll indicators of scrollable views in this hierarchy.
      ///
 diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
-index e3c6cbc7b838f698f9e9bf19e3efd1c290d6d8c0..17bce4a30ff524967c17ffb955065c3e6d044056 100644
+index cd475876a6cd62d4b0d707bd9e82e11434a11852..d01a6378f22f06d40b3be8ea74127469b8390545 100644
 --- a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 +++ b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 @@ -15,6 +15,54 @@ extension EnvironmentValues {
@@ -5529,29 +5747,48 @@ index e3c6cbc7b838f698f9e9bf19e3efd1c290d6d8c0..17bce4a30ff524967c17ffb955065c3e
  /// Makes the context menu for a click that nothing inside a scroll view took.
  typealias ViewportMenuProvider = @MainActor (NSEvent, NSView, EnvironmentValues) -> NSMenu?
  
-@@ -113,6 +161,7 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
-         contentEnvironment.enclosingScrollViewport = ScrollAnchorViewportReference(viewport)
-         // GUESS: scroll views inside this one do not add the same margins again.
-         contentEnvironment.contentMargins = ContentMargins()
-+        contentEnvironment.defaultScrollAnchor = nil
-         // A scroll view inside must not show this one's menu.
-         contentEnvironment.viewportMenu = nil
-         // Scroll views inside this one inherit the behavior only for the axes this one does not scroll.
-@@ -127,6 +176,8 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
+@@ -29,29 +77,12 @@ extension EnvironmentValues {
+     }
+ }
+ 
+-private struct DefaultScrollAnchorKey: EnvironmentKey {
+-    static let defaultValue: UnitPoint? = nil
+-}
+-
+-extension EnvironmentValues {
+-    fileprivate var defaultScrollAnchor: UnitPoint? {
+-        get { self[DefaultScrollAnchorKey.self] }
+-        set { self[DefaultScrollAnchorKey.self] = newValue }
+-    }
+-}
+-
+ extension View {
+     /// Flashes visible scroll indicators when a scrollable descendant appears.
+     @available(OpenSwiftUI_v5_0, *)
+     nonisolated public func scrollIndicatorsFlash(onAppear: Bool) -> some View {
+         environment(\.flashScrollIndicatorsOnAppear, onAppear)
+     }
+-
+-    /// Sets where the content of a scroll view is first scrolled to.
+-    @available(OpenSwiftUI_v5_0, *)
+-    nonisolated public func defaultScrollAnchor(_ anchor: UnitPoint?) -> some View {
+-        environment(\.defaultScrollAnchor, anchor)
+-    }
+ }
+ 
+ /// Displays content in a viewport that can scroll along the specified axes.
+@@ -145,6 +176,7 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
              { event, view in menu(event, view, contentEnvironment) }
          }
          viewport.flashesIndicatorsOnAppear = environment.flashScrollIndicatorsOnAppear
 +        viewport.flashCount = environment.scrollIndicatorsFlashCount
-+        viewport.initialAnchor = environment.defaultScrollAnchor
+         viewport.defaultScrollAnchor = environment.defaultScrollAnchor
+         viewport.isRightToLeft = environment.layoutDirection == .rightToLeft
          viewport.bounceBehavior = environment.scrollBounceBehavior
-         viewport.axes = axes
-         let indicators = environment.scrollIndicatorRoles
-@@ -212,6 +263,13 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
+@@ -232,6 +264,11 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
      private let clip = ScrollClipView(frame: .zero)
      private let document = ScrollDocumentView(frame: .zero)
      private var didFlashIndicators = false
-+    var initialAnchor: UnitPoint?
-+    private var didApplyInitialAnchor = false
 +    var flashCount = 0 {
 +        didSet {
 +            if flashCount > oldValue { flashScrollers() }
@@ -5559,30 +5796,12 @@ index e3c6cbc7b838f698f9e9bf19e3efd1c290d6d8c0..17bce4a30ff524967c17ffb955065c3e
 +    }
      private var isLayingOutDocument = false
      private var isSettlingLazyContainers = false
-     var menuProvider: (@MainActor (NSEvent, NSView) -> NSMenu?)?
-@@ -323,6 +381,17 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
-                 _ = layoutDocument(in: tiled)
-             }
-         }
-+        applyInitialAnchor()
-+    }
-+
-+    private func applyInitialAnchor() {
-+        let visible = clip.bounds.size
-+        guard !didApplyInitialAnchor, visible.width > 0, visible.height > 0, let anchor = initialAnchor else { return }
-+        didApplyInitialAnchor = true
-+        scroll(toContentOffset: CGPoint(
-+            x: (document.frame.width - visible.width) * anchor.x,
-+            y: (document.frame.height - visible.height) * anchor.y
-+        ))
-     }
- 
-     override func viewDidMoveToWindow() {
+     private var didApplyDefaultScrollAnchor = false
 diff --git a/Sources/OpenSwiftUI/View/Table/Table.swift b/Sources/OpenSwiftUI/View/Table/Table.swift
-index c91dc4f449aa824b94178af182eca8d514c5c3d2..1deebe048e2c9807a30afd79b73a9a60b7955471 100644
+index a4ef46f290d5c959e587d33cc60912f62d34a125..9fdbf6c70b026210528afe6a85a05d6515507d32 100644
 --- a/Sources/OpenSwiftUI/View/Table/Table.swift
 +++ b/Sources/OpenSwiftUI/View/Table/Table.swift
-@@ -127,6 +127,19 @@ where Value == Rows.TableRowValue, Value == Columns.TableRowValue {
+@@ -150,6 +150,19 @@ where Value == Rows.TableRowValue, Rows: TableRowContent, Columns: TableColumnCo
          self.sorting = TableSorting(sortOrder)
      }
  
@@ -5814,78 +6033,6 @@ index fc01f215138ec3a891083f4b9d721004a6544bda..5fb02a9ca1b8ac99db8819283cb4969a
  }
  
  extension PreferenceKey where Value: ExpressibleByNilLiteral {
-diff --git a/Sources/OpenSwiftUICore/Data/State/AppStorage.swift b/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
-index cd6b0e5e4705d1aa25da6d0844bced5ef5ca8c8e..a37f77cc1fd64f458c5947a015ffc0ee782ab51d 100644
---- a/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
-+++ b/Sources/OpenSwiftUICore/Data/State/AppStorage.swift
-@@ -81,6 +81,39 @@ extension AppStorage {
-             defaults.string(forKey: key).flatMap(Value.init(rawValue:)) ?? wrappedValue
-         } encode: { $0.rawValue }
-     }
-+
-+    /// Creates a property that reads and writes a user default through an integer raw value.
-+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            integer(defaults, key).flatMap(Value.init(rawValue:)) ?? wrappedValue
-+        } encode: { $0.rawValue }
-+    }
-+
-+    /// Creates a property that reads and writes a user default as data.
-+    public init(wrappedValue: Data, _ key: String, store: UserDefaults? = nil) where Value == Data {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            defaults.data(forKey: key) ?? wrappedValue
-+        } encode: { $0 }
-+    }
-+
-+    /// Creates a property that reads and writes an optional value through its string raw value; the key is absent while it is `nil`.
-+    public init<R>(_ key: String, store: UserDefaults? = nil) where Value == R?, R: RawRepresentable, R.RawValue == String {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            defaults.string(forKey: key).flatMap(R.init(rawValue:))
-+        } encode: { $0?.rawValue }
-+    }
-+
-+    /// Creates a property that reads and writes an optional value through its integer raw value; the key is absent while it is `nil`.
-+    public init<R>(_ key: String, store: UserDefaults? = nil) where Value == R?, R: RawRepresentable, R.RawValue == Int {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            integer(defaults, key).flatMap(R.init(rawValue:))
-+        } encode: { $0?.rawValue }
-+    }
-+}
-+
-+/// The integer under the key, or `nil` when there is none.
-+private func integer(_ defaults: UserDefaults, _ key: String) -> Int? {
-+    defaults.object(forKey: key) == nil ? nil : defaults.integer(forKey: key)
- }
- 
- @available(OpenSwiftUI_v2_0, *)
-@@ -102,6 +135,27 @@ extension AppStorage where Value: ExpressibleByNilLiteral {
-             defaults.string(forKey: key)
-         } encode: { $0 }
-     }
-+
-+    /// Stores a `Bool?` under `key`; the key is absent while the value is `nil`.
-+    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            defaults.object(forKey: key) == nil ? nil : defaults.bool(forKey: key)
-+        } encode: { $0 }
-+    }
-+
-+    /// Stores a `Double?` under `key`; the key is absent while the value is `nil`.
-+    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            defaults.object(forKey: key) == nil ? nil : defaults.double(forKey: key)
-+        } encode: { $0 }
-+    }
-+
-+    /// Stores a `Data?` under `key`; the key is absent while the value is `nil`.
-+    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? {
-+        location = UserDefaultLocation(key: key, explicitStore: store) { defaults, key in
-+            defaults.data(forKey: key)
-+        } encode: { $0 }
-+    }
- }
- 
- @usableFromInline
 diff --git a/Sources/OpenSwiftUICore/Graphic/Gradient/EllipticalGradient.swift b/Sources/OpenSwiftUICore/Graphic/Gradient/EllipticalGradient.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..8c188f06723bef1e365ce0df88aa48b35c7a8739
@@ -6290,159 +6437,6 @@ index eb8972a7f0f84bf3659fa1545b5a50e248f1a3a9..29bdaf98e30c63e98fae71dea5bca90a
 +    }
 +}
  #endif
-diff --git a/Sources/OpenSwiftUICore/Render/RendererEffect/SaturationEffect.swift b/Sources/OpenSwiftUICore/Render/RendererEffect/SaturationEffect.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..92621bba837b96c8d98d29a9c1e2d9a1781a56e1
---- /dev/null
-+++ b/Sources/OpenSwiftUICore/Render/RendererEffect/SaturationEffect.swift
-@@ -0,0 +1,43 @@
-+//
-+//  SaturationEffect.swift
-+//  OpenSwiftUICore
-+
-+package import Foundation
-+
-+// MARK: - _SaturationEffect
-+
-+/// An effect that changes the saturation of a view's colors.
-+@available(OpenSwiftUI_v1_0, *)
-+@frozen
-+public struct _SaturationEffect: RendererEffect, Equatable {
-+    public var amount: Double
-+
-+    @inlinable
-+    nonisolated public init(amount: Double) {
-+        self.amount = amount
-+    }
-+
-+    public var animatableData: Double {
-+        get { amount }
-+        set { amount = newValue }
-+    }
-+
-+    package func effectValue(size: CGSize) -> DisplayList.Effect {
-+        .filter(.saturation(amount))
-+    }
-+
-+    nonisolated public static func == (a: _SaturationEffect, b: _SaturationEffect) -> Bool {
-+        a.amount == b.amount
-+    }
-+}
-+
-+// MARK: - View + saturation
-+
-+@available(OpenSwiftUI_v1_0, *)
-+extension View {
-+    /// Adjusts the color saturation of this view: 1 leaves it as it is, 0 makes it gray.
-+    @inlinable
-+    nonisolated public func saturation(_ amount: Double) -> some View {
-+        modifier(_SaturationEffect(amount: amount))
-+    }
-+}
-diff --git a/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift b/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..dd416cf7fff6c5752bb4c47e2a1beca4ddd1beb7
---- /dev/null
-+++ b/Sources/OpenSwiftUICore/Shape/ConcentricRectangle.swift
-@@ -0,0 +1,98 @@
-+// ConcentricRectangle and Edge.Corner.Style of macOS 26.
-+
-+public import Foundation
-+
-+@available(OpenSwiftUI_v7_0, *)
-+extension Edge {
-+    /// A corner between two edges.
-+    public enum Corner: Int8, CaseIterable, Hashable, Sendable {
-+        case topLeading, topTrailing, bottomLeading, bottomTrailing
-+
-+        /// How a corner is rounded.
-+        public struct Style: Hashable, Sendable, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral {
-+            /// The radius, or the smallest one if the corner is concentric.
-+            package var radius: CGFloat
-+            package var isConcentric: Bool
-+
-+            package init(radius: CGFloat, isConcentric: Bool) {
-+                self.radius = radius
-+                self.isConcentric = isConcentric
-+            }
-+
-+            public init(integerLiteral value: Int) {
-+                self.init(radius: CGFloat(value), isConcentric: false)
-+            }
-+
-+            public init(floatLiteral value: Double) {
-+                self.init(radius: CGFloat(value), isConcentric: false)
-+            }
-+
-+            /// A corner with the given radius.
-+            public static func fixed(_ radius: CGFloat) -> Style {
-+                Style(radius: radius, isConcentric: false)
-+            }
-+
-+            /// A corner with the same center as that of the container.
-+            public static var concentric: Style {
-+                Style(radius: 0, isConcentric: true)
-+            }
-+
-+            /// A corner with the same center as that of the container, but at least as round as `minimum`.
-+            public static func concentric(minimum: Style?) -> Style {
-+                Style(radius: minimum?.radius ?? 0, isConcentric: true)
-+            }
-+        }
-+    }
-+}
-+
-+/// A rectangle whose corners follow those of its container.
-+@available(OpenSwiftUI_v7_0, *)
-+public struct ConcentricRectangle: Shape {
-+    package var topLeading, topTrailing, bottomLeading, bottomTrailing: Edge.Corner.Style
-+    package var isUniform: Bool
-+
-+    nonisolated public init() {
-+        self.init(corners: .concentric)
-+    }
-+
-+    /// - Parameter isUniform: Whether all corners get the radius of the roundest one.
-+    nonisolated public init(corners: Edge.Corner.Style, isUniform: Bool = false) {
-+        topLeading = corners
-+        topTrailing = corners
-+        bottomLeading = corners
-+        bottomTrailing = corners
-+        self.isUniform = isUniform
-+    }
-+
-+    nonisolated public func path(in rect: CGRect) -> Path {
-+        let largest = max(0, min(rect.width, rect.height) / 2)
-+        let container = GeometryProxy.current.flatMap {
-+            $0.environment.containerConcentricRadii(in: rect, proxy: $0)
-+        } ?? RectangleCornerRadii()
-+
-+        func resolve(_ style: Edge.Corner.Style, containerRadius: CGFloat) -> CGFloat {
-+            let raw = style.isConcentric ? max(style.radius, containerRadius) : max(0, style.radius)
-+            return min(max(0, raw), largest)
-+        }
-+
-+        var tl = resolve(topLeading, containerRadius: container.topLeading)
-+        var tr = resolve(topTrailing, containerRadius: container.topTrailing)
-+        var bl = resolve(bottomLeading, containerRadius: container.bottomLeading)
-+        var br = resolve(bottomTrailing, containerRadius: container.bottomTrailing)
-+
-+        if isUniform {
-+            let uniform = max(tl, tr, bl, br)
-+            tl = uniform
-+            tr = uniform
-+            bl = uniform
-+            br = uniform
-+        }
-+
-+        return UnevenRoundedRectangle(
-+            topLeadingRadius: tl,
-+            bottomLeadingRadius: bl,
-+            bottomTrailingRadius: br,
-+            topTrailingRadius: tr
-+        ).path(in: rect)
-+    }
-+}
 diff --git a/Sources/OpenSwiftUICore/Shape/ContainerShape.swift b/Sources/OpenSwiftUICore/Shape/ContainerShape.swift
 index f2ea56aa8a3ed57aaf26b08ec33e99c0cd630157..d0bdcec320e2c9efab0cdff1f8d731b84b40b04e 100644
 --- a/Sources/OpenSwiftUICore/Shape/ContainerShape.swift
@@ -6686,48 +6680,30 @@ index f2ea56aa8a3ed57aaf26b08ec33e99c0cd630157..d0bdcec320e2c9efab0cdff1f8d731b8
  
  private struct ContainerShapeContext {
 diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
-index 1751b00ea6585c5b50831851d2aa8a31796eb01d..b78dde6872fab99da3a889fbe743658078f93d47 100644
+index 1f775a214920b0e003d884b993c3777d443d739a..d28210b753dab97a48ff75451611793e2ca2d0f3 100644
 --- a/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
 +++ b/Sources/OpenSwiftUICore/Shape/ShapeStyle/Glass.swift
-@@ -8,10 +8,34 @@ public import Foundation
+@@ -8,15 +8,15 @@ public import Foundation
  @available(OpenSwiftUI_v7_0, *)
  @available(visionOS, unavailable)
  public struct Glass: Equatable, Sendable {
--    /// The regular variant, the only one there is so far.
--    public static var regular: Glass { Glass() }
-+    package enum Style: Sendable { case regular, clear, identity }
+-    internal enum Variant: Equatable, Sendable {
++    package enum Variant: Equatable, Sendable {
+         case regular
+         case clear
+         case identity
+     }
  
--    private init() {}
-+    package var style: Style
-+    package var tint: Color?
-+    package var isInteractive = false
-+
-+    /// The regular variant of glass.
-+    public static var regular: Glass { Glass(style: .regular) }
-+
-+    /// The clear variant of glass.
-+    public static var clear: Glass { Glass(style: .clear) }
-+
-+    /// Glass that leaves the content as it is, as if no glass was applied.
-+    public static var identity: Glass { Glass(style: .identity) }
-+
-+    /// Returns a copy of the glass with the tint color.
-+    public func tint(_ color: Color?) -> Glass {
-+        var copy = self
-+        copy.tint = color
-+        return copy
-+    }
-+
-+    /// Returns a copy of the glass that reacts to touch and pointer interactions.
-+    public func interactive(_ isEnabled: Bool = true) -> Glass {
-+        var copy = self
-+        copy.isInteractive = isEnabled
-+        return copy
-+    }
- }
+-    internal let variant: Variant
+-    internal let tintColor: Color?
+-    internal let isInteractive: Bool
++    package let variant: Variant
++    package let tintColor: Color?
++    package let isInteractive: Bool
+     internal let isFlexible: Bool
  
- /// The shape of a glass effect that is given none: a capsule.
-@@ -27,6 +51,7 @@ public struct DefaultGlassEffectShape: Shape {
+     /// The regular variant of Liquid Glass.
+@@ -96,6 +96,7 @@ public struct DefaultGlassEffectShape: Shape {
      }
  }
  
@@ -6735,66 +6711,16 @@ index 1751b00ea6585c5b50831851d2aa8a31796eb01d..b78dde6872fab99da3a889fbe7436580
  @available(OpenSwiftUI_v7_0, *)
  @available(visionOS, unavailable)
  extension View {
-@@ -51,3 +76,4 @@ extension View {
-         background(Material.regular, in: shape)
+@@ -122,3 +123,4 @@ extension View {
+         background(GlassShapeStyle(glass: glass), in: shape)
      }
  }
 +#endif
-diff --git a/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift b/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift
-new file mode 100644
-index 0000000000000000000000000000000000000000..ca91ab87bdd551c93f148ffccd007168762962fb
---- /dev/null
-+++ b/Sources/OpenSwiftUICore/Shape/ShapeStyle/LinkShapeStyle.swift
-@@ -0,0 +1,44 @@
-+//
-+//  LinkShapeStyle.swift
-+//  OpenSwiftUICore
-+//
-+//  Written for Darling from Apple's public SwiftUI documentation.
-+
-+package import OpenAttributeGraphShims
-+
-+/// A style appropriate for links.
-+///
-+/// You can also use ``ShapeStyle/link`` to construct this style.
-+@available(OpenSwiftUI_v5_0, *)
-+public struct LinkShapeStyle: ShapeStyle {
-+    /// Creates a new link shape style instance.
-+    public init() {}
-+
-+    nonisolated public static func _makeView<S>(
-+        view: _GraphValue<_ShapeView<S, LinkShapeStyle>>,
-+        inputs: _ViewInputs
-+    ) -> _ViewOutputs where S: Shape {
-+        legacyMakeShapeView(view: view, inputs: inputs)
-+    }
-+
-+    public typealias Resolved = Never
-+
-+    public func _apply(to shape: inout _ShapeStyle_Shape) {
-+        // The values of Darling's NSColor.linkColor in the two appearances.
-+        let color = shape.environment.colorScheme == .dark
-+            ? Color(red: 65 / 255, green: 156 / 255, blue: 1)
-+            : Color(red: 0, green: 105 / 255, blue: 218 / 255)
-+        color._apply(to: &shape)
-+    }
-+
-+    public static func _apply(to type: inout _ShapeStyle_ShapeType) {
-+        Color._apply(to: &type)
-+    }
-+}
-+
-+@available(OpenSwiftUI_v5_0, *)
-+extension ShapeStyle where Self == LinkShapeStyle {
-+    /// A style for links.
-+    @_alwaysEmitIntoClient
-+    public static var link: LinkShapeStyle { .init() }
-+}
 diff --git a/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift b/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift
-index 7fb9058665cc9fb11c8cd33f5c8a48ccab025eaf..14437177d5d79969d8197d088510e078d53d920b 100644
+index 3e93ca668b0909c1296e4fb4c384006941b0ab9e..034e2ecfe476735123c40523a1941c6f840562cb 100644
 --- a/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift
 +++ b/Tests/OpenSwiftUICoreTests/Shape/ShapeStyle/GlassTests.swift
-@@ -24,6 +24,7 @@ struct GlassTests {
+@@ -66,6 +66,7 @@ struct GlassTests {
          #expect(DefaultGlassEffectShape().path(in: rect) == Path(roundedRect: rect, cornerRadius: radius))
      }
  
@@ -6802,17 +6728,17 @@ index 7fb9058665cc9fb11c8cd33f5c8a48ccab025eaf..14437177d5d79969d8197d088510e078
      @Test
      func theEffectPutsTheRegularMaterialInTheShapeBehindTheView() throws {
          let view: Any = Color.red.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
-@@ -40,4 +41,5 @@ struct GlassTests {
+@@ -113,4 +114,5 @@ struct GlassTests {
          let view: Any = Color.red.glassEffect()
-         #expect(view is ModifiedContent<Color, _BackgroundShapeModifier<Material, DefaultGlassEffectShape>>)
+         #expect(view is ModifiedContent<Color, _BackgroundShapeModifier<GlassShapeStyle, DefaultGlassEffectShape>>)
      }
 +    #endif
  }
 diff --git a/Tests/OpenSwiftUITests/App/CommandGroupTests.swift b/Tests/OpenSwiftUITests/App/CommandGroupTests.swift
-index 3fdd2575786b8ad6a46ac0901528c4d12b2a9d7b..b5438727ebc0ed1f2d62d895010c6cde58bfc3be 100644
+index a07aad68a06e9f6ec8d06f90e519426a1d66fdfe..b5438727ebc0ed1f2d62d895010c6cde58bfc3be 100644
 --- a/Tests/OpenSwiftUITests/App/CommandGroupTests.swift
 +++ b/Tests/OpenSwiftUITests/App/CommandGroupTests.swift
-@@ -36,17 +36,13 @@ struct CommandGroupTests {
+@@ -36,16 +36,12 @@ struct CommandGroupTests {
          let mainMenu = NSMenu()
          menus.show(in: mainMenu)
          #expect(menus.hasCommands)
@@ -6831,13 +6757,11 @@ index 3fdd2575786b8ad6a46ac0901528c4d12b2a9d7b..b5438727ebc0ed1f2d62d895010c6cde
 +            ["Undo", "Redo", "History", "", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All", "Copy Link"],
              ["Tool"],
 -            ["Minimize", "Zoom"],
--            ["Guide"],
-+            ["Fonts Help", "Guide"],
+             ["Fonts Help", "Guide"],
          ])
      }
- }
 diff --git a/Tests/OpenSwiftUITests/App/MainMenuTests.swift b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
-index 42cc4ac333859fdaa172043a0541db2709596962..4f579265d3492fcc09ec6ed4b922dced5606281d 100644
+index ec37ad8aedac46d61115f3ed60be87ad50992fe0..4f579265d3492fcc09ec6ed4b922dced5606281d 100644
 --- a/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 +++ b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 @@ -77,7 +77,7 @@ struct MainMenuTests {
@@ -6849,20 +6773,28 @@ index 42cc4ac333859fdaa172043a0541db2709596962..4f579265d3492fcc09ec6ed4b922dced
              menu.delegate?.menuNeedsUpdate?(menu)
              return menu
          }
-@@ -101,9 +101,10 @@ struct MainMenuTests {
+@@ -101,17 +101,10 @@ struct MainMenuTests {
      }
  
      @Test
 -    func commandMenusFollowTheAppMenuInOrder() {
 +    func commandMenusFollowTheViewMenuInOrder() {
          let fixture = Fixture()
--        #expect(fixture.titles == ["Fonts", "File", "Edit", "Tools", "Debug", "Window"])
+-        #expect(fixture.titles == ["Fonts", "File", "Edit", "Tools", "Debug", "Window", "Help"])
+-    }
+-
+-    @Test
+-    func helpMenuHasTheAppHelpItemWithoutAnyCommandForIt() throws {
+-        let fixture = Fixture()
+-        let menu = try #require(fixture.mainMenu.items.last?.submenu)
+-        #expect(menu.items.map(\.title) == ["Fonts Help"])
+-        #expect(menu.items.first?.action == #selector(NSApplication.showHelp(_:)))
 +        #expect(fixture.titles == ["Fonts", "File", "Edit", "View", "Tools", "Debug", "Window", "Help"])
 +        #expect(fixture.mainMenu.items[0].submenu?.items.map(\.title).contains("Settings\u{2026}") == true)
      }
  
      @Test
-@@ -123,13 +124,13 @@ struct MainMenuTests {
+@@ -131,13 +124,13 @@ struct MainMenuTests {
      @Test
      func menuAndItsStateSurviveANewAppBody() throws {
          let fixture = Fixture()
@@ -6873,17 +6805,17 @@ index 42cc4ac333859fdaa172043a0541db2709596962..4f579265d3492fcc09ec6ed4b922dced
          try #require(Self.name).wrappedValue = "Gadgets"
          fixture.update()
 -        #expect(fixture.mainMenu.items[3] === item)
--        #expect(fixture.titles == ["Fonts", "File", "Edit", "Gadgets", "Debug", "Window"])
+-        #expect(fixture.titles == ["Fonts", "File", "Edit", "Gadgets", "Debug", "Window", "Help"])
 +        #expect(fixture.mainMenu.items[4] === item)
 +        #expect(fixture.titles == ["Fonts", "File", "Edit", "View", "Gadgets", "Debug", "Window", "Help"])
          #expect(try fixture.openFirstMenu().items[1].title == "Count 1")
      }
  
-@@ -138,13 +139,13 @@ struct MainMenuTests {
+@@ -146,13 +139,13 @@ struct MainMenuTests {
          let fixture = Fixture()
          try #require(Self.showsTools).wrappedValue = false
          fixture.update()
--        #expect(fixture.titles == ["Fonts", "File", "Edit", "Debug", "Window"])
+-        #expect(fixture.titles == ["Fonts", "File", "Edit", "Debug", "Window", "Help"])
 +        #expect(fixture.titles == ["Fonts", "File", "Edit", "View", "Debug", "Window", "Help"])
      }
  
@@ -6896,7 +6828,7 @@ index 42cc4ac333859fdaa172043a0541db2709596962..4f579265d3492fcc09ec6ed4b922dced
          // The search reads the commands again; nothing updated the bar.
          fixture.press("k")
 diff --git a/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift b/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift
-index e3d7a9dccb1b05f24fb8407a2a5d270ddc759a6d..b9b37a39d9ddf5fc68f4adf37d499578542e2276 100644
+index 715343e6db0d560a6327e38170e8603dfc2bb2af..e480a0ec66cde2acd397d260337ce27c64d9e903 100644
 --- a/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SettingsLaunchTests.swift
 @@ -103,9 +103,11 @@ extension AppWindowsControllerSuites.SettingsLaunchTests {
@@ -6913,14 +6845,14 @@ index e3d7a9dccb1b05f24fb8407a2a5d270ddc759a6d..b9b37a39d9ddf5fc68f4adf37d499578
          ])
      }
 diff --git a/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift b/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
-index 71158e9769878077a4a3073582a48737376eefbe..a19c9936e4fee6d018e8bf10a28f99f567bb89a3 100644
+index b6c9b34aa174546674bfd2035bbc8d28d05cc980..a19c9936e4fee6d018e8bf10a28f99f567bb89a3 100644
 --- a/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
 @@ -66,7 +66,6 @@ struct SettingsSceneTests {
          graph.instantiate()
          let menus = AppKitCommandMenus(graph: graph, appName: "Fonts")
          menus.update()
--        #expect(menus.menus.map(\.item.title) == ["Fonts", "File", "Edit", "Window"])
+-        #expect(menus.menus.map(\.item.title) == ["Fonts", "File", "Edit", "Window", "Help"])
          #expect(!menus.hasCommands)
          return try #require(menus.menus[index].item.submenu)
      }
@@ -6949,14 +6881,14 @@ index 71158e9769878077a4a3073582a48737376eefbe..a19c9936e4fee6d018e8bf10a28f99f5
  
      @Test
 diff --git a/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift b/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
-index 79cd64da68d1e9e271bfb9294d5ccda4c7f344bb..214a5ddfce89a294ad12ce0ecd2f9555adaae337 100644
+index c22c50cda6d88dd0cfdc6500197a49935014af31..214a5ddfce89a294ad12ce0ecd2f9555adaae337 100644
 --- a/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
 @@ -97,10 +97,10 @@ struct SidebarCommandsTests {
      func theViewMenuComesBeforeTheCommandMenus() throws {
          let menus = commandMenus(SidebarApp())
          let mainMenu = mainMenu(menus)
--        #expect(mainMenu.items.dropFirst().map(\.title) == ["File", "Edit", "View", "Tools", "Window"])
+-        #expect(mainMenu.items.dropFirst().map(\.title) == ["File", "Edit", "View", "Tools", "Window", "Help"])
 +        #expect(mainMenu.items.map(\.title) == ["Fonts", "File", "Edit", "View", "Tools", "Window", "Help"])
          let viewMenu = try #require(mainMenu.items[3].submenu)
          let item = try #require(viewMenu.items.first)
@@ -6987,7 +6919,7 @@ index 79cd64da68d1e9e271bfb9294d5ccda4c7f344bb..214a5ddfce89a294ad12ce0ecd2f9555
  
      @Test
 -    func commandsRemovedRemovesTheViewMenu() {
--        #expect(commandMenus(RemovedApp()).menus.map(\.item.title) == ["Fonts", "File", "Edit", "Window"])
+-        #expect(commandMenus(RemovedApp()).menus.map(\.item.title) == ["Fonts", "File", "Edit", "Window", "Help"])
 +    func commandsRemovedLeavesTheStandardMenus() {
 +        let menus = commandMenus(RemovedApp()).menus.map(\.item)
 +        #expect(menus.map(\.title) == ["Fonts", "File", "Edit", "View", "Window", "Help"])
@@ -6995,6 +6927,334 @@ index 79cd64da68d1e9e271bfb9294d5ccda4c7f344bb..214a5ddfce89a294ad12ce0ecd2f9555
      }
  }
  #endif
+diff --git a/Tests/OpenSwiftUITests/Shape/ConcentricRectangleTests.swift b/Tests/OpenSwiftUITests/Shape/ConcentricRectangleTests.swift
+index b166b056aa29f7ff72601f64e3843a90ff434c89..04c63c27d51fd8f3156f83b05625c7b9b690057e 100644
+--- a/Tests/OpenSwiftUITests/Shape/ConcentricRectangleTests.swift
++++ b/Tests/OpenSwiftUITests/Shape/ConcentricRectangleTests.swift
+@@ -63,7 +63,7 @@ struct ConcentricRectangleTests {
+         #expect(defaultRect.isUniform == false)
+         #expect(defaultRect.resolvedCornerRadii() == RectangleCornerRadii())
+ 
+-        let uniformDefault = ConcentricRectangle(isUniform: true)
++        let uniformDefault = ConcentricRectangle(corners: .concentric, isUniform: true)
+         #expect(uniformDefault == ConcentricRectangle(corners: .concentric, isUniform: true))
+         #expect(uniformDefault.isUniform == true)
+ 
+@@ -78,7 +78,7 @@ struct ConcentricRectangleTests {
+         let perCorner = ConcentricRectangle(
+             topLeadingCorner: 12,
+             topTrailingCorner: .concentric(minimum: 6),
+-            bottomLeadingCorner: nil,
++            bottomLeadingCorner: 0,
+             bottomTrailingCorner: 4.5
+         )
+         #expect(perCorner.resolvedCornerRadii() == RectangleCornerRadii(
+@@ -89,7 +89,7 @@ struct ConcentricRectangleTests {
+         ))
+ 
+         let topBottom = ConcentricRectangle(uniformTopCorners: 14, uniformBottomCorners: 2)
+-        #expect(topBottom.isUniform == true)
++        #expect(topBottom.uniformEdges == .vertical)
+         #expect(topBottom.resolvedCornerRadii() == RectangleCornerRadii(
+             topLeading: 14,
+             bottomLeading: 2,
+@@ -97,8 +97,23 @@ struct ConcentricRectangleTests {
+             topTrailing: 14
+         ))
+ 
+-        let leadingTrailing = ConcentricRectangle(uniformLeadingCorners: 9, uniformTrailingCorners: nil)
+-        #expect(leadingTrailing.isUniform == true)
++        let leadingTrailing = ConcentricRectangle(uniformLeadingCorners: 9, uniformTrailingCorners: 0)
++        #expect(leadingTrailing.uniformEdges == .horizontal)
++
++        // The corners that are not named are concentric, and a uniform pair gets the rounder corner's radius.
++        let container = RectangleCornerRadii(topLeading: 5, bottomLeading: 1, bottomTrailing: 2, topTrailing: 3)
++        #expect(ConcentricRectangle().resolvedCornerRadii(in: container) == container)
++        #expect(ConcentricRectangle(topLeadingCorner: 12).resolvedCornerRadii(in: container) == RectangleCornerRadii(
++            topLeading: 12, bottomLeading: 1, bottomTrailing: 2, topTrailing: 3
++        ))
++        #expect(ConcentricRectangle(corners: .concentric, isUniform: true).resolvedCornerRadii(in: container)
++            == RectangleCornerRadii(topLeading: 5, bottomLeading: 5, bottomTrailing: 5, topTrailing: 5))
++        #expect(ConcentricRectangle(uniformTopCorners: .concentric, uniformBottomCorners: .concentric)
++            .resolvedCornerRadii(in: container)
++            == RectangleCornerRadii(topLeading: 5, bottomLeading: 2, bottomTrailing: 2, topTrailing: 5))
++        #expect(ConcentricRectangle(uniformTrailingCorners: .concentric, topLeadingCorner: 0, bottomLeadingCorner: 0)
++            .resolvedCornerRadii(in: container)
++            == RectangleCornerRadii(topLeading: 0, bottomLeading: 0, bottomTrailing: 3, topTrailing: 3))
+         #expect(leadingTrailing.resolvedCornerRadii() == RectangleCornerRadii(
+             topLeading: 9,
+             bottomLeading: 9,
+@@ -109,7 +124,9 @@ struct ConcentricRectangleTests {
+         // Verify Shape static factory overloads and that zero-arg .rect() remains unambiguous.
+         let viaCorners = acceptShape(.rect(corners: .concentric(minimum: 10), isUniform: true))
+         #expect(viaCorners == uniform)
+-        let viaPerCorner = acceptShape(.rect(topLeadingCorner: 12, bottomTrailingCorner: 4.5))
++        let viaPerCorner = acceptShape(.rect(
++            topLeadingCorner: 12, topTrailingCorner: .concentric, bottomLeadingCorner: .concentric, bottomTrailingCorner: 4.5
++        ))
+         #expect(viaPerCorner == ConcentricRectangle(topLeadingCorner: 12, bottomTrailingCorner: 4.5))
+         let zeroArgRect = acceptShape(.rect())
+         #expect(type(of: zeroArgRect) == UnevenRoundedRectangle.self)
+diff --git a/Tests/OpenSwiftUITests/View/Navigation/NavigationStackTests.swift b/Tests/OpenSwiftUITests/View/Navigation/NavigationStackTests.swift
+deleted file mode 100644
+index 683a98fbd96265908258540845592ad4265667cd..0000000000000000000000000000000000000000
+--- a/Tests/OpenSwiftUITests/View/Navigation/NavigationStackTests.swift
++++ /dev/null
+@@ -1,254 +0,0 @@
+-// Copyright (C) 2026 Darling contributors
+-
+-import Foundation
+-@testable import OpenSwiftUI
+-import OpenSwiftUITestsSupport
+-import Testing
+-
+-#if os(macOS)
+-import AppKit
+-#endif
+-
+-@MainActor
+-@Suite(.serialized, .tags(.aigc))
+-struct NavigationStackTests {
+-    private struct CodableRoute: Codable, Hashable {
+-        let id: Int
+-        let slug: String
+-    }
+-
+-    @Test
+-    @available(OpenSwiftUI_v4_0, *)
+-    func boundNavigationPathPushPopCodableAndDestinationResolution() throws {
+-        var path = NavigationPath()
+-        let binding = Binding(get: { path }, set: { path = $0 })
+-        let stack = NavigationStack(path: binding) {
+-            Text("Root")
+-        }
+-
+-        #expect(stack.pathDepth == 0)
+-        #expect(stack.topPathValue == nil)
+-
+-        let route = CodableRoute(id: 7, slug: "home")
+-        stack.handleActivation(.value(AnyHashable(route)))
+-        #expect(path.count == 1)
+-        #expect(stack.topPathValue == AnyHashable(route))
+-
+-        // appendAnyHashable preserves Codable representation for Codable values.
+-        let codable = try #require(path.codable)
+-        let encoded = try JSONEncoder().encode(codable)
+-        let decoded = try JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: encoded)
+-        let restored = NavigationPath(decoded)
+-        #expect(restored == path)
+-
+-        let registration = NavigationDestinationRegistration(dataType: ObjectIdentifier(CodableRoute.self)) { value in
+-            (value.base as? CodableRoute).map { AnyView(Text(verbatim: $0.slug)) }
+-        }
+-        #expect(stack.resolveTopDestination(from: [registration]) != nil)
+-
+-        #expect(stack.pop())
+-        #expect(path.isEmpty)
+-        #expect(!stack.pop())
+-    }
+-
+-    @Test
+-    @available(OpenSwiftUI_v4_0, *)
+-    func boundTypedCollectionFiltersMismatchedTypesAndPops() {
+-        var path: [Int] = [10]
+-        let binding = Binding(get: { path }, set: { path = $0 })
+-        let stack = NavigationStack(path: binding) {
+-            Text("Root")
+-        }
+-
+-        #expect(stack.pathDepth == 1)
+-        #expect(stack.topPathValue == AnyHashable(10))
+-
+-        stack.handleActivation(.value(AnyHashable(20)))
+-        #expect(path == [10, 20])
+-        #expect(stack.topPathValue == AnyHashable(20))
+-
+-        stack.handleActivation(.value(AnyHashable("wrong-type")))
+-        #expect(path == [10, 20])
+-
+-        stack.handleActivation(.value(nil))
+-        #expect(path == [10, 20])
+-
+-        #expect(stack.pop())
+-        #expect(path == [10])
+-        #expect(stack.pop())
+-        #expect(path.isEmpty)
+-        #expect(!stack.pop())
+-    }
+-
+-    @Test
+-    @available(OpenSwiftUI_v4_0, *)
+-    func defaultRootInitializerConstructsNavigationPathStack() {
+-        let stack = NavigationStack {
+-            Text("Home")
+-        }
+-        let _: NavigationStack<NavigationPath, Text> = stack
+-        let _: any View = stack
+-    }
+-
+-    @Test
+-    @available(OpenSwiftUI_v5_0, *)
+-    func navigationDestinationItemAndIsPresentedModifiersCompose() throws {
+-        var presented = false
+-        let boolBinding = Binding(get: { presented }, set: { presented = $0 })
+-        let boolView = Text("Root").navigationDestination(isPresented: boolBinding) {
+-            Text("Detail")
+-        }
+-        let boolMod = try #require(
+-            boolView as? ModifiedContent<Text, NavigationBooleanDestinationModifier<Text>>
+-        )
+-        #expect(!boolMod.modifier.isPresented.wrappedValue)
+-
+-        var selected: String? = "item-a"
+-        let itemBinding = Binding(get: { selected }, set: { selected = $0 })
+-        let itemView = Text("Root").navigationDestination(item: itemBinding) { value in
+-            Text(verbatim: value)
+-        }
+-        let itemMod = try #require(
+-            itemView as? ModifiedContent<Text, NavigationItemDestinationModifier<String, Text>>
+-        )
+-        #expect(itemMod.modifier.item.wrappedValue == "item-a")
+-        #expect(itemMod.modifier.destination("item-b") == Text(verbatim: "item-b"))
+-    }
+-
+-    #if os(macOS)
+-    @Test
+-    @available(OpenSwiftUI_v4_0, *)
+-    func hostedStackResolvesChainedDestinationsAndTracksBindingUpdates() {
+-        _ = NSApplication.shared
+-        var resolvedInts: [Int] = []
+-        var resolvedStrings: [String] = []
+-        var path = NavigationPath([42])
+-        let binding = Binding(get: { path }, set: { path = $0 })
+-
+-        func makeRoot() -> some View {
+-            NavigationStack(path: binding) {
+-                Text("Root")
+-                    .navigationDestination(for: Int.self) { value in
+-                        let _ = resolvedInts.append(value)
+-                        Text(verbatim: "Int-\(value)")
+-                    }
+-                    .navigationDestination(for: String.self) { value in
+-                        let _ = resolvedStrings.append(value)
+-                        Text(verbatim: "Str-\(value)")
+-                    }
+-            }
+-        }
+-
+-        let host = NSHostingView(rootView: makeRoot())
+-        host.frame = CGRect(x: 0, y: 0, width: 320, height: 120)
+-        host.layoutSubtreeIfNeeded()
+-        // Flush async onPreferenceChange update so pre-populated path resolves.
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-        #expect(resolvedInts.contains(42))
+-
+-        // Pushing a second type resolves via the chained String destination.
+-        path.append("hello")
+-        host.rootView = makeRoot()
+-        host.layoutSubtreeIfNeeded()
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-        #expect(resolvedStrings.contains("hello"))
+-        withExtendedLifetime(host) {}
+-    }
+-
+-    @Test
+-    @available(OpenSwiftUI_v4_0, *)
+-    func hostedInternalStackHandlesLinkActivationAndMixedViewValueStack() throws {
+-        _ = NSApplication.shared
+-        var capturedActivation: ((NavigationLinkRequest) -> Void)?
+-        var resolvedValues: [Int] = []
+-        var renderedPushedView = false
+-
+-        struct ActivationCapture: View {
+-            @Environment(\.navigationLinkActivation) var activation
+-            let onCapture: (((NavigationLinkRequest) -> Void)?) -> Void
+-            var body: some View {
+-                onCapture(activation)
+-                return Text("Capture")
+-            }
+-        }
+-
+-        struct PushedViewMarker: View {
+-            let onRender: () -> Void
+-            var body: some View {
+-                onRender()
+-                return Text("Pushed")
+-            }
+-        }
+-
+-        let stack = NavigationStack {
+-            ActivationCapture { capturedActivation = $0 }
+-                .navigationDestination(for: Int.self) { value in
+-                    let _ = resolvedValues.append(value)
+-                    Text(verbatim: "Value-\(value)")
+-                }
+-        }
+-
+-        let host = NSHostingView(rootView: stack)
+-        host.frame = CGRect(x: 0, y: 0, width: 320, height: 120)
+-        host.layoutSubtreeIfNeeded()
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-
+-        let activate = try #require(capturedActivation)
+-        // Push a direct .view destination at pathDepth == 0.
+-        activate(.view(AnyView(PushedViewMarker { renderedPushedView = true })))
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-        #expect(renderedPushedView)
+-
+-        // Pushing a .value on top of the .view advances pathDepth to 1 and resolves Int destination.
+-        activate(.value(AnyHashable(99)))
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-        #expect(resolvedValues.contains(99))
+-        withExtendedLifetime(host) {}
+-    }
+-
+-    @Test
+-    @available(OpenSwiftUI_v4_0, *)
+-    func hostedStackPreservesDepth2NestedDestinationAcrossPreferenceUpdates() {
+-        _ = NSApplication.shared
+-        var resolvedNested: [String] = []
+-        var path = NavigationPath([1])
+-        let binding = Binding(get: { path }, set: { path = $0 })
+-
+-        func makeRoot() -> some View {
+-            NavigationStack(path: binding) {
+-                Text("Root")
+-                    .navigationDestination(for: Int.self) { value in
+-                        Text(verbatim: "Depth1-\(value)")
+-                            .navigationDestination(for: String.self) { nested in
+-                                let _ = resolvedNested.append(nested)
+-                                Text(verbatim: "Depth2-\(nested)")
+-                            }
+-                    }
+-            }
+-        }
+-
+-        let host = NSHostingView(rootView: makeRoot())
+-        host.frame = CGRect(x: 0, y: 0, width: 320, height: 120)
+-        host.layoutSubtreeIfNeeded()
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-
+-        // Push a depth-2 String whose destination was registered by the depth-1 Int view.
+-        path.append("leaf")
+-        host.rootView = makeRoot()
+-        host.layoutSubtreeIfNeeded()
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-        // Run an extra pass to confirm depth-2's empty preference does not erase depth-1's registration.
+-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+-        host.layoutSubtreeIfNeeded()
+-        #expect(resolvedNested.contains("leaf"))
+-        withExtendedLifetime(host) {}
+-    }
+-    #endif
+-}
 diff --git a/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift b/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift
 index 02d5b4e90b8936dcbb87a4eea54c8f499fed6bb7..43ea33c4a9caffc7ce4f522036e75b5b5096243d 100644
 --- a/Tests/OpenSwiftUITests/Widget/WidgetConfigurationTests.swift

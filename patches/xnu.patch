@@ -1,8 +1,8 @@
 diff --git a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
-index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3ddedf208 100644
+index 22c3eb4725cd7b49c075093459ff6c1c6b8eb4d9..2296ea4d67b37f0fda44c06f727e94add6302c86 100644
 --- a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
 +++ b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
-@@ -686,6 +686,7 @@ struct context
+@@ -679,6 +679,7 @@ struct context
  
  static int vchroot_run(const char* path, struct context* ctxt);
  static bool vch_is_mount_link(const char* guest_path, const char* target);
@@ -10,7 +10,7 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
  
  static int vch_lstat(const char* path, stat_t* st)
  {
-@@ -930,6 +931,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
+@@ -923,6 +924,17 @@ static int vch_resolve(const char* path, bool in_prefix, bool follow, char* out,
  	return rv;
  }
  
@@ -25,10 +25,10 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
 +	return *end == '\0' ? path : NULL;
 +}
 +
- // true if it produced the result (ctxt->current_path, *out_rv); false: run the walk as before
+ // true if it produced the result (ctxt->current_path, *out_rv); false: *out_rv is -LINUX_ENOENT if the kernel found a
+ // component missing, and the walk has to run as before
  static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_rv)
- {
-@@ -982,6 +994,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
+@@ -977,6 +989,10 @@ static bool vchroot_fast(struct context* ctxt, const char* input_path, int* out_
  	if (!vch_plain(path, in_prefix))
  		return false;
  
@@ -39,7 +39,7 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
  	// Resolve back into `path`: for a relative input, current_path is where the walk starts, so it must stay as it is
  	// unless the fast path succeeds.
  	int rv = vch_resolve(path, in_prefix, ctxt->follow, path, sizeof(path));
-@@ -1283,8 +1299,12 @@ after_icase:
+@@ -1365,8 +1381,12 @@ after_icase:
  					}
  					if (status == 0 && (st.st_mode & LINUX_S_IFMT) == LINUX_S_IFLNK)
  					{
@@ -54,7 +54,7 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
  						{
  							char link[512];
  							int rv;
-@@ -1440,8 +1460,6 @@ static bool next_component(const char* from, const char** end)
+@@ -1522,8 +1542,6 @@ static bool next_component(const char* from, const char** end)
  	return *from;
  }
  
@@ -63,11 +63,25 @@ index 83a7cc4809a6a28e553128f8828c778ef62fe348..d456be8881fe4bc92e56b77da609a4e3
  int vchroot_fdpath(struct vchroot_fdpath_args* args)
  {
  #ifndef TEST
+diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
+index 6d674a5ab45774889fa8974f8cd68fb4564e3ce8..d175ef6fd99f4d4d39b8ff72c3f6e9fd3513d698 100644
+--- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
++++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
+@@ -422,6 +422,9 @@ static long find_unlisted_visit(void* context, const char* mnton, const char* fs
+ 	char name[1024];
+ 	int listed;
+ 
++	(void)fstype;
++	(void)mntfrom;
++	(void)options;
+ 	guest_mount_name(state->root, mnton, name, sizeof(name), &listed);
+ 	if (listed || guest_mount_path_fsid(mnton, &fsid) < 0 || fsid != state->fsid)
+ 		return 0;
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c
-index 2bd3471cccfc91e4e07d04ce199cad0716fdfbc5..7c25683e4925c8b823d5a677319c19999cf1fae3 100644
+index baa1131f34fab7c475642440bce6f74a4752dca7..1a1fa31d8c92034207e014ae22d721e3ccd4e4ab 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/fcntl/fcntl.c
-@@ -49,6 +49,8 @@ extern int sprintf(char *str, const char *format, ...);
+@@ -50,6 +50,8 @@ extern int sprintf(char *str, const char *format, ...);
  long sys_readlink(const char* path, char* buf, unsigned long bsize);
  
  extern void kqueue_dup(int oldfd, int newfd);
@@ -76,7 +90,7 @@ index 2bd3471cccfc91e4e07d04ce199cad0716fdfbc5..7c25683e4925c8b823d5a677319c1999
  
  static short int flock_type_linux_to_bsd(short int linux) {
  	switch (linux) {
-@@ -537,11 +539,16 @@ static long sys_fcntl_common(int fd, int cmd, long arg, bool cancelable)
+@@ -552,6 +554,10 @@ static long sys_fcntl_common(int fd, int cmd, long arg, bool cancelable)
  		case F_DUPFD_CLOEXEC:
  			ret = nofile_limit_check_new(ret);
  			if (ret >= 0) {
@@ -87,17 +101,19 @@ index 2bd3471cccfc91e4e07d04ce199cad0716fdfbc5..7c25683e4925c8b823d5a677319c1999
  				kqueue_dup(fd, ret);
  				bpf_device_dup(fd, ret);
  				nosigpipe_dup(fd, ret);
- 				route_socket_dup(fd, ret);
+@@ -559,6 +565,7 @@ static long sys_fcntl_common(int fd, int cmd, long arg, bool cancelable)
  				fd_confined_dup(fd, ret);
+ 				if (rsrc_fork_count)
+ 					rsrc_fork_dup(fd, ret);
 +				ksyn_restore_signals(&sigmask);
  			}
  			break;
  	}
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
-index 32c5756766e1aa7181180a7aa1e2d941baa9e4e1..9c6fc6c1e5d06f9a616908b99546eb74b99087d7 100644
+index 7e9b387a34b709d110a06d8369f3a5e84e9fb143..6c639664248dce932bcc07d980f01f272a92f492 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
-@@ -55,12 +55,15 @@
+@@ -62,14 +62,17 @@
  // Linux uapi/linux/time.h
  #define LINUX_CLOCK_BOOTTIME 7
  
@@ -107,6 +123,8 @@ index 32c5756766e1aa7181180a7aa1e2d941baa9e4e1..9c6fc6c1e5d06f9a616908b99546eb74
 -static long _proc_pidfdinfo(int32_t pid, uint32_t flavor, int fd, void* buffer, int32_t bufsize);
 -static long _proc_pidinfo_listfds(int32_t pid, void* buffer, int32_t bufsize);
 -static long _proc_listpids(uint32_t type, uint32_t typeinfo, void* buffer, int32_t bufsize);
+-static long _proc_signal_audittoken(const audit_token_t* token, int32_t size, int sig);
+-static long _proc_terminate_audittoken(const audit_token_t* token, int32_t size);
 +// Their buffers of several KB must not become part of the frame of sys_proc_info(): threads with the smallest
 +// stack (PTHREAD_STACK_MIN) set their name with it, and on macOS that takes none of their stack.
 +#define PROC_INFO_CALL __attribute__((noinline))
@@ -116,6 +134,8 @@ index 32c5756766e1aa7181180a7aa1e2d941baa9e4e1..9c6fc6c1e5d06f9a616908b99546eb74
 +PROC_INFO_CALL static long _proc_pidfdinfo(int32_t pid, uint32_t flavor, int fd, void* buffer, int32_t bufsize);
 +PROC_INFO_CALL static long _proc_pidinfo_listfds(int32_t pid, void* buffer, int32_t bufsize);
 +PROC_INFO_CALL static long _proc_listpids(uint32_t type, uint32_t typeinfo, void* buffer, int32_t bufsize);
++PROC_INFO_CALL static long _proc_signal_audittoken(const audit_token_t* token, int32_t size, int sig);
++PROC_INFO_CALL static long _proc_terminate_audittoken(const audit_token_t* token, int32_t size);
  
  extern __SIZE_TYPE__ strlen(const char *s);
  extern void *memset(void *s, int c, __SIZE_TYPE__ n);
@@ -144,10 +164,10 @@ index 5259c72c0313916823e8e08e44fa1d66683e33db..1f75769e67a32cfc102384d5afaf07de
  		LINUX_SYSCALL(__NR_close, sync_pipe[0]);
  		for (struct fork_sync_node* n = fork_sync_readers; n != NULL; n = n->next)
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
-index 6a78dbd27237aab3e4583eb7c4f6780a403da8a9..da7bdf4158539ca70ec42b1b79360a99c362bc78 100644
+index d5e7f349fa418d208e465c651e97c3e37ee1dd0c..746560dcd5f22defd19323ff0f624b1e5d8973e5 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/close.c
-@@ -15,6 +15,9 @@
+@@ -16,6 +16,9 @@
  #include <darling/emulation/xnu_syscall/bsd/helper/network/sockopt_extra.h>
  #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kqueue.h>
  
@@ -157,7 +177,7 @@ index 6a78dbd27237aab3e4583eb7c4f6780a403da8a9..da7bdf4158539ca70ec42b1b79360a99
  long sys_close(int fd)
  {
  	CANCELATION_POINT();
-@@ -24,8 +27,14 @@ long sys_close(int fd)
+@@ -25,8 +28,14 @@ long sys_close(int fd)
  long sys_close_nocancel(int fd)
  {
  	int ret;
@@ -172,7 +192,7 @@ index 6a78dbd27237aab3e4583eb7c4f6780a403da8a9..da7bdf4158539ca70ec42b1b79360a99
  		// we should crash, actually.
  		// for now, let's silently (as far as the caller is concerned) ignore it.
  		__simple_kprintf("*** Someone tried to close a guarded FD (%d) via close! ***", fd);
-@@ -37,8 +46,10 @@ long sys_close_nocancel(int fd)
+@@ -38,8 +47,10 @@ long sys_close_nocancel(int fd)
  	// A kqueue can be watched too, so this comes before kqueue_close().
  	kqueue_closed_fd(fd);
  
@@ -182,9 +202,9 @@ index 6a78dbd27237aab3e4583eb7c4f6780a403da8a9..da7bdf4158539ca70ec42b1b79360a99
  		return 0;
 +	}
  
- 	// Forget BPF device state first, so that a descriptor number reused by
- 	// another thread right after the close is not taken for the device.
-@@ -49,6 +60,9 @@ long sys_close_nocancel(int fd)
+ 	// a fork opened for writing is written back while its descriptor is there; the error is close()'s
+ 	long fork_error = rsrc_fork_count ? rsrc_fork_close(fd) : 0;
+@@ -53,6 +64,9 @@ long sys_close_nocancel(int fd)
  	select_fd_closed(fd);
  	sockopt_extra_closed(fd);
  
@@ -195,10 +215,10 @@ index 6a78dbd27237aab3e4583eb7c4f6780a403da8a9..da7bdf4158539ca70ec42b1b79360a99
  	if (ret < 0)
  		ret = errno_linux_to_bsd(ret);
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
-index 56864377a51d007acdf140ef8aa6f211fe6f16bd..2d9ed64a052cf470ca58f087cf81638c919e831a 100644
+index d8f79fadaa176d8ce2c0c66b6e48d88a3d031d37..0356a1ea4a8d5216d641d4416e3c993bffddd376 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup.c
-@@ -13,6 +13,9 @@ __attribute__((weak))
+@@ -14,6 +14,9 @@ __attribute__((weak))
  __attribute__((visibility("default")))
  void kqueue_dup(int oldfd, int newfd) { }
  
@@ -208,7 +228,7 @@ index 56864377a51d007acdf140ef8aa6f211fe6f16bd..2d9ed64a052cf470ca58f087cf81638c
  long sys_dup(int fd)
  {
  	int ret;
-@@ -23,11 +26,16 @@ long sys_dup(int fd)
+@@ -24,6 +27,10 @@ long sys_dup(int fd)
  	else {
  		ret = nofile_limit_check_new(ret);
  		if (ret >= 0) {
@@ -219,22 +239,24 @@ index 56864377a51d007acdf140ef8aa6f211fe6f16bd..2d9ed64a052cf470ca58f087cf81638c
  			kqueue_dup(fd, ret);
  			bpf_device_dup(fd, ret);
  			nosigpipe_dup(fd, ret);
- 			route_socket_dup(fd, ret);
+@@ -31,6 +38,7 @@ long sys_dup(int fd)
  			fd_confined_dup(fd, ret);
+ 			if (rsrc_fork_count)
+ 				rsrc_fork_dup(fd, ret);
 +			ksyn_restore_signals(&sigmask);
  		}
  	}
  
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
-index ca73f489f1cf1bef158ef39d4318bf5a21537356..0c6c639872b0e03cc45b9ac1537266ae7fecef03 100644
+index 45d277a87846c99bfb6c6cfd3f3b47ae9d87a4aa..38bbf71a541bec57421a55fdfbd28b9bc0e5cc1a 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/unistd/dup2.c
 @@ -1,3 +1,4 @@
 +#include <stdbool.h>
+ #include <darling/emulation/xnu_syscall/bsd/helper/xattr/rsrc_fork.h>
  #include <darling/emulation/xnu_syscall/bsd/impl/unistd/dup2.h>
  
- #include <darling/emulation/common/base.h>
-@@ -16,6 +17,8 @@
+@@ -17,6 +18,8 @@
  #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kqueue.h>
  
  extern void kqueue_dup(int oldfd, int newfd);
@@ -243,7 +265,7 @@ index ca73f489f1cf1bef158ef39d4318bf5a21537356..0c6c639872b0e03cc45b9ac1537266ae
  
  static long dup2_once(int fd_from, int fd_to)
  {
-@@ -53,7 +56,12 @@ long sys_dup2(int fd_from, int fd_to)
+@@ -54,7 +57,12 @@ long sys_dup2(int fd_from, int fd_to)
  	if (fd_from < 0 || fd_to < 0 || nofile_limit_exceeded(fd_to))
  		return -EBADF;
  
@@ -257,7 +279,7 @@ index ca73f489f1cf1bef158ef39d4318bf5a21537356..0c6c639872b0e03cc45b9ac1537266ae
  		__simple_kprintf("*** Someone tried to close a guarded FD (%d) via dup2! ***", fd_to);
  		__simple_abort();
  	}
-@@ -81,6 +89,7 @@ long sys_dup2(int fd_from, int fd_to)
+@@ -86,6 +94,7 @@ long sys_dup2(int fd_from, int fd_to)
  		// fd_to was closed and now refers to fd_from's file: libkqueue's registrations
  		// of the old file must not follow the number. The replacement is atomic, so no
  		// other thread can get fd_to in between, unlike with close().
@@ -265,10 +287,10 @@ index ca73f489f1cf1bef158ef39d4318bf5a21537356..0c6c639872b0e03cc45b9ac1537266ae
  		kqueue_closed_fd(fd_to);
  		kqueue_dup(fd_from, fd_to);
  		bpf_device_close(fd_to);
-@@ -89,6 +98,7 @@ long sys_dup2(int fd_from, int fd_to)
- 		route_socket_close(fd_to);
- 		route_socket_dup(fd_from, fd_to);
+@@ -96,6 +105,7 @@ long sys_dup2(int fd_from, int fd_to)
  		fd_confined_dup(fd_from, fd_to);
+ 		if (rsrc_fork_count)
+ 			rsrc_fork_dup(fd_from, fd_to);
 +		ksyn_restore_signals(&sigmask);
  	}
  
@@ -784,7 +806,7 @@ index 0000000000000000000000000000000000000000..d3ea84a08e3626e45a52de0c640eae0f
 +  return 0;
 +}
 diff --git a/libsyscall/wrappers/libproc/libproc.c b/libsyscall/wrappers/libproc/libproc.c
-index c3ef51b838e2e916afcf60ddb10ad545f6cd6000..f2112faa0e6ede1d0b1628e85e997dab29cc2b5e 100644
+index 63ebdaac621ece3139b34ea2eb10f15e2ac6052f..b9fed5beb5ba22009d9770d0bd4c00b382c84b7c 100644
 --- a/libsyscall/wrappers/libproc/libproc.c
 +++ b/libsyscall/wrappers/libproc/libproc.c
 @@ -24,6 +24,10 @@
@@ -798,39 +820,3 @@ index c3ef51b838e2e916afcf60ddb10ad545f6cd6000..f2112faa0e6ede1d0b1628e85e997dab
  #include <string.h>
  #include <strings.h>
  #include <stdlib.h>
-@@ -411,6 +415,35 @@ proc_terminate(pid_t pid, int *sig)
- 	return 0;
- }
- 
-+#ifdef DARLING
-+/*
-+ * Darling: like proc_terminate(), returns 0 or an error number. The kernel call behind it is not implemented; looking up
-+ * the code signing status by audit token does the same check that the token's process still exists and has not run
-+ * another program since. A process that ends right after the check is the only one the signal could miss.
-+ */
-+extern int csops_audittoken(pid_t pid, unsigned int ops, void *useraddr, size_t usersize, audit_token_t *token);
-+
-+int
-+proc_signal_with_audittoken(audit_token_t *audittoken, int sig)
-+{
-+	uint32_t status;
-+	pid_t pid;
-+
-+	if (!audittoken) {
-+		return EINVAL;
-+	}
-+	pid = (pid_t)audittoken->val[5];
-+	/* kill() would take these for process groups */
-+	if (pid <= 0) {
-+		return ESRCH;
-+	}
-+	if (csops_audittoken(pid, 0 /* CS_OPS_STATUS */, &status, sizeof(status), audittoken) == -1 && errno == ESRCH) {
-+		return ESRCH;
-+	}
-+	return kill(pid, sig) == -1 ? errno : 0;
-+}
-+#endif
-+
- /*
-  * XXX the _fatal() variant both checks for an existing monitor
-  * (with important policy effects on first party background apps)

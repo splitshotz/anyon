@@ -1,5 +1,5 @@
 diff --git a/include/Foundation/NSURLSession.h b/include/Foundation/NSURLSession.h
-index 27cda084ddd2c364326176f6a0bdd4ebc7aa1de3..b5eff442d94e985c5ec353f146fa81a74979ee67 100644
+index 0c96d4824d55d6d11b27323aa32d14a37dc10597..0ff2a9817a9cbff576a79c69407d425245713f02 100644
 --- a/include/Foundation/NSURLSession.h
 +++ b/include/Foundation/NSURLSession.h
 @@ -1,4 +1,5 @@

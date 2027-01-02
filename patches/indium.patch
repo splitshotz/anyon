@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 3ede91cf057ede252eab33bd8a907a631e4101fa..6015d34dec8b6fbe27bab94f61091e17ff81683c 100644
+index 6d0a7f5d3de9e5e41b92364ae93d190cec5459fc..5104176092ca3c6d1eb031cd4b42f52db4a41dbb 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -78,6 +78,7 @@ set(indium_sources
+@@ -79,6 +79,7 @@ set(indium_sources
  	src/indium/render-pipeline.cpp
  	src/indium/tile-render-pipeline.cpp
  	src/indium/spirv-stencil-export.cpp
@@ -82,7 +82,7 @@ index ef55ecab8d91e9851339f510e4c495f6596e71f5..a663ac09a8c7129c05974032dac13d91
  	};
  	INDIUM_BITFLAG_ENUM_CLASS(TextureUsage);
 diff --git a/include/iridium/iridium.hpp b/include/iridium/iridium.hpp
-index 3380f21958cb519575fe466e552668fe01ef6a24..05889e84c9cb34094e79b41eec899e9085970289 100644
+index 792155ec6f32b6f0a45c91ddef0540a88ed82916..9bc86618bf3977a60acefff4917aff27e7179070 100644
 --- a/include/iridium/iridium.hpp
 +++ b/include/iridium/iridium.hpp
 @@ -395,6 +395,10 @@ namespace Iridium {
@@ -110,10 +110,10 @@ index 95676e56487cad00fbc8e6aa3649584efe013bf3..3f871a01be73048c11bce270052f2e45
  		ExtendedRangePresentation extendedRange;
  
 diff --git a/private-include/indium/command-buffer.private.hpp b/private-include/indium/command-buffer.private.hpp
-index b67e35c7943ee98956eb9263786778c26b312d6e..18073888c5cc7089985898c2587db4a349e33d03 100644
+index 8da3852c2da91056ba2473b9e213deb30a7c2ac8..656800dbb13b252ca598cf836f42eea490588eb3 100644
 --- a/private-include/indium/command-buffer.private.hpp
 +++ b/private-include/indium/command-buffer.private.hpp
-@@ -283,6 +283,7 @@ namespace Indium {
+@@ -287,6 +287,7 @@ namespace Indium {
  
  		uint64_t _completionValue = 0;
  		std::vector<std::shared_ptr<BinarySemaphore>> _retainedSemaphores;
@@ -152,10 +152,10 @@ index 85887a3f62eab7bc757c2d27a625de830120c991..19f58273f759bb6feab00e94013781aa
  		/**
  		 * Where buffers and textures get their device memory from.
 diff --git a/private-include/indium/library.private.hpp b/private-include/indium/library.private.hpp
-index 066a188f110d9fd5bc5b817dd39d2cff3fe08793..31289ae64a9ce586087553bc48367a6ce5d02d20 100644
+index 59f40ae709fb9e5d46af248e9d2d8e356316a1ac..7e8a247cf83630e11e319caa946cc4acb3658444 100644
 --- a/private-include/indium/library.private.hpp
 +++ b/private-include/indium/library.private.hpp
-@@ -118,6 +118,7 @@ namespace Indium {
+@@ -119,6 +119,7 @@ namespace Indium {
  		std::vector<ArgumentInfo> arguments;
  		std::vector<ArgumentBufferInfo> argumentBuffers;
  		std::vector<FunctionConstantInfo> functionConstants;
@@ -163,7 +163,7 @@ index 066a188f110d9fd5bc5b817dd39d2cff3fe08793..31289ae64a9ce586087553bc48367a6c
  		// see FunctionReflection::stageInterface
  		std::vector<StageInterfaceField> stageInterface;
  		// see FunctionReflection::gridSizeSpecializationIDs
-@@ -151,6 +152,8 @@ namespace Indium {
+@@ -152,6 +153,8 @@ namespace Indium {
  		// The function writes the stencil reference ([[stencil]]) and the device cannot: it has no
  		// VK_EXT_shader_stencil_export. A render pipeline with it as its fragment function is refused.
  		bool writesStencilUnsupported = false;
@@ -172,7 +172,7 @@ index 066a188f110d9fd5bc5b817dd39d2cff3fe08793..31289ae64a9ce586087553bc48367a6c
  		// Stage interface capabilities used by this entry point, and the subset the device cannot enable.
  		uint32_t stageIOFeatures = 0;
  		uint32_t unsupportedStageIOFeatures = 0;
-@@ -276,12 +279,19 @@ namespace Indium {
+@@ -277,12 +280,19 @@ namespace Indium {
  	 * which the functions that write them still may but which go nowhere. The names of the entry points that
  	 * use such a variable are added to `writers`, as they cannot be what they are on this device.
  	 *
@@ -193,7 +193,7 @@ index 066a188f110d9fd5bc5b817dd39d2cff3fe08793..31289ae64a9ce586087553bc48367a6c
  
  	/**
  	 * The floating-point widths for which a module's entry points carry the SignedZeroInfNanPreserve execution mode
-@@ -348,6 +358,9 @@ namespace Indium {
+@@ -349,6 +359,9 @@ namespace Indium {
  		 */
  		bool specialize(const FunctionConstantValues& values, std::string& errorMessage);
  
@@ -203,7 +203,7 @@ index 066a188f110d9fd5bc5b817dd39d2cff3fe08793..31289ae64a9ce586087553bc48367a6c
  		/** Gives the function the specialization constants of `other`, a translation of the same function. */
  		void copySpecialization(const PrivateFunction& other);
  
-@@ -360,10 +373,15 @@ namespace Indium {
+@@ -361,10 +374,15 @@ namespace Indium {
  		INDIUM_PROPERTY_READONLY_OBJECT(PrivateDevice, p, P,rivateDevice);
  
  		INDIUM_PROPERTY_OBJECT(PrivateLibrary, l, L,ibrary);
@@ -450,91 +450,115 @@ index b2317131a7814eebd5fc42bbb476659dbeafb5dd..88926e7320dc6544d31f9d3cfa632c42
  	VkCommandPoolCreateInfo poolInfo {};
  	poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
 diff --git a/src/indium/command-buffer.cpp b/src/indium/command-buffer.cpp
-index 5ebca12ea33d52128b9f849037d135efd1d99633..d38b13a6b799b945ff7c717beeeb4cd785882f3a 100644
+index 0a972ec9368c4b8da6df8e1a38a6a3a679691884..e7e468b1dd002d9eb332dadf0b544887526c5701 100644
 --- a/src/indium/command-buffer.cpp
 +++ b/src/indium/command-buffer.cpp
-@@ -949,12 +949,19 @@ void Indium::PrivateCommandBuffer::prepareSubmission() {
- 	std::vector<VkSemaphoreSubmitInfo> waitInfos;
+@@ -791,13 +791,25 @@ bool Indium::PrivateCommandBuffer::submitReady(std::vector<std::function<void()>
+ 		for (size_t i = submission.next; i < end; ++i) {
+ 			auto& batch = submission.batches[i];
  
- 	std::vector<std::shared_ptr<BinarySemaphore>> extraWaitSemaphores;
-+	std::vector<std::pair<std::shared_ptr<TimelineSemaphore>, uint64_t>> timelineWaits;
-+
-+	// Reserve this submission's completion timeline value before acquiring textures so
-+	// every texture used here records (completionTimeline, _completionValue) as its
-+	// latest writer/reader without needing a dedicated semaphore per texture.
-+	auto completionTimeline = _privateCommandQueue->nextCompletion(_completionValue);
-+	_retainedTimelineSemaphores.push_back(completionTimeline);
- 
- 	const auto handleTextureSemaphores = [&](const std::shared_ptr<PrivateTexture>& privateTexture) {
--		uint64_t waitValue;
-+		std::shared_ptr<TimelineSemaphore> waitSema;
-+		uint64_t waitValue = 0;
- 		std::shared_ptr<BinarySemaphore> extraWaitSema;
--		uint64_t signalValue;
--		const auto& sema = privateTexture->acquire(waitValue, extraWaitSema, signalValue);
-+		privateTexture->acquire(completionTimeline, _completionValue, waitSema, waitValue, extraWaitSema);
- 
- 		if (extraWaitSema) {
- 			extraWaitSemaphores.push_back(extraWaitSema);
-@@ -965,20 +972,16 @@ void Indium::PrivateCommandBuffer::prepareSubmission() {
- 			waitInfos.push_back(extraWaitInfo);
- 		}
- 
--		VkSemaphoreSubmitInfo waitInfo {};
--		waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
--		waitInfo.semaphore = sema.semaphore;
--		waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
--		waitInfo.value = waitValue;
--		waitInfos.push_back(waitInfo);
--
--		if (signalValue != 0) {
--			VkSemaphoreSubmitInfo signalInfo {};
--			signalInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
--			signalInfo.semaphore = sema.semaphore;
--			signalInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
--			signalInfo.value = signalValue;
--			signalInfos.push_back(signalInfo);
-+		if (waitSema && waitValue > 0 &&
-+		    !(waitSema->semaphore == completionTimeline->semaphore && waitValue >= _completionValue)) {
-+			auto it = std::find_if(timelineWaits.begin(), timelineWaits.end(), [&](const auto& entry) {
-+				return entry.first->semaphore == waitSema->semaphore;
-+			});
-+			if (it != timelineWaits.end()) {
-+				it->second = std::max(it->second, waitValue);
-+			} else {
-+				timelineWaits.emplace_back(std::move(waitSema), waitValue);
+-			// Acquire per-texture timeline semaphores right when this batch is submitted, so a batch
+-			// waiting on an event never holds or delays texture semaphores across event boundaries.
++			// Textures are acquired right when this batch is submitted, so a batch waiting on an event never holds
++			// or delays them across event boundaries. Each batch reserves a value of the queue's completion timeline:
++			// every texture it uses records that as its latest use, without a semaphore of its own. The value of the
++			// last batch is the command buffer's. Assigning _completionValue only then is safe because
++			// PrivateCommandQueue::drain() submits one command buffer at a time in FIFO order and holds back later ones
++			// until submitReady() returns true; nothing reads completionValue() before that.
++			uint64_t batchValue = 0;
++			auto completionTimeline = _privateCommandQueue->nextCompletion(batchValue);
++			_retainedTimelineSemaphores.push_back(completionTimeline);
++			if (i + 1 == submission.batches.size()) {
++				_completionValue = batchValue;
 +			}
- 		}
- 	};
- 
-@@ -1002,6 +1005,16 @@ void Indium::PrivateCommandBuffer::prepareSubmission() {
- 		handleTextureSemaphores(privateTexture);
- 	}
- 
-+	for (auto& [waitSema, waitValue]: timelineWaits) {
-+		VkSemaphoreSubmitInfo waitInfo {};
-+		waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-+		waitInfo.semaphore = waitSema->semaphore;
-+		waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-+		waitInfo.value = waitValue;
-+		waitInfos.push_back(waitInfo);
-+		_retainedTimelineSemaphores.push_back(std::move(waitSema));
-+	}
++			std::vector<std::pair<std::shared_ptr<TimelineSemaphore>, uint64_t>> timelineWaits;
 +
- 	// One batch per stretch between event operations. A signal ends its batch, so that nothing recorded after it
- 	// delays it; a wait starts one, so that it only holds back what is recorded after it.
- 	std::vector<VkCommandBuffer> segments = _finishedSegments;
-@@ -1046,8 +1059,8 @@ void Indium::PrivateCommandBuffer::prepareSubmission() {
- 	// timeline semaphore reaches the value once the GPU has finished the command buffer
- 	VkSemaphoreSubmitInfo completionInfo {};
- 	completionInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-+	completionInfo.semaphore = completionTimeline->semaphore;
- 	completionInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
--	_privateCommandQueue->nextCompletion(completionInfo.semaphore, _completionValue);
- 	completionInfo.value = _completionValue;
- 	batches.back().signals.push_back(completionInfo);
+ 			const auto handleTextureSemaphores = [&](const std::shared_ptr<PrivateTexture>& privateTexture) {
+-				uint64_t waitValue;
++				std::shared_ptr<TimelineSemaphore> waitSema;
++				uint64_t waitValue = 0;
+ 				std::shared_ptr<BinarySemaphore> extraWaitSema;
+-				uint64_t signalValue;
+-				const auto& sema = privateTexture->acquire(waitValue, extraWaitSema, signalValue);
++				privateTexture->acquire(completionTimeline, batchValue, waitSema, waitValue, extraWaitSema);
  
-@@ -1202,6 +1215,7 @@ void Indium::PrivateCommandBuffer::retire() {
+ 				if (extraWaitSema) {
+ 					_retainedSemaphores.push_back(extraWaitSema);
+@@ -808,20 +820,16 @@ bool Indium::PrivateCommandBuffer::submitReady(std::vector<std::function<void()>
+ 					batch.waits.push_back(extraWaitInfo);
+ 				}
+ 
+-				VkSemaphoreSubmitInfo waitInfo {};
+-				waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+-				waitInfo.semaphore = sema.semaphore;
+-				waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+-				waitInfo.value = waitValue;
+-				batch.waits.push_back(waitInfo);
+-
+-				if (signalValue != 0) {
+-					VkSemaphoreSubmitInfo signalInfo {};
+-					signalInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+-					signalInfo.semaphore = sema.semaphore;
+-					signalInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+-					signalInfo.value = signalValue;
+-					batch.signals.push_back(signalInfo);
++				if (waitSema && waitValue > 0 &&
++				    !(waitSema->semaphore == completionTimeline->semaphore && waitValue >= batchValue)) {
++					auto it = std::find_if(timelineWaits.begin(), timelineWaits.end(), [&](const auto& entry) {
++						return entry.first->semaphore == waitSema->semaphore;
++					});
++					if (it != timelineWaits.end()) {
++						it->second = std::max(it->second, waitValue);
++					} else {
++						timelineWaits.emplace_back(std::move(waitSema), waitValue);
++					}
+ 				}
+ 			};
+ 
+@@ -831,6 +839,15 @@ bool Indium::PrivateCommandBuffer::submitReady(std::vector<std::function<void()>
+ 			for (const auto& texture: batch.readWriteTextures) {
+ 				handleTextureSemaphores(std::dynamic_pointer_cast<PrivateTexture>(texture));
+ 			}
++			for (auto& [waitSema, waitValue]: timelineWaits) {
++				VkSemaphoreSubmitInfo waitInfo {};
++				waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
++				waitInfo.semaphore = waitSema->semaphore;
++				waitInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
++				waitInfo.value = waitValue;
++				batch.waits.push_back(waitInfo);
++				_retainedTimelineSemaphores.push_back(std::move(waitSema));
++			}
+ 			for (const auto& texture: batch.presentableWrites) {
+ 				auto privateTexture = std::dynamic_pointer_cast<PrivateTexture>(texture);
+ 				auto sema = _privateDevice->getWrappedBinarySemaphore(privateTexture->presentationSemaphoreExport());
+@@ -858,18 +875,14 @@ bool Indium::PrivateCommandBuffer::submitReady(std::vector<std::function<void()>
+ 				}
+ 			}
+ 
+-			if (i + 1 == submission.batches.size()) {
+-				// Assigning _completionValue when the last batch is submitted is safe because
+-				// PrivateCommandQueue::drain() submits one command buffer at a time in FIFO order and
+-				// holds back later command buffers until submitReady() returns true; nothing reads
+-				// completionValue() (or releases waitUntilScheduled()) until after submitReady() returns true.
+-				VkSemaphoreSubmitInfo completionInfo {};
+-				completionInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+-				completionInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+-				_privateCommandQueue->nextCompletion(completionInfo.semaphore, _completionValue);
+-				completionInfo.value = _completionValue;
+-				batch.signals.push_back(completionInfo);
+-			}
++			// after the batch's other signals, see commit(): the queue watches the last batch's value to learn that the
++			// GPU has finished the command buffer
++			VkSemaphoreSubmitInfo completionInfo {};
++			completionInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
++			completionInfo.semaphore = completionTimeline->semaphore;
++			completionInfo.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
++			completionInfo.value = batchValue;
++			batch.signals.push_back(completionInfo);
+ 
+ 			VkSubmitInfo2 info {};
+ 			info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+@@ -1206,6 +1219,7 @@ void Indium::PrivateCommandBuffer::retire() {
  	std::vector<EventOperation> eventOperations;
  	std::vector<VkCommandBuffer> segments;
  	std::vector<std::shared_ptr<BinarySemaphore>> semaphores;
@@ -542,7 +566,7 @@ index 5ebca12ea33d52128b9f849037d135efd1d99633..d38b13a6b799b945ff7c717beeeb4cd7
  	std::vector<std::shared_ptr<Resource>> resources;
  	std::vector<std::shared_ptr<PipelineTimer>> timers;
  	decltype(_admittedPeerTextures) admitted;
-@@ -1213,6 +1227,7 @@ void Indium::PrivateCommandBuffer::retire() {
+@@ -1217,6 +1231,7 @@ void Indium::PrivateCommandBuffer::retire() {
  		submittedWork = _submittedWork;
  		timers.swap(_pipelineTimers);
  		semaphores.swap(_retainedSemaphores);
@@ -550,7 +574,7 @@ index 5ebca12ea33d52128b9f849037d135efd1d99633..d38b13a6b799b945ff7c717beeeb4cd7
  		resources.swap(_retainedResources);
  		admitted.swap(_admittedPeerTextures);
  		acquires.swap(_externalAcquires);
-@@ -1241,6 +1256,7 @@ void Indium::PrivateCommandBuffer::retire() {
+@@ -1246,6 +1261,7 @@ void Indium::PrivateCommandBuffer::retire() {
  	drawables.clear();
  	eventOperations.clear();
  	semaphores.clear();
@@ -597,10 +621,10 @@ index 45fe0c2a8a12cf0a5147b93c2fb23788752ec4a3..7cf99cd3f18951fc2289ff831ca5e730
  		throw std::invalid_argument(functionInfo().resourceArrayUnavailableReason);
  	}
 diff --git a/src/indium/device.cpp b/src/indium/device.cpp
-index ce35bca8c70d3bf57f1b3e24278b6e8d103ff3ac..5cd85df3cfa3dfc39fbe7cc5b4fb517fc441bf16 100644
+index ed4147bdc3b2386a08ee91b7c3160f41ada37e2e..ad0e2c1d379c3fbb434fb9899b17f73226be57bf 100644
 --- a/src/indium/device.cpp
 +++ b/src/indium/device.cpp
-@@ -1675,7 +1675,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
+@@ -1688,7 +1688,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
  
  std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newRenderPipelineState(const RenderPipelineDescriptor& descriptor) {
  	ensureLogicalDevice();
@@ -612,7 +636,7 @@ index ce35bca8c70d3bf57f1b3e24278b6e8d103ff3ac..5cd85df3cfa3dfc39fbe7cc5b4fb517f
  };
  
  std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newTileRenderPipelineState(const TileRenderPipelineDescriptor& descriptor) {
-@@ -1845,7 +1848,73 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
+@@ -1858,7 +1861,73 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
  	return chooseMemoryType(memoryProperties(), memoryTypeBits, storageMode, cacheMode);
  };
  
@@ -687,7 +711,7 @@ index ce35bca8c70d3bf57f1b3e24278b6e8d103ff3ac..5cd85df3cfa3dfc39fbe7cc5b4fb517f
  	auto key = renderPassKey(info);
  	std::unique_lock lock(_renderPassMutex, std::defer_lock);
  
-@@ -2396,6 +2465,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -2409,6 +2478,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.functionConstants = functionReflection.functionConstants;
@@ -852,7 +876,7 @@ index 0e9fcb222a929127aec0066b3b0908e0244598e8..1dbbf2caade1663c6e29564ce1be343f
  	if (_entryPointWords.empty() && metalTextureLodQueries && dataLength % sizeof(uint32_t) == 0
  		&& mayQueryImageLod(data, dataLength)) {
 diff --git a/src/indium/render-command-encoder.cpp b/src/indium/render-command-encoder.cpp
-index b444696acd605caae7bd95d26ade55104d74d48f..8b4bace077209bb84055c18ae2dc06551444d6a6 100644
+index 193b3b4485c036c6137a4912299508ac1376f05f..4a98664652bea727f9a9a1911a1c71a9f7eb1d85 100644
 --- a/src/indium/render-command-encoder.cpp
 +++ b/src/indium/render-command-encoder.cpp
 @@ -29,6 +29,45 @@
@@ -2030,10 +2054,10 @@ index b67949d8a0191cc5278d20378545fde9cc9c2ed5..3def90018870215eb38accbcd08ea22d
  	// puts it in the alpha. A render pass writes it as an attachment of the R8 image: the pipeline moves the
  	// alpha of the fragment's output into the red (OutputClamp::alphaToRed), maps the blend equation and write mask
 diff --git a/src/iridium/air.cpp b/src/iridium/air.cpp
-index 6ffe310b2f4a82b5fb296995e0dfe1fe2ed3d878..ff6112ca985e621e5ab71decfb44ff0238a11262 100644
+index 66a418fa6112474ae7b22b2e6d3af487aff88519..a5da78f921c3f8bc775d0d9cbb2efc33df3087a1 100644
 --- a/src/iridium/air.cpp
 +++ b/src/iridium/air.cpp
-@@ -10316,11 +10316,18 @@ void Iridium::AIR::Function::analyze(SPIRV::Builder& builder, OutputInfo& output
+@@ -10364,11 +10364,18 @@ void Iridium::AIR::Function::analyze(SPIRV::Builder& builder, OutputInfo& output
  	auto isRasterVertex = [&]() {
  		return funcInfo.type == FunctionType::Vertex || funcInfo.type == FunctionType::PostTessellationVertex;
  	};
@@ -2055,7 +2079,7 @@ index 6ffe310b2f4a82b5fb296995e0dfe1fe2ed3d878..ff6112ca985e621e5ab71decfb44ff02
  	auto addMode = [&](SPIRV::ExecutionMode mode) {
  		builder.addExecutionMode(entryFunction.id, { mode, false, {} });
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
-index 45c3092ee6751758cab5ed524164638ab3c7b727..24dd79dd8b7cc00616a643ecdb09401c150bc001 100644
+index 480f8aeb829fdf543503985d7e63accb30728199..e061f55da08af0e7afbff53ca3a2e194ded9ad48 100644
 --- a/test/CMakeLists.txt
 +++ b/test/CMakeLists.txt
 @@ -253,6 +253,8 @@ add_iridium_check(indium-test-interpolation-qualifiers interpolation-qualifiers/

@@ -42,7 +42,7 @@ index 98cec50ddf13cbb5260230bc639f080500a0ce7d..8a98533180b098fa24ef9e893c77a63f
      }
      return true;
 diff --git a/NSArray.m b/NSArray.m
-index c1f818440864b562d355567afcf08c46949b08ea..425241c0be6dc7cffe9aa8865795c2e25d7012b7 100644
+index 87ae53f4b389d3ecff6952d03d22da0de1ed8a77..24eed9218b5bdafe454cff63fb21c2a06022d689 100644
 --- a/NSArray.m
 +++ b/NSArray.m
 @@ -847,12 +847,17 @@ static NSArray *__NSArraySortedFromRange(NSArray *array, NSRange range, NSUInteg
@@ -82,7 +82,7 @@ index 00908b1a6784d8a27aca4d325bf8a1a9865a3c41..463b9369d5af7aa2d0b84484a09c3958
  {
      dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC));
 diff --git a/NSURL.m b/NSURL.m
-index 3842e9949fa52ebd855a7c96ae8d6cfb29a74f45..32882db63325dac67224ff1be54e7fb720eec3d0 100644
+index 7d79eacf542d3347b36d830d00935119940cfc49..6f02f1e424f8c7cd948416035b39412c045932ca 100644
 --- a/NSURL.m
 +++ b/NSURL.m
 @@ -318,6 +318,16 @@ static Boolean CFURLGetIsVolumeRoot(CFURLRef url, Boolean *isRoot)
@@ -102,7 +102,7 @@ index 3842e9949fa52ebd855a7c96ae8d6cfb29a74f45..32882db63325dac67224ff1be54e7fb7
      strlcat((char *)path, "/..", sizeof(path));
      if (stat((const char *)path, &parent) == -1)
      {
-@@ -1034,6 +1044,28 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
+@@ -1056,6 +1066,28 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
              resourceReadError(error);
          }
      }
@@ -131,7 +131,7 @@ index 3842e9949fa52ebd855a7c96ae8d6cfb29a74f45..32882db63325dac67224ff1be54e7fb7
      else if (CFEqual(key, kCFURLIsVolumeKey))
      {
          Boolean isRoot = false;
-@@ -1141,7 +1173,7 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
+@@ -1163,7 +1195,7 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
      {
          if (CFURLStatItem(url, item, &info))
          {
@@ -140,7 +140,7 @@ index 3842e9949fa52ebd855a7c96ae8d6cfb29a74f45..32882db63325dac67224ff1be54e7fb7
          }
          else
          {
-@@ -1332,10 +1364,6 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
+@@ -1354,10 +1386,6 @@ static CFTypeRef CFURLCreatePropertyForKey(CFURLRef url, CFStringRef key, struct
      {
          value = kCFBooleanTrue;
      }
