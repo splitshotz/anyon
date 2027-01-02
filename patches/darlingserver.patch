@@ -1,5 +1,5 @@
 diff --git a/duct-tape/src/timer.c b/duct-tape/src/timer.c
-index 374fbc3b3b7c153a435a12575f76ab755e4f7e94..23039d47d23ae53f0dc1f4a7a9e5c302e3e74a74 100644
+index 9ec64d1739ecd75096339bbbd9d1cdc98ef668d1..8cd34514f3879496974f002e1c8bb297a5fe626f 100644
 --- a/duct-tape/src/timer.c
 +++ b/duct-tape/src/timer.c
 @@ -11,6 +11,7 @@
@@ -10,67 +10,6 @@ index 374fbc3b3b7c153a435a12575f76ab755e4f7e94..23039d47d23ae53f0dc1f4a7a9e5c302
  #define CLOCK_MONOTONIC 1
  
  // copied from glibc's headers
-@@ -38,6 +39,13 @@ int clock_gettime(int clk_id, struct timespec *tp);
- pal_rtc_nanotime_t pal_rtc_nanotime_info;
- #endif
- 
-+// the host's calendar clock, for clock_get_calendar_nanotime() and the like (see get_scaled_time() in clock.c)
-+uint64_t dtape_calendar_nanoseconds(void) {
-+	struct timespec ts;
-+	clock_gettime(CLOCK_REALTIME, &ts);
-+	return (ts.tv_sec * NSEC_PER_SEC) + ts.tv_nsec;
-+};
-+
- int master_cpu = 0;
- 
- // convince timer_call code not to use long term timers
-diff --git a/duct-tape/xnu/osfmk/kern/clock.c b/duct-tape/xnu/osfmk/kern/clock.c
-index 1264c6661af4f4050d935af2ec4e4f433bf30f42..59cf182bc735eecdb41b530674256f811348086b 100644
---- a/duct-tape/xnu/osfmk/kern/clock.c
-+++ b/duct-tape/xnu/osfmk/kern/clock.c
-@@ -554,6 +554,10 @@ scale_delta(uint64_t delta, uint64_t tick_scale_x, uint64_t s_scale_ns, int64_t
- 	return bt;
- }
- 
-+#ifdef __DARLING__
-+extern uint64_t dtape_calendar_nanoseconds(void); /* duct-tape/src/timer.c */
-+#endif
-+
- /*
-  * get_scaled_time:
-  *
-@@ -563,6 +567,23 @@ scale_delta(uint64_t delta, uint64_t tick_scale_x, uint64_t s_scale_ns, int64_t
- static struct bintime
- get_scaled_time(uint64_t now)
- {
-+#ifdef __DARLING__
-+	/*
-+	 * The host keeps the calendar, and nothing here sets up or adjusts clock_calend: its scale is 0, which
-+	 * scale_delta() divides by. So the time that passed is not scaled, and the base that the callers add for
-+	 * calendar time is what the host's clock is ahead of it now.
-+	 * Test: tests/src/mach_calendar_clock.c
-+	 */
-+	struct bintime bt;
-+	uint64_t calendar = dtape_calendar_nanoseconds();
-+	uint64_t base = calendar - mach_absolute_time();
-+
-+	clock_calend.bintime.sec = base / NSEC_PER_SEC;
-+	clock_calend.bintime.frac = (base % NSEC_PER_SEC) * 18446744073ULL; /* int(2^64 / 1000000000) */
-+	bt.sec = now / NSEC_PER_SEC;
-+	bt.frac = (now % NSEC_PER_SEC) * 18446744073ULL;
-+	return bt;
-+#else
- 	uint64_t delta;
- 
- 	/*
-@@ -572,6 +593,7 @@ get_scaled_time(uint64_t now)
- 	delta = now - clock_calend.offset_count;
- 
- 	return scale_delta(delta, clock_calend.tick_scale_x, clock_calend.s_scale_ns, clock_calend.s_adj_nsx);
-+#endif
- }
- 
- static void
 diff --git a/src/darlingserver.cpp b/src/darlingserver.cpp
 index d94a92da4dd517d7c6eade6a74e81d5c9902867b..b2754053b66f632a191c6639ac779322088a8fd5 100644
 --- a/src/darlingserver.cpp

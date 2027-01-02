@@ -2273,7 +2273,7 @@ index d1ae8f856d8d6a139919f399097a801386917c1a..c25eecfd5f69a0b14a4486f4a338f798
  }
  
 diff --git a/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift b/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
-index b5ba22720d7f50f41163d1d95e71e83e258434f7..dea0f9e8f29da3e785e99bc65f559dbcc0ab5fa6 100644
+index c3dbf411c07a57bfa91b9bf27bf7131be5ed9337..7a7d35be6258a2ae95225a9de9152dacbf969b5a 100644
 --- a/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
 +++ b/Sources/OpenSwiftUI/View/Control/Picker/PickerStyle.swift
 @@ -276,6 +276,22 @@ extension _VariadicView.Children {
@@ -2489,7 +2489,7 @@ index 0000000000000000000000000000000000000000..33b6d199cd993be26334c291037a049b
 +    }
 +}
 diff --git a/Sources/OpenSwiftUI/View/DragDrop/Drag.swift b/Sources/OpenSwiftUI/View/DragDrop/Drag.swift
-index a9c5d880ce4f9e44240cfc2900e72743f4188144..9d97e1d29c791201a33cda89d682afd352cad432 100644
+index 983f30729c962f95ffcf2f56f882e513f26e684a..a396a46e242b2b6fdba84ace3cb924c5567021e1 100644
 --- a/Sources/OpenSwiftUI/View/DragDrop/Drag.swift
 +++ b/Sources/OpenSwiftUI/View/DragDrop/Drag.swift
 @@ -35,6 +35,8 @@ nonisolated private struct DragModifier<Preview: View>: ViewModifier {
@@ -2781,7 +2781,7 @@ index 4489d126723c7f682b4056e0b8169cfb94d14cb3..46c4f20be2944ea29e30220b7fc5426b
  }
  #endif
 diff --git a/Sources/OpenSwiftUI/View/DragDrop/Drop.swift b/Sources/OpenSwiftUI/View/DragDrop/Drop.swift
-index b2ac18e69450a5dda1f9dbff81de5c501441b78b..30c5f2791ba39f74b63951398c69b2a7eed3cac0 100644
+index 09fb4a22ccd8ff432584d3639fffcd426edd4ae9..ba840962c53603510d32e98a262e23ffe3861826 100644
 --- a/Sources/OpenSwiftUI/View/DragDrop/Drop.swift
 +++ b/Sources/OpenSwiftUI/View/DragDrop/Drop.swift
 @@ -13,6 +13,28 @@ public enum DropOperation: Sendable {
@@ -2842,7 +2842,7 @@ index b2ac18e69450a5dda1f9dbff81de5c501441b78b..30c5f2791ba39f74b63951398c69b2a7
      case delegate(any DropDelegate)
  }
  
-@@ -178,6 +202,8 @@ private struct DropHost: NSViewRepresentable {
+@@ -178,6 +202,8 @@ private struct DropHost: NSViewRepresentable, NonDrawingPlatformView {
  
      func updateNSView(_ view: DropTargetView, context: Context) {
          view.handler = handler
@@ -2851,7 +2851,7 @@ index b2ac18e69450a5dda1f9dbff81de5c501441b78b..30c5f2791ba39f74b63951398c69b2a7
          // Finding the concrete types asks the type database, too slow for every update.
          guard view.contentTypes != contentTypes else { return }
          view.contentTypes = contentTypes
-@@ -190,6 +216,8 @@ private struct DropHost: NSViewRepresentable {
+@@ -190,6 +216,8 @@ private struct DropHost: NSViewRepresentable, NonDrawingPlatformView {
  final class DropTargetView: NSView {
      fileprivate var contentTypes: [UTType] = []
      fileprivate var handler: DropHandler?
@@ -3839,7 +3839,7 @@ index 0000000000000000000000000000000000000000..787cff42bec03749a6da26892d70ff26
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift b/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift
-index e0e699299f1435e8349115605e8009d0e93af99e..3353f5d7dd29fd4b1bea2d3a652ac66f1d71ecc6 100644
+index 9ba3630fc44c73dfef970c4fb19ce0f2eaba7ba3..a74a247b73be1693c9c60ba0dcf2a48035e4ff5b 100644
 --- a/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift
 +++ b/Sources/OpenSwiftUI/View/Modifier/PointerStyle.swift
 @@ -4,23 +4,71 @@
@@ -5643,7 +5643,7 @@ index 0000000000000000000000000000000000000000..ff7f4c0429e56829b3799c0d7683e927
 +}
 +#endif
 diff --git a/Sources/OpenSwiftUI/View/Presentation/Sheet.swift b/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
-index beb020001f402bc74c05ce853554c50cd81c0899..ef1f34c8e1137bf428d7c9bfb296c482d99678d6 100644
+index 960309793f12fb85d983d5a9b9b91180da1efb3a..31040c707abee0671f7cd801be197b5a4ee55f0a 100644
 --- a/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
 +++ b/Sources/OpenSwiftUI/View/Presentation/Sheet.swift
 @@ -87,6 +87,15 @@ extension EnvironmentValues {
@@ -5689,7 +5689,7 @@ index 8b5c4f490b13548379a98b5af13c6bef70b0ab6c..b4cff3b8b293f703185406007e53fa16
      /// Sets the visibility of the scroll indicators of scrollable views in this hierarchy.
      ///
 diff --git a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
-index cd475876a6cd62d4b0d707bd9e82e11434a11852..d01a6378f22f06d40b3be8ea74127469b8390545 100644
+index 8ac2eb94a0695b4130efb0561ac8cfc0333160e1..1e973bdd944c83586c9019016ebbee457468acd1 100644
 --- a/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 +++ b/Sources/OpenSwiftUI/View/Scroll/ScrollView.swift
 @@ -15,6 +15,54 @@ extension EnvironmentValues {
@@ -5777,7 +5777,7 @@ index cd475876a6cd62d4b0d707bd9e82e11434a11852..d01a6378f22f06d40b3be8ea74127469
  }
  
  /// Displays content in a viewport that can scroll along the specified axes.
-@@ -145,6 +176,7 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
+@@ -168,6 +199,7 @@ private struct AppKitScrollView<Content: View>: NSViewRepresentable {
              { event, view in menu(event, view, contentEnvironment) }
          }
          viewport.flashesIndicatorsOnAppear = environment.flashScrollIndicatorsOnAppear
@@ -5785,7 +5785,7 @@ index cd475876a6cd62d4b0d707bd9e82e11434a11852..d01a6378f22f06d40b3be8ea74127469
          viewport.defaultScrollAnchor = environment.defaultScrollAnchor
          viewport.isRightToLeft = environment.layoutDirection == .rightToLeft
          viewport.bounceBehavior = environment.scrollBounceBehavior
-@@ -232,6 +264,11 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
+@@ -255,6 +287,11 @@ private final class ScrollViewport<Content: View>: NSScrollView, ScrollAnchorVie
      private let clip = ScrollClipView(frame: .zero)
      private let document = ScrollDocumentView(frame: .zero)
      private var didFlashIndicators = false
@@ -6761,7 +6761,7 @@ index a07aad68a06e9f6ec8d06f90e519426a1d66fdfe..b5438727ebc0ed1f2d62d895010c6cde
          ])
      }
 diff --git a/Tests/OpenSwiftUITests/App/MainMenuTests.swift b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
-index ec37ad8aedac46d61115f3ed60be87ad50992fe0..4f579265d3492fcc09ec6ed4b922dced5606281d 100644
+index 86624af81617f87c87247184d78d1f77c1865d41..b1e7ebc945161f317b12ca3f55aca429b4c646f7 100644
 --- a/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 +++ b/Tests/OpenSwiftUITests/App/MainMenuTests.swift
 @@ -77,7 +77,7 @@ struct MainMenuTests {
@@ -6845,7 +6845,7 @@ index 715343e6db0d560a6327e38170e8603dfc2bb2af..e480a0ec66cde2acd397d260337ce27c
          ])
      }
 diff --git a/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift b/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
-index b6c9b34aa174546674bfd2035bbc8d28d05cc980..a19c9936e4fee6d018e8bf10a28f99f567bb89a3 100644
+index 8612907e468c42806cf108255079d887a26bc888..2d5f8208bab65d811bce50160328a1490035dd19 100644
 --- a/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SettingsSceneTests.swift
 @@ -66,7 +66,6 @@ struct SettingsSceneTests {
@@ -6865,7 +6865,7 @@ index b6c9b34aa174546674bfd2035bbc8d28d05cc980..a19c9936e4fee6d018e8bf10a28f99f5
 +            "About Fonts", "", "Settings\u{2026}", "", "Services", "", "Hide Fonts", "Hide Others", "Show All", "", "Quit Fonts",
 +        ])
          #expect(appMenu.items[2].keyEquivalent == ",")
-         #expect(appMenu.items[2].keyEquivalentModifierMask == .command)
+         #expect(appMenu.items[2].shortcutModifiers == .command)
 -        #expect(appMenu.items[6].action == #selector(NSApplication.terminate(_:)))
 -        #expect(appMenu.items[6].keyEquivalent == "q")
 +        #expect(appMenu.items[10].action == #selector(NSApplication.terminate(_:)))
@@ -6881,7 +6881,7 @@ index b6c9b34aa174546674bfd2035bbc8d28d05cc980..a19c9936e4fee6d018e8bf10a28f99f5
  
      @Test
 diff --git a/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift b/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
-index c22c50cda6d88dd0cfdc6500197a49935014af31..214a5ddfce89a294ad12ce0ecd2f9555adaae337 100644
+index 431c6503d47b67d478121c78838ca6197f574f2b..951b0da2e1e87c554dbb3cc228cdaae1229a3472 100644
 --- a/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
 +++ b/Tests/OpenSwiftUITests/App/SidebarCommandsTests.swift
 @@ -97,10 +97,10 @@ struct SidebarCommandsTests {

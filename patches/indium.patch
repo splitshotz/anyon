@@ -134,10 +134,10 @@ index cdaf56f9e077ce475871e3ae1948b20de7e3e25c..49710ea49e548cbebf454ddad02ee403
  
  			void wakeSubmission();
 diff --git a/private-include/indium/device.private.hpp b/private-include/indium/device.private.hpp
-index 85887a3f62eab7bc757c2d27a625de830120c991..19f58273f759bb6feab00e94013781aaafe27dbe 100644
+index d75c3b74fc39869cbe26bef015668ea62ae147d6..ec2660c209020056da9d78eb27413b89710846b7 100644
 --- a/private-include/indium/device.private.hpp
 +++ b/private-include/indium/device.private.hpp
-@@ -558,11 +558,11 @@ namespace Indium {
+@@ -561,11 +561,11 @@ namespace Indium {
  
  	public:
  		/**
@@ -334,7 +334,7 @@ index e8f7fe2701c3de3bf1150ad273d47270f7a05dcf..fc31be1f37367b3d46d6c6e020441ccd
  		VkDescriptorSetLayout _layout = VK_NULL_HANDLE;
  		VkDescriptorSetLayout _emptyLayout = VK_NULL_HANDLE;
 diff --git a/private-include/indium/texture.private.hpp b/private-include/indium/texture.private.hpp
-index 5d81f265841ea172aa56c205a4c8d7c1015c1953..6a1cf8539e71400b804490ab13a3587ae9dced28 100644
+index eea32794b171ec08b2591fd918c53e1b397fcfe4..9947b1f6b7923b0cdd3c6c80e209bbca19a0f778 100644
 --- a/private-include/indium/texture.private.hpp
 +++ b/private-include/indium/texture.private.hpp
 @@ -31,7 +31,8 @@ namespace Indium {
@@ -621,10 +621,10 @@ index 45fe0c2a8a12cf0a5147b93c2fb23788752ec4a3..7cf99cd3f18951fc2289ff831ca5e730
  		throw std::invalid_argument(functionInfo().resourceArrayUnavailableReason);
  	}
 diff --git a/src/indium/device.cpp b/src/indium/device.cpp
-index ed4147bdc3b2386a08ee91b7c3160f41ada37e2e..ad0e2c1d379c3fbb434fb9899b17f73226be57bf 100644
+index 8be39cc0e992f6e43b1596f3a47f68ff31cf50b3..a4aee179a28ba240bf4bbe080f87017346fbb422 100644
 --- a/src/indium/device.cpp
 +++ b/src/indium/device.cpp
-@@ -1688,7 +1688,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
+@@ -1690,7 +1690,10 @@ VkResult Indium::PrivateDevice::createComputePipeline(const VkComputePipelineCre
  
  std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newRenderPipelineState(const RenderPipelineDescriptor& descriptor) {
  	ensureLogicalDevice();
@@ -636,7 +636,7 @@ index ed4147bdc3b2386a08ee91b7c3160f41ada37e2e..ad0e2c1d379c3fbb434fb9899b17f732
  };
  
  std::shared_ptr<Indium::RenderPipelineState> Indium::PrivateDevice::newTileRenderPipelineState(const TileRenderPipelineDescriptor& descriptor) {
-@@ -1858,7 +1861,73 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
+@@ -1860,7 +1863,73 @@ size_t Indium::PrivateDevice::findMemoryType(uint32_t memoryTypeBits, StorageMod
  	return chooseMemoryType(memoryProperties(), memoryTypeBits, storageMode, cacheMode);
  };
  
@@ -711,7 +711,7 @@ index ed4147bdc3b2386a08ee91b7c3160f41ada37e2e..ad0e2c1d379c3fbb434fb9899b17f732
  	auto key = renderPassKey(info);
  	std::unique_lock lock(_renderPassMutex, std::defer_lock);
  
-@@ -2409,6 +2478,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
+@@ -2411,6 +2480,7 @@ std::shared_ptr<Indium::Library> Indium::PrivateDevice::newLibrary(const void* s
  				}
  			}
  			functionInfo.functionConstants = functionReflection.functionConstants;

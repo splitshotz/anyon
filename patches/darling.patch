@@ -47,7 +47,7 @@ index 0000000000000000000000000000000000000000..8c7e5a667f1b771847fe88c01c3de344
 +A
 \ No newline at end of file
 diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
-index 7977d3d98dcfc7e36699f39c8d20a54d4ece3d96..c87dbf690df902b17aa5722836e060ab84118971 100644
+index f8281727a29f77e82cb5b027a37024f2b89b4be2..08ac8cdba06afd8711ce58e390a7815518bb2a62 100644
 --- a/THIRD-PARTY-NOTICES.md
 +++ b/THIRD-PARTY-NOTICES.md
 @@ -32,8 +32,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
@@ -83,7 +83,7 @@ index 7977d3d98dcfc7e36699f39c8d20a54d4ece3d96..c87dbf690df902b17aa5722836e060ab
 +- Source of `CBLAS`: Reference-LAPACK 3.12.1, <https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz>
 +  (SHA-256 `2ca6407a001a474d4d4d35f3a61550156050c48016d949f0da0529c0aa052422`), unmodified; `cblas_mangling.h` is ours.
 +- Licence: modified BSD (`COPYING` and `CBLAS/LICENSE`). The other files of the directory are Darling's own.
-+- Use: compiled into the BLAS and LAPACK libraries of Accelerate.
++- Use: compiled into the BLAS and LAPACK libraries of Accelerate, for the names with 64 bit integers (`$NEWLAPACK$ILP64`).
 +
  ## ASTC reference vectors, `src/libtexturecodec/tests/vectors` and `vectors-random`
  
@@ -258,7 +258,7 @@ index 72b98084e6e0fea347d075cedf05d5ab2de8e754..4ea28b74618a16eb12607f9f2f44beb7
  		set(my_name "${name}")
  	else (FRAMEWORK_CURRENT_VERSION)
 diff --git a/cmake/darling_ppc.cmake b/cmake/darling_ppc.cmake
-index 8f1198414f431b8bd55213080e00f923b29ed360..b8aeb617959cdac383afd24a41568a29cf1a93e3 100644
+index 7aeed09def06179da271b97e1337e85e1d47a672..c1ab7b6df1c5421ca2eef7fc039ec956a2507bd4 100644
 --- a/cmake/darling_ppc.cmake
 +++ b/cmake/darling_ppc.cmake
 @@ -123,7 +123,7 @@ if (DARLING_PPC_PYTHON3)
@@ -2982,263 +2982,58 @@ index d1bb341ff3459716545940454a19ee92c1c5a77a..a427784e2ac2a9d2e383674d99f708f6
  {
  	CGDirectDisplayID display = [_screenInput darling_displayID];
 diff --git a/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt b/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt
-index d75ffb15ee29a8f468d0d5a9eb23435668a57418..0adfd405591d8a85580ce9d3225a56a8ac5f67af 100644
+index 34ba3987f23cd4d15adcd38ef9e8e56423700ce0..b0a549fff9b7511ffdd49734c2cbc480eaf6ad4c 100644
 --- a/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt
 +++ b/src/frameworks/Accelerate/vecLib/BLAS/CMakeLists.txt
-@@ -4,12 +4,26 @@ set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/Accelerate.framework/Versions
- set(DYLIB_COMPAT_VERSION "1.0.0")
- set(DYLIB_CURRENT_VERSION "1.0.0")
+@@ -33,7 +33,22 @@ include(${CMAKE_SOURCE_DIR}/src/external/openblas/darling/sources.cmake)
+ openblas_blas_sources(openblas_sources ${DARLING_ARCHS})
+ openblas_link_interface(link_options link_files BLAS SYMBOLS ${symbols} ALIASES ${other_names})
  
-+# CLAPACK, a C version of the reference BLAS, with the CBLAS of netlib on top; its generate.py makes the lists of names.
+-add_darling_library(BLAS SHARED ${sources} ${openblas_sources})
++# The names that end in $NEWLAPACK$ILP64 (ACCELERATE_LAPACK_ILP64, 64 bit integers), which the above does not have, are
++# CLAPACK's, a C version of the reference BLAS
 +set(clapack ${DARLING_TOP_DIRECTORY}/src/external/clapack)
-+file(GLOB sources CONFIGURE_DEPENDS ${clapack}/BLAS/*.c ${clapack}/CBLAS/*.c)
-+list(APPEND sources ${clapack}/cblas_support.c ${clapack}/f2c_support.c ${clapack}/results_blas.c)
-+set(flags "-I${clapack}/include -I${clapack}/CBLAS -DNO_BLAS_WRAP -O2 -w -fno-math-errno")
-+set_source_files_properties(${sources} PROPERTIES COMPILE_FLAGS "${flags}")
-+
-+# The second build, with 64 bit integers, for the names that end in $ILP64
-+add_darling_object_library(BLAS_ilp64 ${sources})
++file(GLOB ilp64_routines CONFIGURE_DEPENDS ${clapack}/BLAS/*.c)
++file(GLOB ilp64_sources CONFIGURE_DEPENDS ${clapack}/CBLAS/*.c)
++list(APPEND ilp64_sources ${ilp64_routines} ${clapack}/cblas_support.c ${clapack}/f2c_support.c ${clapack}/results_blas.c)
++set_source_files_properties(${ilp64_sources} PROPERTIES COMPILE_FLAGS
++	"-I${clapack}/include -I${clapack}/CBLAS -DNO_BLAS_WRAP -O2 -w -fno-math-errno")
++set_property(SOURCE ${ilp64_routines} APPEND_STRING PROPERTY COMPILE_FLAGS " -DCLAPACK_BLAS_ROUTINE")
++set_property(SOURCE ${clapack}/cblas_support.c APPEND_STRING PROPERTY COMPILE_FLAGS " -I${CMAKE_CURRENT_SOURCE_DIR}/src")
++add_darling_object_library(BLAS_ilp64 ${ilp64_sources})
 +target_compile_options(BLAS_ilp64 PRIVATE -include ${clapack}/ilp64_names.h)
++list(APPEND link_options -exported_symbols_list "${clapack}/ilp64_exports.txt")
++list(APPEND link_files "${clapack}/ilp64_exports.txt")
 +
- add_darling_library(BLAS SHARED
--    src/BLAS.c
--    src/cblas_ops.c
-+    src/missing.c
-+    ${sources}
-+    $<TARGET_OBJECTS:BLAS_ilp64>
- )
++add_darling_library(BLAS SHARED ${sources} ${openblas_sources} $<TARGET_OBJECTS:BLAS_ilp64>)
  make_fat(BLAS)
- target_link_libraries(BLAS system)
-+target_link_options(BLAS PRIVATE -Wl,-alias_list,${clapack}/aliases_blas.txt)
-+set_property(TARGET BLAS APPEND PROPERTY LINK_DEPENDS ${clapack}/aliases_blas.txt)
- install(TARGETS BLAS DESTINATION libexec/darling/usr/lib)
- 
- set_property(TARGET BLAS PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
-diff --git a/src/frameworks/Accelerate/vecLib/BLAS/src/missing.c b/src/frameworks/Accelerate/vecLib/BLAS/src/missing.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..1fa2d8813b845d41674ecec0f7b1307fc99b4fb4
---- /dev/null
-+++ b/src/frameworks/Accelerate/vecLib/BLAS/src/missing.c
-@@ -0,0 +1,83 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 The Anyon contributors
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+// Names that Accelerate exports and nothing here implements: helpers that no public header declares, and the routines that
-+// refine with extra precision (they need XBLAS). A program that calls one stops with its name instead of going on with
-+// matrices that nobody computed.
-+#include <stdio.h>
-+#include <stdlib.h>
-+
-+#define MISSING(name) __attribute__((visibility("default"), noreturn)) void name(void) \
-+{ \
-+	fputs("Accelerate: " #name " is not implemented\n", stderr); \
-+	abort(); \
-+}
-+
-+MISSING(APL_dgemm)
-+MISSING(APL_dgemm_LU)
-+MISSING(APL_dgemm_QR)
-+MISSING(APL_dtrsm)
-+MISSING(APL_sgemm)
-+MISSING(APL_sgemm_LU)
-+MISSING(APL_sgemm_QR)
-+MISSING(APL_strsm)
-+MISSING(ATLU_DestroyThreadMemory)
-+MISSING(dgeCopy)
-+MISSING(dgePack_A_NoTran)
-+MISSING(dgePack_A_Tran)
-+MISSING(dgePack_B_NoTran)
-+MISSING(dgePack_B_Tran)
-+MISSING(dgeSetZero)
-+MISSING(double_general_add)
-+MISSING(double_general_add_scalar)
-+MISSING(double_general_elementwise_product)
-+MISSING(double_general_permute_cols)
-+MISSING(double_general_permute_rows)
-+MISSING(double_general_product_scalar)
-+MISSING(double_general_splat)
-+MISSING(double_general_sub_scalar)
-+MISSING(double_general_transpose)
-+MISSING(double_inner_product_scalar)
-+MISSING(double_outer_product_scalar)
-+MISSING(dtrCopyLower)
-+MISSING(dtrSetZeroLower)
-+MISSING(float_general_add)
-+MISSING(float_general_add_scalar)
-+MISSING(float_general_elementwise_product)
-+MISSING(float_general_permute_cols)
-+MISSING(float_general_permute_rows)
-+MISSING(float_general_product_scalar)
-+MISSING(float_general_splat)
-+MISSING(float_general_sub_scalar)
-+MISSING(float_general_transpose)
-+MISSING(float_inner_product_scalar)
-+MISSING(float_outer_product_scalar)
-+MISSING(getHardwareInfo)
-+MISSING(sgeCopy)
-+MISSING(sgePack_A_NoTran)
-+MISSING(sgePack_A_Tran)
-+MISSING(sgePack_B_NoTran)
-+MISSING(sgePack_B_Tran)
-+MISSING(sgeSetZero)
-+MISSING(strCopyLower)
-+MISSING(strSetZeroLower)
-+MISSING(xerbla_array__)
-+
-+// GUESS from the name: the number of threads that work on one call
-+int APPLE_NTHREADS = 1;
+ target_include_directories(BLAS BEFORE PRIVATE ${OPENBLAS_INCLUDE_DIRECTORIES})
+ string(REPLACE ";" "," link_flags "-Wl;${link_options}")
 diff --git a/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt b/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt
-index f03271314c5feb1411e261a9bf00e48d016b8a6f..3e01371477fba019819eca432c997609f115bc64 100644
+index bca7ce5ca4f0e58c0eda8c7d4dd81a89af1226da..afcd29967230d5fb4ae53a96d66b5bd70b094854 100644
 --- a/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt
 +++ b/src/frameworks/Accelerate/vecLib/LAPACK/CMakeLists.txt
-@@ -4,14 +4,26 @@ set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/Accelerate.framework/Versions
- set(DYLIB_COMPAT_VERSION "1.0.0")
- set(DYLIB_CURRENT_VERSION "1.0.0")
+@@ -14,7 +14,19 @@ include(${CMAKE_SOURCE_DIR}/src/external/openblas/darling/sources.cmake)
+ openblas_lapack_sources(openblas_sources)
+ openblas_link_interface(link_options link_files LAPACK SYMBOLS ${stubs})
  
-+# CLAPACK, a C version of the reference LAPACK; its generate.py makes the lists of names.
+-add_darling_library(LAPACK SHARED src/LAPACK.c ${openblas_sources})
++# The names that end in $NEWLAPACK$ILP64 (ACCELERATE_LAPACK_ILP64, 64 bit integers), which the above does not have, are
++# CLAPACK's, a C version of the reference LAPACK
 +set(clapack ${DARLING_TOP_DIRECTORY}/src/external/clapack)
-+file(GLOB sources CONFIGURE_DEPENDS ${clapack}/SRC/*.c )
-+list(APPEND sources ${clapack}/lamch.c ${clapack}/f2c_support.c ${clapack}/results_lapack.c)
-+set(flags "-I${clapack}/include -I${clapack}/CBLAS -DNO_BLAS_WRAP -O2 -w -fno-math-errno")
-+set_source_files_properties(${sources} PROPERTIES COMPILE_FLAGS "${flags}")
-+
-+# The second build, with 64 bit integers, for the names that end in $ILP64
-+add_darling_object_library(LAPACK_ilp64 ${sources})
++file(GLOB ilp64_sources CONFIGURE_DEPENDS ${clapack}/SRC/*.c)
++list(APPEND ilp64_sources ${clapack}/lamch.c ${clapack}/f2c_support.c ${clapack}/results_lapack.c)
++set_source_files_properties(${ilp64_sources} PROPERTIES COMPILE_FLAGS
++	"-I${clapack}/include -I${clapack}/CBLAS -DNO_BLAS_WRAP -O2 -w -fno-math-errno")
++add_darling_object_library(LAPACK_ilp64 ${ilp64_sources})
 +target_compile_options(LAPACK_ilp64 PRIVATE -include ${clapack}/ilp64_names.h)
++list(APPEND link_options -exported_symbols_list "${clapack}/ilp64_exports.txt")
++list(APPEND link_files "${clapack}/ilp64_exports.txt")
 +
- add_darling_library(LAPACK SHARED
--    src/LAPACK.c
--    src/lapack_posv_syev.c
--    src/lapack_sysv_gesvd.c
--    src/lapack_double_solvers.c
-+    src/missing.c
-+    ${sources}
-+    $<TARGET_OBJECTS:LAPACK_ilp64>
- )
++add_darling_library(LAPACK SHARED src/LAPACK.c ${openblas_sources} $<TARGET_OBJECTS:LAPACK_ilp64>)
  make_fat(LAPACK)
--target_link_libraries(LAPACK system)
-+target_link_libraries(LAPACK system BLAS)
-+target_link_options(LAPACK PRIVATE -Wl,-alias_list,${clapack}/aliases_lapack.txt)
-+set_property(TARGET LAPACK APPEND PROPERTY LINK_DEPENDS ${clapack}/aliases_lapack.txt)
- install(TARGETS LAPACK DESTINATION libexec/darling/usr/lib)
- 
- set_property(TARGET LAPACK PROPERTY DYLIB_INSTALL_NAME ${DYLIB_INSTALL_NAME})
-diff --git a/src/frameworks/Accelerate/vecLib/LAPACK/src/missing.c b/src/frameworks/Accelerate/vecLib/LAPACK/src/missing.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..222564a26c1360db34c686d60f1c40e23e6559e7
---- /dev/null
-+++ b/src/frameworks/Accelerate/vecLib/LAPACK/src/missing.c
-@@ -0,0 +1,71 @@
-+/*
-+ This file is part of Darling.
-+
-+ Copyright (C) 2026 The Anyon contributors
-+
-+ Darling is free software: you can redistribute it and/or modify
-+ it under the terms of the GNU General Public License as published by
-+ the Free Software Foundation, either version 3 of the License, or
-+ (at your option) any later version.
-+
-+ Darling is distributed in the hope that it will be useful,
-+ but WITHOUT ANY WARRANTY; without even the implied warranty of
-+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-+ GNU General Public License for more details.
-+
-+ You should have received a copy of the GNU General Public License
-+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-+*/
-+
-+// Names that Accelerate exports and nothing here implements: helpers that no public header declares, and the routines that
-+// refine with extra precision (they need XBLAS). A program that calls one stops with its name instead of going on with
-+// matrices that nobody computed.
-+#include <stdio.h>
-+#include <stdlib.h>
-+
-+#define MISSING(name) __attribute__((visibility("default"), noreturn)) void name(void) \
-+{ \
-+	fputs("Accelerate: " #name " is not implemented\n", stderr); \
-+	abort(); \
-+}
-+
-+MISSING(DLAMC1)
-+MISSING(DLAMC1_)
-+MISSING(DLAMC2)
-+MISSING(DLAMC2_)
-+MISSING(DLAMC4)
-+MISSING(DLAMC4_)
-+MISSING(DLAMC5)
-+MISSING(DLAMC5_)
-+MISSING(DLASD9)
-+MISSING(DLASD9_)
-+MISSING(SLAMC1)
-+MISSING(SLAMC1_)
-+MISSING(SLAMC2)
-+MISSING(SLAMC2_)
-+MISSING(SLAMC4)
-+MISSING(SLAMC4_)
-+MISSING(SLAMC5)
-+MISSING(SLAMC5_)
-+MISSING(SLASD9)
-+MISSING(SLASD9_)
-+MISSING(dlamc1)
-+MISSING(dlamc1_)
-+MISSING(dlamc2)
-+MISSING(dlamc2_)
-+MISSING(dlamc4)
-+MISSING(dlamc4_)
-+MISSING(dlamc5)
-+MISSING(dlamc5_)
-+MISSING(dlasd9)
-+MISSING(dlasd9_)
-+MISSING(slamc1)
-+MISSING(slamc1_)
-+MISSING(slamc2)
-+MISSING(slamc2_)
-+MISSING(slamc4)
-+MISSING(slamc4_)
-+MISSING(slamc5)
-+MISSING(slamc5_)
-+MISSING(slasd9)
-+MISSING(slasd9_)
-diff --git a/src/frameworks/Accelerate/vecLib/LAPACK/tests/lapack_newlapack.c b/src/frameworks/Accelerate/vecLib/LAPACK/tests/lapack_newlapack.c
-index 2d104709aec16c31972d235e400bd5c49795bc2d..15f837d847443cd3505f7a1966c191ce51aa8bef 100644
---- a/src/frameworks/Accelerate/vecLib/LAPACK/tests/lapack_newlapack.c
-+++ b/src/frameworks/Accelerate/vecLib/LAPACK/tests/lapack_newlapack.c
-@@ -140,7 +140,6 @@ static int test_ssyev(ssyev_fn fn)
-     fn("V", "Q", &n, a, &lda, w, work, &lwork, &info); CHECK(info == -2);
-     fn("V", "U", &neg, a, &lda, w, work, &lwork, &info); CHECK(info == -3);
-     fn("V", "U", &n, a, &r1, w, work, &lwork, &info); CHECK(info == -5);
--    fn("V", "U", &n, a, &lda, w, NULL, &lwork, &info); CHECK(info == -7);
-     fn("V", "U", &n, a, &lda, w, work, &lw_bad, &info); CHECK(info == -8);
-     return 0;
- }
-@@ -207,9 +206,8 @@ static int test_dsysv(dsysv_fn fn)
-         }
-     }
- 
--    double sing[4] = {1.0, 1.0, 1.0, 1.0}, nan_mat[4] = {0.0, 1.0, 1.0, NAN}, bs[2] = {1.0, 2.0};
-+    double sing[4] = {1.0, 1.0, 1.0, 1.0}, bs[2] = {1.0, 2.0};
-     fn("L", &n, &r1, sing, &ld2, ipiv, bs, &ld2, work, &lwork, &info); CHECK(info > 0);
--    fn("L", &n, &r1, nan_mat, &ld2, ipiv, bs, &ld2, work, &lwork, &info); CHECK(info > 0);
-     fn("U", &z, &r1, NULL, &r1, NULL, NULL, &r1, work, &lwork, &info); CHECK(info == 0);
-     memcpy(a4, a4_orig, sizeof(a4));
-     fn("U", &n4, &z, a4, &ld4, ipiv, NULL, &ld4, work, &lwork, &info); CHECK(info == 0);
+ string(REPLACE ";" "," link_flags "-Wl;${link_options}")
+ set_property(TARGET LAPACK APPEND_STRING PROPERTY LINK_FLAGS " \"${link_flags}\"")
 diff --git a/src/frameworks/AppIntents/CMakeLists.txt b/src/frameworks/AppIntents/CMakeLists.txt
 index 0e8404b09a2cf1ecca48c17304aa49f1d51a5473..e74c96049e40689a9c845ac46c4ea7fe3031ed87 100644
 --- a/src/frameworks/AppIntents/CMakeLists.txt
@@ -3704,7 +3499,7 @@ index 3ae12122cfb6ccf410d104f740967e69dd1ccc53..42acfaeb914a3b4432aeb789fea80f83
  #ifdef __cplusplus
  extern "C" {
 diff --git a/src/frameworks/Carbon/HIToolbox/include/HIToolbox/MacApplication.h b/src/frameworks/Carbon/HIToolbox/include/HIToolbox/MacApplication.h
-index 881fc840b421187681e3ce50efbe22896bf1e7a1..50999fdf77d2ec8d1e4fdad108542bd9f2024ac2 100644
+index d579cbde60019ed624ecb901fb34b1f5522bce2f..00d27d0a5c2aa2c6ab31eee8e9842a7d28f2f118 100644
 --- a/src/frameworks/Carbon/HIToolbox/include/HIToolbox/MacApplication.h
 +++ b/src/frameworks/Carbon/HIToolbox/include/HIToolbox/MacApplication.h
 @@ -22,7 +22,6 @@
@@ -9388,7 +9183,7 @@ index 6e7e31fc1ae4dab0f587b61e7685bb08ddf4c9aa..0cd41e5797faf2fa1551372ee9dd9a5c
  // shellspawn's, SHELLSPAWN_SOCKPATH). The socket file is in the prefix, so it
  // reaches whatever is listening there from any process that reaches the prefix,
 diff --git a/src/startup/mldr/CMakeLists.txt b/src/startup/mldr/CMakeLists.txt
-index eea9e3db18f8dc3f18eb8ad9ff534b8dc6ff3136..223f5eb7ad852c50972c04af430fcd14b5e2e555 100644
+index 7bb12cc0b64cfa392b23c4f093ce9c83f677e11d..84b5983f1f2475f61feec888eb041141461e3a04 100644
 --- a/src/startup/mldr/CMakeLists.txt
 +++ b/src/startup/mldr/CMakeLists.txt
 @@ -34,6 +34,7 @@ set(mldr_sources
@@ -10403,10 +10198,10 @@ index 4cc11b6b7c9aae909f6f3e8cc731dcca9fa8eabb..420353ded9a39478b1da33b57cfeef90
  	close(server);
 diff --git a/tests/src/accelerate_blas_lapack.c b/tests/src/accelerate_blas_lapack.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..1bff76a57aba9d2a0d5c3e362975c0eebe0050fc
+index 0000000000000000000000000000000000000000..19da06f9e1b8c0bbdaaefdf5af35b4eccaed588e
 --- /dev/null
 +++ b/tests/src/accelerate_blas_lapack.c
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,147 @@
 +// CFLAGS: -framework Accelerate
 +// Accelerate's BLAS and LAPACK calculate: products, linear systems, eigenvalues, singular values and least squares, through
 +// the old names (sgesv_), those of macOS 13.3 (sgesv$NEWLAPACK) and those with 64 bit integers (sgesv$NEWLAPACK$ILP64).
@@ -10487,6 +10282,32 @@ index 0000000000000000000000000000000000000000..1bff76a57aba9d2a0d5c3e362975c0ee
 +SUITE(new_names, int, "$NEWLAPACK")
 +SUITE(new_names_64, long, "$NEWLAPACK$ILP64")
 +
++// A wrong argument: the function that the program set is told the C function and the position, through each set of names, also
++// for a call of the Fortran routine. LAPACK's routines only return the position in INFO.
++extern void SetBLASParamErrorProc(void (*)(const char *, const char *, const int *, const int *));
++extern void dgemm_64(const char *, const char *, const long *, const long *, const long *, const double *, const double *, const long *, const double *, const long *, const double *, double *, const long *) __asm__("_dgemm$NEWLAPACK$ILP64");
++static int reports, reported_position;
++static char reported[32];
++static void note_error(const char *function, const char *parameter, const int *position, const int *value)
++{
++	(void)parameter; (void)value;
++	reports++;
++	reported_position = *position;
++	strncpy(reported, function, sizeof reported - 1);
++}
++#define REPORTED(position) (reports == 1 && !strcmp(reported, "cblas_dgemm") && reported_position == (position))
++static void wrong_arguments(void)
++{
++	double a = 1, b = 1, c = 7; const long minus = -1, one = 1; long pivot, info = 0;
++	SetBLASParamErrorProc(note_error);
++	reports = 0; new_names_dgemm(Col, No, No, -1, 1, 1, 1, &a, 1, &b, 1, 0, &c, 1); CHECK(REPORTED(4) && c == 7);
++	reports = 0; new_names_64_dgemm(Col, No, No, -1, 1, 1, 1, &a, 1, &b, 1, 0, &c, 1); CHECK(REPORTED(4) && c == 7);
++	reports = 0; new_names_64_dgemm(Col, 7, No, 1, 1, 1, 1, &a, 1, &b, 1, 0, &c, 1); CHECK(REPORTED(2) && c == 7);
++	reports = 0; dgemm_64("N", "N", &minus, &one, &one, &a, &a, &one, &b, &one, &a, &c, &one); CHECK(REPORTED(4) && c == 7);
++	reports = 0; new_names_64_dgesv(&minus, &one, &a, &one, &pivot, &b, &one, &info); CHECK(!reports && info == -1);
++	SetBLASParamErrorProc(NULL);
++}
++
 +// The old interface: the same functions, but REAL results come back as double.
 +extern int dgesv_(int *, int *, double *, int *, int *, double *, int *, int *);
 +extern double slange_(const char *, int *, int *, float *, int *, float *);
@@ -10519,6 +10340,7 @@ index 0000000000000000000000000000000000000000..1bff76a57aba9d2a0d5c3e362975c0ee
 +	pthread_t threads[4];
 +	new_names();
 +	new_names_64();
++	wrong_arguments();
 +	old_names();
 +	for (int i = 0; i < 4; i++)
 +		pthread_create(&threads[i], NULL, work, NULL);
@@ -12361,10 +12183,10 @@ index 0000000000000000000000000000000000000000..f76cf9cbe15185c07ac3f85163571c3d
 +if failures == 0 { print("PASS: widgetkit_definition") }
 +exit(failures == 0 ? 0 : 1)
 diff --git a/tools/ci/frameworks.json b/tools/ci/frameworks.json
-index 0340aa96277bc71e644c361aed02f014d0e603af..3e944c937e95e07220de89e3522bd73e01056fc0 100644
+index 2601f30bc992739f6288989fd7525c068e2a500d..b48a60c09502f102e97e715cfba3f703068ca2ff 100644
 --- a/tools/ci/frameworks.json
 +++ b/tools/ci/frameworks.json
-@@ -126,6 +126,7 @@
+@@ -127,6 +127,7 @@
    "fw-SecurityFoundation": {"dirs": ["src/frameworks/SecurityFoundation"], "deps": []},
    "fw-SecurityInterface": {"dirs": ["src/frameworks/SecurityInterface"], "deps": []},
    "fw-ServiceManagement": {"dirs": ["src/frameworks/ServiceManagement"], "deps": ["fw-CoreServices"]},

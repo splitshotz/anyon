@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index a664bc6f48695bb416058f92a3b6d28fe6809788..bf221df0221bedeedf2821d03db1b1c10fe44cb7 100644
+index 3bbc0ee6a545f6de1b96edb3e584faeb984887b7..df55b58cfd3ad3e761c4bde345314754ef730a43 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -559,15 +559,15 @@ install(TARGETS swiftWebKit DESTINATION libexec/darling/usr/lib/swift)
+@@ -562,15 +562,15 @@ install(TARGETS swiftWebKit DESTINATION libexec/darling/usr/lib/swift)
  if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
  	add_darling_swift_object(WebKit
  		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/overlays/WebKit/WebKit.swift"
@@ -732,7 +732,7 @@ index 0000000000000000000000000000000000000000..729fabf13d1cbc8c27c2c18c122ec804
 +	}
 +}
 diff --git a/overlays/OpenSwiftUI/README.md b/overlays/OpenSwiftUI/README.md
-index 4980b81973ad661e9f28d96aa0cb488839b32e2b..93e7d1d47ddfc8c0fcf506d30d656154a56fa20b 100644
+index 042869af595dc8bb8379163a24feb10f71c03e6a..c0af65643d640301623fffb03fa87a970d815ca6 100644
 --- a/overlays/OpenSwiftUI/README.md
 +++ b/overlays/OpenSwiftUI/README.md
 @@ -114,6 +114,6 @@ Frameworks that ld64 cannot read in a build tree (it reads every library a flat
@@ -783,10 +783,10 @@ index c292f16c6b605058ef7699612d6a3a624f5c2b40..14afe3014352f66a983f6e4b8f56fa06
 +_$s7SwiftUI4EdgeO6CornerOSYAAMc _$s7SwiftUI4EdgeOAAE6CornerOSYAAMc
 +_$s7SwiftUI4EdgeO6CornerOs12CaseIterableAAMc _$s7SwiftUI4EdgeOAAE6CornerOs12CaseIterableAAMc
 diff --git a/overlays/OpenSwiftUI/openswiftui.cmake b/overlays/OpenSwiftUI/openswiftui.cmake
-index 8359bd13d25b04d7fce61d662cfceb8b1fbf4cd7..ba4c6b9ba0acdf404f635429fb781552e75ddea2 100644
+index 8be3184361200778f285977f7f84fa896f3ceaed..91e3a9b97d85e68f460be10340e0f065fc6068a8 100644
 --- a/overlays/OpenSwiftUI/openswiftui.cmake
 +++ b/overlays/OpenSwiftUI/openswiftui.cmake
-@@ -679,6 +679,10 @@ if (COMPONENT_gui)
+@@ -688,6 +688,10 @@ if (COMPONENT_gui)
  		if (declaration)
  			list(APPEND swiftui_uikit_flags -DOPENSWIFTUI_HAS_LIST_ROW_MODIFIERS)
  		endif()
@@ -798,7 +798,7 @@ index 8359bd13d25b04d7fce61d662cfceb8b1fbf4cd7..ba4c6b9ba0acdf404f635429fb781552
  	add_darling_swift_object(SwiftUIUIKit
  		SOURCES "${swiftui_uikit_dir}/UIViewRepresentable.swift"
 diff --git a/overlays/SwiftUIUIKit/Compatibility.swift b/overlays/SwiftUIUIKit/Compatibility.swift
-index 79a30405de6043edb2bb0fe846b84f69c3c94f34..100cca6a18e9f38a684aa55b8f5836ebf5035af6 100644
+index 7be9e9605850784ad19b3e1cc0e03b758eb87a95..917d1d5fbe307cddd9d2b63ce472b9d98fba164e 100644
 --- a/overlays/SwiftUIUIKit/Compatibility.swift
 +++ b/overlays/SwiftUIUIKit/Compatibility.swift
 @@ -5,12 +5,15 @@

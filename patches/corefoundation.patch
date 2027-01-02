@@ -1,8 +1,8 @@
 diff --git a/CFArray.c b/CFArray.c
-index 98cec50ddf13cbb5260230bc639f080500a0ce7d..8a98533180b098fa24ef9e893c77a63fc891e252 100644
+index 0919ba705fc5e8dc2a75b9b24ab31c684754d2e3..68f9e11bfd14ba9b79d4d0dd504cf4aa8492d789 100644
 --- a/CFArray.c
 +++ b/CFArray.c
-@@ -253,24 +253,35 @@ CF_INLINE void __CFArrayValidateRange(CFArrayRef array, CFRange range, const cha
+@@ -257,24 +257,35 @@ CF_INLINE void __CFArrayValidateRange(CFArrayRef array, CFRange range, const cha
  #define __CFArrayValidateRange(a,r,f)
  #endif
  
@@ -82,7 +82,7 @@ index 00908b1a6784d8a27aca4d325bf8a1a9865a3c41..463b9369d5af7aa2d0b84484a09c3958
  {
      dispatch_time_t popTime = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC));
 diff --git a/NSURL.m b/NSURL.m
-index 7d79eacf542d3347b36d830d00935119940cfc49..6f02f1e424f8c7cd948416035b39412c045932ca 100644
+index 1deb19967ae3ee7915c70f71c11fc4d1fac0d1c7..a6836d8777f191833c0ecb266900c2393a575ca0 100644
 --- a/NSURL.m
 +++ b/NSURL.m
 @@ -318,6 +318,16 @@ static Boolean CFURLGetIsVolumeRoot(CFURLRef url, Boolean *isRoot)

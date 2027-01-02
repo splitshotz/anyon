@@ -35,7 +35,6 @@ person who opens it must be able to explain every line and answers questions per
 | `CFArray` equality rejected pairs using `kCFTypeArrayCallBacks` (`CFEqual`) and `NSMutableArray`'s `sNSCFArrayCallBacks`, so JSON-parsed arrays did not equal `NSMutableArray` or its copy | corefoundation | `cfarray-nscfarray-equal.m` | prepared |
 | MetricKit: secure coding and `dictionaryRepresentation`/`JSONRepresentation` for payloads, diagnostics, stack trees, metadata and signposts (local property-name archive keys; no collector) | darling | `metrickit_payload_coding.m` | candidate |
 | Empty main nib and storyboard names made AppKit try to load a resource with no name | cocotron | `appkit-application-main-empty-nib-names.m` | prepared |
-| `clock_get_time()` on the calendar clock divides by zero in the server, which ends every program of the prefix | darlingserver, darling | `mach_calendar_clock.c` | candidate |
 | Wayland: a buffer layout the compositor does not list is offered, which ends the connection (seen on Hyprland with NVIDIA) | cocotron | `appkit-wayland-release-after-done.sh`, `wayland-release-after-done-server.c` | candidate |
 | The child of `posix_spawn()` sees the pid of its parent | xnu | `posix-spawn-child-pid.c` | candidate |
 | The main thread's stack: ends on a page boundary, mapped whole (Java) | darling | `main_thread_stack_alignment.c` | candidate |
@@ -120,7 +119,7 @@ person who opens it must be able to explain every line and answers questions per
 | SystemExtensions: the framework; requests end with the documented errors, because no extension can run | darling | `systemextensions_requests.m` | candidate |
 | SwiftUI: the scroll indicators' visibility in the environment; conic gradients, components and greys as shadings of a `GraphicsContext`; `AppStorage` with optional values, integer raw values and data | OpenSwiftUI, swift | `swiftui_gui_{menu_bar_extra,canvas_gradient,app_storage_optional}.swift` | candidate |
 | HIServices no longer reports accessibility trust without access to other apps. Element calls return `kAXErrorAPIDisabled` while that support is missing | darling | `hiservices_ax_elements.c` | candidate |
-| Accelerate: BLAS and LAPACK from CLAPACK | darling | `lapack_newlapack.c`, `accelerate_blas_lapack.c` | candidate |
+| Accelerate: the names of BLAS and LAPACK with 64 bit integers (`$NEWLAPACK$ILP64`), from CLAPACK beside Darling's OpenBLAS, which is built without them | darling | `accelerate_blas_lapack.c` | ask first |
 | CoreAudio and AudioToolbox: old device calls, channel map, CAClock; `AUAudioUnit` for hardware units | darling | `auhal_channel_map.c`, `audiotoolbox_clock.c`, `audiotoolbox-auaudiounit-hardware.m` | candidate |
 | `AudioDeviceAddPropertyListener` accepted duplicate `(device, channel, isInput, property, proc)` registrations even though `AudioDeviceRemovePropertyListener` only takes that key and removes one entry; now returns `kAudioHardwareIllegalOperationError`, matching `AudioHardwareAddPropertyListener` | darling | `tests/audio_unit.m`, `coreaudio_legacy_device_listener.c` | candidate |
 | SystemConfiguration: `SCDynamicStoreCopyMultiple()`, locking and committing preferences, network services and protocols | configd | **none yet** | candidate |
