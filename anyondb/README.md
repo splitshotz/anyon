@@ -6,10 +6,10 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 25 | Usable; what is missing or was not tried is named |
+| Mostly works | 26 | Usable; what is missing or was not tried is named |
 | Opens | 27 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
-| Does not start | 4 | No window, or it ends at once |
+| Does not start | 3 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
 
@@ -92,7 +92,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Thrive | Godot, .NET | X11 | Mostly works | Started a new game in safe mode, saved, then reloaded on a normal launch. Moved through the Microbe Stage tutorial to gathering glucose. The vent scene was very dark. Later stages and sound were not tested. |
 | Transmission | AppKit | Wayland | Mostly works | Native Wayland (xwayland: false) on Hyprland: accepted the welcome disclaimer, clicked Add on a local private .torrent, announced started/completed to a local 127.0.0.1 HTTP tracker, and downloaded all 5 pieces (73,100 bytes, exact SHA-256 match) from an incoming 127.0.0.1 peer (zero dyld warnings or missing stand-ins; logged unimplemented NSDateComponentsFormatter phrase properties and failed quarantine). Minor: Add dialog Group/Priority popups truncate slightly. Outbound peer initiation, external peers, DHT, magnet links, and encryption were not tested. |
 | Transmission | AppKit | X11 | Mostly works | Accepted the welcome disclaimer, opened a local private .torrent via the Add dialog, announced started/completed to a local 127.0.0.1 HTTP tracker, downloaded all 5 pieces (71,400 bytes, exact SHA-256 match) from an incoming 127.0.0.1 peer on port 53217, uploaded piece 0 (16,384 bytes, exact match) back to a local peer, checked Inspector Info/Trackers/Peers tabs, and relaunched with the completed seeding transfer persisted (zero dyld warnings or missing stand-ins). Minor: Add dialog Group/Priority popups truncate slightly and Ctrl+Q did not quit within 3 s on X11; Transmission did not initiate outbound connections to the 127.0.0.1 peer returned by the tracker. External peers, DHT, magnet links, and encryption were not tested. |
-| Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
+| Veloren | Rust, wgpu | X11 | Mostly works | After adding MTLDevice's newComputePipelineStateWithDescriptor:error: shorthand, reaches the 3D main menu, creates a Singleplayer world (16 factions, 200 sites, 1,867 NPCs) and character (TrailHero), enters the world, and moves/jumps cleanly (119,311 pixels changed between frames, 95k to 123k colours, minimap, lighting, shadows, and voxel terrain render crisply; zero dyld warnings or missing stand-ins). Audio (isolated), multiplayer, combat, saving/reopening, and Wayland were not tested. |
 | Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
 | Wireshark | Qt | X11 | Mostly works | opened a synthetic 3-packet pcap (DNS, TCP SYN, ICMP), selected packet 2 to update details and hex panes, and applied display filter udp (1 of 3 displayed, 33.3%); zero dyld warnings; live packet capture unavailable and not tested |
