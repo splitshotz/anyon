@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 24 | Usable; what is missing or was not tried is named |
-| Opens | 28 | The first screen is right. Nobody has used it further |
+| Mostly works | 25 | Usable; what is missing or was not tried is named |
+| Opens | 27 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -90,8 +90,8 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Telegram | Qt | Wayland | Opens | welcome page |
 | Telegram | Qt | X11 | Opens | welcome page |
 | Thrive | Godot, .NET | X11 | Mostly works | Started a new game in safe mode, saved, then reloaded on a normal launch. Moved through the Microbe Stage tutorial to gathering glucose. The vent scene was very dark. Later stages and sound were not tested. |
-| Transmission | AppKit | Wayland | Opens | welcome question draws |
-| Transmission | AppKit | X11 | Opens | welcome disclaimer draws when launched with a local .torrent; disclaimer not accepted, transfers not tried |
+| Transmission | AppKit | Wayland | Mostly works | Native Wayland (xwayland: false) on Hyprland: accepted the welcome disclaimer, clicked Add on a local private .torrent, announced started/completed to a local 127.0.0.1 HTTP tracker, and downloaded all 5 pieces (73,100 bytes, exact SHA-256 match) from an incoming 127.0.0.1 peer (zero dyld warnings or missing stand-ins; logged unimplemented NSDateComponentsFormatter phrase properties and failed quarantine). Minor: Add dialog Group/Priority popups truncate slightly. Outbound peer initiation, external peers, DHT, magnet links, and encryption were not tested. |
+| Transmission | AppKit | X11 | Mostly works | Accepted the welcome disclaimer, opened a local private .torrent via the Add dialog, announced started/completed to a local 127.0.0.1 HTTP tracker, downloaded all 5 pieces (71,400 bytes, exact SHA-256 match) from an incoming 127.0.0.1 peer on port 53217, uploaded piece 0 (16,384 bytes, exact match) back to a local peer, checked Inspector Info/Trackers/Peers tabs, and relaunched with the completed seeding transfer persisted (zero dyld warnings or missing stand-ins). Minor: Add dialog Group/Priority popups truncate slightly and Ctrl+Q did not quit within 3 s on X11; Transmission did not initiate outbound connections to the 127.0.0.1 peer returned by the tracker. External peers, DHT, magnet links, and encryption were not tested. |
 | Veloren | Rust, wgpu | X11 | Does not start | crashes at start |
 | Visual Studio Code | Electron | Wayland | Mostly works | edited and saved a file with Ctrl+S in Restricted Mode, drawn on the graphics card: the GPU process no longer exits; extensions and the terminal not tried |
 | Visual Studio Code | Electron | X11 | Mostly works | opens, edits and saves files with Ctrl+S; GPU process exits (139) and falls back to software, Sign In button slightly overlaps titlebar icons; extensions and terminal not tried |
