@@ -6,9 +6,9 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 26 | Usable; what is missing or was not tried is named |
+| Mostly works | 27 | Usable; what is missing or was not tried is named |
 | Opens | 27 | The first screen is right. Nobody has used it further |
-| Faulty | 6 | Something shows, but it cannot be used as it should |
+| Faulty | 5 | Something shows, but it cannot be used as it should |
 | Does not start | 3 | No window, or it ends at once |
 
 An app counts with the worse of its newest results on Wayland and X11. Nobody signed in anywhere, and sound was only checked where the text says so.
@@ -55,7 +55,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | Inkscape | GTK | X11 | Mostly works | opens files, drawing with the mouse works; its first window is very low |
 | iTerm2 | AppKit, Metal | Wayland | Mostly works | Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested. |
 | iTerm2 | AppKit, Metal | X11 | Mostly works | typed commands run in the shell |
-| Jumpy | Bevy, Metal | X11 | Faulty | A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match. |
+| Jumpy | Bevy, Metal | X11 | Mostly works | Full screen under Gamescope is now confirmed, which ends the freeze in the main menu. Joined a local game alone, chose the fish, continued to the map list, started a level and walked the fish off a ledge with the keyboard, with the camera following. No fight against another player, sound (off in the test), online game, settings or Wayland session was tested. |
 | KeePassXC | Qt | Wayland | Mostly works | created, saved (Passwords.kdbx via Save As panel) and opened a new database through the wizard including the weak-password confirmation dialog; adding entries and reopening not tried |
 | KeePassXC | Qt | X11 | Mostly works | created and saved a KDBX 4 database (weak-password warning confirmed, Save As to Documents), added an entry with title, username, password and URL, saved with Ctrl+S (1782 to 2262 bytes), relaunched and unlocked the database to verify the entry persisted; zero dyld warnings. Top-left of the icon in the update prompt was clipped and Ctrl+Q did not quit within 2 s. Auto-Type, browser integration, TOTP, key files and Wayland not tested |
 | LibreOffice | own toolkit | Wayland | Mostly works | Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S saved a typed letter to the file. Calc and printing were not tested on Wayland. |

@@ -96,7 +96,8 @@
     {"date": "2026-12-28", "rating": "mostly", "seen": "Typed a shell command, got the correct arithmetic result and returned to the prompt. Touch Bar customization is missing. Multiple sessions were not tested.", "session": "Wayland (Hyprland)", "version": "3.7.10"}]},
   {"name": "Jumpy", "kind": "game", "made_with": "Bevy, Metal", "site": "https://github.com/fishfolk/jumpy", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "main menu, no game played; has to be started from its own folder", "session": "X11"},
-    {"date": "2026-12-30", "rating": "faulty", "seen": "A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match.", "session": "X11"}]},
+    {"date": "2026-12-30", "rating": "faulty", "seen": "A plain launch now finds the game files and reaches the main menu. Clicking Local Game and pressing Space or Comma left the menu unchanged under Gamescope. Could not start a match.", "session": "X11"},
+    {"date": "2027-01-01", "rating": "mostly", "seen": "Full screen under Gamescope is now confirmed, which ends the freeze in the main menu. Joined a local game alone, chose the fish, continued to the map list, started a level and walked the fish off a ledge with the keyboard, with the camera following. No fight against another player, sound (off in the test), online game, settings or Wayland session was tested.", "session": "X11", "version": "0.12.2"}]},
   {"name": "KeePassXC", "kind": "app", "made_with": "Qt", "site": "https://keepassxc.org", "reports": [
     {"date": "2026-12-26", "rating": "opens", "seen": "first-start question", "session": "X11"},
     {"date": "2026-12-26", "rating": "opens", "seen": "first-start question", "session": "Wayland (Hyprland)"},
