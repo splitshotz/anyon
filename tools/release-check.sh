@@ -208,12 +208,12 @@ apps >"$O/1-apps.txt" &
 { desktop; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
   timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"
   bash engine/src/external/xnu/darling/tests/run-fsgetpath-volumes-host.sh >"$O/fsgetpath-volumes-host.txt" 2>&1 && echo "PASS fsgetpath_volumes_host" || echo "FAIL fsgetpath_volumes_host"; } >"$O/3-desktop.txt" 2>&1 &
-{ quits; proxies; javascript; avfoundation_keys; camera; } >"$O/4-quit.txt" &
+{ quits; proxies; javascript; avfoundation_keys; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
 swiftui
-# these type and wait for answers, so not while the apps start
-{ shortcuts; clipboard; } >"$O/6-keys.txt"
+# these type and wait for answers, or measure the time between pictures, so not while the apps start
+{ shortcuts; clipboard; camera; } >"$O/6-keys.txt"
 wayland >"$O/7-wayland.txt" # alone: these use the test apps' own data, which the first group had open
 montage -label '%t' "$O"/*.png -tile 5x -geometry 380x240+4+4 -background gray80 "$O/apps.png" 2>/dev/null
 grep -hE '^(FAIL|not ok)' "$O"/[1-8]-*.txt; echo "$(cat "$O"/[1-8]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-8]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
