@@ -137,7 +137,7 @@ index a9ce61bf4f1873d5ec2add14e5fa159c6924ab58..5daada823d58d44bfc9575efb7c0e02c
  	return self;
  }
 diff --git a/src/Metal/MTLDevice.mm b/src/Metal/MTLDevice.mm
-index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..babf35db1c31333784c5de153d6f0a558a2b2a8a 100644
+index 99b77fd9cea341db994494d07568a4df8f66ed72..53bfdd50c23633a391cdf24e12e85723b1b1bea3 100644
 --- a/src/Metal/MTLDevice.mm
 +++ b/src/Metal/MTLDevice.mm
 @@ -381,7 +381,25 @@ static BOOL copyBoolPreference(CFStringRef key, BOOL* result) {
@@ -218,7 +218,7 @@ index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..babf35db1c31333784c5de153d6f0a55
  - (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
                                                               options: (MTLPipelineOption)options
                                                            reflection: (MTLAutoreleasedComputePipelineReflection*)reflection
-@@ -2026,6 +2066,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -2028,6 +2068,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  - (id<MTLLibrary>)newLibraryWithSource: (NSString*)source
                                 options: (MTLCompileOptions*)options
                                   error: (NSError**)error
@@ -233,7 +233,7 @@ index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..babf35db1c31333784c5de153d6f0a55
  {
  	if (error) {
  		*error = nil;
-@@ -2082,6 +2130,19 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -2084,6 +2132,19 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  	const bool argumentBuffersTier2 = _device->supportsArgumentBuffersTier2();
  	mslcOptions.argumentBuffersTier2 = argumentBuffersTier2;
  
@@ -253,7 +253,7 @@ index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..babf35db1c31333784c5de153d6f0a55
  	// The preprocessor macros of `options` are defined before the source, as -D would on a compiler's command
  	// line. Its other properties (math mode, language version, library type and so on) are not read yet. The
  	// ones mslc cannot honour have to be refused rather than ignored when they are added, in this method
-@@ -2356,9 +2417,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -2358,9 +2419,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  		NSMutableDictionary<NSString*, NSString*>* reasons = [NSMutableDictionary dictionary];
  		for (const auto& [name, reason]: unusableFunctions) {
  			reasons[[NSString stringWithUTF8String: name.c_str()]] = [NSString stringWithUTF8String: reason.c_str()];

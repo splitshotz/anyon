@@ -24,7 +24,7 @@ index f3a8de30104eb8cb86381efcdd4d6025ac9fbda1..21ccb6d796a7350f289963d358554c60
  {
  	if (!isInterface(interface)) {
 diff --git a/darling/src/SystemConfiguration.fproj/stubs.c b/darling/src/SystemConfiguration.fproj/stubs.c
-index e0fb9616e06378569a91c8565d6872e0f15e581e..483f89e1eb06421ab979ab25e9d7e3cf8dc4604c 100644
+index 59847fb54831b5615f7b656893f93db66feb6fc2..0052588d104b81412a6d9db97d499b096032ddfe 100644
 --- a/darling/src/SystemConfiguration.fproj/stubs.c
 +++ b/darling/src/SystemConfiguration.fproj/stubs.c
 @@ -31,6 +31,12 @@ __attribute__((visibility("hidden"))) void setSCError(int status);

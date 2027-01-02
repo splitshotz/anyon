@@ -34,7 +34,7 @@ index 0c96d4824d55d6d11b27323aa32d14a37dc10597..0ff2a9817a9cbff576a79c69407d4252
  @property SSLProtocol TLSMaximumSupportedProtocol;
  @property BOOL HTTPShouldUsePipelining;
 diff --git a/src/NSAttributedString.m b/src/NSAttributedString.m
-index 2276146db4c551ba1e368e951b15b6dbaf779fe4..ba4bc49adb6ec818e9852f1d9f0e46f3626d63d0 100644
+index 05bab20a7c1fc2d4bf03e29960ac86cd969be792..d02af1555c727d0f10203fe2ed725f32dec12b0a 100644
 --- a/src/NSAttributedString.m
 +++ b/src/NSAttributedString.m
 @@ -76,6 +76,12 @@ OBJC_PROTOCOL_IMPL_POP
