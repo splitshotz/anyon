@@ -12126,6 +12126,72 @@ index e6716eeedcf3b80ea8caae223742eca70141a7b8..32b132ef2c599c5fe0848426c7cd73bd
  }
  
  static CGFloat backingScaleFactor(void);
+diff --git a/CoreGraphics/X11.backend/CGSWindowX11.h b/CoreGraphics/X11.backend/CGSWindowX11.h
+index 2598284ddd98c59fefbdc4c162421ef0810898c7..c6d9082f4b2227515d7cd087fdefadd58f6b333f 100644
+--- a/CoreGraphics/X11.backend/CGSWindowX11.h
++++ b/CoreGraphics/X11.backend/CGSWindowX11.h
+@@ -124,6 +124,7 @@ BOOL CGSX11DrawWindowFromBacking(Display* display, Window window);
+ 	Window _focusBefore;         // which window was active when such a window asked for the focus
+ 	BOOL _fullscreenRequested;   // what the window system was asked for, or last said
+ 	BOOL _fullscreenReported;    // what the UI layer was last told
++	CGRect _frameBeforeFullscreen; // in device pixels, root coordinates, where the window manager does not keep it
+ 	BOOL _miniaturizedKnown;     // _miniaturized is what _NET_WM_STATE said; a change of the property drops it
+ 	BOOL _miniaturized;
+ 	BOOL _miniaturizedReported;
+diff --git a/CoreGraphics/X11.backend/CGSWindowX11.m b/CoreGraphics/X11.backend/CGSWindowX11.m
+index 8dd237b381d99e8562e32c4088a816974c5909b5..9898ff6366245fa5df43bf5cf134b3179c58434e 100644
+--- a/CoreGraphics/X11.backend/CGSWindowX11.m
++++ b/CoreGraphics/X11.backend/CGSWindowX11.m
+@@ -1502,6 +1502,7 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
+ 	_wantsInputFocus = NO;
+ 	_fullscreenRequested = NO;
+ 	_fullscreenReported = NO;
++	_frameBeforeFullscreen = CGRectZero;
+ 	_miniaturizedKnown = NO;
+ 	_occluded = NO;
+ 	_configureKnown = NO;
+@@ -2121,6 +2122,32 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
+ 	return X11FullscreenRectIsMonitor(_display, rect);
+ }
+ 
++// Asks the window manager, and does what one does for a window that enters or leaves fullscreen where it leaves that to
++// us (see X11FullscreenStateIsOurs): the state in _NET_WM_STATE, whose change comes back as a PropertyNotify like any
++// other, and the place and size from before.
++// Tests: tests/appkit-window-fullscreen-{content,transition}.m, under Gamescope
++-(void) _requestFullscreen:(BOOL) fullscreen
++{
++	const BOOL ours = X11FullscreenStateIsOurs(_display);
++	// The frame is asked of the server, as a window that is where it was made may not have had a configure event yet,
++	// and before the request, which changes it.
++	XWindowAttributes attributes;
++	if (ours && fullscreen && CGRectIsEmpty(_frameBeforeFullscreen) && XGetWindowAttributes(_display, _window, &attributes))
++		_frameBeforeFullscreen = CGRectMake(attributes.x, attributes.y, attributes.width, attributes.height);
++
++	X11FullscreenRequest(_display, _window, fullscreen);
++	if (!ours)
++		return;
++
++	X11FullscreenWriteState(_display, _window, fullscreen);
++	if (!fullscreen && !CGRectIsEmpty(_frameBeforeFullscreen))
++	{
++		XMoveResizeWindow(_display, _window, _frameBeforeFullscreen.origin.x, _frameBeforeFullscreen.origin.y,
++			_frameBeforeFullscreen.size.width, _frameBeforeFullscreen.size.height);
++		_frameBeforeFullscreen = CGRectZero;
++	}
++}
++
+ -(CGError) setToplevelFullscreen:(BOOL) fullscreen force:(BOOL) force
+ {
+ 	if (!_toplevel)
+@@ -2144,7 +2171,7 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
+ 	}
+ 	else if (force || fullscreen != _fullscreenRequested)
+ 	{
+-		X11FullscreenRequest(_display, _window, fullscreen);
++		[self _requestFullscreen: fullscreen];
+ 	}
+ 	_fullscreenRequested = fullscreen;
+ 	return kCGSErrorSuccess;
 diff --git a/CoreGraphics/X11.backend/CGSX11Drag.m b/CoreGraphics/X11.backend/CGSX11Drag.m
 index 147dc23f781e6494a0c2d850d14db72ac1b75b9b..71c0309dc4df41209c8ab803ee212c033eee0206 100644
 --- a/CoreGraphics/X11.backend/CGSX11Drag.m
@@ -12377,6 +12443,74 @@ index 9834d7fd4971ad987e87ba8de64c055d4a499b39..e1325d10da0d0018b82483fa11efcc30
  		fontconfig
  		xkbfile
  )
+diff --git a/CoreGraphics/X11.backend/X11Fullscreen.h b/CoreGraphics/X11.backend/X11Fullscreen.h
+index 1683441f86e5080bf9db97b0dc2ec9d3d45fd554..7ba926f9c304582e52152a7fdb14c2c340d10448 100644
+--- a/CoreGraphics/X11.backend/X11Fullscreen.h
++++ b/CoreGraphics/X11.backend/X11Fullscreen.h
+@@ -14,6 +14,7 @@
+ #include <X11/Xlib.h>
+ #include "X11Xrandr.h"
+ #include <stdbool.h>
++#include <string.h>
+ 
+ typedef struct {
+     int x, y; /* root coordinates, device pixels */
+@@ -85,4 +86,55 @@ static inline bool X11FullscreenIsSet(Display *display, Window window) {
+     return set;
+ }
+ 
++/* Whether the window manager leaves the property above to the client. EWMH has the manager maintain _NET_WM_STATE, but
++ * Gamescope's only keeps what it was asked for to itself, though it lists the state in _NET_SUPPORTED: a client that
++ * waits for the answer waits for ever. It also does not give a window that leaves fullscreen its size back.
++ * Source: handle_net_wm_state and determine_and_apply_focus in
++ * https://github.com/ValveSoftware/gamescope/blob/3.17.0/src/steamcompmgr.cpp, which names its check window so. */
++static inline bool X11FullscreenStateIsOurs(Display *display) {
++    Atom type = None;
++    int format = 0;
++    unsigned long count = 0, after = 0;
++    unsigned char *data = NULL;
++    Window check = None;
++    if (XGetWindowProperty(display, DefaultRootWindow(display), XInternAtom(display, "_NET_SUPPORTING_WM_CHECK", False),
++                           0, 1, False, XA_WINDOW, &type, &format, &count, &after, &data) == Success &&
++        data != NULL && type == XA_WINDOW && format == 32 && count == 1)
++        check = *(Window *) data;
++    if (data)
++        XFree(data);
++    if (check == None)
++        return false;
++    static const char name[] = "steamcompmgr";
++    data = NULL;
++    bool ours = XGetWindowProperty(display, check, XA_WM_NAME, 0, 16, False, AnyPropertyType, &type, &format, &count,
++                                   &after, &data) == Success &&
++                data != NULL && format == 8 && count == sizeof(name) - 1 && memcmp(data, name, count) == 0;
++    if (data)
++        XFree(data);
++    return ours;
++}
++
++/* Adds _NET_WM_STATE_FULLSCREEN to the window's _NET_WM_STATE or takes it out, and leaves the other states. */
++static inline void X11FullscreenWriteState(Display *display, Window window, bool fullscreen) {
++    Atom state = XInternAtom(display, "_NET_WM_STATE", False);
++    Atom wanted = XInternAtom(display, "_NET_WM_STATE_FULLSCREEN", False);
++    Atom type = None;
++    int format = 0;
++    unsigned long count = 0, after = 0;
++    unsigned char *data = NULL;
++    long states[65];
++    int kept = 0;
++    if (XGetWindowProperty(display, window, state, 0, 64, False, XA_ATOM, &type, &format, &count, &after, &data) ==
++                Success && data != NULL && type == XA_ATOM && format == 32)
++        for (unsigned long i = 0; i < count; i++)
++            if (((long *) data)[i] != (long) wanted)
++                states[kept++] = ((long *) data)[i];
++    if (data)
++        XFree(data);
++    if (fullscreen)
++        states[kept++] = (long) wanted;
++    XChangeProperty(display, window, state, XA_ATOM, 32, PropModeReplace, (const unsigned char *) states, kept);
++}
++
+ #endif
 diff --git a/CoreGraphics/include/CoreGraphics/CGColor.h b/CoreGraphics/include/CoreGraphics/CGColor.h
 index f6183981eb6200f0f20c800d0ae899bf71c488a2..f2a333d30e3737b042b6bb6b3008b8f2db7c1227 100644
 --- a/CoreGraphics/include/CoreGraphics/CGColor.h
