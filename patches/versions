@@ -20,3 +20,4 @@ src/external/WebKit 30ac25c3dc8b3ddf0b06ae46f83d0097aa4becb1 https://github.com/
 src/external/libmalloc b17e7381fa65ced1a5fd044049185489a358a925 https://github.com/darlinghq/darling-libmalloc.git
 src/external/libkqueue c59afeb812e95fbe764de5e55fb8f2fd03387131 https://github.com/darlinghq/darling-libkqueue.git
 src/external/libxpc 12de628b8d1c9a62cb705d3a1832ab2c65d7ce5d https://github.com/darlinghq/darling-libxpc.git
+src/external/iokitd 8bfa184a09c4289405acfda1b863ab7ed8518c41 https://github.com/darlinghq/darling-iokitd.git

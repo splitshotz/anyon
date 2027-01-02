@@ -106,6 +106,13 @@ shutdowns() { # every service ends when it is told to: a prefix closes at once, 
   done
   [ $n = 6 ] && echo "PASS shutdown" || echo "FAIL shutdown: $n of 6 in time, see shutdown.log"
 }
+answers() { # the daemon for devices answers while it looks at them: a prefix of its own, as only a new daemon looks at all
+  local b s=answers-while-probing
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh engine/src/external/iokitd/tests/$s.c -framework IOKit -framework CoreFoundation 2>&1 | tail -1)
+  DARLING_ROOTLESS=1 DPREFIX=$X/rcio timeout 30 "$ANYON_ENGINE/bin/darling" shutdown >/dev/null 2>&1
+  DPREFIX=$X/rcio T=30 tools/run.sh "$b" >"$O/$s.txt" 2>&1
+  grep -aq "^PASS" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
+}
 swiftui() {
   local log="$O/8-swiftui.txt"
   # An interrupted driver can leave only passing tests in the summary.
@@ -220,7 +227,7 @@ apps >"$O/1-apps.txt" &
     $C/appkit-{toolbar-controls-aqua,focus-ring,recessed-pulldown-aqua-controls,secure-text-field,segment-momentary-highlight}.m \
     $C/quartzcore-metal-first-present.m $C/quartzcore-metal-idle-plane-switch.m $C/quartzcore-metal-continuous-plane.m \
     $C/appkit-bitmapimagerep-cgimage-lifetime.m $C/appkit-textview-detach-timer.m $C/appkit-x11-hover-panel.m $C/appkit-window-fullscreen-{content,repeat}.m $C/nsopenglcontext-fullscreen-update.m $C/coredata-reset-frees-objects.m \
-    $C/appkit-press-gesture-recognizer.m $C/appkit-pinch-gesture-recognizers.m $C/appkit-key-repeat-times.m $C/appkit-nib-owner-awakened-last.m $C/appkit-popup-item-image-width.m $C/appkit-selected-label-background.m $C/appkit-table-cell-view-laid-out-when-drawn.m \
+    $C/appkit-press-gesture-recognizer.m $C/appkit-pinch-gesture-recognizers.m $C/appkit-key-repeat-times.m $C/appkit-nib-owner-awakened-last.m $C/appkit-popup-item-image-width.m $C/appkit-selected-label-background.m $C/appkit-table-cell-view-laid-out-when-drawn.m $C/appkit-touchbar-item-sources.m \
     $C/coretext-font-descriptor-attributes.m $C/appkit-nsfontmanager-font-names-with-traits.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/coregraphics-context-stroke-outline.c $C/quartzcore-animation-{frame-rate,transforms,values,timing-function}.m $C/quartzcore-{layer-mask,layer-shadow,shadow-reuse,keyframe-animation-render}.m $C/appkit-glass-content-layout.m $C/appkit-view-extended-range-gl-surface.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/appkit-image-unset-size.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
     engine/src/external/libkqueue/tests/signal-udata-specific.c engine/src/external/xnu/darling/tests/proc-dirty-tracking.c engine/src/external/libxpc/test/transactions.c engine/src/external/libxpc/test/transaction-exit-clean.c \
     engine/src/external/cfnetwork/tests/nsurlsession-protocol-classes.m engine/src/external/foundation/tests/{nstask-nil-current-directory,nsattributedstring-class-of-instance}.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/src/external/cfnetwork/tests/nsurlsessiontask-progress.m engine/tests/src/{accelerate_blas_lapack.c,metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,close_in_signal_handler.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c,avfoundation_player_item_loaded_keys.m} \
@@ -233,7 +240,7 @@ cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.tx
 wait
 swiftui
 # these type and wait for answers, or measure the time between pictures, so not while the apps start
-{ shortcuts; clipboard; camera; } >"$O/6-keys.txt"
+{ shortcuts; clipboard; camera; answers; } >"$O/6-keys.txt"
 wayland >"$O/7-wayland.txt" # alone: these use the test apps' own data, which the first group had open
 montage -label '%t' "$O"/*.png -tile 5x -geometry 380x240+4+4 -background gray80 "$O/apps.png" 2>/dev/null
 grep -hE '^(FAIL|not ok)' "$O"/[1-8]-*.txt; echo "$(cat "$O"/[1-8]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-8]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"

@@ -7585,6 +7585,91 @@ index e6282b761d074ced74de4188e520dfe354425ad0..dfb33102f42e65a3ac826f83612c133d
          return margin;
      for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++) {
          NSButton *button = [window standardWindowButton: kind];
+diff --git a/AppKit/NSTouchBar.m b/AppKit/NSTouchBar.m
+index 90b95f33008eda832acfaea36b2ecf9c1f864ae4..b0e112675f64cabd324eb700e84b7745aef68c50 100644
+--- a/AppKit/NSTouchBar.m
++++ b/AppKit/NSTouchBar.m
+@@ -50,6 +50,9 @@
+ @synthesize customizationIdentifier = _customizationIdentifier;
+ @synthesize customizationAllowedItemIdentifiers = _customizationAllowedItemIdentifiers;
+ @synthesize customizationRequiredItemIdentifiers = _customizationRequiredItemIdentifiers;
++@synthesize templateItems = _templateItems;
++@synthesize principalItemIdentifier = _principalItemIdentifier;
++@synthesize escapeKeyReplacementItemIdentifier = _escapeKeyReplacementItemIdentifier;
+ 
+ // QUIRK: a new bar has empty allowed and required lists. Setting nil leaves the allowed list empty but the required one
+ // nil. The keys below are the ones an archived bar uses. Tier 2 (black-box), macOS 26,
+@@ -58,6 +61,7 @@
+     if ((self = [super init]) != nil) {
+         _customizationAllowedItemIdentifiers = [[NSArray alloc] init];
+         _customizationRequiredItemIdentifiers = [[NSArray alloc] init];
++        _templateItems = [[NSSet alloc] init];
+     }
+     return self;
+ }
+@@ -70,9 +74,8 @@
+ 
+ - (instancetype) initWithCoder: (NSCoder *) coder {
+     if ((self = [self init]) != nil) {
+-        // GUESS: a key the archive lacks leaves the value of a new bar.
+-        // Known difference: only these four keys are read and written. Items in the
+-        // archive, such as template items, are left out.
++        // GUESS: a key the archive lacks leaves the value of a new bar. The names of the last two keys are made after
++        // the other four; Apple documents that the system archives both properties, not under which name.
+         if ([coder containsValueForKey: @"NSTouchBarCustomizationIdentifier"])
+             [self setCustomizationIdentifier: [coder decodeObjectForKey: @"NSTouchBarCustomizationIdentifier"]];
+         if ([coder containsValueForKey: @"NSTouchBarCustomizationAllowedItemIdentifiers"])
+@@ -83,6 +86,10 @@
+                     [coder decodeObjectForKey: @"NSTouchBarCustomizationRequiredItemIdentifiers"]];
+         if ([coder containsValueForKey: @"NSTouchBarDefaultItemIdentifiers"])
+             [self setDefaultItemIdentifiers: [coder decodeObjectForKey: @"NSTouchBarDefaultItemIdentifiers"]];
++        if ([coder containsValueForKey: @"NSTouchBarTemplateItems"])
++            [self setTemplateItems: [coder decodeObjectForKey: @"NSTouchBarTemplateItems"]];
++        if ([coder containsValueForKey: @"NSTouchBarPrincipalItemIdentifier"])
++            [self setPrincipalItemIdentifier: [coder decodeObjectForKey: @"NSTouchBarPrincipalItemIdentifier"]];
+     }
+     return self;
+ }
+@@ -94,6 +101,10 @@
+     [coder encodeObject: _customizationRequiredItemIdentifiers
+                  forKey: @"NSTouchBarCustomizationRequiredItemIdentifiers"];
+     [coder encodeObject: _defaultItemIdentifiers forKey: @"NSTouchBarDefaultItemIdentifiers"];
++    if ([_templateItems count] > 0)
++        [coder encodeObject: _templateItems forKey: @"NSTouchBarTemplateItems"];
++    if (_principalItemIdentifier != nil)
++        [coder encodeObject: _principalItemIdentifier forKey: @"NSTouchBarPrincipalItemIdentifier"];
+ }
+ 
+ + (void) presentSystemModalTouchBar: (NSTouchBar *) touchBar
+@@ -152,6 +163,9 @@ NS_STUB_FORWARDING
+     [_customizationRequiredItemIdentifiers release];
+     [_defaultItemIdentifiers release];
+     [_items release];
++    [_templateItems release];
++    [_principalItemIdentifier release];
++    [_escapeKeyReplacementItemIdentifier release];
+     [super dealloc];
+ }
+ 
+@@ -160,8 +174,18 @@ NS_STUB_FORWARDING
+     return _defaultItemIdentifiers ? _defaultItemIdentifiers : [NSArray array];
+ }
+ 
++- (BOOL) isVisible {
++    return NO;
++}
++
++// Apple documents the order: the bar's own items, the template items, the delegate.
+ - (NSTouchBarItem *) itemForIdentifier: (NSTouchBarItemIdentifier) identifier {
+     NSTouchBarItem *item = [_items objectForKey: identifier];
++    if (item == nil) {
++        for (NSTouchBarItem *candidate in _templateItems)
++            if ([[candidate identifier] isEqual: identifier])
++                return candidate;
++    }
+     if (item == nil &&
+         [_delegate respondsToSelector: @selector(touchBar:makeItemForIdentifier:)])
+     {
 diff --git a/AppKit/NSTrackingArea.m b/AppKit/NSTrackingArea.m
 index f022c1df55f663f053904886060ab791f61ea859..3939a93cfbdbf4b9b88cbf3a057e27d72fd7f620 100644
 --- a/AppKit/NSTrackingArea.m
@@ -12197,6 +12282,43 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
 +@property(nonatomic) double neutralValue API_AVAILABLE(macos(26.0));
  
  
+ 
+diff --git a/AppKit/include/AppKit/NSTouchBar.h b/AppKit/include/AppKit/NSTouchBar.h
+index ff78dca5d3472e1e61df5396e6fd0d9c0abc4afd..7183ed2ab675daed04b1093e78c13aef4584cf62 100644
+--- a/AppKit/include/AppKit/NSTouchBar.h
++++ b/AppKit/include/AppKit/NSTouchBar.h
+@@ -23,7 +23,7 @@
+ 
+ @protocol NSTouchBarDelegate;
+ 
+-@class NSMutableDictionary;
++@class NSMutableDictionary, NSSet;
+ 
+ typedef NSString *NSTouchBarCustomizationIdentifier;
+ 
+@@ -34,7 +34,10 @@ typedef NSString *NSTouchBarCustomizationIdentifier;
+     NSString *_customizationIdentifier;
+     NSArray *_customizationAllowedItemIdentifiers;
+     NSArray *_customizationRequiredItemIdentifiers;
+-    NS_LEGACY_IVAR_PAD(_NSTouchBarReserved, 24)
++    NSSet *_templateItems;
++    NSString *_principalItemIdentifier;
++    NSString *_escapeKeyReplacementItemIdentifier;
++    NS_LEGACY_IVAR_PAD(_NSTouchBarReserved, 12)
+ }
+ 
+ @property(assign) id<NSTouchBarDelegate> delegate;
+@@ -43,6 +46,11 @@ typedef NSString *NSTouchBarCustomizationIdentifier;
+ @property(nonatomic, copy) NSArray *customizationAllowedItemIdentifiers;
+ @property(copy) NSArray *customizationRequiredItemIdentifiers;
+ @property(readonly, copy) NSArray *itemIdentifiers;
++@property(copy) NSSet *templateItems;
++@property(copy) NSTouchBarItemIdentifier principalItemIdentifier;
++@property(copy) NSTouchBarItemIdentifier escapeKeyReplacementItemIdentifier;
++// Always NO: there is no Touch Bar to display it in.
++@property(readonly, getter=isVisible) BOOL visible;
+ 
+ - (NSTouchBarItem *) itemForIdentifier: (NSTouchBarItemIdentifier) identifier;
  
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
 index b5c1523e789cb5693d18a0f5a0e27f7b940e158f..8dd19e4d0117d63f55b4c583bc11c9946c81f5bd 100644
@@ -23296,6 +23418,95 @@ index 18964492b7ba87771d1535fac7cc37bfa1f05ec5..c89afb92a5afd8667639d43d13965f93
  
  static int failures;
  #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+diff --git a/tests/appkit-touchbar-item-sources.m b/tests/appkit-touchbar-item-sources.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..b43d8b7ee31b967f10e8ba828aedd799465ae199
+--- /dev/null
++++ b/tests/appkit-touchbar-item-sources.m
+@@ -0,0 +1,83 @@
++// CFLAGS: -framework AppKit
++// Where a Touch Bar finds its items, and the identifiers with a special place. Source: Apple's documentation of NSTouchBar
++// (templateItems, principalItemIdentifier, escapeKeyReplacementItemIdentifier, isVisible, itemForIdentifier:): an item is
++// looked for among the bar's own, then in templateItems, then the delegate is asked; templateItems and
++// principalItemIdentifier are archived.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures, asked;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++@interface Maker : NSObject <NSTouchBarDelegate>
++@end
++@implementation Maker
++- (NSTouchBarItem *)touchBar:(NSTouchBar *)bar makeItemForIdentifier:(NSTouchBarItemIdentifier)identifier
++{
++    asked++;
++    return [identifier hasPrefix:@"made"] ? [[[NSCustomTouchBarItem alloc] initWithIdentifier:identifier] autorelease] : nil;
++}
++@end
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSTouchBar *bar = [[NSTouchBar alloc] init];
++        // A class that only swallows the messages it does not know does not count
++        for (NSString *name in @[@"templateItems", @"setTemplateItems:", @"principalItemIdentifier", @"setPrincipalItemIdentifier:",
++                                 @"escapeKeyReplacementItemIdentifier", @"setEscapeKeyReplacementItemIdentifier:", @"isVisible"]) {
++            if (![bar respondsToSelector:NSSelectorFromString(name)]) {
++                printf("FAIL: no -%s\n", name.UTF8String);
++                failures++;
++            }
++        }
++        if (failures) {
++            puts("FAIL");
++            return 1;
++        }
++        CHECK(bar.templateItems != nil && bar.templateItems.count == 0);
++        CHECK(bar.principalItemIdentifier == nil);
++        CHECK(bar.escapeKeyReplacementItemIdentifier == nil);
++        CHECK(!bar.visible); // no bar is displayed without the hardware
++
++        NSMutableString *name = [NSMutableString stringWithString:@"principal"];
++        bar.principalItemIdentifier = name;
++        bar.escapeKeyReplacementItemIdentifier = name;
++        [name appendString:@" changed"];
++        CHECK([bar.principalItemIdentifier isEqual:@"principal"]);
++        CHECK([bar.escapeKeyReplacementItemIdentifier isEqual:@"principal"]);
++
++        Maker *maker = [Maker new];
++        bar.delegate = maker;
++        NSCustomTouchBarItem *first = [[[NSCustomTouchBarItem alloc] initWithIdentifier:@"template"] autorelease];
++        NSCustomTouchBarItem *both = [[[NSCustomTouchBarItem alloc] initWithIdentifier:@"made too"] autorelease];
++        NSMutableSet *items = [NSMutableSet setWithObjects:first, both, nil];
++        bar.templateItems = items;
++        [items removeAllObjects];
++        CHECK(bar.templateItems.count == 2);
++        CHECK([bar itemForIdentifier:@"template"] == first);
++        CHECK([bar itemForIdentifier:@"made too"] == both);
++        CHECK(asked == 0);
++        NSTouchBarItem *made = [bar itemForIdentifier:@"made"];
++        CHECK([made.identifier isEqual:@"made"] && asked == 1);
++        CHECK([bar itemForIdentifier:@"made"] == made && asked == 1);
++        CHECK([bar itemForIdentifier:@"unknown"] == nil && asked == 2);
++
++        NSData *data = [NSKeyedArchiver archivedDataWithRootObject:bar requiringSecureCoding:NO error:NULL];
++        NSKeyedUnarchiver *reader = [[[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL] autorelease];
++        reader.requiresSecureCoding = NO;
++        NSTouchBar *read = [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
++        CHECK([read.principalItemIdentifier isEqual:@"principal"]);
++        CHECK(read.templateItems.count == 2);
++        CHECK([[read itemForIdentifier:@"template"].identifier isEqual:@"template"]);
++
++        bar.templateItems = [NSSet set];
++        CHECK([bar itemForIdentifier:@"template"] == nil);
++        bar.principalItemIdentifier = nil;
++        CHECK(bar.principalItemIdentifier == nil);
++        [bar release];
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-tracking-rect-tags.m b/tests/appkit-tracking-rect-tags.m
 index dbc3a3b3f3420745c387845e7fe7417dcd859aac..9bb5d7802f50409be29f6ab5f25ce91863fda065 100644
 --- a/tests/appkit-tracking-rect-tags.m

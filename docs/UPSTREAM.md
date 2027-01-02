@@ -151,6 +151,7 @@ person who opens it must be able to explain every line and answers questions per
 | A pop-up button did not count the images of its items in its width and cut off the title beside one; its layout did not follow an item that changes later | cocotron | `appkit-popup-item-image-width.m`: fails before, passes after | candidate |
 | A label whose text can be selected turned white when it was clicked: the field editor's clip view did not take the editor's own background settings | cocotron | `appkit-selected-label-background.m`: fails before, passes after | candidate |
 | The cell views of a table were drawn before they were laid out, and a reused one could keep the width of its old text. Transmission cut a name to "anyo…txt" | cocotron | `appkit-table-cell-view-laid-out-when-drawn.m`: fails before, passes after; Transmission cut it in 3 of 46 starts before, in none of 52 after | candidate |
+| iokitd answered nobody for 0.3 s in each of its first four seconds, and for 0.1 to 0.2 s at any time later: it probed every input node again and again, one after the other, and read the attributes of suspending USB devices on the queue that serves all requests. Creating an IOSurface waited for it, so a camera or a Metal program stood still | iokitd | `answers-while-probing.c`: 4 waits of about 300 ms before, none in 8 runs after; `avcapture_configure_and_photo.m` with four at a time: 1 of 4 passes before, 4 of 4 after | candidate |
 
 ## Only for Anyon
 
