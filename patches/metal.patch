@@ -137,7 +137,7 @@ index a9ce61bf4f1873d5ec2add14e5fa159c6924ab58..5daada823d58d44bfc9575efb7c0e02c
  	return self;
  }
 diff --git a/src/Metal/MTLDevice.mm b/src/Metal/MTLDevice.mm
-index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..42410b0820e1e99c480593e95d56dffaef4dfc70 100644
+index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..babf35db1c31333784c5de153d6f0a558a2b2a8a 100644
 --- a/src/Metal/MTLDevice.mm
 +++ b/src/Metal/MTLDevice.mm
 @@ -381,7 +381,25 @@ static BOOL copyBoolPreference(CFStringRef key, BOOL* result) {
@@ -199,7 +199,26 @@ index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..42410b0820e1e99c480593e95d56dffa
  - (void)setReportedWorkingSetSize: (uint64_t)size
  {
  	_reportedWorkingSetSize = size;
-@@ -2026,6 +2054,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -1139,6 +1167,18 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
+ 	return [self newCommandQueueWithMaxCommandBufferCount: descriptor.maxCommandBufferCount];
+ }
+ 
++// Undocumented shorthand accepted by macOS's MTLDevice alongside -newComputePipelineStateWithDescriptor:options:reflection:error:.
++// Public caller: gfx-rs/metal-rs (src/device.rs, DeviceRef::new_compute_pipeline_state, used by wgpu-hal Metal).
++// Test: test/guest/compute_pipeline_descriptor_error.m
++- (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
++                                                               error: (NSError**)error
++{
++	return [self newComputePipelineStateWithDescriptor: descriptor
++	                                           options: MTLPipelineOptionNone
++	                                        reflection: nil
++	                                             error: error];
++}
++
+ - (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
+                                                              options: (MTLPipelineOption)options
+                                                           reflection: (MTLAutoreleasedComputePipelineReflection*)reflection
+@@ -2026,6 +2066,14 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  - (id<MTLLibrary>)newLibraryWithSource: (NSString*)source
                                 options: (MTLCompileOptions*)options
                                   error: (NSError**)error
@@ -214,7 +233,7 @@ index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..42410b0820e1e99c480593e95d56dffa
  {
  	if (error) {
  		*error = nil;
-@@ -2082,6 +2118,19 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -2082,6 +2130,19 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  	const bool argumentBuffersTier2 = _device->supportsArgumentBuffersTier2();
  	mslcOptions.argumentBuffersTier2 = argumentBuffersTier2;
  
@@ -234,7 +253,7 @@ index b93e7a449f6e30e0b72334efe7907b29f13ff3ac..42410b0820e1e99c480593e95d56dffa
  	// The preprocessor macros of `options` are defined before the source, as -D would on a compiler's command
  	// line. Its other properties (math mode, language version, library type and so on) are not read yet. The
  	// ones mslc cannot honour have to be refused rather than ignored when they are added, in this method
-@@ -2356,9 +2405,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
+@@ -2356,9 +2417,17 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
  		NSMutableDictionary<NSString*, NSString*>* reasons = [NSMutableDictionary dictionary];
  		for (const auto& [name, reason]: unusableFunctions) {
  			reasons[[NSString stringWithUTF8String: name.c_str()]] = [NSString stringWithUTF8String: reason.c_str()];
@@ -608,6 +627,107 @@ index 417fab48075716851ce4e1ced50482d4fda7960c..21b6c05cdf24585666524c3018773e17
  	~/darling-skills/darling-guest-testing/scripts/guest-cc.sh -o "$O/$t" "$(dirname "$0")/$t.m" \
  		-I "$W/include" -fno-objc-arc -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface -framework IOKit -Wno-deprecated-declarations -Wno-nullability-completeness
  done
+diff --git a/test/guest/compute_pipeline_descriptor_error.m b/test/guest/compute_pipeline_descriptor_error.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..6aaadfb7c36658382c957e8742fef993b1322860
+--- /dev/null
++++ b/test/guest/compute_pipeline_descriptor_error.m
+@@ -0,0 +1,95 @@
++// SPDX-FileCopyrightText: 2027 The Anyon contributors
++// SPDX-License-Identifier: MPL-2.0
++
++// Tests the shorthand -[MTLDevice newComputePipelineStateWithDescriptor:error:]
++// alongside -newComputePipelineStateWithDescriptor:options:reflection:error:.
++// Public caller: gfx-rs/metal-rs (src/device.rs, DeviceRef::new_compute_pipeline_state).
++// Exits 77 when there is no Metal device.
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++
++static int failures;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++@interface NSObject (MTLDeviceComputeShorthand)
++- (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
++                                                               error: (NSError**)error;
++@end
++
++int main(void) {
++	@autoreleasepool {
++		id<MTLDevice> device = MTLCreateSystemDefaultDevice();
++		if (device == nil) {
++			printf("SKIP: no Metal device\n");
++			return 77;
++		}
++		SEL selector = @selector(newComputePipelineStateWithDescriptor:error:);
++		CHECK([device respondsToSelector: selector]);
++
++		NSError* error = nil;
++		id<MTLLibrary> library = [device newLibraryWithSource:
++			@"#include <metal_stdlib>\nusing namespace metal;\n"
++			"kernel void fill(device uint* out [[buffer(0)]], uint gid [[thread_position_in_grid]]) {\n"
++			"	out[gid] = gid + 1;\n}\n" options: nil error: &error];
++		CHECK(library != nil);
++		if (library == nil) {
++			printf("library: %s\n", error.localizedDescription.UTF8String);
++			printf("FAILED: %d\n", failures);
++			return 1;
++		}
++		id<MTLFunction> function = [library newFunctionWithName: @"fill"];
++		CHECK(function != nil);
++
++		MTLComputePipelineDescriptor* descriptor = [[MTLComputePipelineDescriptor new] autorelease];
++		descriptor.label = @"shorthand-test";
++		descriptor.computeFunction = function;
++
++		id<MTLComputePipelineState> pso = nil;
++		BOOL threw = NO;
++		@try {
++			error = nil;
++			pso = [(id)device newComputePipelineStateWithDescriptor: descriptor error: &error];
++		} @catch (NSException* exception) {
++			threw = YES;
++			printf("FAIL caught exception: %s: %s\n", exception.name.UTF8String, exception.reason.UTF8String);
++		}
++		CHECK(!threw);
++		CHECK(pso != nil);
++		CHECK(error == nil);
++		if (pso != nil) {
++			CHECK([pso.label isEqualToString: @"shorthand-test"]);
++			enum { kThreads = 16 };
++			id<MTLBuffer> out = [device newBufferWithLength: kThreads * sizeof(uint32_t) options: MTLResourceStorageModeShared];
++			uint32_t* words = [out contents];
++			for (int i = 0; i < kThreads; i++) words[i] = 0xDEADBEEF;
++			id<MTLCommandQueue> queue = [device newCommandQueue];
++			id<MTLCommandBuffer> commands = [queue commandBuffer];
++			id<MTLComputeCommandEncoder> encoder = [commands computeCommandEncoder];
++			[encoder setComputePipelineState: pso];
++			[encoder setBuffer: out offset: 0 atIndex: 0];
++			[encoder dispatchThreadgroups: MTLSizeMake(1, 1, 1) threadsPerThreadgroup: MTLSizeMake(kThreads, 1, 1)];
++			[encoder endEncoding];
++			[commands commit];
++			[commands waitUntilCompleted];
++			int correct = 0;
++			for (int i = 0; i < kThreads; i++) correct += words[i] == (uint32_t)(i + 1);
++			CHECK(correct == kThreads);
++		}
++
++		MTLComputePipelineDescriptor* bad = [[MTLComputePipelineDescriptor new] autorelease];
++		id<MTLComputePipelineState> badPso = nil;
++		BOOL badThrew = NO;
++		@try {
++			error = nil;
++			badPso = [(id)device newComputePipelineStateWithDescriptor: bad error: &error];
++		} @catch (NSException* exception) {
++			badThrew = YES;
++			printf("FAIL bad caught exception: %s: %s\n", exception.name.UTF8String, exception.reason.UTF8String);
++		}
++		CHECK(!badThrew);
++		CHECK(badPso == nil);
++		CHECK(error != nil);
++	}
++	printf(failures ? "FAILED: %d\n" : "OK\n", failures);
++	return failures != 0;
++}
 diff --git a/test/guest/framebuffer_fetch.m b/test/guest/framebuffer_fetch.m
 index 8b52981a213ba0c19057a6550c3c9c0d3c63d9ad..a598f4e8818f847614cce135f0a995e88dade8af 100644
 --- a/test/guest/framebuffer_fetch.m
