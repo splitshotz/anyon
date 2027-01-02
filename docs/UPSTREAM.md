@@ -143,6 +143,7 @@ person who opens it must be able to explain every line and answers questions per
 | Untitled windows at the pop-up menu level or above that cannot become key are override-redirect on X11, also when the level is set after the X window was made, and unmanaged windows hint a fixed size; Gamescope focused Qt's tool tips and moved the pointer | cocotron | `appkit-x11-hover-panel.m` (4 fails -> PASS under Gamescope; PASS before and after under KWin); live Dolphin check | candidate |
 | `NSPressGestureRecognizer`, `NSMagnificationGestureRecognizer` and `NSRotationGestureRecognizer` never called their action; a view gets the events of a button that a press recognizer delays only if the press fails | cocotron | `appkit-press-gesture-recognizer.m`, `appkit-pinch-gesture-recognizers.m` | candidate |
 | `+[NSEvent keyRepeatDelay]`, `+[NSEvent keyRepeatInterval]` and `-[NSSavePanel allowsOtherFileTypes]` were missing and ended the program that called them | cocotron | `appkit-key-repeat-times.m`, `.sh` | candidate |
+| A program's `NSURLProtocol` classes did nothing in an `NSURLSession`: `protocolClasses` was never asked, registered classes not by the shared session | cfnetwork, foundation | `nsurlsession-protocol-classes.m` | candidate |
 
 ## Only for Anyon
 
