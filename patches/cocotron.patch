@@ -11410,7 +11410,7 @@ index a70fff3dbf6328f128ae72b5d6d0593d6ec4b8e7..3b555b565f23e336dfcb78b7f3fdb587
      NSData *_backdropPixels;
      size_t _backdropBytesPerRow;
 diff --git a/AppKit/X11.backend/X11SubWindow.m b/AppKit/X11.backend/X11SubWindow.m
-index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d7996ff3db4adf96f90b7f521dedcb6e6b75e585 100644
+index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d05b4e2b5cf6c8e1dfd56659029c7d3baa2d2d70 100644
 --- a/AppKit/X11.backend/X11SubWindow.m
 +++ b/AppKit/X11.backend/X11SubWindow.m
 @@ -216,6 +216,7 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
@@ -11471,7 +11471,25 @@ index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d7996ff3db4adf96f90b7f521dedcb6e
      if (CGRectEqualToRect(rect, _backdropPixelsRect) && [data isEqualToData: _backdropPixels])
          return;
      [_backdropPixels release];
-@@ -418,6 +457,7 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
+@@ -290,6 +329,9 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
+ }
+ 
+ - (void) dealloc {
++    // Before the parent is told of a change: it lists its subwindows in an array, which would retain this one and release it
++    // again when it is gone. Test: tests/appkit-clear-window-layer-view-removed.m
++    [_parent forgetSubWindow: self];
+     // the child windows go with this one
+     [_ownedMetalWindows release];
+     [_metalWindows release];
+@@ -306,7 +348,6 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
+     [_backdropPixels release];
+     [self keepBackdropImage: NULL];
+     free(_drawnRects);
+-    [_parent forgetSubWindow: self];
+     [_parent release];
+     [super dealloc];
+ }
+@@ -418,6 +459,7 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
          return;
      _frame = frame;
      frame = [self convertFrame: frame];
@@ -11479,7 +11497,7 @@ index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d7996ff3db4adf96f90b7f521dedcb6e
      _drawableFrame = frame;
  
      O2Rect device = [_parent deviceRect: frame];
-@@ -668,12 +708,15 @@ static void appendDrawnRect(NSMutableData *rects, CGRect rect) {
+@@ -668,12 +710,15 @@ static void appendDrawnRect(NSMutableData *rects, CGRect rect) {
      @synchronized(self) {
          if (![_ownedMetalWindows containsObject: handle])
              return;
@@ -17955,6 +17973,99 @@ index 0000000000000000000000000000000000000000..158e54a5bf56d6f433f5af4bc2daca65
 +        puts(ok ? "PASS" : "FAIL");
 +        return !ok;
 +    }
++}
+diff --git a/tests/appkit-clear-window-layer-view-removed.m b/tests/appkit-clear-window-layer-view-removed.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..fabeb743df3c27a0404d4ea69b6b30ffc863ec65
+--- /dev/null
++++ b/tests/appkit-clear-window-layer-view-removed.m
+@@ -0,0 +1,87 @@
++// CFLAGS: -framework Foundation -framework AppKit -framework CoreGraphics -framework QuartzCore
++/*
++ Copyright (C) 2027 Lubos Dolezel
++
++ Licensed under the MIT license, the same as the rest of this project.
++*/
++// A layer-backed view is taken out of a borderless window that is not opaque, as Qt does when it closes a splash window:
++// -removeFromSuperview in an autorelease pool of its own. Such a window takes the mouse where it draws, and lists the native
++// windows of its views for that whenever one of them changes. The one that is being deallocated must not be in that list any
++// more: the list would release it once again when the pool is drained. The program starts itself again with MallocScribble,
++// so that a message to a freed object does not go unnoticed. Exits with 77 when it is not on X11.
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++#include <crt_externs.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++@interface PoolView : NSView
++@end
++
++@implementation PoolView
++- (void) removeFromSuperview {
++    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
++    [super removeFromSuperview];
++    [pool drain];
++}
++@end
++
++static void run(NSTimeInterval seconds) {
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow: seconds];
++    NSEvent *event;
++    while ((event = [NSApp nextEventMatchingMask: NSEventMaskAny untilDate: end inMode: NSDefaultRunLoopMode dequeue: YES]) != nil)
++        [NSApp sendEvent: event];
++}
++
++static NSWindow *makeWindow(BOOL clear) {
++    NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(300, 300, 200, 150)
++                                                   styleMask: NSWindowStyleMaskBorderless
++                                                     backing: NSBackingStoreBuffered
++                                                       defer: NO];
++    [window setReleasedWhenClosed: NO];
++    [window setOpaque: !clear];
++    if (clear)
++        [window setBackgroundColor: [NSColor clearColor]];
++    PoolView *view = [[PoolView alloc] initWithFrame: NSMakeRect(0, 0, 200, 150)];
++    [view setWantsLayer: YES];
++    [[view layer] setBackgroundColor: CGColorGetConstantColor(kCGColorBlack)];
++    [window setContentView: view];
++    [view release];
++    return window;
++}
++
++int main(int argc, char **argv) {
++    const char *backend = getenv("DARLING_APPKIT_BACKEND");
++    if (getenv("DISPLAY") == NULL || getenv("WAYLAND_DISPLAY") != NULL || (backend != NULL && strcmp(backend, "wayland") == 0))
++        return 77;
++    if (getenv("MallocScribble") == NULL) {
++        setenv("MallocScribble", "1", 1);
++        execve(argv[0], argv, *_NSGetEnviron());
++        perror("FAIL: execve");
++        return 1;
++    }
++    setvbuf(stdout, NULL, _IOLBF, 0);
++    alarm(100);
++    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
++    [NSApplication sharedApplication];
++    [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++    [NSApp finishLaunching];
++    for (int clear = 0; clear < 2; clear++)
++        for (int i = 0; i < (clear ? 60 : 3); i++) {
++            NSAutoreleasePool *inner = [[NSAutoreleasePool alloc] init];
++            NSWindow *window = makeWindow(clear);
++            [window orderFrontRegardless];
++            run(0.08);
++            [window setContentView: nil];
++            run(0.02);
++            [window close];
++            [window release];
++            [inner drain];
++            printf("%s window %d: the view is gone\n", clear ? "clear" : "opaque", i);
++        }
++    printf("ALL PASSED\n");
++    [pool drain];
++    return 0;
 +}
 diff --git a/tests/appkit-color-lab.m b/tests/appkit-color-lab.m
 new file mode 100644
