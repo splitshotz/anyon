@@ -6,8 +6,8 @@ How well Mac apps and games run with Anyon.
 | Rating | Apps | Meaning |
 |---|---|---|
 | Works | 0 | Used for what it is made for, for a while, with no fault |
-| Mostly works | 23 | Usable; what is missing or was not tried is named |
-| Opens | 29 | The first screen is right. Nobody has used it further |
+| Mostly works | 24 | Usable; what is missing or was not tried is named |
+| Opens | 28 | The first screen is right. Nobody has used it further |
 | Faulty | 6 | Something shows, but it cannot be used as it should |
 | Does not start | 4 | No window, or it ends at once |
 
@@ -60,7 +60,7 @@ An app counts with the worse of its newest results on Wayland and X11. Nobody si
 | KeePassXC | Qt | X11 | Mostly works | created and saved a KDBX 4 database (weak-password warning confirmed, Save As to Documents), added an entry with title, username, password and URL, saved with Ctrl+S (1782 to 2262 bytes), relaunched and unlocked the database to verify the entry persisted; zero dyld warnings. Top-left of the icon in the update prompt was clipped and Ctrl+Q did not quit within 2 s. Auto-Type, browser integration, TOTP, key files and Wayland not tested |
 | LibreOffice | own toolkit | Wayland | Mostly works | Writer opened an ODT, accepted edits and saved with the toolbar button. A fresh launch reopened a copy with both paragraphs intact. Ctrl+S saved a typed letter to the file. Calc and printing were not tested on Wayland. |
 | LibreOffice | own toolkit | X11 | Mostly works | typing in Writer and a formula in Calc work; opening, saving and printing not tried |
-| LocalSend | Flutter, Metal | Wayland | Opens | first page draws, not used further |
+| LocalSend | Flutter, Metal | Wayland | Mostly works | received an 83-byte text file over local loopback Protocol v2 HTTPS with mutual TLS (port 53317) as a native Wayland client, clicked Accept with a virtual pointer, saw Finished and verified the saved file in Downloads matched the sent SHA-256 byte for byte; both prepare-upload and upload returned HTTP 200 and zero dyld warnings. UDP multicast LAN discovery, sending to another peer and multi-file transfers not tested |
 | LocalSend | Flutter, Metal | X11 | Mostly works | received an 83-byte text file over local loopback Protocol v2 HTTPS with mutual TLS (port 53317), accepted the incoming prompt in the UI and verified the saved file in Downloads matched the sent SHA-256 byte for byte; both prepare-upload and upload returned HTTP 200 and zero dyld warnings. Ctrl+Q did not quit within 2 s. UDP multicast LAN discovery, sending to another peer, multi-file transfers and Wayland not tested |
 | LÖVE | SDL | Wayland | Mostly works | Opened a .love file through the manager. The game logged Right and Space and changed the drawing in response. Sound was not tested. |
 | LÖVE | SDL | X11 | Mostly works | runs a .love game it is opened with, as a file or on the command line; draws and takes keyboard input; sound not tried |
