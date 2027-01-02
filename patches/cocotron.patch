@@ -1,5 +1,5 @@
 diff --git a/AppKit/CMakeLists.txt b/AppKit/CMakeLists.txt
-index 262741711a9ec2556c2c16b60afab2c71bd087e3..4684397cede902e64f181a1d62ee603c50e52179 100644
+index 262741711a9ec2556c2c16b60afab2c71bd087e3..72775a2c9fef1e420f9569c85a7334ebbd07b6c1 100644
 --- a/AppKit/CMakeLists.txt
 +++ b/AppKit/CMakeLists.txt
 @@ -256,6 +256,7 @@ set(AppKit_sources
@@ -18,7 +18,16 @@ index 262741711a9ec2556c2c16b60afab2c71bd087e3..4684397cede902e64f181a1d62ee603c
  	NSSharingService.m
  	NSUserInterfaceCompressionOptions.m
  	NSPrivateFunctions.m
-@@ -615,245 +617,247 @@ set(AppKit_resources
+@@ -549,6 +551,8 @@ set(AppKit_sources
+ 	NSLayoutGuide.m
+ 	NSViewLayoutConstants.m
+ 	NSPressGestureRecognizer.m
++	NSMagnificationGestureRecognizer.m
++	NSRotationGestureRecognizer.m
+ 	NSGridView.m
+ 	NSHaptics.m
+ 	NSSwitch.m
+@@ -615,245 +619,247 @@ set(AppKit_resources
  	video-x-generic.png SystemImages/video-x-generic.png
  	COPYING.Adwaita SystemImages/COPYING.Adwaita
  
@@ -429,7 +438,7 @@ index 262741711a9ec2556c2c16b60afab2c71bd087e3..4684397cede902e64f181a1d62ee603c
  	SystemSymbols/tabler-cpu.svg SystemSymbols/tabler-cpu.svg
  	SystemSymbols/tabler-crop.svg SystemSymbols/tabler-crop.svg
  	SystemSymbols/tabler-crop-16-9.svg SystemSymbols/tabler-crop-16-9.svg
-@@ -861,76 +865,141 @@ set(AppKit_resources
+@@ -861,76 +867,141 @@ set(AppKit_resources
  	SystemSymbols/tabler-cross-filled.svg SystemSymbols/tabler-cross-filled.svg
  	SystemSymbols/tabler-crown.svg SystemSymbols/tabler-crown.svg
  	SystemSymbols/tabler-crown-filled.svg SystemSymbols/tabler-crown-filled.svg
@@ -571,7 +580,7 @@ index 262741711a9ec2556c2c16b60afab2c71bd087e3..4684397cede902e64f181a1d62ee603c
  	SystemSymbols/tabler-shield.svg SystemSymbols/tabler-shield.svg
  	SystemSymbols/tabler-shield-check.svg SystemSymbols/tabler-shield-check.svg
  	SystemSymbols/tabler-shield-check-filled.svg SystemSymbols/tabler-shield-check-filled.svg
-@@ -939,13 +1008,18 @@ set(AppKit_resources
+@@ -939,13 +1010,18 @@ set(AppKit_resources
  	SystemSymbols/tabler-shield-filled.svg SystemSymbols/tabler-shield-filled.svg
  	SystemSymbols/tabler-shield-half.svg SystemSymbols/tabler-shield-half.svg
  	SystemSymbols/tabler-shield-off.svg SystemSymbols/tabler-shield-off.svg
@@ -590,7 +599,7 @@ index 262741711a9ec2556c2c16b60afab2c71bd087e3..4684397cede902e64f181a1d62ee603c
  	SystemSymbols/tabler-square-filled.svg SystemSymbols/tabler-square-filled.svg
  	SystemSymbols/tabler-square-rounded.svg SystemSymbols/tabler-square-rounded.svg
  	SystemSymbols/tabler-square-rounded-filled.svg SystemSymbols/tabler-square-rounded-filled.svg
-@@ -953,6 +1027,7 @@ set(AppKit_resources
+@@ -953,6 +1029,7 @@ set(AppKit_resources
  	SystemSymbols/tabler-square-x-filled.svg SystemSymbols/tabler-square-x-filled.svg
  	SystemSymbols/tabler-squares.svg SystemSymbols/tabler-squares.svg
  	SystemSymbols/tabler-stack.svg SystemSymbols/tabler-stack.svg
@@ -598,7 +607,7 @@ index 262741711a9ec2556c2c16b60afab2c71bd087e3..4684397cede902e64f181a1d62ee603c
  	SystemSymbols/tabler-stack-filled.svg SystemSymbols/tabler-stack-filled.svg
  	SystemSymbols/tabler-stack-pop.svg SystemSymbols/tabler-stack-pop.svg
  	SystemSymbols/tabler-stack-push.svg SystemSymbols/tabler-stack-push.svg
-@@ -960,32 +1035,41 @@ set(AppKit_resources
+@@ -960,32 +1037,41 @@ set(AppKit_resources
  	SystemSymbols/tabler-swimming.svg SystemSymbols/tabler-swimming.svg
  	SystemSymbols/tabler-tag-filled.svg SystemSymbols/tabler-tag-filled.svg
  	SystemSymbols/tabler-temperature.svg SystemSymbols/tabler-temperature.svg
@@ -1706,6 +1715,31 @@ index 608817870c10551d0d776254bbb949441867f474..120669265c7727dd93bb4dd8c66a2165
  - (void) beep {
      NSInvalidAbstractInvocation();
  }
+diff --git a/AppKit/NSEvent.subproj/NSEvent.m b/AppKit/NSEvent.subproj/NSEvent.m
+index 341bbac07d2543d092e9e54650cd85c959014d46..5ae26be6c4801e905d8bc15b2d322df2edebda24 100644
+--- a/AppKit/NSEvent.subproj/NSEvent.m
++++ b/AppKit/NSEvent.subproj/NSEvent.m
+@@ -259,6 +259,20 @@ static NSEvent *eventWithContext(NSEvent *event, NSGraphicsContext *context) {
+     return _CGSDoubleClickInterval();
+ }
+ 
++// Documented as the system's settings (https://developer.apple.com/documentation/appkit/nsevent/keyrepeatdelay and
++// .../keyrepeatinterval). Qt asks for them.
+++ (NSTimeInterval) keyRepeatDelay {
++    double delay, interval;
++    _CGSKeyRepeatTimes(&delay, &interval);
++    return delay;
++}
++
+++ (NSTimeInterval) keyRepeatInterval {
++    double delay, interval;
++    _CGSKeyRepeatTimes(&delay, &interval);
++    return interval;
++}
++
+ - (instancetype) initWithType: (NSEventType) type
+                      location: (NSPoint) location
+                 modifierFlags: (NSEventModifierFlags) modifierFlags
 diff --git a/AppKit/NSEvent.subproj/NSEvent_keyboard.m b/AppKit/NSEvent.subproj/NSEvent_keyboard.m
 index b1da6b6f5ba0010e87348472a42d3d5eed7aba23..5e91216b88d10c70d676666e616bff3e2d19950f 100644
 --- a/AppKit/NSEvent.subproj/NSEvent_keyboard.m
@@ -1790,6 +1824,102 @@ index 15ce82935f05bb4646515313fc9d5f4693dc4e1f..83ed1bc8320477d69d26d75f6eff1313
      }
  
      return result;
+diff --git a/AppKit/NSGestureRecognizer-Private.h b/AppKit/NSGestureRecognizer-Private.h
+index 185dcc91c4976e28160a0a76b7f393deee0965e3..4e10eba3a991ea5b9dcbbde70e85d942bf4c15df 100644
+--- a/AppKit/NSGestureRecognizer-Private.h
++++ b/AppKit/NSGestureRecognizer-Private.h
+@@ -28,11 +28,24 @@ enum {
+     _NSGestureRecognizerDelaysRotationEvents = 1 << 5,
+ };
+ 
++// What a recognizer that delays an event (see the delays... properties) makes of it.
++typedef enum {
++    _NSGestureRecognizerLeavesEvent, // the view gets it
++    _NSGestureRecognizerMayTakeEvent, // the view gets it if the recognition fails
++    _NSGestureRecognizerHasTakenEvent, // the view never gets it
++} _NSGestureRecognizerClaim;
++
+ @interface NSGestureRecognizer (NSGestureRecognizerPrivate)
+ - (void) _setView: (NSView *) view;
+ - (BOOL) _receiveEvent: (NSEvent *) event;
+ - (void) _resetIfFinished;
+ 
++// Asked by NSWindow once the recognizer has had the event. Only recognizers that hold events back answer something else
++// than that they leave it: for the other classes the delays... properties are only kept.
++- (_NSGestureRecognizerClaim) _claimOnEvent: (NSEvent *) event;
++// The press that has just begun only activated the window.
++- (void) _abandonPress;
++
+ // The kinds of event a new recognizer of this class delays (the
+ // _NSGestureRecognizerDelays* bits); archives record them explicitly.
+ + (unsigned int) _defaultDelayedEvents;
+diff --git a/AppKit/NSGestureRecognizer.m b/AppKit/NSGestureRecognizer.m
+index 87cd75592552f3dfea16e494221106e00c1a6a4a..d49ea70fe3b5905ec2987cb57ce2588121d94370 100644
+--- a/AppKit/NSGestureRecognizer.m
++++ b/AppKit/NSGestureRecognizer.m
+@@ -21,7 +21,6 @@
+ #import <AppKit/AppKitIvarLayout.h>
+ #import <AppKit/NSView.h>
+ #import "NSGestureRecognizer-Private.h"
+-#import "NSStubForwarding-Private.h"
+ 
+ // Private. Darling has no force touch input, so the recognizer never fires.
+ @interface NSImmediateActionGestureRecognizer : NSGestureRecognizer {
+@@ -60,16 +59,6 @@
+ 
+ @end
+ 
+-@interface NSMagnificationGestureRecognizer : NSGestureRecognizer {
+-    NS_LEGACY_IVAR_PAD(_NSMagnificationGestureRecognizerReserved, 32)
+-}
+-@end
+-
+-@interface NSRotationGestureRecognizer : NSGestureRecognizer {
+-    NS_LEGACY_IVAR_PAD(_NSRotationGestureRecognizerReserved, 32)
+-}
+-@end
+-
+ @implementation NSGestureRecognizer
+ #if __OBJC2__
+ {
+@@ -337,6 +326,13 @@ static const struct {
+     return view ? [view convertPoint: location fromView: nil] : location;
+ }
+ 
++- (_NSGestureRecognizerClaim) _claimOnEvent: (NSEvent *) event {
++    return _NSGestureRecognizerLeavesEvent;
++}
++
++- (void) _abandonPress {
++}
++
+ // Called by NSWindow: returns NO when the recognizer does not take the event.
+ - (BOOL) _receiveEvent: (NSEvent *) event {
+     // A press starts afresh after a recognizer finished between two events (by a timer).
+@@ -394,23 +390,3 @@ static const struct {
+ - (void) touchesCancelledWithEvent: (NSEvent *) event {}
+ 
+ @end
+-
+-@implementation NSRotationGestureRecognizer
+-
+-+ (unsigned int) _defaultDelayedEvents {
+-    return _NSGestureRecognizerDelaysRotationEvents;
+-}
+-
+-NS_STUB_FORWARDING
+-
+-@end
+-
+-@implementation NSMagnificationGestureRecognizer
+-
+-+ (unsigned int) _defaultDelayedEvents {
+-    return _NSGestureRecognizerDelaysMagnificationEvents;
+-}
+-
+-NS_STUB_FORWARDING
+-
+-@end
 diff --git a/AppKit/NSGlassEffectView.m b/AppKit/NSGlassEffectView.m
 index 10fea9c046dd0e7e621bbf364464df881ea9aaa8..f7937247cf8e5056a200fb32905c8430f7ce9ecb 100644
 --- a/AppKit/NSGlassEffectView.m
@@ -4142,6 +4272,96 @@ index 2a5b8c49dde3879186be799515f536809a5a5cfb..f038ee520888d3be165852979d626e6e
  }
  
  @end
+diff --git a/AppKit/NSMagnificationGestureRecognizer.m b/AppKit/NSMagnificationGestureRecognizer.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6ec6f6da84a15527c466a118a085696e6ccf11a
+--- /dev/null
++++ b/AppKit/NSMagnificationGestureRecognizer.m
+@@ -0,0 +1,84 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2021-2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <AppKit/NSMagnificationGestureRecognizer.h>
++#import <AppKit/NSEvent.h>
++#import "NSGestureRecognizer-Private.h"
++#import "NSStubForwarding-Private.h"
++
++#define EXTRA NS_EXTRA(NSMagnificationGestureRecognizer, self)
++
++@implementation NSMagnificationGestureRecognizer
++
+++ (unsigned int) _defaultDelayedEvents {
++    return _NSGestureRecognizerDelaysMagnificationEvents;
++}
++
++- (void) dealloc {
++    NS_EXTRA_FREE(NSMagnificationGestureRecognizer, self);
++    [super dealloc];
++}
++
++- (CGFloat) magnification {
++    return EXTRA->_magnification;
++}
++
++- (void) setMagnification: (CGFloat) magnification {
++    EXTRA->_magnification = magnification;
++}
++
++// Each event has the change to add (https://developer.apple.com/documentation/appkit/nsevent/magnification), and the
++// recognizer has what they come to, from 0 as the gesture begins: programs take the differences between calls.
++- (void) magnifyWithEvent: (NSEvent *) event {
++    NSGestureRecognizerState state = [self state];
++    BOOL active = state == NSGestureRecognizerStateBegan || state == NSGestureRecognizerStateChanged;
++    NSEventPhase phase = [event phase];
++
++    if (phase & NSEventPhaseBegan) {
++        // The end of the last gesture never came.
++        if (active) {
++            [self setState: NSGestureRecognizerStateCancelled];
++            [self _resetIfFinished];
++        }
++        EXTRA->_magnification = [event magnification];
++        [self setState: NSGestureRecognizerStateBegan];
++        return;
++    }
++    if (!active)
++        return;
++    EXTRA->_magnification += [event magnification];
++    if (phase & NSEventPhaseCancelled)
++        [self setState: NSGestureRecognizerStateCancelled];
++    else if (phase & NSEventPhaseEnded)
++        [self setState: NSGestureRecognizerStateEnded];
++    else
++        [self setState: NSGestureRecognizerStateChanged];
++}
++
++// Like the events of a button: once the gesture is recognized, the view gets none of them.
++- (_NSGestureRecognizerClaim) _claimOnEvent: (NSEvent *) event {
++    return [event type] == NSEventTypeMagnify && [self delaysMagnificationEvents] &&
++                           [self state] != NSGestureRecognizerStatePossible && [self state] != NSGestureRecognizerStateFailed
++                   ? _NSGestureRecognizerHasTakenEvent
++                   : _NSGestureRecognizerLeavesEvent;
++}
++
++NS_STUB_FORWARDING
++
++@end
 diff --git a/AppKit/NSMainMenuView.h b/AppKit/NSMainMenuView.h
 index c2dc7551c0af56273735a1f567263a63a13578da..147c9f1151e86f6cd18cd0902d8e38679d08d26b 100644
 --- a/AppKit/NSMainMenuView.h
@@ -5143,6 +5363,288 @@ index b4711e0711fb6ab7cec912d38c59446e795c2318..d07c7fbe9ee17e33b0e92793c672c229
              }
  
              // The submenu arrow.
+diff --git a/AppKit/NSPressGestureRecognizer.m b/AppKit/NSPressGestureRecognizer.m
+index 811f8332dd254787cc586d112c5916399b7b8525..2fde81a243d511990ce693b6661dbd74609024a3 100644
+--- a/AppKit/NSPressGestureRecognizer.m
++++ b/AppKit/NSPressGestureRecognizer.m
+@@ -18,24 +18,271 @@
+ */
+ 
+ #import "NSGestureRecognizer-Private.h"
+-#import <AppKit/NSPressGestureRecognizer.h>
+ #import "NSStubForwarding-Private.h"
++#import <AppKit/NSEvent.h>
++#import <AppKit/NSPressGestureRecognizer.h>
++#import <AppKit/NSView.h>
++#import <AppKit/NSWindow-Private.h>
++#include <math.h>
++
++#define EXTRA NS_EXTRA(NSPressGestureRecognizer, self)
++
++// The buttons as NSEvent numbers them (0 is the primary one), which is how
++// buttonMask has a bit for each.
++static NSUInteger bitOfButton(NSInteger button) {
++    return button >= 0 && button < (NSInteger) (sizeof(NSUInteger) * 8) ? (NSUInteger) 1 << button : 0;
++}
+ 
++// Documented (https://developer.apple.com/documentation/appkit/nspressgesturerecognizer): the button is held for
++// minimumPressDuration, and moving by allowableMovement along either axis before that fails the press.
++// The action comes with the state Began as soon as the press is long enough, while the button is still down: programs rely on it
++// (RxGesture's README lists ".began" for a press; iTerm2 opens the history of its Back button then).
++// GUESS: a movement after that changes the gesture and the release ends it, as for the other recognizers that have these
++// states.
++// Test: tests/appkit-press-gesture-recognizer.m
+ @implementation NSPressGestureRecognizer
+ 
+ + (unsigned int) _defaultDelayedEvents {
+     return _NSGestureRecognizerDelaysPrimaryMouseButtonEvents;
+ }
+ 
++static void setDefaults(NSPressGestureRecognizer *self) {
++    EXTRA->_buttonMask = 1;
++    EXTRA->_numberOfTouchesRequired = 1;
++    // Documented to be the distance of a double click, which is the one NSClickGestureRecognizer has.
++    EXTRA->_allowableMovement = 5;
++}
++
++- (instancetype) initWithTarget: (id) target action: (SEL) action {
++    if ((self = [super initWithTarget: target action: action]))
++        setDefaults(self);
++    return self;
++}
++
++// GUESS: the keys, after those of NSClickGestureRecognizer; values other than the defaults are archived.
++- (instancetype) initWithCoder: (NSCoder *) coder {
++    if ((self = [super initWithCoder: coder])) {
++        setDefaults(self);
++        // Not with the setter: the archive has the delays itself.
++        if ([coder containsValueForKey: @"NSPressGestureRecognizer.buttonMask"])
++            EXTRA->_buttonMask = [coder decodeIntegerForKey: @"NSPressGestureRecognizer.buttonMask"];
++        if ([coder containsValueForKey: @"NSPressGestureRecognizer.minimumPressDuration"])
++            [self setMinimumPressDuration: [coder decodeDoubleForKey: @"NSPressGestureRecognizer.minimumPressDuration"]];
++        if ([coder containsValueForKey: @"NSPressGestureRecognizer.allowableMovement"])
++            EXTRA->_allowableMovement = [coder decodeDoubleForKey: @"NSPressGestureRecognizer.allowableMovement"];
++    }
++    return self;
++}
++
++- (void) encodeWithCoder: (NSCoder *) coder {
++    [super encodeWithCoder: coder];
++    if (EXTRA->_buttonMask != 1)
++        [coder encodeInteger: EXTRA->_buttonMask forKey: @"NSPressGestureRecognizer.buttonMask"];
++    if (EXTRA->_minimumPressDurationSet)
++        [coder encodeDouble: EXTRA->_minimumPressDuration forKey: @"NSPressGestureRecognizer.minimumPressDuration"];
++    if (EXTRA->_allowableMovement != 5)
++        [coder encodeDouble: EXTRA->_allowableMovement forKey: @"NSPressGestureRecognizer.allowableMovement"];
++}
++
++- (void) dealloc {
++    // The timer keeps the recognizer, so there is none any more.
++    NS_EXTRA_FREE(NSPressGestureRecognizer, self);
++    [super dealloc];
++}
++
+ - (NSTimeInterval) minimumPressDuration {
+-    if (!NS_EXTRA(NSPressGestureRecognizer, self)->_minimumPressDurationSet)
+-        return 0.5; // GUESS: the default is not documented
+-    return NS_EXTRA(NSPressGestureRecognizer, self)->_minimumPressDuration;
++    if (!EXTRA->_minimumPressDurationSet)
++        return 0.5; // GUESS: documented to be the double-click interval, without its value
++    return EXTRA->_minimumPressDuration;
+ }
+ 
+ - (void) setMinimumPressDuration: (NSTimeInterval) duration {
+-    NS_EXTRA(NSPressGestureRecognizer, self)->_minimumPressDuration = duration;
+-    NS_EXTRA(NSPressGestureRecognizer, self)->_minimumPressDurationSet = YES;
++    EXTRA->_minimumPressDuration = duration;
++    EXTRA->_minimumPressDurationSet = YES;
++}
++
++- (CGFloat) allowableMovement {
++    return EXTRA->_allowableMovement;
++}
++
++- (void) setAllowableMovement: (CGFloat) distance {
++    EXTRA->_allowableMovement = distance;
++}
++
++// Darling has no touch input for it; the value is kept for those who read it back.
++- (NSInteger) numberOfTouchesRequired {
++    return EXTRA->_numberOfTouchesRequired;
++}
++
++- (void) setNumberOfTouchesRequired: (NSInteger) count {
++    EXTRA->_numberOfTouchesRequired = count;
++}
++
++- (void) _forgetPress {
++    [EXTRA->_timer invalidate];
++    EXTRA->_timer = nil;
++    EXTRA->_pressedButtons = 0;
++}
++
++// The press ends here without the release: the window may hand out the events it held back.
++- (void) _abandonPress {
++    [self _forgetPress];
++    [[[self view] window] _deliverDelayedPressesIfDecided];
++}
++
++- (NSUInteger) buttonMask {
++    return EXTRA->_buttonMask;
++}
++
++- (void) setButtonMask: (NSUInteger) mask {
++    if (mask != EXTRA->_buttonMask)
++        [self _abandonPress];
++    EXTRA->_buttonMask = mask;
++    if (mask & 1)
++        [self setDelaysPrimaryMouseButtonEvents: YES];
++    if (mask & 2)
++        [self setDelaysSecondaryMouseButtonEvents: YES];
++    if (mask & ~(NSUInteger) 3)
++        [self setDelaysOtherMouseButtonEvents: YES];
++}
++
++- (void) setEnabled: (BOOL) enabled {
++    [super setEnabled: enabled];
++    if (!enabled)
++        [self _abandonPress];
++}
++
++- (void) _setView: (NSView *) view {
++    [self _abandonPress];
++    if ([self state] != NSGestureRecognizerStatePossible)
++        [self setState: NSGestureRecognizerStatePossible];
++    [super _setView: view];
++}
++
++- (BOOL) _hasBegun {
++    NSGestureRecognizerState state = [self state];
++    return state == NSGestureRecognizerStateBegan || state == NSGestureRecognizerStateChanged;
++}
++
++- (_NSGestureRecognizerClaim) _claimOnEvent: (NSEvent *) event {
++    NSInteger button;
++    BOOL delays;
++    switch ([event type]) {
++    case NSEventTypeLeftMouseDown:
++    case NSEventTypeLeftMouseDragged:
++    case NSEventTypeLeftMouseUp:
++        button = 0;
++        delays = [self delaysPrimaryMouseButtonEvents];
++        break;
++    case NSEventTypeRightMouseDown:
++    case NSEventTypeRightMouseDragged:
++    case NSEventTypeRightMouseUp:
++        button = 1;
++        delays = [self delaysSecondaryMouseButtonEvents];
++        break;
++    case NSEventTypeOtherMouseDown:
++    case NSEventTypeOtherMouseDragged:
++    case NSEventTypeOtherMouseUp:
++        button = [event buttonNumber];
++        delays = [self delaysOtherMouseButtonEvents];
++        break;
++    default:
++        return _NSGestureRecognizerLeavesEvent;
++    }
++    if (!delays || (bitOfButton(button) & EXTRA->_buttonMask) == 0)
++        return _NSGestureRecognizerLeavesEvent;
++    if ([self _hasBegun] || [self state] == NSGestureRecognizerStateEnded)
++        return _NSGestureRecognizerHasTakenEvent;
++    return EXTRA->_pressedButtons != 0 && [self state] == NSGestureRecognizerStatePossible ? _NSGestureRecognizerMayTakeEvent
++                                                                                           : _NSGestureRecognizerLeavesEvent;
++}
++
++- (void) _pressIsLongEnough: (NSTimer *) timer {
++    [[self retain] autorelease]; // the action may drop it
++    EXTRA->_timer = nil;
++    [self setState: NSGestureRecognizerStateBegan];
++    if ([self state] == NSGestureRecognizerStateFailed) // the delegate did not want it
++        [self _abandonPress];
++}
++
++- (void) _buttonDown: (NSEvent *) event button: (NSInteger) button {
++    NSUInteger bit = bitOfButton(button) & EXTRA->_buttonMask;
++    if (bit == 0)
++        return;
++    // The release of the last press went elsewhere, such as to the event loop of a menu that the action showed.
++    if ([self _hasBegun]) {
++        [self setState: NSGestureRecognizerStateCancelled];
++        [self _resetIfFinished];
++        [self _forgetPress];
++    } else if (EXTRA->_pressedButtons & bit) {
++        [self _forgetPress];
++    }
++    if (EXTRA->_pressedButtons == 0)
++        EXTRA->_startLocation = [event locationInWindow];
++    EXTRA->_pressedButtons |= bit;
++    if (EXTRA->_pressedButtons != EXTRA->_buttonMask)
++        return;
++    EXTRA->_timer = [NSTimer timerWithTimeInterval: MAX([self minimumPressDuration], 0) target: self
++                                          selector: @selector(_pressIsLongEnough:) userInfo: nil repeats: NO];
++    [[NSRunLoop currentRunLoop] addTimer: EXTRA->_timer forMode: NSRunLoopCommonModes];
++}
++
++- (void) _pointerMoved: (NSEvent *) event {
++    if (EXTRA->_pressedButtons == 0)
++        return;
++    if ([self _hasBegun]) {
++        [self setState: NSGestureRecognizerStateChanged];
++        return;
++    }
++    NSPoint location = [event locationInWindow];
++    if (fabs(location.x - EXTRA->_startLocation.x) >= EXTRA->_allowableMovement ||
++        fabs(location.y - EXTRA->_startLocation.y) >= EXTRA->_allowableMovement) {
++        [self _forgetPress];
++        [self setState: NSGestureRecognizerStateFailed];
++    }
++}
++
++- (void) _buttonUp: (NSEvent *) event button: (NSInteger) button {
++    if ((EXTRA->_pressedButtons & bitOfButton(button)) == 0)
++        return;
++    [self _forgetPress];
++    [self setState: [self _hasBegun] ? NSGestureRecognizerStateEnded : NSGestureRecognizerStateFailed];
++}
++
++- (void) mouseDown: (NSEvent *) event {
++    [self _buttonDown: event button: 0];
++}
++
++- (void) rightMouseDown: (NSEvent *) event {
++    [self _buttonDown: event button: 1];
++}
++
++- (void) otherMouseDown: (NSEvent *) event {
++    [self _buttonDown: event button: [event buttonNumber]];
++}
++
++- (void) mouseDragged: (NSEvent *) event {
++    [self _pointerMoved: event];
++}
++
++- (void) rightMouseDragged: (NSEvent *) event {
++    [self _pointerMoved: event];
++}
++
++- (void) otherMouseDragged: (NSEvent *) event {
++    [self _pointerMoved: event];
++}
++
++- (void) mouseUp: (NSEvent *) event {
++    [self _buttonUp: event button: 0];
++}
++
++- (void) rightMouseUp: (NSEvent *) event {
++    [self _buttonUp: event button: 1];
++}
++
++- (void) otherMouseUp: (NSEvent *) event {
++    [self _buttonUp: event button: [event buttonNumber]];
+ }
+ 
+ NS_STUB_FORWARDING
 diff --git a/AppKit/NSPrivateClassPlaceholders.m b/AppKit/NSPrivateClassPlaceholders.m
 index 41d52589be4f24d852559a670f7e895b06eb8236..3a4b1b0b7657cc1ae74a71520cd40a73d78280e9 100644
 --- a/AppKit/NSPrivateClassPlaceholders.m
@@ -5203,6 +5705,119 @@ index 35ed1194324e7377a56413ebdc69f16d8c0733f0..d1b2ab36bb7d725ecd881b6baa7c1819
          NSArray *selectorNames = [keyBinding selectorNames];
  
          if (selectorNames != nil) {
+diff --git a/AppKit/NSRotationGestureRecognizer.m b/AppKit/NSRotationGestureRecognizer.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..0de3355729cf0b502fbc1d8d344699780ace18a7
+--- /dev/null
++++ b/AppKit/NSRotationGestureRecognizer.m
+@@ -0,0 +1,92 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2021-2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <AppKit/NSRotationGestureRecognizer.h>
++#import <AppKit/NSEvent.h>
++#import "NSGestureRecognizer-Private.h"
++#import "NSStubForwarding-Private.h"
++#include <math.h>
++
++#define EXTRA NS_EXTRA(NSRotationGestureRecognizer, self)
++
++@implementation NSRotationGestureRecognizer
++
+++ (unsigned int) _defaultDelayedEvents {
++    return _NSGestureRecognizerDelaysRotationEvents;
++}
++
++- (void) dealloc {
++    NS_EXTRA_FREE(NSRotationGestureRecognizer, self);
++    [super dealloc];
++}
++
++- (CGFloat) rotation {
++    return EXTRA->_rotationInDegrees * M_PI / 180;
++}
++
++- (void) setRotation: (CGFloat) radians {
++    EXTRA->_rotationInDegrees = radians * 180 / M_PI;
++}
++
++- (CGFloat) rotationInDegrees {
++    return EXTRA->_rotationInDegrees;
++}
++
++- (void) setRotationInDegrees: (CGFloat) degrees {
++    EXTRA->_rotationInDegrees = degrees;
++}
++
++// Each event has the degrees turned since the one before; the recognizer adds them up from 0 as the gesture begins.
++- (void) rotateWithEvent: (NSEvent *) event {
++    NSGestureRecognizerState state = [self state];
++    BOOL active = state == NSGestureRecognizerStateBegan || state == NSGestureRecognizerStateChanged;
++    NSEventPhase phase = [event phase];
++
++    if (phase & NSEventPhaseBegan) {
++        // The end of the last gesture never came.
++        if (active) {
++            [self setState: NSGestureRecognizerStateCancelled];
++            [self _resetIfFinished];
++        }
++        EXTRA->_rotationInDegrees = [event rotation];
++        [self setState: NSGestureRecognizerStateBegan];
++        return;
++    }
++    if (!active)
++        return;
++    EXTRA->_rotationInDegrees += [event rotation];
++    if (phase & NSEventPhaseCancelled)
++        [self setState: NSGestureRecognizerStateCancelled];
++    else if (phase & NSEventPhaseEnded)
++        [self setState: NSGestureRecognizerStateEnded];
++    else
++        [self setState: NSGestureRecognizerStateChanged];
++}
++
++// Like the events of a button: once the gesture is recognized, the view gets none of them.
++- (_NSGestureRecognizerClaim) _claimOnEvent: (NSEvent *) event {
++    return [event type] == NSEventTypeRotate && [self delaysRotationEvents] &&
++                           [self state] != NSGestureRecognizerStatePossible && [self state] != NSGestureRecognizerStateFailed
++                   ? _NSGestureRecognizerHasTakenEvent
++                   : _NSGestureRecognizerLeavesEvent;
++}
++
++NS_STUB_FORWARDING
++
++@end
+diff --git a/AppKit/NSSavePanel.subproj/NSSavePanel.m b/AppKit/NSSavePanel.subproj/NSSavePanel.m
+index 3d246a01b3cf7a537114a6b1990558184588eceb..5bc3e0da2b26069ddf0b2b6cf1bd661453b111d9 100644
+--- a/AppKit/NSSavePanel.subproj/NSSavePanel.m
++++ b/AppKit/NSSavePanel.subproj/NSSavePanel.m
+@@ -914,6 +914,10 @@ static NSString *extensionForAllowedType(NSString *type) {
+     [self setAllowedFileTypes: [extensions count] > 0 ? extensions : nil];
+ }
+ 
++- (BOOL) allowsOtherFileTypes {
++    return _allowsOtherFileTypes;
++}
++
+ - (void) setAllowsOtherFileTypes: (BOOL) value {
+     _allowsOtherFileTypes = value;
+ }
 diff --git a/AppKit/NSScreen.m b/AppKit/NSScreen.m
 index 9fbb3626898724d710ddd72498a9e1fa13e47bab..9f05b74a107156840b24cce2e1c5cf9111f2231e 100644
 --- a/AppKit/NSScreen.m
@@ -7025,7 +7640,7 @@ index 7e312870e6af296c2d9ef7fbf3759d4ca50cb7dc..3554c678231c4bca566eaaefc3f52ed9
  
  - (void) drawRect: (NSRect) rect {
 diff --git a/AppKit/NSWindow-Private.h b/AppKit/NSWindow-Private.h
-index 6ff65c0903cdd69bc1c726740c715b0d090fdc52..4c83df8d480d965b72ef36f53197bb3889a7a237 100644
+index 6ff65c0903cdd69bc1c726740c715b0d090fdc52..5577586392cf0a595616bb266b9c3c9cd36e6fd5 100644
 --- a/AppKit/NSWindow-Private.h
 +++ b/AppKit/NSWindow-Private.h
 @@ -47,6 +47,14 @@ void propagateAppearanceChangeToView(NSView *view);
@@ -7051,8 +7666,17 @@ index 6ff65c0903cdd69bc1c726740c715b0d090fdc52..4c83df8d480d965b72ef36f53197bb38
  - (BOOL) _isClosingByUser;
  - (void) _closeOnBehalfOfUser;
  // Clicks the button that has the Escape key. Returns NO when there is none.
+@@ -155,6 +164,8 @@ void propagateAppearanceChangeToView(NSView *view);
+ + (Class) _restorationClassFromState: (NSCoder *) state;
+ // Sent by SwiftUI's FocusBridge while it moves focus during NSHostingView layout (GUESS: names a first-responder change); Darling has nothing to announce.
+ + (void) _postActiveFirstResponderChanged;
++// A gesture recognizer that held a press back gave it up between two events.
++- (void) _deliverDelayedPressesIfDecided;
+ @end
+ 
+ // Sent by NSWindow to a platform window that implements it when one of the size limits changed.
 diff --git a/AppKit/NSWindow.m b/AppKit/NSWindow.m
-index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6c108b656 100644
+index 857451e2d755b35a7d2755007953c676fa41e59d..3dd37e344a42399e79ca673c61c3321de956789f 100644
 --- a/AppKit/NSWindow.m
 +++ b/AppKit/NSWindow.m
 @@ -35,6 +35,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
@@ -7269,7 +7893,15 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  }
  
  + (NSRect) frameRectForContentRect: (NSRect) contentRect
-@@ -2496,6 +2581,7 @@ static void observeThreads(void) {
+@@ -1459,6 +1544,7 @@ static NSArray *onScreenWindowDescriptions(void) {
+     [NS_EXTRA(NSWindow, self)->_draggedTypes release];
+     [NS_EXTRA(NSWindow, self)->_trackingAreas release];
+     [NS_EXTRA(NSWindow, self)->_mouseDownViews release];
++    [NS_EXTRA(NSWindow, self)->_delayedPresses release];
+     [_autosaveFrameName release];
+     if (NS_EXTRA(NSWindow, self)->_windowRef != NULL) {
+         _HIWindowDisposeForeign(NS_EXTRA(NSWindow, self)->_windowRef);
+@@ -2496,6 +2582,7 @@ static void observeThreads(void) {
          [_backgroundView setNeedsDisplay: YES];
          if ([_backgroundView isKindOfClass: [NSThemeFrame class]])
              [(NSThemeFrame *) _backgroundView _updateStandardWindowButtons];
@@ -7277,7 +7909,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
          [self _contentLayoutRectMayHaveChanged];
          return;
      }
-@@ -2516,9 +2602,25 @@ static void observeThreads(void) {
+@@ -2516,9 +2603,25 @@ static void observeThreads(void) {
      [self setFrame: frame display: NO animate: NO];
  
      [[self contentView] setAutoresizingMask: mask];
@@ -7303,7 +7935,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  - (void) setToolbar: (NSToolbar *) toolbar {
      if (toolbar == _toolbar) {
          return;
-@@ -2942,6 +3044,9 @@ static void observeThreads(void) {
+@@ -2942,6 +3045,9 @@ static void observeThreads(void) {
      if (NS_EXTRA(NSWindow, self)->_standardWindowButtons[value] == nil) {
          NSButton *button = [[[self class] standardWindowButton: value
                                                   forStyleMask: NS_EXTRA(NSWindow, self)->_styleMask] retain];
@@ -7313,7 +7945,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
          // A window's own buttons act on it (on Mac OS X 10.14.4 and macOS 26.7.3
          // their target is the window).
          [button setTarget: self];
-@@ -3100,7 +3205,7 @@ static void observeThreads(void) {
+@@ -3100,7 +3206,7 @@ static void observeThreads(void) {
  // tests/appkit-responder-event-notifications.m). Darling draws no separate key appearance, so it follows
  // -isKeyWindow.
  - (BOOL) _hasKeyAppearance {
@@ -7322,7 +7954,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  }
  
  // SPI WebKit sends to the window of a WebView. Black-box observation on macOS 26.7.3
-@@ -3332,25 +3437,25 @@ static void observeThreads(void) {
+@@ -3332,25 +3438,25 @@ static void observeThreads(void) {
  
  // A titled window shows nothing of a title bar of its own when the title bar
  // is transparent and either the content view extends under it or there is
@@ -7360,7 +7992,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
              return NO;
      }
      return YES;
-@@ -3404,9 +3509,10 @@ static void observeThreads(void) {
+@@ -3404,9 +3510,10 @@ static void observeThreads(void) {
      [self _toolbarStyleMayHaveChanged];
  }
  
@@ -7373,7 +8005,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
          [self _toolbarSizeDidChangeFromOldHeight: [_toolbar visibleHeight]];
  }
  
-@@ -4837,13 +4943,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4837,13 +4944,6 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      BOOL wasVisible = NS_EXTRA(NSWindow, self)->_isVisible;
      NSArray *appearance = nil;
  
@@ -7387,7 +8019,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
      switch (place) {
      case NSWindowAbove:
          [self _willOrderOnScreen: YES];
-@@ -4916,10 +5015,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -4916,10 +5016,12 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
          }
          if ([self isKeyWindow])
              [self _passKeyToFrontmostWindow];
@@ -7402,7 +8034,158 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  
      [self _updateOcclusionState];
      [NSViewController _didPerformAppearanceTransitions: appearance];
-@@ -5795,8 +5896,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+@@ -5074,6 +5176,10 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+         return nil;
+     }
+ 
++    return [self _gestureRecognizersOfView: target];
++}
++
++- (NSArray *) _gestureRecognizersOfView: (NSView *) target {
+     NSMutableArray *recognizers = [NSMutableArray array];
+     for (NSView *view = target; view != nil; view = [view superview]) {
+         [recognizers addObjectsFromArray: [view gestureRecognizers]];
+@@ -5081,6 +5187,117 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+     return recognizers;
+ }
+ 
++static _NSGestureRecognizerClaim claimOnEvent(NSArray *recognizers, NSEvent *event) {
++    _NSGestureRecognizerClaim claim = _NSGestureRecognizerLeavesEvent;
++    for (NSGestureRecognizer *recognizer in recognizers)
++        claim = MAX(claim, [recognizer _claimOnEvent: event]);
++    return claim;
++}
++
++// An event of a press that was held back and is on its way to the view now.
++static const char replayedEventKey;
++
++// Puts the events back in the queue, ahead of what came after them: a control's tracking loop takes them from there.
++- (void) _replayEvents: (NSArray *) events {
++    for (NSEvent *event in [events reverseObjectEnumerator]) {
++        objc_setAssociatedObject(event, &replayedEventKey, (id) kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
++        [NSApp postEvent: event atStart: YES];
++    }
++}
++
++// A view gets the events that a recognizer delays only after the recognition failed
++// (https://developer.apple.com/documentation/appkit/nsgesturerecognizer/delaysprimarymousebuttonevents). Until that is
++// decided _delayedPresses has the events of a press under the number of its button, and NSNull once a recognizer has taken
++// the press. Called after the recognizers had the event; returns whether the view does not get it now.
++- (BOOL) _delaysEvent: (NSEvent *) event recognizers: (NSArray *) recognizers {
++    NSMutableDictionary *presses = NS_EXTRA(NSWindow, self)->_delayedPresses;
++    _NSGestureRecognizerClaim claim = claimOnEvent(recognizers, event);
++    NSNumber *button;
++    BOOL release = NO;
++
++    switch ([event type]) {
++    case NSEventTypeMagnify:
++    case NSEventTypeRotate:
++        return claim == _NSGestureRecognizerHasTakenEvent;
++    case NSEventTypeLeftMouseDown:
++    case NSEventTypeRightMouseDown:
++    case NSEventTypeOtherMouseDown: {
++        NSInteger number = [event type] == NSEventTypeLeftMouseDown    ? 0
++                           : [event type] == NSEventTypeRightMouseDown ? 1
++                                                                       : [self _otherButtonOfEvent: event];
++        button = [NSNumber numberWithInteger: number];
++        [presses removeObjectForKey: button]; // of a press whose release went elsewhere
++        if (claim == _NSGestureRecognizerLeavesEvent)
++            return NO;
++        NSView *view = [_backgroundView hitTest: [event locationInWindow]];
++        if (number == 0 && [self _withholdsFirstMouseEvent: event fromView: view]) {
++            for (NSGestureRecognizer *recognizer in recognizers)
++                [recognizer _abandonPress];
++            return NO;
++        }
++        [self _makeKeyForMouseDownInView: view];
++        [self _setMouseDownView: view forButton: number];
++        if (presses == nil)
++            presses = NS_EXTRA(NSWindow, self)->_delayedPresses = [[NSMutableDictionary alloc] init];
++        [presses setObject: claim == _NSGestureRecognizerHasTakenEvent ? (id) [NSNull null] : [NSMutableArray arrayWithObject: event]
++                    forKey: button];
++        return YES;
++    }
++    case NSEventTypeLeftMouseUp:
++        release = YES;
++    case NSEventTypeLeftMouseDragged:
++        button = [NSNumber numberWithInteger: 0];
++        break;
++    case NSEventTypeRightMouseUp:
++        release = YES;
++    case NSEventTypeRightMouseDragged:
++        button = [NSNumber numberWithInteger: 1];
++        break;
++    case NSEventTypeOtherMouseUp:
++        release = YES;
++    case NSEventTypeOtherMouseDragged:
++        button = [NSNumber numberWithInteger: [self _otherButtonOfEvent: event]];
++        break;
++    default:
++        return NO;
++    }
++
++    id held = [presses objectForKey: button];
++    if (held == nil)
++        return NO;
++    if (held == [NSNull null] || claim == _NSGestureRecognizerHasTakenEvent) {
++        if (release) {
++            [presses removeObjectForKey: button];
++            [self _takeMouseDownViewForButton: [button integerValue]];
++        } else {
++            [presses setObject: [NSNull null] forKey: button];
++        }
++        return YES;
++    }
++    [held addObject: event];
++    if (claim == _NSGestureRecognizerLeavesEvent) {
++        [[held retain] autorelease];
++        [presses removeObjectForKey: button];
++        [self _replayEvents: held];
++    }
++    return YES;
++}
++
++// A recognizer gave up between two events.
++- (void) _deliverDelayedPressesIfDecided {
++    NSMutableDictionary *presses = NS_EXTRA(NSWindow, self)->_delayedPresses;
++    for (NSNumber *button in [presses allKeys]) {
++        NSArray *held = [[[presses objectForKey: button] retain] autorelease];
++        if (held == (id) [NSNull null])
++            continue;
++        NSArray *recognizers = [self _gestureRecognizersOfView: [self _mouseDownViewForButton: [button integerValue]]];
++        if (claimOnEvent(recognizers, [held firstObject]) != _NSGestureRecognizerLeavesEvent)
++            continue;
++        [presses removeObjectForKey: button];
++        [self _replayEvents: held];
++    }
++}
++
+ // A mouse click in a window that is not key makes it key (a click does not wait for the window
+ // system's focus, which on its own does not always hand out the key status). A panel that becomes key
+ // only if needed takes it only for a click on a view that needs the panel to be key.
+@@ -5180,9 +5397,18 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
+         }
+     }
+ 
+-    NSArray *recognizers = [self _gestureRecognizersForEvent: event];
+-    for (NSGestureRecognizer *recognizer in recognizers)
+-        [recognizer _receiveEvent: event];
++    NSArray *recognizers = nil;
++    // The recognizers had a replayed event the first time.
++    if (objc_getAssociatedObject(event, &replayedEventKey) == nil) {
++        recognizers = [self _gestureRecognizersForEvent: event];
++        for (NSGestureRecognizer *recognizer in recognizers)
++            [recognizer _receiveEvent: event];
++        if ([self _delaysEvent: event recognizers: recognizers]) {
++            for (NSGestureRecognizer *recognizer in recognizers)
++                [recognizer _resetIfFinished];
++            return;
++        }
++    }
+ 
+     BOOL shouldValidateToolbarItems = YES;
+     // OK let's see if anyone else wants it.
+@@ -5795,8 +6021,15 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
      NS_EXTRA(NSWindow, self)->_closingByUser = NO;
  }
  
@@ -7419,7 +8202,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  }
  
  - (void) performMiniaturize: (id) sender {
-@@ -5924,8 +6032,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -5924,8 +6157,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  // The update has to follow the size change of the window, which a window
  // system reports before or after it confirms the full screen state: it is sent
  // at each size change of the transition, and when the confirmation came first
@@ -7430,7 +8213,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  - (void) _updateOpenGLContextsForFullScreenChange {
      [NSOpenGLContext _updateContextsAttachedToWindow: self];
  }
-@@ -5938,6 +6046,17 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -5938,6 +6171,17 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
          [self postNotificationName: name];
  }
  
@@ -7448,7 +8231,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
  - (void) _fullScreenChangeConfirmed: (NSNotificationName) didNotification {
      NS_EXTRA(NSWindow, self)->_fullScreenNotificationPending = didNotification;
      if (NS_EXTRA(NSWindow, self)->_fullScreenSized) {
-@@ -5946,9 +6065,11 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -5946,9 +6190,11 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
          return;
      }
      NS_EXTRA(NSWindow, self)->_fullScreenUpdatePending = YES;
@@ -7461,7 +8244,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
                    inModes: [NSArray arrayWithObject: NSRunLoopCommonModes]];
  }
  
-@@ -6082,8 +6203,23 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6082,8 +6328,23 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
      [_toolbar runCustomizationPalette: sender];
  }
  
@@ -7486,7 +8269,7 @@ index 857451e2d755b35a7d2755007953c676fa41e59d..9c8d4b8c5f0810d7bba77f12495c72c6
          return;
      // A window that is its own first responder passes a key it does not handle along the responder chain
      // (an application can put its own responder after the window), the window controller included: a controller
-@@ -6941,6 +7077,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
+@@ -6941,6 +7202,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
  }
  
  - (void) platformWindowWillClose: (CGWindow *) window {
@@ -10288,6 +11071,27 @@ index 5fe823b7190a7a017e5ee3624f445267c03a4f82..f38b057b28822ff9d9785bef814a6cc2
          NSPoint origin = NSMakePoint(parent.origin.x + _pendingPopupX - offset.x,
                  NSMaxY(parent) - _pendingPopupY + offset.y - _pendingHeight);
          moved = !NSEqualPoints(_frame.origin, origin);
+diff --git a/AppKit/Wayland.backend/tests/key-repeat-preferences.m b/AppKit/Wayland.backend/tests/key-repeat-preferences.m
+index d0603b7390d3f01bfb234496fb4df3c55dde9599..b811635ccc9b09d8ed730493746f41f063d4e203 100644
+--- a/AppKit/Wayland.backend/tests/key-repeat-preferences.m
++++ b/AppKit/Wayland.backend/tests/key-repeat-preferences.m
+@@ -5,6 +5,7 @@
+ */
+ #import <AppKit/AppKit.h>
+ #import <objc/runtime.h>
++#include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+@@ -88,6 +89,8 @@ static int heldRepeats(double seconds) {
+     setPreference(@"KeyRepeat", @2);
+     int repeats = heldRepeats(0.5);
+     repeatCheck(repeats >= 5 && repeats <= 11, "InitialKeyRepeat 15 and KeyRepeat 2 repeat quickly");
++    repeatCheck(fabs([NSEvent keyRepeatDelay] - 0.225) < 0.001 && fabs([NSEvent keyRepeatInterval] - 0.03) < 0.001,
++                "NSEvent reports these times");
+     printf("repeats %d\n", repeats);
+ 
+     setPreference(@"InitialKeyRepeat", @120);
 diff --git a/AppKit/Wayland.backend/tests/wayland-window-placement.sh b/AppKit/Wayland.backend/tests/wayland-window-placement.sh
 index 797c44b3a4ca6b909f20facca65fed05ac813116..6113b053e3aaefb5532a6b013c32538e9c341840 100755
 --- a/AppKit/Wayland.backend/tests/wayland-window-placement.sh
@@ -10737,6 +11541,19 @@ index e7607e2dfb6821182ca970dee7ff2570222b7b34..3c717befb7d9c82e45d0ca9f95b1daed
      X11SubWindow *subwindow = [[[X11SubWindow alloc] initWithParentWindow: self
                                                                      frame: frame] autorelease];
      if (subwindow != nil) {
+diff --git a/AppKit/include/AppKit/AppKit.h b/AppKit/include/AppKit/AppKit.h
+index 771a7978d1e5ab6c208355ed6afa84bb7649b3a9..e9c44eb4804ea690521f0b83b7abe703a992ebcc 100644
+--- a/AppKit/include/AppKit/AppKit.h
++++ b/AppKit/include/AppKit/AppKit.h
+@@ -97,6 +97,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+ #import <AppKit/NSGestureRecognizer.h>
+ #import <AppKit/NSPanGestureRecognizer.h>
+ #import <AppKit/NSPressGestureRecognizer.h>
++#import <AppKit/NSMagnificationGestureRecognizer.h>
++#import <AppKit/NSRotationGestureRecognizer.h>
+ #import <AppKit/NSGlyphGenerator.h>
+ #import <AppKit/NSGlyphInfo.h>
+ #import <AppKit/NSGradient.h>
 diff --git a/AppKit/include/AppKit/NSButton.h b/AppKit/include/AppKit/NSButton.h
 index 4116eacdd2ee16d6ca97bb810adda94d1cd0c86f..fea8ff6cfefe1b76bd7a64c2d894570f58dcc14b 100644
 --- a/AppKit/include/AppKit/NSButton.h
@@ -10804,6 +11621,19 @@ index 8d718fdb7065426f8d23247111cba2643535b7c0..b2aee3f8e37ca82d389692df1aa8800d
  
  - (void) beep;
  
+diff --git a/AppKit/include/AppKit/NSEvent.h b/AppKit/include/AppKit/NSEvent.h
+index 1f4635f4eea9d5acc6de5eea0fa6a47c6c8f37f7..7f84181bb60bf9a0390fe43491d27107d74c148e 100644
+--- a/AppKit/include/AppKit/NSEvent.h
++++ b/AppKit/include/AppKit/NSEvent.h
+@@ -378,6 +378,8 @@ typedef NS_OPTIONS(NSUInteger, NSEventSwipeTrackingOptions) {
+ @property (class, readonly) NSEventModifierFlags modifierFlags;
+ @property(class, readonly) NSUInteger pressedMouseButtons;
+ @property(class, readonly) NSTimeInterval doubleClickInterval;
++@property(class, readonly) NSTimeInterval keyRepeatDelay;
++@property(class, readonly) NSTimeInterval keyRepeatInterval;
+ 
+ #if __BLOCKS__
+ + (nullable id) addLocalMonitorForEventsMatchingMask: (NSEventMask) mask
 diff --git a/AppKit/include/AppKit/NSFont.h b/AppKit/include/AppKit/NSFont.h
 index 5527ea7e93b26368a6fc1355c93fe2df753860a6..f2dc98117dd28ff2c03ece0d238b019088200769 100644
 --- a/AppKit/include/AppKit/NSFont.h
@@ -11014,6 +11844,48 @@ index 238d9284c992a1cc3a5a265c755bae3ea7446e43..8a530bc4cad353d86364281b520d7799
  @end
 +
 +NS_ASSUME_NONNULL_END
+diff --git a/AppKit/include/AppKit/NSMagnificationGestureRecognizer.h b/AppKit/include/AppKit/NSMagnificationGestureRecognizer.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..928d2ae7d799a6ddd8e67c94fe88a688337a241a
+--- /dev/null
++++ b/AppKit/include/AppKit/NSMagnificationGestureRecognizer.h
+@@ -0,0 +1,36 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2021-2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <AppKit/AppKitExport.h>
++#import <AppKit/AppKitIvarLayout.h>
++#import <AppKit/NSGestureRecognizer.h>
++#import <Foundation/Foundation.h>
++
++#define _NS_SIDE_NSMagnificationGestureRecognizer 0, 1,
++@interface NSMagnificationGestureRecognizer : NSGestureRecognizer <NSCoding> {
++    NS_LEGACY_IVAR_PAD(_NSMagnificationGestureRecognizerReserved, 32)
++    NS_EXTRA_IVARS_BEGIN(NSMagnificationGestureRecognizer)
++        CGFloat _magnification;
++    NS_SIDE_IVARS_END(NSMagnificationGestureRecognizer)
++}
++
++// The magnification of the gesture so far; the scale is 1 more.
++@property CGFloat magnification;
++
++@end
 diff --git a/AppKit/include/AppKit/NSMenu.h b/AppKit/include/AppKit/NSMenu.h
 index 7d0f38781d2957f85b91a90058b88f29d47b9e88..5a95cefb0fa08920c611e9cd3101e0b0e2061fa5 100644
 --- a/AppKit/include/AppKit/NSMenu.h
@@ -11058,6 +11930,90 @@ index 95c6f83afce341d0ecad3deceae2fe0ae8d73564..c35e3c78d7abe55e306bccca7e46526a
  
  - (null_unspecified NSString *) _mainMenuTitle;
  
+diff --git a/AppKit/include/AppKit/NSPressGestureRecognizer.h b/AppKit/include/AppKit/NSPressGestureRecognizer.h
+index 400410db43d50725a2b249d41b0feb66cf15c5cd..e31ba6bd6eb5a5bb9eb87af258d300759813dcf6 100644
+--- a/AppKit/include/AppKit/NSPressGestureRecognizer.h
++++ b/AppKit/include/AppKit/NSPressGestureRecognizer.h
+@@ -28,10 +28,21 @@
+     NS_EXTRA_IVARS_BEGIN(NSPressGestureRecognizer)
+         NSTimeInterval _minimumPressDuration;
+         BOOL _minimumPressDurationSet;
++        CGFloat _allowableMovement;
++        NSUInteger _buttonMask;
++        NSUInteger _pressedButtons; // those of the mask
++        NSInteger _numberOfTouchesRequired;
++        NSPoint _startLocation; // in the window
++        NSTimer *_timer; // while the press is not long enough yet
+     NS_SIDE_IVARS_END(NSPressGestureRecognizer)
+ }
+ 
+-// Kept and returned; no events are recognized yet.
++// All of these buttons have to be held together (1: the primary one, 2: the secondary one, and so on). Setting them also
++// sets the delays...MouseButtonEvents properties of these buttons.
++@property NSUInteger buttonMask;
+ @property NSTimeInterval minimumPressDuration;
++// The press fails when the pointer moves this far along either axis before it is long enough.
++@property CGFloat allowableMovement;
++@property NSInteger numberOfTouchesRequired;
+ 
+ @end
+diff --git a/AppKit/include/AppKit/NSRotationGestureRecognizer.h b/AppKit/include/AppKit/NSRotationGestureRecognizer.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1d9aac5e93e80b054a74769d58b27b64a28e186f
+--- /dev/null
++++ b/AppKit/include/AppKit/NSRotationGestureRecognizer.h
+@@ -0,0 +1,37 @@
++/*
++ This file is part of Darling.
++
++ Copyright (C) 2021-2026 Lubos Dolezel
++
++ Darling is free software: you can redistribute it and/or modify
++ it under the terms of the GNU General Public License as published by
++ the Free Software Foundation, either version 3 of the License, or
++ (at your option) any later version.
++
++ Darling is distributed in the hope that it will be useful,
++ but WITHOUT ANY WARRANTY; without even the implied warranty of
++ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ GNU General Public License for more details.
++
++ You should have received a copy of the GNU General Public License
++ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++#import <AppKit/AppKitExport.h>
++#import <AppKit/AppKitIvarLayout.h>
++#import <AppKit/NSGestureRecognizer.h>
++#import <Foundation/Foundation.h>
++
++#define _NS_SIDE_NSRotationGestureRecognizer 0, 1,
++@interface NSRotationGestureRecognizer : NSGestureRecognizer <NSCoding> {
++    NS_LEGACY_IVAR_PAD(_NSRotationGestureRecognizerReserved, 32)
++    NS_EXTRA_IVARS_BEGIN(NSRotationGestureRecognizer)
++        CGFloat _rotationInDegrees;
++    NS_SIDE_IVARS_END(NSRotationGestureRecognizer)
++}
++
++// The rotation of the gesture so far, in radians and in degrees; setting one sets the other.
++@property CGFloat rotation;
++@property CGFloat rotationInDegrees;
++
++@end
+diff --git a/AppKit/include/AppKit/NSSavePanel.h b/AppKit/include/AppKit/NSSavePanel.h
+index aabb351cbb08a17728933cbb0f7e39a3ac2beeaa..f6c947d3cbc54f09d9b28f4fb2adce7dd73103c8 100644
+--- a/AppKit/include/AppKit/NSSavePanel.h
++++ b/AppKit/include/AppKit/NSSavePanel.h
+@@ -117,7 +117,8 @@ enum {
+ // UTType objects (macOS 11). Setting them also sets allowedFileTypes to their
+ // preferred filename extensions, or nil (any file) when none has one.
+ @property(nonatomic, copy) NSArray *allowedContentTypes;
+-- (void) setAllowsOtherFileTypes: (BOOL) value;
++// Whether a name may have another extension than the allowed ones.
++@property BOOL allowsOtherFileTypes;
+ 
+ @property(null_resettable, nonatomic, copy) NSString *message;
+ 
 diff --git a/AppKit/include/AppKit/NSScreen.h b/AppKit/include/AppKit/NSScreen.h
 index eb535514ddea2a7a8f204ccfa00ce0c85358d78a..b4a4a9d2a91d30f7281c6e13cac666e2b2a6bddd 100644
 --- a/AppKit/include/AppKit/NSScreen.h
@@ -11092,7 +12048,7 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
  
  
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
-index b5c1523e789cb5693d18a0f5a0e27f7b940e158f..89e5671b6337bfaf866b91655676dbd19a21eee6 100644
+index b5c1523e789cb5693d18a0f5a0e27f7b940e158f..8dd19e4d0117d63f55b4c583bc11c9946c81f5bd 100644
 --- a/AppKit/include/AppKit/NSWindow.h
 +++ b/AppKit/include/AppKit/NSWindow.h
 @@ -338,6 +338,9 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
@@ -11105,7 +12061,15 @@ index b5c1523e789cb5693d18a0f5a0e27f7b940e158f..89e5671b6337bfaf866b91655676dbd1
          BOOL _hidesOnDeactivate;
          BOOL _hiddenForDeactivate;
          // An alert's window, which has the normal level while the application is inactive, and whether it has that now
-@@ -429,6 +432,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
+@@ -393,6 +396,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
+ 
+         NSRect _savedFrame;
+         NSMutableDictionary *_mouseDownViews;
++        NSMutableDictionary *_delayedPresses; // see -_delaysEvent:recognizers:
+ 
+         NSAppearance *_appearance;
+         NSUserInterfaceItemIdentifier _identifier;
+@@ -429,6 +433,7 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
          // With the strip in the main window only: the window carries it now, and the order it was last made main in
          // (0 for never), see +[NSWindow _updateMainWindowMenuStrips].
          BOOL _carriesMenuStrip;
@@ -11217,7 +12181,7 @@ index d4d7240d085a40aa8e8b8dfde83e3ded61feb6d6..0fd8fbd0493a829529a657a8ae6557c0
      return (CGColorRef)O2ColorCreateGenericRGB(r, g, b, a);
  }
 diff --git a/CoreGraphics/CGEventSource.m b/CoreGraphics/CGEventSource.m
-index 4596099ccb7374313bb1ec1c8ca1962d0f6bb7df..d01f40bac2b366c7465e153d1dbc48d669cddd78 100644
+index 4596099ccb7374313bb1ec1c8ca1962d0f6bb7df..ee2ec442bae42d46e4c3cc22aa3c685601e13c6a 100644
 --- a/CoreGraphics/CGEventSource.m
 +++ b/CoreGraphics/CGEventSource.m
 @@ -456,8 +456,32 @@ CGError CGSetLocalEventsSuppressionInterval(CFTimeInterval seconds) {
@@ -11253,6 +12217,22 @@ index 4596099ccb7374313bb1ec1c8ca1962d0f6bb7df..d01f40bac2b366c7465e153d1dbc48d6
      __atomic_load(&gLocalEventsSuppressionInterval, &seconds, __ATOMIC_RELAXED);
      return seconds;
  }
+@@ -601,6 +625,15 @@ double _CGSDoubleClickInterval(void)
+ 	return interval;
+ }
+ 
++// The keys repeat as the window system has it. Without one that tells, the times are those a Wayland seat has until its
++// compositor reports others (CGSWaylandKeyboard.m).
++void _CGSKeyRepeatTimes(double *delay, double *interval)
++{
++	*delay = 0.6;
++	*interval = 0.04;
++	[_CGSConnectionForID(CGSMainConnectionID()) getKeyRepeatDelay: delay interval: interval];
++}
++
+ // Window server calls that Xcode imports; arguments and results follow what macOS 26.1 did when called with them
+ // (probe X81).
+ 
 diff --git a/CoreGraphics/CGEventTap.m b/CoreGraphics/CGEventTap.m
 index 97889204812b5421797f00008226e4008a941f5a..7287a29eceb71eddd5ab892548cf81e4ca498bdc 100644
 --- a/CoreGraphics/CGEventTap.m
@@ -11272,6 +12252,21 @@ index 97889204812b5421797f00008226e4008a941f5a..7287a29eceb71eddd5ab892548cf81e4
  bool CGPreflightPostEventAccess(void)
  {
  	CGSConnectionID connection = CGSMainConnectionID();
+diff --git a/CoreGraphics/CGSConnection.m b/CoreGraphics/CGSConnection.m
+index 392054af1685c1356ac093cd7b76d3ce4f2eb647..9d2f1b7dd006002e85b15aa5eaa9c4ab8a2d5f08 100644
+--- a/CoreGraphics/CGSConnection.m
++++ b/CoreGraphics/CGSConnection.m
+@@ -865,3 +865,10 @@ static void* g_nativeObserver;
+ }
+ 
+ @end
++
++@implementation CGSConnection (KeyRepeat)
++- (BOOL) getKeyRepeatDelay: (double *) delay interval: (double *) interval
++{
++	return NO;
++}
++@end
 diff --git a/CoreGraphics/CGSSpaceSPI.c b/CoreGraphics/CGSSpaceSPI.c
 index 2ed7c4c2680a9bb9c3c1af8715676a13357ac49d..9706e4ad8ce3ec98f12677d774b11a3a366b143b 100644
 --- a/CoreGraphics/CGSSpaceSPI.c
@@ -11651,6 +12646,21 @@ index eb61edc28c0324638322d487ddb19b02aadf23dd..98e4c24406eac23d716d74508d892aa4
          NSData *bytes = [host dataUsingEncoding: NSUTF8StringEncoding];
          if ([result length] + 9 + 3 * [bytes length] > DarlingURITransferLimit) return nil;
          [result appendBytes: "file://" length: 7];
+diff --git a/CoreGraphics/Wayland.backend/CGSConnectionWayland.m b/CoreGraphics/Wayland.backend/CGSConnectionWayland.m
+index f507f1065f14f5b2c26b80c4cfa70464f909e3f2..325cf48085a365055b199018aea437aec4f30f97 100644
+--- a/CoreGraphics/Wayland.backend/CGSConnectionWayland.m
++++ b/CoreGraphics/Wayland.backend/CGSConnectionWayland.m
+@@ -2058,6 +2058,10 @@ static const CFTimeInterval kInputSerialGrace = 1.0;
+     return [(CGSWaylandKeyboard *) _keyboardDecoder modifierFlags];
+ }
+ 
++- (BOOL) getKeyRepeatDelay: (double *) delay interval: (double *) interval {
++    return [(CGSWaylandKeyboard *) _keyboardDecoder getRepeatDelay: delay interval: interval];
++}
++
+ #pragma mark - Input method
+ 
+ - (BOOL) _inputMethodAvailable {
 diff --git a/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h b/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h
 index 0ae4d275351eae0525dd2e5e0cd5988aeef158f5..df467ab7d6247a2a82fee8003d3d79f38ed79e77 100644
 --- a/CoreGraphics/Wayland.backend/CGSWaylandClipboard.h
@@ -11869,6 +12879,60 @@ index edf8cc51408ca800bdc6eeb11f8aad7773b0ee63..a6fe193380e8bddc55aef454c4c7bd1c
  }
  
  - (void) close {
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.h b/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.h
+index 4997ba78a3593842715669efe8a12ff16ad9789b..8374c040b3064516133120b5bdf0449429152b09 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.h
++++ b/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.h
+@@ -91,6 +91,8 @@ struct wl_proxy;
+ - (void) surfaceDestroyed: (struct wl_proxy *) surface;
+ // Returns YES once if a recent wl_keyboard.leave resigned focus before the seat dropped its keyboard.
+ - (BOOL) consumeRecentLeaveResign;
++// The times in seconds after which a held key repeats; NO when the compositor has the repeat off.
++- (BOOL) getRepeatDelay: (double *) delay interval: (double *) interval;
+ 
+ // Whether the key with the Carbon virtual key code is down, as far as the seat has told this process: the keys of
+ // the keyboard while one of its surfaces has the focus (Wayland tells a client nothing about the keys while another
+diff --git a/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.m b/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.m
+index 3f106ed48377633b8f9cde4d7166497c5227d7a8..213e36ab536957e35a5a123ae5ae8e44896b4abc 100644
+--- a/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.m
++++ b/CoreGraphics/Wayland.backend/CGSWaylandKeyboard.m
+@@ -529,21 +529,26 @@ static double repeatPreferenceMilliseconds(CFStringRef key) {
+     return milliseconds;
+ }
+ 
++- (BOOL) getRepeatDelay: (double *) delay interval: (double *) interval {
++    if (_repeatRate <= 0)
++        return NO;
++    double preferred = repeatPreferenceMilliseconds(CFSTR("InitialKeyRepeat"));
++    *delay = (preferred > 0 ? preferred : _repeatDelay) / 1000.0;
++    preferred = repeatPreferenceMilliseconds(CFSTR("KeyRepeat"));
++    *interval = (preferred > 0 ? preferred : 1000.0 / _repeatRate) / 1000.0;
++    return YES;
++}
++
+ - (void) startKeyRepeat: (uint32_t) keycode {
+     [self stopKeyRepeat];
++    double delay, interval;
++    if (![self getRepeatDelay: &delay interval: &interval])
++        return;
+     _repeatKeycode = keycode;
+ 
+-    double delay = _repeatDelay, interval = 1000.0 / _repeatRate;
+-    double preferred = repeatPreferenceMilliseconds(CFSTR("InitialKeyRepeat"));
+-    if (preferred > 0)
+-        delay = preferred;
+-    preferred = repeatPreferenceMilliseconds(CFSTR("KeyRepeat"));
+-    if (preferred > 0)
+-        interval = preferred;
+-
+     CFRunLoopTimerContext context = {.version = 0, .info = self};
+-    _repeatTimer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + delay / 1000.0,
+-                                        interval / 1000.0, 0, 0, repeatTimerCallback, &context);
++    _repeatTimer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + delay,
++                                        interval, 0, 0, repeatTimerCallback, &context);
+     CFRunLoopAddTimer(CFRunLoopGetMain(), _repeatTimer, kCFRunLoopCommonModes);
+ }
+ 
 diff --git a/CoreGraphics/WaylandSupport/WaylandLibrary.m b/CoreGraphics/WaylandSupport/WaylandLibrary.m
 index 79bf54e6ba0058f4da7a42ba6b594483a07b2cd9..93eeaf9456ad821ffd7b9d2d0d0df54f61abfaae 100644
 --- a/CoreGraphics/WaylandSupport/WaylandLibrary.m
@@ -12129,10 +13193,34 @@ index 0000000000000000000000000000000000000000..fa6d7116aa664080f4149ff69e8da2fa
 +  </interface>
 +</protocol>
 diff --git a/CoreGraphics/X11.backend/CGSConnectionX11.m b/CoreGraphics/X11.backend/CGSConnectionX11.m
-index e6716eeedcf3b80ea8caae223742eca70141a7b8..32b132ef2c599c5fe0848426c7cd73bd0abc29d0 100644
+index e6716eeedcf3b80ea8caae223742eca70141a7b8..f7c150919d14a87d416a14d7f9dd0dfab059d97b 100644
 --- a/CoreGraphics/X11.backend/CGSConnectionX11.m
 +++ b/CoreGraphics/X11.backend/CGSConnectionX11.m
-@@ -610,13 +610,6 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+@@ -594,6 +594,23 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+ 	return Mod5Mask;
+ }
+ 
++// The X server repeats the keys itself, for all its clients alike.
++- (BOOL) getKeyRepeatDelay: (double *) delay interval: (double *) interval
++{
++	unsigned delayMilliseconds = 0, intervalMilliseconds = 0;
++
++	@synchronized(self)
++	{
++		if (!XkbQueryExtension(_display, NULL, NULL, NULL, NULL, NULL) ||
++			!XkbGetAutoRepeatRate(_display, XkbUseCoreKbd, &delayMilliseconds, &intervalMilliseconds) ||
++			delayMilliseconds == 0 || intervalMilliseconds == 0)
++			return NO;
++	}
++	*delay = delayMilliseconds / 1000.0;
++	*interval = intervalMilliseconds / 1000.0;
++	return YES;
++}
++
+ - (void) _doCreateKeyboardLayout
+ {
+ 	int major = XkbMajorVersion, minor = XkbMinorVersion;
+@@ -610,13 +627,6 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
  	if (!map)
  		return;
  
@@ -12146,7 +13234,7 @@ index e6716eeedcf3b80ea8caae223742eca70141a7b8..32b132ef2c599c5fe0848426c7cd73bd
  	memset(&state, 0, sizeof(state));
  	XkbGetState(_display, XkbUseCoreKbd, &state);
  
-@@ -630,18 +623,19 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+@@ -630,18 +640,19 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
  	};
  	uint32_t layoutLength = 0;
  	UCKeyboardLayout* layout = DarlingCreateUnicodeKeyLayout(&source, &layoutLength);
@@ -12170,7 +13258,7 @@ index e6716eeedcf3b80ea8caae223742eca70141a7b8..32b132ef2c599c5fe0848426c7cd73bd
  
  		if (group != NULL)
  		{
-@@ -678,7 +672,7 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
+@@ -678,7 +689,7 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
  
  	_keyboardLayout = cgsLayout;
  	_keyboardLayoutGroup = state.group;
@@ -12577,6 +13665,23 @@ index f6183981eb6200f0f20c800d0ae899bf71c488a2..f2a333d30e3737b042b6bb6b3008b8f2
  COREGRAPHICS_EXPORT CGColorRef CGColorCreateGenericRGB(CGFloat r, CGFloat g,
                                                         CGFloat b, CGFloat a);
  COREGRAPHICS_EXPORT CGColorRef CGColorCreateSRGB(CGFloat red, CGFloat green,
+diff --git a/CoreGraphics/include/CoreGraphics/CGSConnection.h b/CoreGraphics/include/CoreGraphics/CGSConnection.h
+index 4157786d59d01c59a1c529e0872cfa7881ab4daf..2c8e5784c02b7ce322e224603310b3279332cd36 100644
+--- a/CoreGraphics/include/CoreGraphics/CGSConnection.h
++++ b/CoreGraphics/include/CoreGraphics/CGSConnection.h
+@@ -339,6 +339,12 @@ static inline void _CGSDrainScopedPool(NSAutoreleasePool **pool)
+ -(void) activationRequestedWithToken:(NSString*)token;
+ @end
+ 
++@interface CGSConnection (KeyRepeat)
++// The times in seconds after which a held key repeats for the first time and from then on. NO when the window system does not
++// tell; the values are left alone then.
++- (BOOL) getKeyRepeatDelay: (double *) delay interval: (double *) interval;
++@end
++
+ @interface CGSConnection (SharedList)
+ // For backends whose window system does not show a program the windows of others: the description of a window from its
+ // listing, and those of the windows the other processes of the container share (see -[CGSWindow shareListing:]), added
 diff --git a/CoreGraphics/include/CoreGraphics/CGSubWindow.h b/CoreGraphics/include/CoreGraphics/CGSubWindow.h
 index c43eca58b7340eb50e242fbb25bc004b84b58fe8..d0ee88aded77b24cc4b3a0c5437a6dc6a451f4e1 100644
 --- a/CoreGraphics/include/CoreGraphics/CGSubWindow.h
@@ -12618,6 +13723,19 @@ index 16f3232edba1f31f0d94ec0f67b35490006345e5..efcc97afeed7efa47a8d8a4e18c6c8bf
  
  - (void) sheetOrderFrontFromFrame: (NSRect) frame
                        aboveWindow: (CGWindow *) aboveWindow;
+diff --git a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
+index ff06240d17395bcfa77e5f6020035200bf523e4a..2b901b211bd1989ad52d87d9e537f12780780d12 100644
+--- a/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
++++ b/CoreGraphics/include/CoreGraphics/CoreGraphicsPrivate.h
+@@ -902,6 +902,8 @@ enum {
+ // The double-click interval of the user in seconds: the time within which a second press of a button
+ // counts as a double click.
+ extern double _CGSDoubleClickInterval(void);
++// The seconds a key has to be held until it repeats, and those between two repeats.
++extern void _CGSKeyRepeatTimes(double *delay, double *interval);
+ // The time local mouse motion is dropped after CGWarpMouseCursorPosition() (CGSetLocalEventsSuppressionInterval()).
+ extern double _CGSLocalEventsSuppressionInterval(void);
+ 
 diff --git a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h b/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
 index 0f3f3408164febbee72a123f1e19c9126dbc32e9..1e1ffd4e0d3e32373cb1a21c6d22599f184aff25 100644
 --- a/CoreGraphics/include/CoreGraphics/DarlingFileURIList.h
@@ -18051,6 +19169,72 @@ index 0000000000000000000000000000000000000000..4a8331f22a00d87df58e3975dfb7a26a
 +    puts(failures ? "FAIL" : "PASS");
 +    return failures != 0;
 +}
+diff --git a/tests/appkit-key-repeat-times.m b/tests/appkit-key-repeat-times.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a9a8961c7e7e466fc82d433bc6779bacc56db5e
+--- /dev/null
++++ b/tests/appkit-key-repeat-times.m
+@@ -0,0 +1,35 @@
++// Copyright (C) 2026 Darling contributors
++//
++// +[NSEvent keyRepeatDelay] and +[NSEvent keyRepeatInterval], the system's settings in seconds
++// (https://developer.apple.com/documentation/appkit/nsevent/keyrepeatdelay and .../keyrepeatinterval), and
++// -[NSSavePanel allowsOtherFileTypes], which used to have a setter only. appkit-key-repeat-times.sh gives the times the X
++// server has as arguments, in milliseconds. Not run on macOS.
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++static int failures;
++static void expect(BOOL ok, const char *what) {
++    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
++    failures += !ok;
++}
++
++int main(int argc, char **argv) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSTimeInterval delay = [NSEvent keyRepeatDelay], interval = [NSEvent keyRepeatInterval];
++        printf("delay %g s, interval %g s\n", delay, interval);
++        expect(delay > 0 && delay < 5 && interval > 0 && interval < delay, "the times make sense");
++        if (argc == 3)
++            expect(fabs(delay - atoi(argv[1]) / 1000.0) < 0.0015 && fabs(interval - atoi(argv[2]) / 1000.0) < 0.0015,
++                   "they are the window system's");
++
++        NSSavePanel *panel = [NSSavePanel savePanel];
++        expect(![panel allowsOtherFileTypes], "a save panel allows only the given types at first");
++        [panel setAllowsOtherFileTypes: YES];
++        expect([panel allowsOtherFileTypes], "until it is told otherwise");
++    }
++    printf("%s\n", failures ? "FAILED" : "PASS");
++    return failures != 0;
++}
+diff --git a/tests/appkit-key-repeat-times.sh b/tests/appkit-key-repeat-times.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a52e07c6b789028b4e113f7cb3e5e003a196398
+--- /dev/null
++++ b/tests/appkit-key-repeat-times.sh
+@@ -0,0 +1,19 @@
++#!/usr/bin/env bash
++# Runs the program built from tests/appkit-key-repeat-times.m against an X server with known key repeat times.
++# appkit-key-repeat-times.sh <command that runs the program>, with DISPLAY naming a server of the test's own.
++set -euo pipefail
++temp=$(mktemp -d)
++trap 'rm -rf "$temp"' EXIT
++cat > "$temp/rate.c" <<'C'
++#include <X11/XKBlib.h>
++#include <stdlib.h>
++int main(int argc, char **argv) {
++    Display *display = XOpenDisplay(NULL);
++    if (argc != 3 || !display || !XkbSetAutoRepeatRate(display, XkbUseCoreKbd, atoi(argv[1]), atoi(argv[2])))
++        return 1;
++    return XCloseDisplay(display);
++}
++C
++cc -Wall -Wextra "$temp/rate.c" -lX11 -o "$temp/rate"
++"$temp/rate" 310 45
++"$@" 310 45
 diff --git a/tests/appkit-keyboard-setup-assistant.m b/tests/appkit-keyboard-setup-assistant.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..102d9cca0b60fe5710a2da58bd12f22e27546c76
@@ -19420,6 +20604,129 @@ index 0000000000000000000000000000000000000000..384d9a14add8e2ae75b1431e370e02bb
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-pinch-gesture-recognizers.m b/tests/appkit-pinch-gesture-recognizers.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb729c3a8f0979aa7cc49288437144d78fd107d5
+--- /dev/null
++++ b/tests/appkit-pinch-gesture-recognizers.m
+@@ -0,0 +1,117 @@
++// Copyright (C) 2026 Darling contributors
++//
++// NSMagnificationGestureRecognizer and NSRotationGestureRecognizer, fed magnify and rotate events through
++// -[NSWindow sendEvent:]. From the documentation:
++//  - both are continuous: Began, Changed, then Ended or Cancelled (.../appkit/nsgesturerecognizer);
++//  - magnification is the one in effect for the gesture, so the sum of its events' (each event has the change to add:
++//    .../appkit/nsevent/magnification); programs such as IINA take the differences between calls;
++//  - rotation is in radians and rotationInDegrees in degrees, and setting one sets the other;
++//  - both delay their events by default, so the view gets none of a gesture that is recognized.
++// Not run on macOS. Needs a window server. Build without ARC.
++#import <AppKit/AppKit.h>
++#include <math.h>
++#include <stdio.h>
++
++// The backends create gesture events through this private class.
++@interface NSEvent_gesture : NSEvent
++- (instancetype) initWithType: (NSEventType) type location: (NSPoint) location modifierFlags: (NSEventModifierFlags) flags
++                       window: (NSWindow *) window phase: (NSEventPhase) phase magnification: (CGFloat) magnification
++                     rotation: (float) rotation;
++@end
++
++static int failures;
++static void expect(BOOL ok, const char *what) {
++    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
++    if (!ok)
++        failures++;
++}
++static BOOL near(double a, double b) { return fabs(a - b) < 0.0001; }
++
++@interface Target : NSView {
++@public
++    NSGestureRecognizerState states[16];
++    double values[16];
++    int count, magnified, rotated;
++}
++@end
++@implementation Target
++- (void) pinched: (NSMagnificationGestureRecognizer *) r { states[count] = r.state; values[count++] = r.magnification; }
++- (void) turned: (NSRotationGestureRecognizer *) r { states[count] = r.state; values[count++] = r.rotationInDegrees; }
++- (void) magnifyWithEvent: (NSEvent *) event { magnified++; }
++- (void) rotateWithEvent: (NSEvent *) event { rotated++; }
++@end
++
++static NSWindow *window;
++static void send(NSEventType type, NSEventPhase phase, double amount) {
++    NSEvent *event = [[NSEvent_gesture alloc] initWithType: type location: NSMakePoint(50, 50) modifierFlags: 0 window: window
++                                                     phase: phase
++                                             magnification: type == NSEventTypeMagnify ? amount : 0
++                                                  rotation: type == NSEventTypeRotate ? amount : 0];
++    [window sendEvent: event];
++    [event release];
++}
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 100, 100) styleMask: NSWindowStyleMaskBorderless
++                                               backing: NSBackingStoreBuffered defer: NO];
++        Target *target = [[Target alloc] initWithFrame: NSMakeRect(0, 0, 100, 100)];
++        [window setContentView: target];
++
++        NSMagnificationGestureRecognizer *pinch = [[NSMagnificationGestureRecognizer alloc] initWithTarget: target
++                                                                                                    action: @selector(pinched:)];
++        expect([pinch magnification] == 0 && [pinch delaysMagnificationEvents], "the defaults of a pinch");
++        [target addGestureRecognizer: pinch];
++        send(NSEventTypeMagnify, NSEventPhaseBegan, 0.1);
++        send(NSEventTypeMagnify, NSEventPhaseChanged, 0.2);
++        send(NSEventTypeMagnify, NSEventPhaseChanged, -0.05);
++        send(NSEventTypeMagnify, NSEventPhaseEnded, 0);
++        expect(target->count == 4 && target->states[0] == NSGestureRecognizerStateBegan &&
++                   target->states[1] == NSGestureRecognizerStateChanged && target->states[2] == NSGestureRecognizerStateChanged &&
++                   target->states[3] == NSGestureRecognizerStateEnded, "a pinch begins, changes and ends");
++        expect(near(target->values[0], 0.1) && near(target->values[1], 0.3) && near(target->values[2], 0.25) &&
++                   near(target->values[3], 0.25), "the magnification adds up");
++        expect(target->magnified == 0, "the view gets none of it");
++
++        target->count = 0;
++        send(NSEventTypeMagnify, NSEventPhaseBegan, 0);
++        [pinch setMagnification: 1];
++        send(NSEventTypeMagnify, NSEventPhaseChanged, 0.5);
++        send(NSEventTypeMagnify, NSEventPhaseCancelled, 0);
++        expect(target->count == 3 && target->values[0] == 0 && near(target->values[1], 1.5) &&
++                   target->states[2] == NSGestureRecognizerStateCancelled,
++               "the next one starts at 0, goes on from a value that is set and can be cancelled");
++        target->count = 0;
++        send(NSEventTypeRotate, NSEventPhaseBegan, 5);
++        send(NSEventTypeRotate, NSEventPhaseEnded, 0);
++        expect(target->count == 0 && target->rotated == 2, "a rotation is not its business");
++        [pinch setEnabled: NO];
++        send(NSEventTypeMagnify, NSEventPhaseBegan, 0.1);
++        send(NSEventTypeMagnify, NSEventPhaseEnded, 0);
++        expect(target->count == 0 && target->magnified == 2, "the view gets what a disabled recognizer does not take");
++        [pinch setEnabled: YES];
++        [pinch setDelaysMagnificationEvents: NO];
++        send(NSEventTypeMagnify, NSEventPhaseBegan, 0.1);
++        send(NSEventTypeMagnify, NSEventPhaseEnded, 0);
++        expect(target->count == 2 && target->magnified == 4, "without the delay both get it");
++
++        NSRotationGestureRecognizer *turn = [[NSRotationGestureRecognizer alloc] initWithTarget: target action: @selector(turned:)];
++        expect([turn rotation] == 0 && [turn rotationInDegrees] == 0 && [turn delaysRotationEvents], "the defaults of a rotation");
++        [turn setRotationInDegrees: 180];
++        expect(near([turn rotation], M_PI), "degrees set the radians");
++        [turn setRotation: -M_PI / 2];
++        expect(near([turn rotationInDegrees], -90), "and the other way round");
++        [target addGestureRecognizer: turn];
++        target->count = target->rotated = 0;
++        send(NSEventTypeRotate, NSEventPhaseBegan, 10);
++        send(NSEventTypeRotate, NSEventPhaseChanged, 20);
++        send(NSEventTypeRotate, NSEventPhaseEnded, 0);
++        expect(target->count == 3 && target->states[0] == NSGestureRecognizerStateBegan &&
++                   target->states[1] == NSGestureRecognizerStateChanged && target->states[2] == NSGestureRecognizerStateEnded &&
++                   near(target->values[0], 10) && near(target->values[1], 30) && near(target->values[2], 30) && target->rotated == 0,
++               "a rotation begins, adds up and ends, and the view gets none of it");
++    }
++    printf("%s\n", failures ? "FAILED" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-popup-aqua.m b/tests/appkit-popup-aqua.m
 index b77023e733827cc4dec76c85dd5c8feb67fe7bed..34f1c50bacad6e0d37765c97239a7ef45358ec88 100644
 --- a/tests/appkit-popup-aqua.m
@@ -19509,6 +20816,221 @@ index fb8457abaed5a78b5db56c033fc67a1afdd3e207..176209e984c8b4b82517d168c3a0f531
  s.close()
  
  s = Scenario("app", ["0", "file:///tmp/a.txt"])
+diff --git a/tests/appkit-press-gesture-recognizer.m b/tests/appkit-press-gesture-recognizer.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..222155751f6a2b7197cc9dfd15572253ff544fc6
+--- /dev/null
++++ b/tests/appkit-press-gesture-recognizer.m
+@@ -0,0 +1,209 @@
++// Copyright (C) 2026 Darling contributors
++//
++// NSPressGestureRecognizer, fed mouse events through -[NSWindow sendEvent:].
++// From the documentation (https://developer.apple.com/documentation/appkit/nspressgesturerecognizer and
++// .../nsgesturerecognizer/delaysprimarymousebuttonevents):
++//  - the defaults, and that setting buttonMask also sets the delays of its buttons;
++//  - the button has to be held for minimumPressDuration, and moving by allowableMovement along either axis fails it;
++//  - the view gets the events of a delayed button only once the recognition failed, and then all of them in order.
++// That the action comes with the state Began while the button is still down is what programs rely on (RxGesture's
++// README: a press is ".began"; iTerm2 opens the history of its Back button there).
++// Not run on macOS. Needs a window server. Build without ARC.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++static void expect(BOOL ok, const char *what) {
++    printf("%s %s\n", ok ? "PASS" : "FAIL", what);
++    if (!ok)
++        failures++;
++}
++
++@interface Target : NSView {
++@public
++    NSMutableString *log; // the states of the recognizer and the events of the view, in order
++    BOOL refuses;
++    int clicks;
++}
++@end
++@implementation Target
++- (BOOL) acceptsFirstMouse: (NSEvent *) event { return YES; }
++- (void) pressed: (NSPressGestureRecognizer *) recognizer {
++    [log appendFormat: @"%s ", recognizer.state == NSGestureRecognizerStateBegan     ? "Began"
++                             : recognizer.state == NSGestureRecognizerStateChanged   ? "Changed"
++                             : recognizer.state == NSGestureRecognizerStateEnded     ? "Ended"
++                             : recognizer.state == NSGestureRecognizerStateCancelled ? "Cancelled" : "?"];
++}
++- (BOOL) gestureRecognizerShouldBegin: (NSGestureRecognizer *) recognizer { return !refuses; }
++- (void) clicked: (id) sender { clicks++; }
++- (void) mouseDown: (NSEvent *) event { [log appendString: @"down "]; }
++- (void) mouseDragged: (NSEvent *) event { [log appendString: @"drag "]; }
++- (void) mouseUp: (NSEvent *) event { [log appendString: @"up "]; }
++- (void) rightMouseDown: (NSEvent *) event { [log appendString: @"rdown "]; }
++- (void) rightMouseUp: (NSEvent *) event { [log appendString: @"rup "]; }
++@end
++
++static NSWindow *window;
++static Target *target;
++
++static NSEvent *mouse(NSEventType type, CGFloat x, CGFloat y) {
++    return [NSEvent mouseEventWithType: type location: NSMakePoint(x, y) modifierFlags: 0
++                             timestamp: [[NSProcessInfo processInfo] systemUptime] windowNumber: [window windowNumber]
++                               context: nil eventNumber: 1 clickCount: 1 pressure: 1];
++}
++
++// Lets timers fire and events be dispatched for the time.
++static void pump(double seconds) {
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow: seconds];
++    NSEvent *event;
++    while ((event = [NSApp nextEventMatchingMask: NSEventMaskAny untilDate: end inMode: NSDefaultRunLoopMode dequeue: YES]))
++        [NSApp sendEvent: event];
++}
++
++static BOOL logged(NSString *expected) {
++    BOOL same = [target->log isEqualToString: expected];
++    if (!same)
++        printf("  got \"%s\", expected \"%s\"\n", [target->log UTF8String], [expected UTF8String]);
++    [target->log setString: @""];
++    return same;
++}
++
++static void send(NSEventType type, CGFloat x, CGFloat y) { [window sendEvent: mouse(type, x, y)]; }
++
++int main(void) {
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        window = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 200, 100) styleMask: NSWindowStyleMaskBorderless
++                                               backing: NSBackingStoreBuffered defer: NO];
++        target = [[Target alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
++        target->log = [NSMutableString new];
++        [window setContentView: target];
++        [window orderFront: nil];
++        pump(0.3);
++
++        NSPressGestureRecognizer *press = [[NSPressGestureRecognizer alloc] initWithTarget: target action: @selector(pressed:)];
++        expect([press buttonMask] == 1 && [press numberOfTouchesRequired] == 1 && [press allowableMovement] > 0 &&
++                   [press minimumPressDuration] > 0 && [press delaysPrimaryMouseButtonEvents], "the defaults");
++        [press setMinimumPressDuration: 0.2];
++        [press setAllowableMovement: 10];
++        expect([press allowableMovement] == 10, "allowableMovement is kept");
++        [press setDelegate: (id) target];
++        [target addGestureRecognizer: press];
++
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        expect(logged(@""), "nothing happens as the button goes down");
++        pump(0.4);
++        expect(logged(@"Began "), "the press begins while the button is held");
++        send(NSEventTypeLeftMouseDragged, 90, 50);
++        expect(logged(@"Changed "), "moving after that changes it");
++        send(NSEventTypeLeftMouseUp, 90, 50);
++        pump(0.1);
++        expect(logged(@"Ended "), "the release ends it, and the view gets none of the events");
++        expect([press state] == NSGestureRecognizerStatePossible, "it is ready for the next press");
++
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        pump(0.4);
++        expect(logged(@"down up "), "a short press fails: the view gets the press and the release");
++
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        send(NSEventTypeLeftMouseDragged, 57, 57);
++        pump(0.4);
++        expect(logged(@"Began "), "less than the allowable movement along both axes does not matter");
++        send(NSEventTypeLeftMouseUp, 57, 57);
++        logged(@"Ended ");
++
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        send(NSEventTypeLeftMouseDragged, 50, 38);
++        pump(0.4);
++        expect(logged(@"down drag "), "moving too far fails: the view gets the press and the drag");
++        send(NSEventTypeLeftMouseDragged, 50, 30);
++        send(NSEventTypeLeftMouseUp, 50, 30);
++        pump(0.1);
++        expect(logged(@"drag up "), "and the rest of the press as it comes");
++
++        target->refuses = YES;
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        pump(0.4);
++        expect(logged(@"down "), "a delegate that refuses the press lets the view have it");
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        pump(0.1);
++        expect(logged(@"up "), "with its release");
++        target->refuses = NO;
++
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        [press setEnabled: NO];
++        pump(0.4);
++        expect(logged(@"down "), "a recognizer that is disabled meanwhile lets the view have the press");
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        pump(0.1);
++        expect(logged(@"up "), "with its release");
++        [press setEnabled: YES];
++
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        [target removeGestureRecognizer: press];
++        pump(0.4);
++        expect(logged(@"down "), "so does one that is removed meanwhile");
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        pump(0.1);
++        expect(logged(@"up "), "with its release");
++        [target addGestureRecognizer: press];
++
++        // The release went to something else, such as the event loop of a menu the action showed.
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        pump(0.4);
++        logged(@"Began ");
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        expect(logged(@"Cancelled "), "a press whose release never came is cancelled by the next one");
++        pump(0.4);
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        expect(logged(@"Began Ended "), "which is recognized as usual");
++
++        [press setDelaysPrimaryMouseButtonEvents: NO];
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        expect(logged(@"down "), "without the delay the view gets the press at once");
++        pump(0.4);
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        expect(logged(@"Began Ended up "), "and the press is recognized all the same");
++
++        [press setButtonMask: 2];
++        expect([press buttonMask] == 2 && [press delaysSecondaryMouseButtonEvents], "the mask sets the delay of its button");
++        send(NSEventTypeLeftMouseDown, 50, 50);
++        pump(0.4);
++        send(NSEventTypeLeftMouseUp, 50, 50);
++        expect(logged(@"down up "), "a button outside the mask is the view's");
++        send(NSEventTypeRightMouseDown, 50, 50);
++        pump(0.4);
++        send(NSEventTypeRightMouseUp, 50, 50);
++        expect(logged(@"Began Ended "), "the secondary button is recognized");
++        send(NSEventTypeRightMouseDown, 50, 50);
++        send(NSEventTypeRightMouseUp, 50, 50);
++        pump(0.1);
++        expect(logged(@"rdown rup "), "a short press of it is the view's");
++
++        NSPressGestureRecognizer *copy = [NSKeyedUnarchiver unarchiveObjectWithData: [NSKeyedArchiver archivedDataWithRootObject: press]];
++        expect([copy buttonMask] == 2 && [copy allowableMovement] == 10 && [copy minimumPressDuration] == 0.2,
++               "an archive keeps the settings");
++
++        // A long press on a button, as for the history of a browser's Back button.
++        NSButton *button = [[NSButton alloc] initWithFrame: NSMakeRect(20, 20, 100, 30)];
++        [button setTitle: @"Back"];
++        [button setTarget: target];
++        [button setAction: @selector(clicked:)];
++        [target addSubview: button];
++        NSPressGestureRecognizer *held = [[NSPressGestureRecognizer alloc] initWithTarget: target action: @selector(pressed:)];
++        [held setMinimumPressDuration: 0.2];
++        [button addGestureRecognizer: held];
++        send(NSEventTypeLeftMouseDown, 60, 35);
++        pump(0.4);
++        send(NSEventTypeLeftMouseUp, 60, 35);
++        pump(0.1);
++        expect(logged(@"Began Ended ") && target->clicks == 0, "a long press of a button is not a click");
++        send(NSEventTypeLeftMouseDown, 60, 35);
++        send(NSEventTypeLeftMouseUp, 60, 35);
++        pump(0.4);
++        expect(logged(@"") && target->clicks == 1, "a short one is exactly one");
++    }
++    printf("%s\n", failures ? "FAILED" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-progress-aqua.m b/tests/appkit-progress-aqua.m
 index 6cec35bfc9557341c63ebaf1ba117b9111fe1ccb..58e312c76b2960d1ceae59897d75bb8df7d63c8b 100644
 --- a/tests/appkit-progress-aqua.m

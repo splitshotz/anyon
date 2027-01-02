@@ -1,3 +1,38 @@
+diff --git a/include/Foundation/NSURLProtocol.h b/include/Foundation/NSURLProtocol.h
+index 84a5ec99c37c61aad733a893850ff232db72f186..ff29c7e433a0e7216e02b43ebebd458efaa16f5a 100644
+--- a/include/Foundation/NSURLProtocol.h
++++ b/include/Foundation/NSURLProtocol.h
+@@ -3,7 +3,7 @@
+ #import <Foundation/NSLegacyIvarLayout.h>
+ 
+ @class NSCachedURLResponse, NSError, NSMutableURLRequest, NSURLAuthenticationChallenge;
+-@class NSURLConnection, NSURLProtocol, NSURLRequest, NSURLResponse;
++@class NSURLConnection, NSURLProtocol, NSURLRequest, NSURLResponse, NSURLSessionTask;
+ 
+ @protocol NSURLProtocolClient <NSObject>
+ 
+@@ -24,6 +24,7 @@
+     NSCachedURLResponse *_cachedResponse;
+     NSURLRequest *_request;
+     id <NSURLProtocolClient> _client;
++    NSURLSessionTask *_task;
+     NS_EXTRA_IVARS_END(NSURLProtocol)
+ }
+ 
+@@ -43,3 +44,13 @@
+ - (void)stopLoading;
+ 
+ @end
++
++// For the tasks of an NSURLSession. The implementations here use the methods above with the task's current request.
++@interface NSURLProtocol (NSURLSessionTaskAdditions)
++
++@property (readonly, copy) NSURLSessionTask *task;
++
+++ (BOOL)canInitWithTask:(NSURLSessionTask *)task;
++- (instancetype)initWithTask:(NSURLSessionTask *)task cachedResponse:(NSCachedURLResponse *)cachedResponse client:(id <NSURLProtocolClient>)client;
++
++@end
 diff --git a/include/Foundation/NSURLSession.h b/include/Foundation/NSURLSession.h
 index 0c96d4824d55d6d11b27323aa32d14a37dc10597..0ff2a9817a9cbff576a79c69407d425245713f02 100644
 --- a/include/Foundation/NSURLSession.h

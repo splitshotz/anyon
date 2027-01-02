@@ -2277,12 +2277,15 @@ index 0000000000000000000000000000000000000000..78dca14dae2e370348aec8ae34c742ca
 +}
 diff --git a/test/guest/mtl_many_textures_fd_limit.m b/test/guest/mtl_many_textures_fd_limit.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..13c0692a3ca7b5e15df58188caf9f3ade0b84d04
+index 0000000000000000000000000000000000000000..b584c05563eee5c55b6128451a0261fdb2399bfb
 --- /dev/null
 +++ b/test/guest/mtl_many_textures_fd_limit.m
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,185 @@
 +// Creating many live Metal textures must not allocate a host semaphore / file
 +// descriptor per texture, and cross-queue texture ordering must still hold.
++// Metal does not promise that command buffers of two queues are submitted in the order of their commits (an MTLEvent is for
++// that, see the documentation of MTLFence and MTLHazardTrackingMode), so the second is committed once the first is
++// scheduled. It is not waited for to finish: that its work comes first is what is checked.
 +#import <Metal/Metal.h>
 +#import <Foundation/Foundation.h>
 +#include <errno.h>
@@ -2380,6 +2383,7 @@ index 0000000000000000000000000000000000000000..13c0692a3ca7b5e15df58188caf9f3ad
 +            id<MTLRenderCommandEncoder> enc = [cb1 renderCommandEncoderWithDescriptor:rp];
 +            [enc endEncoding];
 +            [cb1 commit];
++            [cb1 waitUntilScheduled];
 +
 +            id<MTLCommandBuffer> cb2 = [q2 commandBuffer];
 +            id<MTLBlitCommandEncoder> bl = [cb2 blitCommandEncoder];
@@ -2421,6 +2425,7 @@ index 0000000000000000000000000000000000000000..13c0692a3ca7b5e15df58188caf9f3ad
 +                id<MTLRenderCommandEncoder> enc = [cb1 renderCommandEncoderWithDescriptor:rp];
 +                [enc endEncoding];
 +                [cb1 commit];
++                [cb1 waitUntilScheduled];
 +
 +                id<MTLCommandBuffer> cb2 = [q2 commandBuffer];
 +                id<MTLBlitCommandEncoder> bl = [cb2 blitCommandEncoder];
