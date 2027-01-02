@@ -49,7 +49,7 @@ person who opens it must be able to explain every line and answers questions per
 |---|---|---|---|
 | Layer-backed views are shown opaque on Wayland where the driver has `EGL_EXT_present_opaque` (since "CGL: show the window surfaces of an opaque context opaque") | cocotron | `appkit-empty-layer-above-layer.m`, `appkit-layer-backed-transparency.m` | candidate |
 | IOSurface: a lock waits for the GPU work of every process, and flushes the CPU's cache | darling, metal | `iosurface_gpu_write.m` | candidate |
-| CAMetalLayer: switching to a native surface discarded the only frame submitted before the first render pass | cocotron | `quartzcore-metal-first-present.m` | candidate |
+| CAMetalLayer: switching to a native surface discarded the only frame submitted before the first render pass | cocotron | `quartzcore-metal-first-present.m` | prepared |
 | CAMetalLayer: presents are composited in place while the main thread stays busy, locks around the queue | cocotron | `quartzcore-metal-drawable-blocked-main-thread.m`, `quartzcore-metal-present-busy-main-thread.m` | candidate |
 | OpenGL: 4.1 core contexts on NVIDIA; memory-object support is asked of the host's driver | darling, cocotron | **none yet** | candidate |
 | Argument buffers of tier 2 for shaders compiled from source (our resource-heap lowering, `uses_resource_heap`, and texel buffers at heap bindings 5–6) | metal, indium, mslc | `msl_argument_buffers_tier2.m`, `device_capability_queries.m`, `device_queries.m` | candidate |
