@@ -1,0 +1,249 @@
+diff --git a/src/common/knote.c b/src/common/knote.c
+index f1ecb48be25451e0b7e9b6c4e61a24a0be8008aa..56a5f07b7e46b36098b2be9c5dba866b08a98b1c 100644
+--- a/src/common/knote.c
++++ b/src/common/knote.c
+@@ -33,14 +33,16 @@ knote_init(void)
+ /*
+  * EV_UDATA_SPECIFIC asks for a separate registration per udata value.
+  * Read and write knotes have their own descriptor duplicates, Mach port
+- * and process knotes have their own channels to the server, and
+- * memorystatus knotes need no per-registration backend resource.
++ * and process knotes have their own channels to the server, signal knotes
++ * have their own signalfd and eventfd, and memorystatus knotes need no
++ * per-registration backend resource.
+  */
+ static int
+ knote_udata_specific(const struct knote *kn)
+ {
+     return ((kn->kev.filter == EVFILT_READ || kn->kev.filter == EVFILT_WRITE
+             || kn->kev.filter == EVFILT_MACHPORT || kn->kev.filter == EVFILT_PROC
++            || kn->kev.filter == EVFILT_SIGNAL
+             || kn->kev.filter == EVFILT_MEMORYSTATUS)
+             && (kn->kev.flags & EV_UDATA_SPECIFIC));
+ }
+diff --git a/src/linux/signal.c b/src/linux/signal.c
+index 98f40490daa3c276faba64d25d6fe9baa3de99c9..e95c3dc522ec4d27849f602c67f882f6586d1680 100644
+--- a/src/linux/signal.c
++++ b/src/linux/signal.c
+@@ -189,7 +189,10 @@ signalfd_create(int epfd, void *ptr, int signum)
+ #ifdef DARLING
+     {
+         /* Signals already pending were sent before this registration; older ones still get them. */
+-        int pending = signalfd_reset(sigfd);
++        int tries = 100;
++        while (_signal_will_be_taken_4libkqueue(signum) && --tries > 0)
++            ;
++        int pending = tries > 0 ? signalfd_reset(sigfd) : 0;
+         if (pending > 0)
+             _signal_taken_4libkqueue(signum, -1, pending);
+     }
+@@ -214,8 +217,13 @@ evfilt_signal_copyout(struct kevent64_s *dst, struct knote *src, void *x UNUSED)
+ {
+     int count;
+ 
+-    count = signalfd_reset(src->kdata.kn_signalfd);
+ #ifdef DARLING
++    /*
++     * A signal which some thread does not block belongs to that thread:
++     * kqueue(2) only watches it. The signalfd is ready until the thread takes
++     * it, which counts it on the eventfd.
++     */
++    count = _signal_will_be_taken_4libkqueue(src->kev.ident) ? 0 : signalfd_reset(src->kdata.kn_signalfd);
+     /*
+      * A signal which every thread blocks stays pending, and reading it from
+      * one signalfd takes it from the others. Each kqueue which watches the
+@@ -225,6 +233,8 @@ evfilt_signal_copyout(struct kevent64_s *dst, struct knote *src, void *x UNUSED)
+         _signal_taken_4libkqueue(src->kev.ident, src->kn_sigeventfd, count);
+     if (src->kn_sigeventfd >= 0)
+         count += sigeventfd_reset(src->kn_sigeventfd);
++#else
++    count = signalfd_reset(src->kdata.kn_signalfd);
+ #endif
+ 
+     kevent_int_to_64(&src->kev, dst);
+diff --git a/tests/signal-udata-specific.c b/tests/signal-udata-specific.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9fa9c95b20e71e273409839e93e026261b8c73c
+--- /dev/null
++++ b/tests/signal-udata-specific.c
+@@ -0,0 +1,180 @@
++/*
++ * EVFILT_SIGNAL with EV_UDATA_SPECIFIC: one kqueue can hold several
++ * registrations of one signal, and each reports it. libdispatch depends on
++ * this: it watches SIGTERM for every XPC listener (_dispatch_xpc_type_sigterm
++ * in its event_kevent.c) next to the dispatch source that the program itself
++ * has for SIGTERM, which must still see the signal, as kqueue(2) and
++ * dispatch_source_create(3) describe. Without arguments it runs each case in a
++ * process of its own. Public sources: kqueue(2), sys/event.h of XNU.
++ */
++
++#include <dispatch/dispatch.h>
++#include <errno.h>
++#include <mach-o/dyld.h>
++#include <signal.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/event.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include <xpc/xpc.h>
++
++#ifndef EV_UDATA_SPECIFIC
++#define EV_UDATA_SPECIFIC 0x0100
++#endif
++
++enum { LISTENER_FIRST = 1, MAIN_QUEUE = 2, SEEN = 7 };
++static int failures;
++
++static void report(int ok, const char *what)
++{
++	printf("%s: %s\n", ok ? "ok" : "FAIL", what);
++	failures += !ok;
++}
++
++static void listen_for_xpc(void)
++{
++	xpc_connection_t listener = xpc_connection_create(NULL, dispatch_get_global_queue(0, 0));
++	xpc_connection_set_event_handler(listener, ^(xpc_object_t event) { (void)event; });
++	xpc_connection_resume(listener);
++	usleep(300000);
++}
++
++/* Ignores SIGTERM and exits with SEEN when its dispatch source reports it. */
++static void program(int how, int ready)
++{
++	signal(SIGTERM, SIG_IGN);
++	if (how & LISTENER_FIRST)
++		listen_for_xpc();
++	dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0,
++		(how & MAIN_QUEUE) ? dispatch_get_main_queue() : dispatch_get_global_queue(0, 0));
++	dispatch_source_set_event_handler(source, ^{ _exit(SEEN); });
++	/* A source on the main queue is registered only when dispatch_main() serves that queue. */
++	dispatch_source_set_registration_handler(source, ^{
++		if (!(how & LISTENER_FIRST))
++			listen_for_xpc();
++		write(ready, "x", 1);
++	});
++	dispatch_resume(source);
++	dispatch_main();
++}
++
++static void try_program(const char *path, int how, const char *what)
++{
++	int ready[2], status = 0, tries;
++	char c, mode[8], fd[8];
++
++	if (pipe(ready) != 0)
++		exit(2);
++	snprintf(mode, sizeof(mode), "%d", how);
++	snprintf(fd, sizeof(fd), "%d", ready[1]);
++	pid_t pid = fork();
++	if (pid == 0) {
++		execl(path, path, mode, fd, NULL);
++		_exit(99);
++	}
++	close(ready[1]);
++	report(read(ready[0], &c, 1) == 1, "the program is ready");
++	close(ready[0]);
++	kill(pid, SIGTERM);
++	for (tries = 0; tries < 30 && waitpid(pid, &status, WNOHANG) != pid; tries++)
++		usleep(100000);
++	if (tries == 30) {
++		kill(pid, SIGKILL);
++		waitpid(pid, &status, 0);
++	}
++	report(WIFEXITED(status) && WEXITSTATUS(status) == SEEN, what);
++}
++
++/* Watching a signal does not take it: a service that leaves SIGTERM alone ends by it, although libdispatch watches it. */
++static void try_default_action(const char *path)
++{
++	enum { ROUNDS = 5, EACH = 12 };
++	int survived = 0, status;
++	pid_t pids[EACH];
++
++	for (int round = 0; round < ROUNDS; round++) {
++		for (int i = 0; i < EACH; i++) {
++			pids[i] = fork();
++			if (pids[i] == 0) {
++				execl(path, path, "service", NULL);
++				_exit(99);
++			}
++		}
++		usleep(1500000);
++		for (int i = 0; i < EACH; i++)
++			kill(pids[i], SIGTERM);
++		usleep(700000);
++		for (int i = 0; i < EACH; i++) {
++			if (waitpid(pids[i], &status, WNOHANG) != pids[i]) {
++				kill(pids[i], SIGKILL);
++				waitpid(pids[i], &status, 0);
++			}
++			survived += !WIFSIGNALED(status) || WTERMSIG(status) != SIGTERM;
++		}
++	}
++	printf("%d of %d services survived\n", survived, ROUNDS * EACH);
++	report(survived == 0, "SIGTERM ends a service with an XPC listener");
++}
++
++static void change(int kq, int flags, uint64_t udata)
++{
++	struct kevent64_s ch;
++	EV_SET64(&ch, SIGUSR1, EVFILT_SIGNAL, flags | EV_UDATA_SPECIFIC, 0, 0, udata, 0, 0);
++	if (kevent64(kq, &ch, 1, NULL, 0, 0, NULL) != 0) {
++		perror("kevent64");
++		exit(2);
++	}
++}
++
++/* A bit for each udata that reports the signal once within half a second. */
++static int reported(int kq)
++{
++	struct timespec t = {0, 500000000L};
++	struct kevent64_s ev;
++	int seen = 0;
++
++	while (kevent64(kq, NULL, 0, &ev, 1, 0, &t) == 1)
++		seen += ev.data == 1 && ev.udata < 4 ? 1 << (4 * ev.udata) : 0x10000;
++	return seen;
++}
++
++int main(int argc, char **argv)
++{
++	setvbuf(stdout, NULL, _IONBF, 0);
++	if (argc == 3)
++		program(atoi(argv[1]), atoi(argv[2]));
++	if (argc == 2) {
++		listen_for_xpc();
++		dispatch_main();
++	}
++
++	signal(SIGUSR1, SIG_IGN);
++	int kq = kqueue();
++	change(kq, EV_ADD | EV_CLEAR, 1);
++	change(kq, EV_ADD | EV_CLEAR, 2);
++	kill(getpid(), SIGUSR1);
++	report(reported(kq) == 0x110, "both registrations of one signal report it, once each");
++	change(kq, EV_DELETE, 2);
++	kill(getpid(), SIGUSR1);
++	report(reported(kq) == 0x010, "the other one stays when one is deleted");
++	change(kq, EV_ADD | EV_CLEAR | EV_ONESHOT, 3);
++	kill(getpid(), SIGUSR1);
++	report(reported(kq) == 0x1010, "one that reports once does so beside it");
++	kill(getpid(), SIGUSR1);
++	report(reported(kq) == 0x010, "and only once");
++
++	char path[4096];
++	uint32_t size = sizeof(path);
++	if (_NSGetExecutablePath(path, &size) != 0)
++		return 2;
++	try_program(path, LISTENER_FIRST, "an XPC listener, then a source on a global queue");
++	try_program(path, LISTENER_FIRST | MAIN_QUEUE, "an XPC listener, then a source on the main queue");
++	try_program(path, 0, "a source on a global queue, then an XPC listener");
++	try_program(path, MAIN_QUEUE, "a source on the main queue, then an XPC listener");
++	try_default_action(path);
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}

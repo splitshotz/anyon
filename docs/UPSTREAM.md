@@ -144,6 +144,9 @@ person who opens it must be able to explain every line and answers questions per
 | `NSPressGestureRecognizer`, `NSMagnificationGestureRecognizer` and `NSRotationGestureRecognizer` never called their action; a view gets the events of a button that a press recognizer delays only if the press fails | cocotron | `appkit-press-gesture-recognizer.m`, `appkit-pinch-gesture-recognizers.m` | candidate |
 | `+[NSEvent keyRepeatDelay]`, `+[NSEvent keyRepeatInterval]` and `-[NSSavePanel allowsOtherFileTypes]` were missing and ended the program that called them | cocotron | `appkit-key-repeat-times.m`, `.sh` | candidate |
 | A program's `NSURLProtocol` classes did nothing in an `NSURLSession`: `protocolClasses` was never asked, registered classes not by the shared session | cfnetwork, foundation | `nsurlsession-protocol-classes.m` | candidate |
+| A kqueue kept one registration of a signal: a program's own `SIGTERM` source went silent when libdispatch watched the signal for an XPC listener, or the other way round (`EV_UDATA_SPECIFIC`). Reading the signalfd also took the signal from the thread that was about to handle it, so about a third of the services with an XPC listener survived `SIGTERM` | libkqueue, xnu | `signal-udata-specific.c`: fails before, passes after | candidate |
+| `proc_track_dirty()` and its relatives did nothing, XPC and `os_transaction` transactions neither, so launchd could not tell an idle service and every `darling shutdown` waited its 5 seconds for securityd | darlingserver, xnu, libxpc | `proc-dirty-tracking.c`, `transactions.c`: fail before, pass after; shutdown takes 30 ms | candidate |
+| `xpc_transaction_exit_clean()` did nothing: secd and trustd ignore `SIGTERM` and call it instead, so they never ended, and WebKit's processes call it to end | libxpc, launchd (liblaunch) | `transaction-exit-clean.c`: fails before, passes after | candidate |
 
 ## Only for Anyon
 

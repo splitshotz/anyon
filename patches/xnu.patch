@@ -1,3 +1,63 @@
+diff --git a/darling/src/libsystem_kernel/emulation/include/linux_premigration/ext/for-libkqueue.h b/darling/src/libsystem_kernel/emulation/include/linux_premigration/ext/for-libkqueue.h
+index bff8b647c28a78faaaff8538d071452c582ab7b1..e21d6f8605b20d687d8e8e9098ae88cc5318db91 100644
+--- a/darling/src/libsystem_kernel/emulation/include/linux_premigration/ext/for-libkqueue.h
++++ b/darling/src/libsystem_kernel/emulation/include/linux_premigration/ext/for-libkqueue.h
+@@ -22,6 +22,13 @@ int _signal_watch_4libkqueue(int signum, int eventfd);
+ VISIBLE
+ void _signal_unwatch_4libkqueue(int signum, int eventfd);
+ 
++// Whether a thread is about to take the BSD signal, which is pending for the
++// process. Reading it from a signalfd then would take it from that thread,
++// whose handler would not run (and the default action would not be done); the
++// delivery is counted on the eventfds instead. Waits a moment when it is so.
++VISIBLE
++int _signal_will_be_taken_4libkqueue(int signum);
++
+ // A watcher read `count` pending deliveries of the signal from its signalfd,
+ // which takes them from everybody else: counts them on the eventfds of the
+ // signal's other watchers. own_eventfd is the reader's (-1 for none).
+diff --git a/darling/src/libsystem_kernel/emulation/include/other/restartable.h b/darling/src/libsystem_kernel/emulation/include/other/restartable.h
+index ee50dc01ae43bab5dd95558a44dd8cdfc722f31c..ade21f5e293f1c76102044ef1d2ee208fbaa1969 100644
+--- a/darling/src/libsystem_kernel/emulation/include/other/restartable.h
++++ b/darling/src/libsystem_kernel/emulation/include/other/restartable.h
+@@ -16,6 +16,9 @@ uint64_t darling_restartable_recovery_pc(uint64_t pc);
+  * thread must resume at: the range's recovery address when the PC is inside a range, else the PC. */
+ uint64_t darling_restartable_sync_interrupted(uint64_t pc);
+ 
++/* Whether the signal (Linux number) is pending for the process and one of its threads is about to take it. */
++int threads_will_take_signal(int linux_signum);
++
+ CPP_EXTERN_END
+ 
+ #endif
+diff --git a/darling/src/libsystem_kernel/emulation/src/linux_premigration/ext/for-libkqueue.c b/darling/src/libsystem_kernel/emulation/src/linux_premigration/ext/for-libkqueue.c
+index aa573d6aadc0c95a21a973c999768872dc6b31df..e1d7f9edc191117a88d8f34d76c449a159487a02 100644
+--- a/darling/src/libsystem_kernel/emulation/src/linux_premigration/ext/for-libkqueue.c
++++ b/darling/src/libsystem_kernel/emulation/src/linux_premigration/ext/for-libkqueue.c
+@@ -7,6 +7,7 @@
+ #include <darling/emulation/conversion/network/getsockopt.h>
+ #include <darling/emulation/conversion/signal/duct_signals.h>
+ #include <darling/emulation/linux_premigration/signal/sigexc.h>
++#include <darling/emulation/other/restartable.h>
+ 
+ #include <darlingserver/rpc.h>
+ 
+@@ -51,6 +52,15 @@ void _signal_unwatch_4libkqueue(int signum, int eventfd) {
+ 		sigexc_kqueue_unwatch(linux_signum, eventfd);
+ };
+ 
++int _signal_will_be_taken_4libkqueue(int signum) {
++	int linux_signum = signum_bsd_to_linux(signum);
++	if (linux_signum <= 0 || !threads_will_take_signal(linux_signum))
++		return 0;
++	struct { long sec, nsec; } moment = { 0, 100000 };
++	LINUX_SYSCALL(__NR_nanosleep, &moment, 0);
++	return 1;
++};
++
+ void _signal_taken_4libkqueue(int signum, int own_eventfd, int count) {
+ 	int linux_signum = signum_bsd_to_linux(signum);
+ 	if (linux_signum > 0 && count > 0)
 diff --git a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c b/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
 index 22c3eb4725cd7b49c075093459ff6c1c6b8eb4d9..2296ea4d67b37f0fda44c06f727e94add6302c86 100644
 --- a/darling/src/libsystem_kernel/emulation/src/linux_premigration/vchroot_userspace.c
@@ -63,6 +123,65 @@ index 22c3eb4725cd7b49c075093459ff6c1c6b8eb4d9..2296ea4d67b37f0fda44c06f727e94ad
  int vchroot_fdpath(struct vchroot_fdpath_args* args)
  {
  #ifndef TEST
+diff --git a/darling/src/libsystem_kernel/emulation/src/restartable.c b/darling/src/libsystem_kernel/emulation/src/restartable.c
+index a18805f7228fc0156761b1a66c062e3649928b7d..0cc025a7e1b8c511f12ff94d29f691292a7e0eef 100644
+--- a/darling/src/libsystem_kernel/emulation/src/restartable.c
++++ b/darling/src/libsystem_kernel/emulation/src/restartable.c
+@@ -343,6 +343,54 @@ statusMask(const char *buf, long n, const char *name, int nameLen)
+ 	return 0;
+ }
+ 
++/* Whether the signal is pending for the process and one of its threads does not block it, so that this thread is about
++ * to take it. Ending threads are not counted. */
++int
++threads_will_take_signal(int linux_signum)
++{
++	char buf[2048], status[4096];
++	unsigned long long bit = 1ull << (linux_signum - 1);
++	long fd = LINUX_SYSCALL(__NR_openat, LINUX_AT_FDCWD, "/proc/self/task",
++			LINUX_O_RDONLY | LINUX_O_DIRECTORY | LINUX_O_CLOEXEC, 0);
++	int found = 0;
++
++	if (fd < 0)
++		return 0;
++	while (!found) {
++		long n = LINUX_SYSCALL(__NR_getdents64, fd, buf, sizeof(buf));
++
++		if (n <= 0)
++			break;
++		for (long off = 0; off < n && !found; off += *(unsigned short *)(buf + off + 16)) {
++			/* struct linux_dirent64: u64 ino, s64 off, u16 reclen, u8 type, char name[] */
++			int procId = 0;
++
++			for (const char *name = buf + off + 19; *name >= '0' && *name <= '9'; name++)
++				procId = procId * 10 + (*name - '0');
++			if (!procId)
++				continue;
++
++			long size = readThreadStatus(procId, status, sizeof(status));
++			int ending = 0;
++
++			for (long i = 0; i + 8 < size; i++) {
++				if (memcmp(status + i, "\nState:\t", 8) == 0) {
++					ending = status[i + 8] == 'Z' || status[i + 8] == 'X';
++					break;
++				}
++			}
++			if (size <= 0 || ending)
++				continue;
++			if (!(statusMask(status, size, "ShdPnd:", 7) & bit))
++				goto done; /* the same for every thread */
++			found = !(statusMask(status, size, "SigBlk:", 7) & bit);
++		}
++	}
++done:
++	LINUX_SYSCALL(__NR_close, fd);
++	return found;
++}
++
+ /* Whether the thread blocks the synchronize signal and has it pending (SigBlk and SigPnd in its
+  * status file). Only native loader code blocks it for long: the guest's RPC wrappers block signals
+  * 1 to 31, and a thread parked with every signal blocked, for instance the main thread after
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
 index 6d674a5ab45774889fa8974f8cd68fb4564e3ce8..d175ef6fd99f4d4d39b8ff72c3f6e9fd3513d698 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/helper/stat/guest_mount.c
@@ -110,10 +229,10 @@ index baa1131f34fab7c475642440bce6f74a4752dca7..1a1fa31d8c92034207e014ae22d721e3
  			break;
  	}
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
-index 7e9b387a34b709d110a06d8369f3a5e84e9fb143..6c639664248dce932bcc07d980f01f272a92f492 100644
+index 7e9b387a34b709d110a06d8369f3a5e84e9fb143..a032b99fc63bb791666157b97ff3c80856045b62 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
 +++ b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/misc/proc_info.c
-@@ -62,14 +62,17 @@
+@@ -62,14 +62,19 @@
  // Linux uapi/linux/time.h
  #define LINUX_CLOCK_BOOTTIME 7
  
@@ -136,9 +255,80 @@ index 7e9b387a34b709d110a06d8369f3a5e84e9fb143..6c639664248dce932bcc07d980f01f27
 +PROC_INFO_CALL static long _proc_listpids(uint32_t type, uint32_t typeinfo, void* buffer, int32_t bufsize);
 +PROC_INFO_CALL static long _proc_signal_audittoken(const audit_token_t* token, int32_t size, int sig);
 +PROC_INFO_CALL static long _proc_terminate_audittoken(const audit_token_t* token, int32_t size);
++PROC_INFO_CALL static long _proc_dirtycontrol(int32_t pid, uint32_t operation, uint32_t control);
++PROC_INFO_CALL static int _proc_termination_signal(int32_t pid);
  
  extern __SIZE_TYPE__ strlen(const char *s);
  extern void *memset(void *s, int c, __SIZE_TYPE__ n);
+@@ -122,8 +127,8 @@ long sys_proc_info(uint32_t callnum, int32_t pid, uint32_t flavor,
+ 			else
+ 				return 0; // PROC_SELFSET_PCONTROL (1)
+ 		}
+-		case 8: // dirtycontrol
+-			return 0;
++		case 8: // PROC_INFO_CALL_DIRTYCONTROL
++			return _proc_dirtycontrol(pid, flavor, (uint32_t) arg);
+ 		case PROC_INFO_CALL_PIDRUSAGE: // 9: proc_pidrusage
+ 			return _proc_pidinfo_pidrusage(pid, flavor, buffer, bufsize);
+ 		case 2: // proc_pidinfo
+@@ -134,12 +139,11 @@ long sys_proc_info(uint32_t callnum, int32_t pid, uint32_t flavor,
+ 		case 7: // PROC_INFO_CALL_TERMINATE: proc_terminate
+ 		{
+ 			// proc_terminate(): libproc reports the signal that was sent. XNU sends SIGKILL to a clean
+-			// dirty-tracked process and SIGTERM otherwise; Darling has no dirty tracking, so every target is
+-			// treated as dirty-tracking-less and gets SIGTERM. macOS refuses the caller's own pid with EPERM and
++			// dirty-tracked process and SIGTERM otherwise. macOS refuses the caller's own pid with EPERM and
+ 			// reports an unknown pid as ESRCH.
+ 			if (pid <= 0 || pid == (int)sys_getpid())
+ 				return -EPERM;
+-			int sig = SIGTERM;
++			int sig = _proc_termination_signal(pid);
+ 			long r = sys_kill(pid, sig, 1);
+ 			if (r < 0)
+ 				return r;
+@@ -212,9 +216,39 @@ static long _proc_terminate_audittoken(const audit_token_t* token, int32_t size)
+ 	if ((int) token->val[5] == (int)sys_getpid())
+ 		return -EPERM;
+ 
+-	// SIGTERM, as for proc_terminate() above
+-	long ret = _signal_token_process(token, SIGTERM);
+-	return ret < 0 ? ret : SIGTERM;
++	// as for proc_terminate() above
++	int sig = _proc_termination_signal((int) token->val[5]);
++	long ret = _signal_token_process(token, sig);
++	return ret < 0 ? ret : sig;
++}
++
++static long _proc_dirtycontrol(int32_t pid, uint32_t operation, uint32_t control)
++{
++	uint32_t value = 0;
++	int ret = dserver_rpc_dirty_control(pid, operation, control, &value);
++
++	if (ret < 0)
++	{
++		ret = errno_linux_to_bsd(ret);
++		// XNU reports the state of a zombie too. The server may have forgotten it, and with it what it tracked.
++		if (ret == -ESRCH && operation == PROC_DIRTYCONTROL_GET && sys_kill(pid, 0, 1) == 0)
++			return 0;
++		return ret;
++	}
++	if (operation == PROC_DIRTYCONTROL_GET)
++		return value;
++	// told to terminate before, and its work is done now
++	if (value != 0)
++		sys_kill(pid, value, 1);
++	return 0;
++}
++
++// A process that the server does not know tracks nothing; whether it exists shows when it is sent the signal.
++static int _proc_termination_signal(int32_t pid)
++{
++	int32_t sig = 0;
++
++	return dserver_rpc_dirty_terminate(pid, &sig) < 0 ? SIGTERM : sig;
+ }
+ 
+ // XNU's proc_listpids() (bsd/kern/proc_info.c), built on the /proc walk that
 diff --git a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c b/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
 index 5259c72c0313916823e8e08e44fa1d66683e33db..1f75769e67a32cfc102384d5afaf07de3f88c039 100644
 --- a/darling/src/libsystem_kernel/emulation/src/xnu_syscall/bsd/impl/process/fork.c
@@ -684,6 +874,150 @@ index 0000000000000000000000000000000000000000..d437e24283dab7e3ac73707884dc5141
 +	int ok = error == 0 && status == 0 && shared->wrong == 0 && getpid() == parent;
 +	puts(ok ? "PASS" : "FAIL");
 +	return !ok;
++}
+diff --git a/darling/tests/proc-dirty-tracking.c b/darling/tests/proc-dirty-tracking.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..3229e65bc88b8de5c5870022a3307e83b900f5f5
+--- /dev/null
++++ b/darling/tests/proc-dirty-tracking.c
+@@ -0,0 +1,138 @@
++/*
++ * proc_track_dirty(), proc_set_dirty(), proc_get_dirty(), proc_clear_dirty() and proc_terminate(): a process that tracks
++ * its work and has none is ended with SIGKILL, any other one with SIGTERM, and one that was told to terminate while it
++ * had work ends when that is done. Expected values from XNU's bsd/kern/kern_memorystatus.c (memorystatus_dirty_*,
++ * memorystatus_on_terminate) and proc_info.c (proc_dirtycontrol, proc_terminate).
++ */
++#include <errno.h>
++#include <signal.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++enum { TRACK = 1, IDLE_EXIT = 2, DEFER = 4, LAUNCHING = 8 };            /* controls of <sys/proc_info.h> */
++enum { TRACKED = 1, ALLOWS_IDLE_EXIT = 2, IS_DIRTY = 4, IS_LAUNCHING = 8 }; /* its flags */
++int proc_track_dirty(pid_t pid, uint32_t flags);
++int proc_set_dirty(pid_t pid, _Bool dirty);
++int proc_get_dirty(pid_t pid, uint32_t *flags);
++int proc_clear_dirty(pid_t pid, uint32_t flags);
++int proc_terminate(pid_t pid, int *sig);
++
++static int failures;
++
++static void expect(const char *what, long got, long wanted)
++{
++	printf("%s: %s", got == wanted ? "ok" : "FAIL", what);
++	if (got != wanted)
++		printf(" (got %ld, expected %ld)", got, wanted);
++	puts("");
++	failures += got != wanted;
++}
++
++static long flags_of(pid_t pid)
++{
++	uint32_t flags = 0xdead;
++	int ret = proc_get_dirty(pid, &flags);
++	return ret ? -ret : (long)flags;
++}
++
++static void got_term(int sig)
++{
++	(void)sig;
++	_exit(42);
++}
++
++static void note_term(int sig)
++{
++	(void)sig;
++}
++
++/* A child that sets itself up, tells when it is ready, and waits; on a SIGTERM that it survives it runs `after`. */
++static pid_t child(void (^setup)(void), void (^after)(void))
++{
++	int ready[2];
++	char c;
++	pipe(ready);
++	pid_t pid = fork();
++	if (pid == 0) {
++		signal(SIGTERM, after ? note_term : got_term);
++		alarm(10);
++		setup();
++		write(ready[1], "x", 1);
++		pause();
++		if (after)
++			after();
++		_exit(43);
++	}
++	close(ready[1]);
++	read(ready[0], &c, 1);
++	close(ready[0]);
++	return pid;
++}
++
++/* 1000 + the signal that ended it, or its exit code */
++static long end_of(pid_t pid)
++{
++	int status = 0;
++	waitpid(pid, &status, 0);
++	return WIFSIGNALED(status) ? 1000 + WTERMSIG(status) : WEXITSTATUS(status);
++}
++
++static void terminate(const char *what, pid_t pid, int wanted, long end)
++{
++	char line[200];
++	int sig = 0;
++	snprintf(line, sizeof(line), "%s: proc_terminate()", what);
++	expect(line, proc_terminate(pid, &sig), 0);
++	snprintf(line, sizeof(line), "%s: its signal", what);
++	expect(line, sig, wanted);
++	snprintf(line, sizeof(line), "%s: the end", what);
++	expect(line, end_of(pid), end);
++}
++
++int main(void)
++{
++	setvbuf(stdout, NULL, _IONBF, 0);
++	pid_t me = getpid();
++
++	expect("nothing is tracked at first", flags_of(me), 0);
++	expect("dirty without tracking", proc_set_dirty(me, 1), EINVAL);
++	expect("clearing without tracking", proc_clear_dirty(me, LAUNCHING), EINVAL);
++	expect("idle exit without tracking", proc_track_dirty(me, IDLE_EXIT), EINVAL);
++	expect("deferring without idle exit", proc_track_dirty(me, TRACK | DEFER), EINVAL);
++	expect("no such process", proc_set_dirty(99999, 1), ESRCH);
++
++	terminate("no tracking", child(^{}, NULL), SIGTERM, 42);
++	terminate("clean", child(^{ proc_track_dirty(getpid(), TRACK); }, NULL), SIGKILL, 1000 + SIGKILL);
++	terminate("dirty", child(^{ proc_track_dirty(getpid(), TRACK); proc_set_dirty(getpid(), 1); }, NULL), SIGTERM, 42);
++	terminate("clean again", child(^{ proc_track_dirty(getpid(), TRACK); proc_set_dirty(getpid(), 1); proc_set_dirty(getpid(), 0); }, NULL),
++		SIGKILL, 1000 + SIGKILL);
++	terminate("clean after the signal", child(^{ proc_track_dirty(getpid(), TRACK); proc_set_dirty(getpid(), 1); },
++		^{ if (proc_set_dirty(getpid(), 1) != EBUSY) _exit(44); proc_set_dirty(getpid(), 0); usleep(500000); }), SIGTERM, 1000 + SIGKILL);
++
++	pid_t pid = child(^{ proc_track_dirty(getpid(), TRACK); }, NULL);
++	expect("another process sees it tracked", flags_of(pid), TRACKED);
++	expect("and may hold it", proc_set_dirty(pid, 1), 0);
++	expect("which the flags do not tell", flags_of(pid), TRACKED);
++	expect("the end of the hold", proc_set_dirty(pid, 0), 0);
++	expect("kills a clean one", end_of(pid), 1000 + SIGKILL);
++
++	expect("tracking", proc_track_dirty(me, TRACK | IDLE_EXIT | LAUNCHING), 0);
++	expect("its flags", flags_of(me), TRACKED | ALLOWS_IDLE_EXIT | IS_LAUNCHING);
++	expect("launched", proc_clear_dirty(me, LAUNCHING), 0);
++	expect("dirty", proc_set_dirty(me, 1), 0);
++	expect("dirty twice", proc_set_dirty(me, 1), EALREADY);
++	expect("the flags of a dirty one", flags_of(me), TRACKED | ALLOWS_IDLE_EXIT | IS_DIRTY);
++	pid = fork();
++	if (pid == 0)
++		_exit((int)flags_of(getpid()));
++	expect("a fork child starts without it", end_of(pid), 0);
++	expect("clean", proc_set_dirty(me, 0), 0);
++	expect("clean twice", proc_set_dirty(me, 0), EALREADY);
++
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
 +}
 diff --git a/darling/tests/run-fsgetpath-volumes-host.sh b/darling/tests/run-fsgetpath-volumes-host.sh
 new file mode 100755
