@@ -10,6 +10,128 @@ index 9ec64d1739ecd75096339bbbd9d1cdc98ef668d1..8cd34514f3879496974f002e1c8bb297
  #define CLOCK_MONOTONIC 1
  
  // copied from glibc's headers
+diff --git a/internal-include/darlingserver/process.hpp b/internal-include/darlingserver/process.hpp
+index bb011b01435539c0ae261fb9cb3c0eecfe9a3321..1e8008400e9aee083cc67a51a7101561e8f76caa 100644
+--- a/internal-include/darlingserver/process.hpp
++++ b/internal-include/darlingserver/process.hpp
+@@ -175,6 +175,8 @@ namespace DarlingServer {
+ 		void _closeSmapsDescriptor();
+ 		std::weak_ptr<Process> _parentProcess;
+ 		std::weak_ptr<Process> _responsibleProcess;
++		// what XNU keeps in p_memstat_dirty; exec keeps it, a fork child starts without it
++		uint32_t _dirtyState = 0;
+ 		// a fork child whose forking process was gone when it checked in; no one waits for it in fork()
+ 		bool _forkParentGone = false;
+ 		// Only the checked-in fork image can receive a spawn bootstrap action.
+@@ -294,6 +296,16 @@ namespace DarlingServer {
+ 		bool setResponsibleProcess(const std::shared_ptr<Process>& responsible);
+ 		bool maySetProcessResponsibility() const;
+ 
++		// Whether the process has work that must not be cut off (proc_track_dirty() and so on, <libproc.h>). They
++		// return 0 or a negative errno value. setDirty() sets `kill` when the process has to be killed now: it was told
++		// to terminate while it was dirty, and that work is done.
++		int trackDirty(uint32_t control);
++		int setDirty(bool self, bool dirty, bool& kill);
++		int clearDirty(uint32_t control);
++		uint32_t dirtyFlags() const;
++		// SIGKILL for a process that tracks its work and has none, otherwise SIGTERM.
++		int terminationSignal();
++
+ 		bool startSuspended() const;
+ 		void setStartSuspended(bool startSuspended);
+ 		bool stoppedAtStart() const;
+diff --git a/scripts/generate-rpc-wrappers.py b/scripts/generate-rpc-wrappers.py
+index 2914b3f6f80286af864ad4228c67968e0201d8a3..3d8dce6d72a7bd61861d945954c8f1f2a9c478f2 100755
+--- a/scripts/generate-rpc-wrappers.py
++++ b/scripts/generate-rpc-wrappers.py
+@@ -1181,6 +1181,23 @@ calls = [
+ 		('responsible_pid', 'int32_t'),
+ 	]),
+ 
++	# __proc_info(PROC_INFO_CALL_DIRTYCONTROL): `operation` is a PROC_DIRTYCONTROL_* value. `value` is the state for
++	# PROC_DIRTYCONTROL_GET; otherwise it is the signal that the caller has to send to the process, or 0.
++	('dirty_control', [
++		('pid', 'int32_t'),
++		('operation', 'uint32_t'),
++		('control', 'uint32_t'),
++	], [
++		('value', 'uint32_t'),
++	]),
++
++	# marks the process as terminated and tells which signal proc_terminate() sends to it
++	('dirty_terminate', [
++		('pid', 'int32_t'),
++	], [
++		('signal', 'int32_t'),
++	]),
++
+ 	# Snapshot the signed image only if the PID's current task matches the audit-token version.
+ 	('cs_copy_entitlements_by_audit', [
+ 		('pid', 'int32_t'),
+diff --git a/src/call.cpp b/src/call.cpp
+index 98aaa0ea7c37fb26dcc1ef9e3dc2d96f016937a1..c670a40cbc0b0814f9d5566ccc24bc9e6a3bd03b 100644
+--- a/src/call.cpp
++++ b/src/call.cpp
+@@ -2486,6 +2486,59 @@ void DarlingServer::Call::GetProcessResponsibility::processCall() {
+ 	_sendReply(0, (*target)->responsibleProcessID());
+ };
+ 
++void DarlingServer::Call::DirtyControl::processCall() {
++	// PROC_DIRTYCONTROL_* of <sys/proc_info.h>
++	enum { track = 1, set = 2, get = 3, clear = 4 };
++	auto thread = _thread.lock();
++	auto caller = thread ? thread->process() : nullptr;
++	auto target = processRegistry().lookupEntryByNSID(_body.pid);
++	if (!caller || _body.pid <= 0 || !target || ((*target)->isDead() && _body.operation != get)) {
++		_sendReply(-ESRCH, 0);
++		return;
++	}
++
++	const bool self = target->get() == caller.get();
++	// what XNU's cansignal() allows: root, and the same user
++	const bool root = caller->guestUID() == 0;
++	const bool permitted = self || root || caller->guestUID() == (*target)->guestUID();
++	bool kill = false;
++	int code = 0;
++
++	switch (_body.operation) {
++		case track:
++			code = (self || root || (*target)->parentProcess() == caller) ? (*target)->trackDirty(_body.control) : -EPERM;
++			break;
++		case set:
++			code = permitted ? (*target)->setDirty(self, _body.control != 0, kill) : -EPERM;
++			break;
++		case get:
++			_sendReply(0, (*target)->dirtyFlags());
++			return;
++		case clear:
++			code = permitted ? (*target)->clearDirty(_body.control) : -EPERM;
++			break;
++		default:
++			code = -EINVAL;
++			break;
++	}
++	_sendReply(code, kill ? SIGKILL : 0);
++};
++
++void DarlingServer::Call::DirtyTerminate::processCall() {
++	auto thread = _thread.lock();
++	auto caller = thread ? thread->process() : nullptr;
++	auto target = processRegistry().lookupEntryByNSID(_body.pid);
++	if (!caller || _body.pid <= 0 || !target || (*target)->isDead()) {
++		_sendReply(-ESRCH, 0);
++		return;
++	}
++	if (target->get() == caller.get() || (caller->guestUID() != 0 && caller->guestUID() != (*target)->guestUID())) {
++		_sendReply(-EPERM, 0);
++		return;
++	}
++	_sendReply(0, (*target)->terminationSignal());
++};
++
+ void DarlingServer::Call::SetExecutablePlatform::processCall() {
+ 	auto thread = _thread.lock();
+ 	auto process = thread ? thread->process() : nullptr;
 diff --git a/src/darlingserver.cpp b/src/darlingserver.cpp
 index d94a92da4dd517d7c6eade6a74e81d5c9902867b..b2754053b66f632a191c6639ac779322088a8fd5 100644
 --- a/src/darlingserver.cpp
@@ -103,3 +225,106 @@ index d94a92da4dd517d7c6eade6a74e81d5c9902867b..b2754053b66f632a191c6639ac779322
  	// temporarily drop privileges and do some prefix work
  	temp_drop_privileges(originalUID, originalGID);
  	darlingPreInit(mergedFd);
+diff --git a/src/process.cpp b/src/process.cpp
+index 77a52b2300ef4a6e40657ef5f6cc490bd6934dcf..eb76db524b531aca5333076a480319b3cea35d71 100644
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -297,6 +297,98 @@ bool DarlingServer::Process::setResponsibleProcess(const std::shared_ptr<Process
+ 	return true;
+ };
+ 
++// The rules of memorystatus_dirty_track(), _set(), _clear(), _get() and memorystatus_on_terminate() in XNU's
++// bsd/kern/kern_memorystatus.c, without what they do for jetsam: nothing ends idle processes here to get memory.
++namespace {
++	// PROC_DIRTY_* of <sys/proc_info.h>, for the control and the reported flags
++	constexpr uint32_t controlTrack = 0x1;
++	constexpr uint32_t controlAllowIdleExit = 0x2;
++	constexpr uint32_t controlDefer = 0x4;
++	constexpr uint32_t controlLaunchInProgress = 0x8;
++	constexpr uint32_t controlDeferAlways = 0x10;
++	constexpr uint32_t flagTracked = 0x1;
++	constexpr uint32_t flagAllowsIdleExit = 0x2;
++	constexpr uint32_t flagIsDirty = 0x4;
++	constexpr uint32_t flagLaunchIsInProgress = 0x8;
++
++	enum DirtyState : uint32_t {
++		Tracked = 1 << 0,
++		AllowIdleExit = 1 << 1,
++		Dirty = 1 << 2, // by its own word
++		DirtyAtShutdown = 1 << 3, // by that of another process (launchd)
++		Terminated = 1 << 4,
++		LaunchInProgress = 1 << 5,
++	};
++} // namespace
++
++int DarlingServer::Process::trackDirty(uint32_t control) {
++	std::unique_lock lock(_rwlock);
++	if (_dirtyState & Terminated) {
++		return -EBUSY;
++	}
++	bool defer = control & (controlDefer | controlDeferAlways);
++	if (((control & (controlAllowIdleExit | controlLaunchInProgress)) && !(control & controlTrack)) ||
++		((control & controlDefer) && (control & controlDeferAlways)) || (defer && !(control & controlAllowIdleExit))) {
++		return -EINVAL;
++	}
++	_dirtyState |= ((control & controlTrack) ? Tracked : 0) | ((control & controlAllowIdleExit) ? AllowIdleExit : 0) |
++		((control & controlLaunchInProgress) ? LaunchInProgress : 0);
++	return 0;
++};
++
++int DarlingServer::Process::setDirty(bool self, bool dirty, bool& kill) {
++	std::unique_lock lock(_rwlock);
++	const uint32_t flag = self ? Dirty : DirtyAtShutdown;
++	kill = false;
++	if (!(_dirtyState & Tracked)) {
++		return -EINVAL;
++	}
++	if (dirty && (_dirtyState & Terminated)) {
++		return -EBUSY;
++	}
++	if (dirty == !!(_dirtyState & flag)) {
++		return -EALREADY;
++	}
++	if (dirty) {
++		_dirtyState |= flag;
++		return 0;
++	}
++	if (!self && !(_dirtyState & Dirty)) {
++		_dirtyState |= Terminated;
++		kill = true;
++	} else if (self && (_dirtyState & Terminated)) {
++		kill = true;
++	}
++	_dirtyState &= ~flag;
++	return 0;
++};
++
++int DarlingServer::Process::clearDirty(uint32_t control) {
++	std::unique_lock lock(_rwlock);
++	if (!(_dirtyState & Tracked) || !(control & (controlLaunchInProgress | controlDefer | controlDeferAlways))) {
++		return -EINVAL;
++	}
++	if (control & controlLaunchInProgress) {
++		_dirtyState &= ~LaunchInProgress;
++	}
++	return 0;
++};
++
++uint32_t DarlingServer::Process::dirtyFlags() const {
++	std::shared_lock lock(_rwlock);
++	if (!(_dirtyState & Tracked)) {
++		return 0;
++	}
++	return flagTracked | ((_dirtyState & AllowIdleExit) ? flagAllowsIdleExit : 0) | ((_dirtyState & Dirty) ? flagIsDirty : 0) |
++		((_dirtyState & LaunchInProgress) ? flagLaunchIsInProgress : 0);
++};
++
++int DarlingServer::Process::terminationSignal() {
++	std::unique_lock lock(_rwlock);
++	_dirtyState |= Terminated;
++	return (_dirtyState & (Tracked | Dirty | DirtyAtShutdown)) == Tracked ? SIGKILL : SIGTERM;
++};
++
+ bool DarlingServer::Process::maySetProcessResponsibility() const {
+ 	std::shared_lock lock(_rwlock);
+ 	return _csImage && _csImage->maySetProcessResponsibility && (_csState.flags & CS_VALID);

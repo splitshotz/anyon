@@ -1,0 +1,366 @@
+diff --git a/src/HostGamepad.c b/src/HostGamepad.c
+index 7f78a54b950ad299d12e9c644096cc7144164c55..3f8e1e83ecb463aa3f6058d2e26c9a475e479e97 100644
+--- a/src/HostGamepad.c
++++ b/src/HostGamepad.c
+@@ -329,12 +329,16 @@ int iokitd_gamepad_probe(const char* path, struct iokitd_gamepad* pad)
+ 
+ 	if (ioctl(fd, EVIOCGBIT(0, sizeof(ev_bits)), ev_bits) < 0
+ 		|| ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs_bits)), abs_bits) < 0
+-		|| ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0
+-		|| !bit_is_set(ev_bits, EV_ABS) || !bit_is_set(ev_bits, EV_KEY))
++		|| ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0)
+ 	{
+ 		close(fd);
+ 		return -1;
+ 	}
++	if (!bit_is_set(ev_bits, EV_ABS) || !bit_is_set(ev_bits, EV_KEY))
++	{
++		close(fd);
++		return 1;
++	}
+ 	/* The properties are optional: old kernels do not have the ioctl */
+ 	ioctl(fd, EVIOCGPROP(sizeof(prop_bits)), prop_bits);
+ 
+@@ -344,7 +348,7 @@ int iokitd_gamepad_probe(const char* path, struct iokitd_gamepad* pad)
+ 		|| !bit_is_set(abs_bits, ABS_X) || !bit_is_set(abs_bits, ABS_Y))
+ 	{
+ 		close(fd);
+-		return -1;
++		return 1;
+ 	}
+ 
+ 	if (ioctl(fd, EVIOCGID, id) == 0)
+@@ -400,7 +404,7 @@ int iokitd_gamepad_probe(const char* path, struct iokitd_gamepad* pad)
+ 	if (pad->button_count == 0)
+ 	{
+ 		close(fd);
+-		return -1;
++		return 1;
+ 	}
+ 	if (pad->button_bits < fixed)
+ 		pad->button_bits = fixed;
+diff --git a/src/HostGamepad.h b/src/HostGamepad.h
+index ff1283d3713e2f56bde793f320472d78e58ca500..36d313b2242815b24855ccef3a2894b675716130 100644
+--- a/src/HostGamepad.h
++++ b/src/HostGamepad.h
+@@ -221,9 +221,9 @@ void iokitd_gamepad_layout(struct iokitd_gamepad* pad);
+  * Reads the capabilities of an evdev node and decides whether it is a game
+  * controller: absolute X and Y axes plus the gamepad or joystick buttons,
+  * and none of the markers of a touch surface, tablet or motion sensor.
+- * Returns 0 and fills *pad, or -1 if the node cannot be opened (no
+- * permission is not an error worth reporting: there is simply no device),
+- * is not a controller, or is not usable.
++ * Returns 0 and fills *pad, 1 if the node is something else (which it stays:
++ * the capabilities of a node do not change), or -1 if it cannot be read (no
++ * permission is not an error worth reporting: there is simply no device).
+  */
+ int iokitd_gamepad_probe(const char* path, struct iokitd_gamepad* pad);
+ 
+diff --git a/src/HostInput.c b/src/HostInput.c
+index 6bea3b8eb7813c5509413a82635114759a67b3d7..f3c6ea6cf71d5de38392a29d047c0c42947f3f3d 100644
+--- a/src/HostInput.c
++++ b/src/HostInput.c
+@@ -140,12 +140,16 @@ int iokitd_input_probe(const char* path, struct iokitd_input* dev)
+ 	copy_string(dev->path, sizeof(dev->path), path);
+ 
+ 	if (ioctl(fd, EVIOCGBIT(0, sizeof(ev_bits)), ev_bits) < 0
+-		|| ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0
+-		|| !bit_is_set(ev_bits, EV_KEY))
++		|| ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0)
+ 	{
+ 		close(fd);
+ 		return -1;
+ 	}
++	if (!bit_is_set(ev_bits, EV_KEY))
++	{
++		close(fd);
++		return 1;
++	}
+ 
+ 	if (has_typing_keys(key_bits))
+ 	{
+@@ -182,7 +186,7 @@ int iokitd_input_probe(const char* path, struct iokitd_input* dev)
+ 	else
+ 	{
+ 		close(fd);
+-		return -1;
++		return 1;
+ 	}
+ 
+ 	if (ioctl(fd, EVIOCGID, id) == 0)
+diff --git a/src/HostInput.h b/src/HostInput.h
+index 5272b1019110a663b9d55b9024bf8e4831e900b7..95505989c699d72432b87e4d6b0eb8c548ece3a7 100644
+--- a/src/HostInput.h
++++ b/src/HostInput.h
+@@ -102,9 +102,8 @@ struct iokitd_input
+ 
+ /*
+  * Reads the capabilities of an evdev node and decides whether it is a
+- * keyboard or a mouse. Returns 0 and fills *dev, or -1 if the node cannot be
+- * opened (no permission means there is simply no device), is neither, or is
+- * not usable.
++ * keyboard or a mouse. Returns 0 and fills *dev, 1 if the node is neither, or
++ * -1 if it cannot be read (no permission means there is simply no device).
+  */
+ int iokitd_input_probe(const char* path, struct iokitd_input* dev);
+ 
+diff --git a/src/HostInputMonitor.mm b/src/HostInputMonitor.mm
+index e1614013e0dc979f9f32a22f046651f992eb6032..39c61a602290bae3b793711bff5d02a42a361c4e 100644
+--- a/src/HostInputMonitor.mm
++++ b/src/HostInputMonitor.mm
+@@ -18,6 +18,7 @@
+ */
+ 
+ #include "HostInputMonitor.h"
++#include "HostHIDDevice.h"
+ #include "IOHIDDescriptorDevice.h"
+ #include "IOHIDGamepadDevice.h"
+ #include "IOHIDInputDevice.h"
+@@ -27,15 +28,45 @@
+ #include <map>
+ #include <set>
+ #include <string>
++#include <vector>
+ 
+ static const char* kHostInputDirectory = "/dev/input";
+ 
+ namespace {
+ 
+-// Nodes that were looked at and are not a device we publish are looked at again a few times:
+-// the permissions of a new node (udev) can lag behind its creation
++// Nodes that could not be read are looked at again a few times: the permissions of a new node (udev)
++// can lag behind its creation. One that was read and is not a device we publish never becomes one.
+ const int kProbeAttempts = 5;
+ 
++// What a node is, found out away from the registry
++struct Probed
++{
++	std::string path;
++	int result = -1;        // 0: a device we publish, 1: something else, -1: it cannot be read
++	bool isGamepad = false;
++	bool described = false; // by the report descriptor in source
++	struct iokitd_gamepad pad;
++	struct iokitd_input input;
++	IOHIDDescriptorSource source;
++
++	explicit Probed(const std::string& node) : path(node) {}
++	void probe();
++};
++
++// A device that is a HID device of the host is described by its own report descriptor, the others
++// by one made up for what their node offers
++void Probed::probe()
++{
++	result = iokitd_gamepad_probe(path.c_str(), &pad);
++	isGamepad = result == 0;
++	if (isGamepad)
++		described = IOHIDDescriptorDevice::probe(path, pad.name, pad.serial, pad.bustype, pad.vendor, pad.product, pad.version,
++			pad.has_rumble != 0, false, &source);
++	else if (result > 0 && (result = iokitd_input_probe(path.c_str(), &input)) == 0)
++		described = IOHIDDescriptorDevice::probe(path, input.name, input.serial, input.bustype, input.vendor, input.product,
++			input.version, false, input.has_leds != 0, &source);
++}
++
+ struct Published
+ {
+ 	IOService* service;
+@@ -121,42 +152,41 @@ void Monitor::scan()
+ 			++it;
+ 	}
+ 
++	std::vector<Probed> probed;
+ 	for (const std::string& path : present)
+ 	{
+-		if (devices.count(path))
+-			continue;
+ 		auto skip = ignored.find(path);
+-		if (skip != ignored.end() && skip->second >= kProbeAttempts)
+-			continue;
+-
+-		struct iokitd_gamepad pad;
+-		struct iokitd_input input;
+-
+-		IOHIDDescriptorSource source;
+-
+-		// A device that is a HID device of the host is described by its own report descriptor, the others
+-		// by one made up for what their node offers
+-		if (iokitd_gamepad_probe(path.c_str(), &pad) == 0)
+-		{
+-			if (IOHIDDescriptorDevice::probe(path, pad.name, pad.serial, pad.bustype, pad.vendor, pad.product, pad.version,
+-				pad.has_rumble != 0, false, &source))
+-				publish<IOHIDDescriptorDevice>(path, source, pad.name, "HID game controller");
+-			else
+-				publish<IOHIDGamepadDevice>(path, pad, pad.name, "game controller");
+-		}
+-		else if (iokitd_input_probe(path.c_str(), &input) == 0)
+-		{
+-			const char* kind = input.kind == IOKITD_INPUT_KEYBOARD ? "keyboard" : "mouse";
+-
+-			if (IOHIDDescriptorDevice::probe(path, input.name, input.serial, input.bustype, input.vendor, input.product, input.version,
+-				false, input.has_leds != 0, &source))
+-				publish<IOHIDDescriptorDevice>(path, source, input.name, input.kind == IOKITD_INPUT_KEYBOARD ? "HID keyboard" : "HID mouse",
+-					input.kind);
+-			else
+-				publish<IOHIDInputDevice>(path, input, input.name, kind, input.kind);
+-		}
++		if (!devices.count(path) && (skip == ignored.end() || skip->second < kProbeAttempts))
++			probed.emplace_back(path);
++	}
++
++	// Closing a node waits for the kernel (an RCU grace period, some milliseconds), and nobody is answered
++	// meanwhile. Closes at the same time share that wait, so the nodes are looked at side by side: two dozen
++	// of them one after the other took a third of a second.
++	if (!probed.empty())
++	{
++		Probed* nodes = probed.data();
++
++		iokitd_hid_key_code(0); // fills its table, which the probes only read from then on
++		dispatch_apply(probed.size(), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t i) { nodes[i].probe(); });
++	}
++
++	for (Probed& node : probed)
++	{
++		if (node.result < 0)
++			ignored[node.path]++;
++		else if (node.result > 0)
++			ignored[node.path] = kProbeAttempts;
++		else if (node.isGamepad && node.described)
++			publish<IOHIDDescriptorDevice>(node.path, node.source, node.pad.name, "HID game controller");
++		else if (node.isGamepad)
++			publish<IOHIDGamepadDevice>(node.path, node.pad, node.pad.name, "game controller");
++		else if (node.described)
++			publish<IOHIDDescriptorDevice>(node.path, node.source, node.input.name,
++				node.input.kind == IOKITD_INPUT_KEYBOARD ? "HID keyboard" : "HID mouse", node.input.kind);
+ 		else
+-			ignored[path]++;
++			publish<IOHIDInputDevice>(node.path, node.input, node.input.name,
++				node.input.kind == IOKITD_INPUT_KEYBOARD ? "keyboard" : "mouse", node.input.kind);
+ 	}
+ 
+ 	updateBuiltIn();
+diff --git a/src/HostUSBMonitor.mm b/src/HostUSBMonitor.mm
+index 64153058e1d09bde26694ba5976892e4fde546be..0fbcd4521b6fb307734b6bebfe8bc5bb5c0bf14d 100644
+--- a/src/HostUSBMonitor.mm
++++ b/src/HostUSBMonitor.mm
+@@ -36,8 +36,13 @@ struct Monitor
+ 	ServiceRegistry* registry;
+ 	std::map<DeviceKey, IOUSBHostDevice*> devices;
+ 	dispatch_source_t timer;
++	dispatch_queue_t reader;
++	bool reading = false;
++	unsigned scans = 0;
+ 
+ 	void scan();
++	void scanLater();
++	void update(HostUSBDevice* list, int count);
+ 	void remove(std::map<DeviceKey, IOUSBHostDevice*>::iterator it);
+ };
+ 
+@@ -60,6 +65,37 @@ void Monitor::scan()
+ {
+ 	HostUSBDevice* list;
+ 	int count = HostUSBListDevices(&list);
++
++	scans++;
++	update(list, count);
++}
++
++// The attributes of a device that is being suspended or woken can be read only when that is over, which takes
++// a tenth of a second and more. They are read on a queue of their own, as nobody is answered while the main one waits.
++void Monitor::scanLater()
++{
++	if (reading)
++		return;
++	reading = true;
++
++	unsigned before = scans;
++	dispatch_async(reader, ^{
++		HostUSBDevice* list;
++		int count = HostUSBListDevices(&list);
++
++		dispatch_async(dispatch_get_main_queue(), ^{
++			reading = false;
++			// Older than what a scan() found since: the next look is a second away
++			if (scans != before)
++				HostUSBFreeDevices(list, count < 0 ? 0 : count);
++			else
++				update(list, count);
++		});
++	});
++}
++
++void Monitor::update(HostUSBDevice* list, int count)
++{
+ 	if (count < 0)
+ 		count = 0;
+ 
+@@ -115,7 +151,8 @@ void HostUSBMonitor::start(ServiceRegistry* registry)
+ 	monitor->scan();
+ 	monitor->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+ 	dispatch_source_set_timer(monitor->timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 10);
+-	dispatch_source_set_event_handler(monitor->timer, ^{ monitor->scan(); });
++	monitor->reader = dispatch_queue_create("iokitd.usb", DISPATCH_QUEUE_SERIAL);
++	dispatch_source_set_event_handler(monitor->timer, ^{ monitor->scanLater(); });
+ 	dispatch_resume(monitor->timer);
+ }
+ 
+diff --git a/tests/answers-while-probing.c b/tests/answers-while-probing.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..89a3464c910720fcc1cb3cd4e98bd78f96e8fb5c
+--- /dev/null
++++ b/tests/answers-while-probing.c
+@@ -0,0 +1,54 @@
++// Copyright (C) 2026 The Anyon contributors
++/*
++ * iokitd answers while it looks at the host's input devices. It looks at /dev/input when it starts and once a second from
++ * then on, and it serves every request on the same queue: creating an IOSurface, which each Metal program and camera does
++ * for its pictures, waited 0.3 to 0.5 s for that in each of the daemon's first seconds.
++ *
++ * Needs a prefix whose iokitd has just started (a new one), and a host where the user may read some /dev/input nodes that
++ * are neither a keyboard, a mouse nor a controller (the buttons and audio jacks of most PCs). Without them it passes.
++ */
++#include <IOKit/IOKitLib.h>
++#include <mach/mach_time.h>
++#include <stdio.h>
++#include <time.h>
++#include <unistd.h>
++
++static double now(void)
++{
++	return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
++}
++
++int main(void)
++{
++	io_service_t service = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOSurfaceRoot"));
++	double start = now();
++	int slow = 0, asked = 0;
++
++	if (!service)
++	{
++		puts("FAIL: no IOSurfaceRoot");
++		return 1;
++	}
++	/* The daemon's first five looks; a single wait may be the PC's doing */
++	while (now() - start < 5.6)
++	{
++		io_name_t name;
++		double before = now(), took;
++
++		if (IORegistryEntryGetName(service, name) != KERN_SUCCESS)
++		{
++			puts("FAIL: the daemon is gone");
++			return 1;
++		}
++		took = now() - before;
++		asked++;
++		if (took > 0.06)
++		{
++			printf("waited %.0f ms at %.2f s\n", took * 1000, before - start);
++			slow++;
++		}
++		usleep(5000);
++	}
++	printf("%s: %d of %d requests waited over 60 ms\n", slow > 1 ? "FAIL" : "PASS", slow, asked);
++	return slow > 1;
++}

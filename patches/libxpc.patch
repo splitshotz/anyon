@@ -1,0 +1,253 @@
+diff --git a/src/transaction.m b/src/transaction.m
+index b01477ee1d3347d6003107da754b1c7dcb8b144c..18b3adb1c3012b8f1d48b249b0a64d1f458a101b 100644
+--- a/src/transaction.m
++++ b/src/transaction.m
+@@ -23,6 +23,15 @@
+ #import <xpc/xpc.h>
+ #import <xpc/util.h>
+ 
++// liblaunch counts the transactions of the process and tells the kernel when it has work (proc_set_dirty()), but only
++// in a service whose launchd job has EnableTransactions, or after _vproc_transactions_enable() (<vproc_priv.h>).
++// launchd then ends a service without a transaction with SIGKILL and one that has any with SIGTERM, see launchd.plist(5)
++// and xpc_transaction_begin(3). Not done here: a transaction for each message that waits for its reply.
++extern void _vproc_transactions_enable(void);
++extern void _vproc_transaction_begin(void);
++extern void _vproc_transaction_end(void);
++extern void _vproc_transaction_exit_clean(void);
++
+ OS_OBJECT_NONLAZY_CLASS
+ @implementation OS_OBJECT_CLASS(os_transaction)
+ 
+@@ -37,9 +46,16 @@ OS_OBJECT_NONLAZY_CLASS_LOAD
+ {
+ 	// we CANNOT call `-[super init]`.
+ 	// libdispatch makes `init` crash on `OS_object`s.
++	_vproc_transaction_begin();
+ 	return self;
+ }
+ 
++- (void)dealloc
++{
++	_vproc_transaction_end();
++	[super dealloc];
++}
++
+ @end
+ 
+ //
+@@ -68,12 +84,12 @@ int os_transaction_needs_more_time(os_transaction_t transaction) {
+ 
+ XPC_EXPORT
+ void xpc_transaction_begin(void) {
+-	xpc_stub();
++	_vproc_transaction_begin();
+ };
+ 
+ XPC_EXPORT
+ void xpc_transaction_end(void) {
+-	xpc_stub();
++	_vproc_transaction_end();
+ };
+ 
+ //
+@@ -82,7 +98,7 @@ void xpc_transaction_end(void) {
+ 
+ XPC_EXPORT
+ void xpc_transaction_exit_clean(void) {
+-	xpc_stub();
++	_vproc_transaction_exit_clean();
+ };
+ 
+ XPC_EXPORT
+@@ -92,5 +108,5 @@ void xpc_transaction_interrupt_clean_exit(void) {
+ 
+ XPC_EXPORT
+ void xpc_transactions_enable(void) {
+-	xpc_stub();
++	_vproc_transactions_enable();
+ };
+diff --git a/test/transaction-exit-clean.c b/test/transaction-exit-clean.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..23a1afc5bf491c58d4811777ffcceec83a9f4888
+--- /dev/null
++++ b/test/transaction-exit-clean.c
+@@ -0,0 +1,123 @@
++/*
++ * xpc_transaction_exit_clean() ends the process as soon as it has no transaction: at once if it has none, else when the
++ * last one ends. Services call it when they get SIGTERM ("exiting when clean", OSX/sec/ipc/server.c and
++ * trust/trustd/trustd.c of Apple's Security) or after giving back their own transaction (XPCServiceExit() in WebKit's
++ * XPCServiceEntryPoint.mm). Each case runs in a process of its own.
++ */
++#include <os/object.h>
++#include <signal.h>
++#include <spawn.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/wait.h>
++#include <unistd.h>
++#include <xpc/xpc.h>
++
++extern char **environ;
++extern void xpc_transactions_enable(void);
++extern void xpc_transaction_exit_clean(void);
++extern void *os_transaction_create(const char *name);
++
++enum { STAYED = 3, EARLY = 4 };
++
++/* The process may end on another thread, so it gets time to do so */
++static int stayed(void)
++{
++	sleep(2);
++	return STAYED;
++}
++
++static void mark(char c)
++{
++	write(STDOUT_FILENO, &c, 1);
++}
++
++static int child(const char *what)
++{
++	if (strchr(what, 'e'))
++		xpc_transactions_enable();
++	switch (what[0]) {
++	case '0': /* none open */
++		mark('a');
++		xpc_transaction_exit_clean();
++		return stayed();
++	case '1': /* ended before */
++		xpc_transaction_begin();
++		xpc_transaction_end();
++		mark('a');
++		xpc_transaction_exit_clean();
++		return stayed();
++	case '2': /* two open, and a third that begins after the call */
++		xpc_transaction_begin();
++		xpc_transaction_begin();
++		xpc_transaction_exit_clean();
++		usleep(300000);
++		mark('a');
++		xpc_transaction_end();
++		xpc_transaction_begin();
++		xpc_transaction_end();
++		usleep(300000);
++		mark('b');
++		xpc_transaction_end();
++		return stayed();
++	case '3': { /* an os_transaction */
++		void *transaction = os_transaction_create("test");
++		xpc_transaction_exit_clean();
++		usleep(300000);
++		mark('a');
++		os_release(transaction);
++		return stayed();
++	}
++	}
++	return EARLY;
++}
++
++static int run(const char *self, const char *what, const char *title, const char *wanted)
++{
++	int out[2], status = -1;
++	char got[8] = "";
++	pid_t pid;
++	char *argv[] = { (char *)self, (char *)what, NULL };
++	posix_spawn_file_actions_t actions;
++
++	pipe(out);
++	posix_spawn_file_actions_init(&actions);
++	posix_spawn_file_actions_adddup2(&actions, out[1], STDOUT_FILENO);
++	posix_spawn_file_actions_addclose(&actions, out[0]);
++	posix_spawn_file_actions_addclose(&actions, out[1]);
++	if (posix_spawn(&pid, self, &actions, NULL, argv, environ) != 0) {
++		printf("FAIL: %s: not started\n", title);
++		return 1;
++	}
++	close(out[1]);
++	for (size_t n = 0; n < sizeof(got) - 1;) {
++		ssize_t r = read(out[0], got + n, sizeof(got) - 1 - n);
++		if (r <= 0)
++			break;
++		n += r;
++	}
++	close(out[0]);
++	waitpid(pid, &status, 0);
++	int ok = WIFEXITED(status) && WEXITSTATUS(status) == 0 && strcmp(got, wanted) == 0;
++	printf("%s: %s%s (status 0x%x, got as far as \"%s\")\n", ok ? "PASS" : "FAIL", title,
++		strchr(what, 'e') ? ", transactions enabled" : "", status, got);
++	return !ok;
++}
++
++int main(int argc, char **argv)
++{
++	if (argc > 1)
++		return child(argv[1]);
++	int failures = 0;
++	failures += run(argv[0], "0", "no transaction", "a");
++	failures += run(argv[0], "0e", "no transaction", "a");
++	failures += run(argv[0], "1", "one that has ended", "a");
++	failures += run(argv[0], "1e", "one that has ended", "a");
++	failures += run(argv[0], "2", "open ones are waited for", "ab");
++	failures += run(argv[0], "2e", "open ones are waited for", "ab");
++	failures += run(argv[0], "3", "an os_transaction is waited for", "a");
++	failures += run(argv[0], "3e", "an os_transaction is waited for", "a");
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}
+diff --git a/test/transactions.c b/test/transactions.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9e0f428e9f170cb8b9665dd09336ff67b526b09
+--- /dev/null
++++ b/test/transactions.c
+@@ -0,0 +1,50 @@
++/*
++ * A process with an open XPC transaction has work that must not be cut off, and one without is clean: see
++ * xpc_transaction_begin(3) and EnableTransactions in launchd.plist(5). The state is read with proc_get_dirty(), as
++ * launchd does (<libproc.h> of XNU).
++ */
++#include <os/object.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <unistd.h>
++#include <xpc/xpc.h>
++
++extern void xpc_transactions_enable(void);
++extern void *os_transaction_create(const char *name);
++extern int proc_get_dirty(pid_t pid, uint32_t *flags);
++enum { TRACKED = 1, IS_DIRTY = 4 };
++
++static int failures;
++
++static void expect(const char *what, uint32_t wanted)
++{
++	uint32_t flags = 0xdead;
++	int ret = proc_get_dirty(getpid(), &flags);
++	int ok = ret == 0 && flags == wanted;
++	printf("%s: %s (%d, 0x%x)\n", ok ? "PASS" : "FAIL", what, ret, flags);
++	failures += !ok;
++}
++
++int main(void)
++{
++	expect("nothing is tracked in an ordinary program", 0);
++	xpc_transaction_begin();
++	expect("nor with a transaction", 0);
++	xpc_transactions_enable();
++	expect("the open transaction counts once transactions are enabled", TRACKED | IS_DIRTY);
++	xpc_transaction_begin();
++	xpc_transaction_end();
++	expect("the outer one still does", TRACKED | IS_DIRTY);
++	xpc_transaction_end();
++	expect("clean without one", TRACKED);
++
++	void *first = os_transaction_create("first");
++	void *second = os_transaction_create("second");
++	expect("an os_transaction", TRACKED | IS_DIRTY);
++	os_release(first);
++	expect("two of them, one released", TRACKED | IS_DIRTY);
++	os_release(second);
++	expect("both released", TRACKED);
++	puts(failures ? "FAIL" : "PASS");
++	return failures != 0;
++}

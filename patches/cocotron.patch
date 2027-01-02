@@ -1577,6 +1577,21 @@ index 1d56c26f8e0ba07a7bc2e43b9131cbe541c46aa0..85967facaa8998e585e0be6cd6aed781
          CGFloat xscale = frameSize.width / imageSize.width;
          CGFloat yscale = frameSize.height / imageSize.height;
          CGFloat scale = MIN(xscale, yscale);
+diff --git a/AppKit/NSCell.m b/AppKit/NSCell.m
+index fa5835378dc09a1fe009ea799c7a21c265bce398..21eff2c5169d724c38791ba14eb4dcbb47997435 100644
+--- a/AppKit/NSCell.m
++++ b/AppKit/NSCell.m
+@@ -1470,6 +1470,10 @@ static BOOL bindingValueIsTrue(id value) {
+             [view addSubview: clipView];
+         }
+ 
++        // The clip view is part of the editor: it draws the background of the cell (see -setUpFieldEditorAttributes:),
++        // none for a label. Test: tests/appkit-selected-label-background.m
++        [clipView setDrawsBackground: [editor drawsBackground]];
++        [clipView setBackgroundColor: [editor backgroundColor]];
+         [clipView
+                 setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+         [editor setAutoresizingMask: 0];
 diff --git a/AppKit/NSColor.subproj/NSColor.m b/AppKit/NSColor.subproj/NSColor.m
 index dddf1f4cc1e3f7e8bd88021e9aea3314791e5dcd..57c48543573545648048ec68868e48ace5fd9ae3 100644
 --- a/AppKit/NSColor.subproj/NSColor.m
@@ -5325,6 +5340,102 @@ index 287d69d5edb08625dffe50122a88cd3a73d08885..1ba4c092604d43b30bb4fcc2a2c70283
  
  #include <math.h>
  @interface NSOpenGLContext (DrawableScale)
+diff --git a/AppKit/NSPopUpButtonCell.m b/AppKit/NSPopUpButtonCell.m
+index ab98f4ea9a53cb3d0291c87940e518129aca36f4..511e14bcde4dd30a2056d40b95a95cd266b11030 100644
+--- a/AppKit/NSPopUpButtonCell.m
++++ b/AppKit/NSPopUpButtonCell.m
+@@ -98,12 +98,28 @@ extern void _NSMenuTrackingEnd(id session);
+     }
+ }
+ 
++// A pop-up button is as wide as its widest item (see -_widestItemWidthForPopUp). Only for the button whose cell this
++// is: a table draws its rows with a cell that is given another selection for each.
++- (void) _widestItemMayHaveChanged {
++    NSView *view = [self controlView];
++
++    if ([view isKindOfClass: [NSPopUpButton class]] && [(NSPopUpButton *) view cell] == self)
++        [view invalidateIntrinsicContentSize];
++}
++
++- (void) _menuDidChangeItem: (NSNotification *) note {
++    // Selecting an item changes its state, not its width
++    if (!NS_EXTRA(NSPopUpButtonCell, self)->_isSettingItemState)
++        [self _widestItemMayHaveChanged];
++}
++
+ // A pop-up without a selection selects its first item when its menu is given one, and keeps its selected item when
+ // one is inserted before it; a pull-down has no such selection. Black-box observation of NSPopUpButtonCell on macOS
+ // 26.7.3. Test: appkit-popup-selects-added-item.
+ - (void) _menuDidAddItem: (NSNotification *) note {
+     NSInteger index = [[[note userInfo] objectForKey: @"NSMenuItemIndex"] integerValue];
+     [self _adoptItem: [_menu itemAtIndex: index]];
++    [self _widestItemMayHaveChanged];
+ 
+     if (NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown)
+         return;
+@@ -126,13 +142,18 @@ extern void _NSMenuTrackingEnd(id session);
+                                              selector: @selector(_menuDidAddItem:)
+                                                  name: NSMenuDidAddItemNotification
+                                                object: _menu];
++    [[NSNotificationCenter defaultCenter] addObserver: self
++                                             selector: @selector(_menuDidChangeItem:)
++                                                 name: NSMenuDidChangeItemNotification
++                                               object: _menu];
++    [self _widestItemMayHaveChanged];
+ }
+ 
+ - (void) _leaveMenu {
+-    if (_menu != nil)
+-        [[NSNotificationCenter defaultCenter] removeObserver: self
+-                                                        name: NSMenuDidAddItemNotification
+-                                                      object: _menu];
++    if (_menu == nil)
++        return;
++    [[NSNotificationCenter defaultCenter] removeObserver: self name: NSMenuDidAddItemNotification object: _menu];
++    [[NSNotificationCenter defaultCenter] removeObserver: self name: NSMenuDidChangeItemNotification object: _menu];
+ }
+ 
+ - initWithCoder: (NSCoder *) coder {
+@@ -657,8 +678,11 @@ extern void _NSMenuTrackingEnd(id session);
+ - (void) _setStateOfItemAtIndex: (NSInteger) index to: (NSControlStateValue) state {
+     if (!NS_EXTRA(NSPopUpButtonCell, self)->_altersStateOfSelectedItem || NS_EXTRA(NSPopUpButtonCell, self)->_pullsDown)
+         return;
+-    if (index >= 0 && index < [_menu numberOfItems])
++    if (index >= 0 && index < [_menu numberOfItems]) {
++        NS_EXTRA(NSPopUpButtonCell, self)->_isSettingItemState = YES;
+         [[_menu itemAtIndex: index] setState: state];
++        NS_EXTRA(NSPopUpButtonCell, self)->_isSettingItemState = NO;
++    }
+ }
+ 
+ - (void) _synchronizeTitleWithDisplayedItemFromOldAttributedTitle: (NSAttributedString *) oldAttr {
+@@ -894,16 +918,23 @@ static void texturedPopUpTitleInsets(BOOL pullsDown, NSControlSize size, CGFloat
+ // 156, 135 and 113 points at the three control sizes, probe mac-probes/ua5-intrinsic.m of the
+ // Darling research notes; 26.7.3 differs and is not followed.
+ // Test: tests/appkit-popup-stepper-intrinsic-size.m (test_quirk_popup_widest_item_width)
++// The image of an item counts with the distance to the title that the cell is drawn with; for the evidence see
++// tests/appkit-popup-item-image-width.m.
+ - (CGFloat) _widestItemWidthForPopUp {
+     NSFont *font = [self font];
+     NSDictionary *attributes = font != nil ? [NSDictionary dictionaryWithObject: font forKey: NSFontAttributeName] : nil;
++    NSCellImagePosition position = [self imagePosition];
++    BOOL besideTitle = position != NSImageOnly && position != NSImageAbove && position != NSImageBelow &&
++                       position != NSImageOverlaps;
+     CGFloat widest = 0;
+ 
+     for (NSMenuItem *item in [self itemArray]) {
+-        NSString *title = [item title];
++        if ([item isSeparatorItem])
++            continue;
++        NSImage *image = besideTitle ? [item image] : nil;
++        CGFloat imageWidth = image != nil ? [image size].width + 4 : 0;
+ 
+-        if (![item isSeparatorItem])
+-            widest = MAX(widest, [title sizeWithAttributes: attributes].width);
++        widest = MAX(widest, imageWidth + [[item title] sizeWithAttributes: attributes].width);
+     }
+     return widest;
+ }
 diff --git a/AppKit/NSPopUpView.m b/AppKit/NSPopUpView.m
 index b4711e0711fb6ab7cec912d38c59446e795c2318..d07c7fbe9ee17e33b0e92793c672c229b318604b 100644
 --- a/AppKit/NSPopUpView.m
@@ -6655,6 +6766,34 @@ index 2c8bd4f77251e5d94c205799336582aa8d9ffb15..de1a080673fb44836ca69005ab78b3c1
              mainStoryboard = [[self storyboardWithName: name bundle: nil] retain];
      }
      pthread_mutex_unlock(&lock);
+diff --git a/AppKit/NSTableView.m b/AppKit/NSTableView.m
+index 2dd7bd136ccc70eea40564dfb38e62c67066200d..ea8a3f9039ff027255dbf617677324400a3371ca 100644
+--- a/AppKit/NSTableView.m
++++ b/AppKit/NSTableView.m
+@@ -4050,7 +4050,10 @@ static void markSubtreeNeedsDisplay(NSView *view) {
+ // missing (a row view that stayed when its cell views were reloaded has none), and sends the row view, when it needs
+ // display (a cell view the table makes needs display, and so does its row view), -viewWillDraw before the row is drawn;
+ // it passes it on to the cell views.
+-// Test: tests/appkit-outline-view-label-subview.m
++// The cycle's layout pass is over by then as well. NSView and NSWindow document layout as the pass before display, so the
++// row is laid out here first: a reused cell view was drawn with its constraints solved for the text it had before, and
++// kept those frames when nothing asked for another display cycle.
++// Tests: tests/appkit-outline-view-label-subview.m, tests/appkit-table-cell-view-laid-out-when-drawn.m
+ - (void) _viewWillDrawViewsOfRow: (NSInteger) row {
+     NSTableRowView *rowView = [self _rowViewForRow: row make: YES];
+     BOOL group = [self _isGroupRow: row];
+@@ -4058,8 +4061,10 @@ static void markSubtreeNeedsDisplay(NSView *view) {
+     for (NSInteger column = 0; column < (group ? 1 : (NSInteger) [_tableColumns count]); column++)
+         if (group || ![[_tableColumns objectAtIndex: column] isHidden])
+             [self _cellViewAtColumn: column row: row make: YES];
+-    if ([rowView needsDisplay])
++    if ([rowView needsDisplay]) {
++        [rowView layoutSubtreeIfNeeded];
+         [rowView viewWillDraw];
++    }
+ }
+ 
+ // The view shown at a cell. It is asked of the delegate once, when the cell
 diff --git a/AppKit/NSTextInput.m b/AppKit/NSTextInput.m
 index e003483cbd795b43847a0d4b77e6a2b8b423198f..b5086f3b31c39aaccf0a18e521a93fbcdd8d346a 100644
 --- a/AppKit/NSTextInput.m
@@ -7446,6 +7585,91 @@ index e6282b761d074ced74de4188e520dfe354425ad0..dfb33102f42e65a3ac826f83612c133d
          return margin;
      for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++) {
          NSButton *button = [window standardWindowButton: kind];
+diff --git a/AppKit/NSTouchBar.m b/AppKit/NSTouchBar.m
+index 90b95f33008eda832acfaea36b2ecf9c1f864ae4..b0e112675f64cabd324eb700e84b7745aef68c50 100644
+--- a/AppKit/NSTouchBar.m
++++ b/AppKit/NSTouchBar.m
+@@ -50,6 +50,9 @@
+ @synthesize customizationIdentifier = _customizationIdentifier;
+ @synthesize customizationAllowedItemIdentifiers = _customizationAllowedItemIdentifiers;
+ @synthesize customizationRequiredItemIdentifiers = _customizationRequiredItemIdentifiers;
++@synthesize templateItems = _templateItems;
++@synthesize principalItemIdentifier = _principalItemIdentifier;
++@synthesize escapeKeyReplacementItemIdentifier = _escapeKeyReplacementItemIdentifier;
+ 
+ // QUIRK: a new bar has empty allowed and required lists. Setting nil leaves the allowed list empty but the required one
+ // nil. The keys below are the ones an archived bar uses. Tier 2 (black-box), macOS 26,
+@@ -58,6 +61,7 @@
+     if ((self = [super init]) != nil) {
+         _customizationAllowedItemIdentifiers = [[NSArray alloc] init];
+         _customizationRequiredItemIdentifiers = [[NSArray alloc] init];
++        _templateItems = [[NSSet alloc] init];
+     }
+     return self;
+ }
+@@ -70,9 +74,8 @@
+ 
+ - (instancetype) initWithCoder: (NSCoder *) coder {
+     if ((self = [self init]) != nil) {
+-        // GUESS: a key the archive lacks leaves the value of a new bar.
+-        // Known difference: only these four keys are read and written. Items in the
+-        // archive, such as template items, are left out.
++        // GUESS: a key the archive lacks leaves the value of a new bar. The names of the last two keys are made after
++        // the other four; Apple documents that the system archives both properties, not under which name.
+         if ([coder containsValueForKey: @"NSTouchBarCustomizationIdentifier"])
+             [self setCustomizationIdentifier: [coder decodeObjectForKey: @"NSTouchBarCustomizationIdentifier"]];
+         if ([coder containsValueForKey: @"NSTouchBarCustomizationAllowedItemIdentifiers"])
+@@ -83,6 +86,10 @@
+                     [coder decodeObjectForKey: @"NSTouchBarCustomizationRequiredItemIdentifiers"]];
+         if ([coder containsValueForKey: @"NSTouchBarDefaultItemIdentifiers"])
+             [self setDefaultItemIdentifiers: [coder decodeObjectForKey: @"NSTouchBarDefaultItemIdentifiers"]];
++        if ([coder containsValueForKey: @"NSTouchBarTemplateItems"])
++            [self setTemplateItems: [coder decodeObjectForKey: @"NSTouchBarTemplateItems"]];
++        if ([coder containsValueForKey: @"NSTouchBarPrincipalItemIdentifier"])
++            [self setPrincipalItemIdentifier: [coder decodeObjectForKey: @"NSTouchBarPrincipalItemIdentifier"]];
+     }
+     return self;
+ }
+@@ -94,6 +101,10 @@
+     [coder encodeObject: _customizationRequiredItemIdentifiers
+                  forKey: @"NSTouchBarCustomizationRequiredItemIdentifiers"];
+     [coder encodeObject: _defaultItemIdentifiers forKey: @"NSTouchBarDefaultItemIdentifiers"];
++    if ([_templateItems count] > 0)
++        [coder encodeObject: _templateItems forKey: @"NSTouchBarTemplateItems"];
++    if (_principalItemIdentifier != nil)
++        [coder encodeObject: _principalItemIdentifier forKey: @"NSTouchBarPrincipalItemIdentifier"];
+ }
+ 
+ + (void) presentSystemModalTouchBar: (NSTouchBar *) touchBar
+@@ -152,6 +163,9 @@ NS_STUB_FORWARDING
+     [_customizationRequiredItemIdentifiers release];
+     [_defaultItemIdentifiers release];
+     [_items release];
++    [_templateItems release];
++    [_principalItemIdentifier release];
++    [_escapeKeyReplacementItemIdentifier release];
+     [super dealloc];
+ }
+ 
+@@ -160,8 +174,18 @@ NS_STUB_FORWARDING
+     return _defaultItemIdentifiers ? _defaultItemIdentifiers : [NSArray array];
+ }
+ 
++- (BOOL) isVisible {
++    return NO;
++}
++
++// Apple documents the order: the bar's own items, the template items, the delegate.
+ - (NSTouchBarItem *) itemForIdentifier: (NSTouchBarItemIdentifier) identifier {
+     NSTouchBarItem *item = [_items objectForKey: identifier];
++    if (item == nil) {
++        for (NSTouchBarItem *candidate in _templateItems)
++            if ([[candidate identifier] isEqual: identifier])
++                return candidate;
++    }
+     if (item == nil &&
+         [_delegate respondsToSelector: @selector(touchBar:makeItemForIdentifier:)])
+     {
 diff --git a/AppKit/NSTrackingArea.m b/AppKit/NSTrackingArea.m
 index f022c1df55f663f053904886060ab791f61ea859..3939a93cfbdbf4b9b88cbf3a057e27d72fd7f620 100644
 --- a/AppKit/NSTrackingArea.m
@@ -11186,7 +11410,7 @@ index a70fff3dbf6328f128ae72b5d6d0593d6ec4b8e7..3b555b565f23e336dfcb78b7f3fdb587
      NSData *_backdropPixels;
      size_t _backdropBytesPerRow;
 diff --git a/AppKit/X11.backend/X11SubWindow.m b/AppKit/X11.backend/X11SubWindow.m
-index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d7996ff3db4adf96f90b7f521dedcb6e6b75e585 100644
+index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d05b4e2b5cf6c8e1dfd56659029c7d3baa2d2d70 100644
 --- a/AppKit/X11.backend/X11SubWindow.m
 +++ b/AppKit/X11.backend/X11SubWindow.m
 @@ -216,6 +216,7 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
@@ -11247,7 +11471,25 @@ index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d7996ff3db4adf96f90b7f521dedcb6e
      if (CGRectEqualToRect(rect, _backdropPixelsRect) && [data isEqualToData: _backdropPixels])
          return;
      [_backdropPixels release];
-@@ -418,6 +457,7 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
+@@ -290,6 +329,9 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
+ }
+ 
+ - (void) dealloc {
++    // Before the parent is told of a change: it lists its subwindows in an array, which would retain this one and release it
++    // again when it is gone. Test: tests/appkit-clear-window-layer-view-removed.m
++    [_parent forgetSubWindow: self];
+     // the child windows go with this one
+     [_ownedMetalWindows release];
+     [_metalWindows release];
+@@ -306,7 +348,6 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
+     [_backdropPixels release];
+     [self keepBackdropImage: NULL];
+     free(_drawnRects);
+-    [_parent forgetSubWindow: self];
+     [_parent release];
+     [super dealloc];
+ }
+@@ -418,6 +459,7 @@ static CGRect changedPixels(const uint8_t *a, size_t aBytesPerRow, const uint8_t
          return;
      _frame = frame;
      frame = [self convertFrame: frame];
@@ -11255,7 +11497,7 @@ index dc4eb69ac1f0b0cd5de4b953fbcb87005d4345a0..d7996ff3db4adf96f90b7f521dedcb6e
      _drawableFrame = frame;
  
      O2Rect device = [_parent deviceRect: frame];
-@@ -668,12 +708,15 @@ static void appendDrawnRect(NSMutableData *rects, CGRect rect) {
+@@ -668,12 +710,15 @@ static void appendDrawnRect(NSMutableData *rects, CGRect rect) {
      @synchronized(self) {
          if (![_ownedMetalWindows containsObject: handle])
              return;
@@ -11930,6 +12172,18 @@ index 95c6f83afce341d0ecad3deceae2fe0ae8d73564..c35e3c78d7abe55e306bccca7e46526a
  
  - (null_unspecified NSString *) _mainMenuTitle;
  
+diff --git a/AppKit/include/AppKit/NSPopUpButtonCell.h b/AppKit/include/AppKit/NSPopUpButtonCell.h
+index 09e8eb71976af135b11690cc1e16af736d491c46..7b3e60f174adc4c1c0ec040c022503d3b324b72c 100644
+--- a/AppKit/include/AppKit/NSPopUpButtonCell.h
++++ b/AppKit/include/AppKit/NSPopUpButtonCell.h
+@@ -44,6 +44,7 @@ typedef NS_ENUM(NSUInteger, NSPopUpArrowPosition) {
+         NSRectEdge _preferredEdge;
+         BOOL _syncTitleNeeded;
+         BOOL _altersStateOfSelectedItem;
++        BOOL _isSettingItemState;
+         BOOL _matchMenuItemImageSizeToPopUp;
+         id _delegate;
+         BOOL _attached;
 diff --git a/AppKit/include/AppKit/NSPressGestureRecognizer.h b/AppKit/include/AppKit/NSPressGestureRecognizer.h
 index 400410db43d50725a2b249d41b0feb66cf15c5cd..e31ba6bd6eb5a5bb9eb87af258d300759813dcf6 100644
 --- a/AppKit/include/AppKit/NSPressGestureRecognizer.h
@@ -12047,6 +12301,43 @@ index af935d2c5f5e143497c4c45d0aa97e56b8c14e1f..c507f29d341ef6e2f716c96f78f75ebb
  
  
  
+diff --git a/AppKit/include/AppKit/NSTouchBar.h b/AppKit/include/AppKit/NSTouchBar.h
+index ff78dca5d3472e1e61df5396e6fd0d9c0abc4afd..7183ed2ab675daed04b1093e78c13aef4584cf62 100644
+--- a/AppKit/include/AppKit/NSTouchBar.h
++++ b/AppKit/include/AppKit/NSTouchBar.h
+@@ -23,7 +23,7 @@
+ 
+ @protocol NSTouchBarDelegate;
+ 
+-@class NSMutableDictionary;
++@class NSMutableDictionary, NSSet;
+ 
+ typedef NSString *NSTouchBarCustomizationIdentifier;
+ 
+@@ -34,7 +34,10 @@ typedef NSString *NSTouchBarCustomizationIdentifier;
+     NSString *_customizationIdentifier;
+     NSArray *_customizationAllowedItemIdentifiers;
+     NSArray *_customizationRequiredItemIdentifiers;
+-    NS_LEGACY_IVAR_PAD(_NSTouchBarReserved, 24)
++    NSSet *_templateItems;
++    NSString *_principalItemIdentifier;
++    NSString *_escapeKeyReplacementItemIdentifier;
++    NS_LEGACY_IVAR_PAD(_NSTouchBarReserved, 12)
+ }
+ 
+ @property(assign) id<NSTouchBarDelegate> delegate;
+@@ -43,6 +46,11 @@ typedef NSString *NSTouchBarCustomizationIdentifier;
+ @property(nonatomic, copy) NSArray *customizationAllowedItemIdentifiers;
+ @property(copy) NSArray *customizationRequiredItemIdentifiers;
+ @property(readonly, copy) NSArray *itemIdentifiers;
++@property(copy) NSSet *templateItems;
++@property(copy) NSTouchBarItemIdentifier principalItemIdentifier;
++@property(copy) NSTouchBarItemIdentifier escapeKeyReplacementItemIdentifier;
++// Always NO: there is no Touch Bar to display it in.
++@property(readonly, getter=isVisible) BOOL visible;
+ 
+ - (NSTouchBarItem *) itemForIdentifier: (NSTouchBarItemIdentifier) identifier;
+ 
 diff --git a/AppKit/include/AppKit/NSWindow.h b/AppKit/include/AppKit/NSWindow.h
 index b5c1523e789cb5693d18a0f5a0e27f7b940e158f..8dd19e4d0117d63f55b4c583bc11c9946c81f5bd 100644
 --- a/AppKit/include/AppKit/NSWindow.h
@@ -12089,6 +12380,27 @@ index 1f7ade2b2ffe11185e560af3a43eee7c9501b732..9ef368c2aa14272752957190e650dcc0
  - (nullable NSURL *) URLForApplicationWithBundleIdentifier:
          (NSString *) bundleIdentifier;
  - (nullable NSString *) fullPathForApplication: (NSString *) appName;
+diff --git a/AppKit/nib.subproj/NSNib.m b/AppKit/nib.subproj/NSNib.m
+index dc130f9c0208e452453c95448ae50753a7134c3c..be8174f82179e3600da2847c7208562f6814baee 100644
+--- a/AppKit/nib.subproj/NSNib.m
++++ b/AppKit/nib.subproj/NSNib.m
+@@ -418,6 +418,16 @@ static BOOL NSNibDataIsKeyed(NSData *data) {
+         // they get put into the uid->object table already Do we send
+         // awakeFromNib to objects in the nameTable *not* present in the nib ?
+ 
++        // "In OS X, Cocoa tries to call the awakeFromNib method of File's Owner last" (Apple's Resource Programming
++        // Guide, "Nib Files", The Object Loading Process). The owner is decoded before most other objects.
++        // Test: tests/appkit-nib-owner-awakened-last.m
++        id awakenedLast = [_nameTable objectForKey: NSNibOwner];
++        NSUInteger ownerIndex = awakenedLast != nil ? [_allObjects indexOfObjectIdenticalTo: awakenedLast] : NSNotFound;
++        if (ownerIndex != NSNotFound) {
++            [_allObjects addObject: awakenedLast];
++            [_allObjects removeObjectAtIndex: ownerIndex];
++        }
++
+         count = [_allObjects count];
+ 
+         for (i = 0; i < count; i++) {
 diff --git a/AppKit/private-include/AppKit/DarlingDisplay.h b/AppKit/private-include/AppKit/DarlingDisplay.h
 index 62e642fd03efd9ee0f1af3ea69690920c615d1bc..974f56a482d107678239251ddabaa131d30a08c0 100644
 --- a/AppKit/private-include/AppKit/DarlingDisplay.h
@@ -17662,6 +17974,99 @@ index 0000000000000000000000000000000000000000..158e54a5bf56d6f433f5af4bc2daca65
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-clear-window-layer-view-removed.m b/tests/appkit-clear-window-layer-view-removed.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..fabeb743df3c27a0404d4ea69b6b30ffc863ec65
+--- /dev/null
++++ b/tests/appkit-clear-window-layer-view-removed.m
+@@ -0,0 +1,87 @@
++// CFLAGS: -framework Foundation -framework AppKit -framework CoreGraphics -framework QuartzCore
++/*
++ Copyright (C) 2027 Lubos Dolezel
++
++ Licensed under the MIT license, the same as the rest of this project.
++*/
++// A layer-backed view is taken out of a borderless window that is not opaque, as Qt does when it closes a splash window:
++// -removeFromSuperview in an autorelease pool of its own. Such a window takes the mouse where it draws, and lists the native
++// windows of its views for that whenever one of them changes. The one that is being deallocated must not be in that list any
++// more: the list would release it once again when the pool is drained. The program starts itself again with MallocScribble,
++// so that a message to a freed object does not go unnoticed. Exits with 77 when it is not on X11.
++#import <AppKit/AppKit.h>
++#import <QuartzCore/QuartzCore.h>
++#include <crt_externs.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++@interface PoolView : NSView
++@end
++
++@implementation PoolView
++- (void) removeFromSuperview {
++    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
++    [super removeFromSuperview];
++    [pool drain];
++}
++@end
++
++static void run(NSTimeInterval seconds) {
++    NSDate *end = [NSDate dateWithTimeIntervalSinceNow: seconds];
++    NSEvent *event;
++    while ((event = [NSApp nextEventMatchingMask: NSEventMaskAny untilDate: end inMode: NSDefaultRunLoopMode dequeue: YES]) != nil)
++        [NSApp sendEvent: event];
++}
++
++static NSWindow *makeWindow(BOOL clear) {
++    NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(300, 300, 200, 150)
++                                                   styleMask: NSWindowStyleMaskBorderless
++                                                     backing: NSBackingStoreBuffered
++                                                       defer: NO];
++    [window setReleasedWhenClosed: NO];
++    [window setOpaque: !clear];
++    if (clear)
++        [window setBackgroundColor: [NSColor clearColor]];
++    PoolView *view = [[PoolView alloc] initWithFrame: NSMakeRect(0, 0, 200, 150)];
++    [view setWantsLayer: YES];
++    [[view layer] setBackgroundColor: CGColorGetConstantColor(kCGColorBlack)];
++    [window setContentView: view];
++    [view release];
++    return window;
++}
++
++int main(int argc, char **argv) {
++    const char *backend = getenv("DARLING_APPKIT_BACKEND");
++    if (getenv("DISPLAY") == NULL || getenv("WAYLAND_DISPLAY") != NULL || (backend != NULL && strcmp(backend, "wayland") == 0))
++        return 77;
++    if (getenv("MallocScribble") == NULL) {
++        setenv("MallocScribble", "1", 1);
++        execve(argv[0], argv, *_NSGetEnviron());
++        perror("FAIL: execve");
++        return 1;
++    }
++    setvbuf(stdout, NULL, _IOLBF, 0);
++    alarm(100);
++    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
++    [NSApplication sharedApplication];
++    [NSApp setActivationPolicy: NSApplicationActivationPolicyRegular];
++    [NSApp finishLaunching];
++    for (int clear = 0; clear < 2; clear++)
++        for (int i = 0; i < (clear ? 60 : 3); i++) {
++            NSAutoreleasePool *inner = [[NSAutoreleasePool alloc] init];
++            NSWindow *window = makeWindow(clear);
++            [window orderFrontRegardless];
++            run(0.08);
++            [window setContentView: nil];
++            run(0.02);
++            [window close];
++            [window release];
++            [inner drain];
++            printf("%s window %d: the view is gone\n", clear ? "clear" : "opaque", i);
++        }
++    printf("ALL PASSED\n");
++    [pool drain];
++    return 0;
++}
 diff --git a/tests/appkit-color-lab.m b/tests/appkit-color-lab.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..81472ea909c50adb7c45a1dea4db3ae089be157b
@@ -20519,6 +20924,114 @@ index 0000000000000000000000000000000000000000..3fbaefcba4777edc6939ece26432f30d
 +        return !ok;
 +    }
 +}
+diff --git a/tests/appkit-nib-owner-awakened-last.m b/tests/appkit-nib-owner-awakened-last.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e413078c4302279f568e69f6ca752b9830a3968
+--- /dev/null
++++ b/tests/appkit-nib-owner-awakened-last.m
+@@ -0,0 +1,102 @@
++// CFLAGS: -framework AppKit
++// "In OS X, Cocoa tries to call the awakeFromNib method of File's Owner last" (Apple's Resource Programming Guide,
++// "Nib Files", The Object Loading Process). Programs rely on it: a controller in Transmission's Add dialog empties its
++// list in awakeFromNib, and the window controller that owns the nib fills the list in its own.
++// Each object is awakened once, also when the owner is among the other objects' connections.
++// The nib is an archive of stand-in classes whose names are then changed to the nib classes'.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static NSMutableArray *awakened;
++static int failures;
++
++static void expect(BOOL ok, const char *what)
++{
++    printf("%s: %s (%s)\n", ok ? "PASS" : "FAIL", what, [[awakened componentsJoinedByString:@" "] UTF8String]);
++    failures += !ok;
++}
++
++@interface Owner : NSObject
++@end
++@implementation Owner
++- (void)awakeFromNib { [awakened addObject:@"owner"]; }
++@end
++@interface Child : NSObject
++@end
++@implementation Child
++- (void)awakeFromNib { [awakened addObject:@"child"]; }
++@end
++
++@interface StandInCustomObject : NSObject <NSCoding>
++@property (copy) NSString *name;
++@end
++@implementation StandInCustomObject
++- (void)encodeWithCoder:(NSCoder *)coder { [coder encodeObject:self.name forKey:@"NSClassName"]; }
++- (id)initWithCoder:(NSCoder *)coder { return [self init]; }
++@end
++
++@interface StandInObjectData : NSObject <NSCoding>
++@property (retain) id root;
++@property (retain) NSArray *objects;
++@end
++@implementation StandInObjectData
++- (void)encodeWithCoder:(NSCoder *)coder
++{
++    NSMutableArray *parents = [NSMutableArray array];
++    for (NSUInteger i = 0; i < self.objects.count; i++)
++        [parents addObject:self.root];
++    [coder encodeObject:self.root forKey:@"NSRoot"]; // decoded before the other objects, as in a compiled nib
++    [coder encodeObject:self.objects forKey:@"NSObjectsKeys"];
++    [coder encodeObject:parents forKey:@"NSObjectsValues"];
++}
++- (id)initWithCoder:(NSCoder *)coder { return [self init]; }
++@end
++
++static StandInCustomObject *custom(NSString *name)
++{
++    StandInCustomObject *object = [[StandInCustomObject new] autorelease];
++    object.name = name;
++    return object;
++}
++
++static NSNib *nib(void)
++{
++    StandInObjectData *data = [[StandInObjectData new] autorelease];
++    data.root = custom(@"NSObject");
++    data.objects = @[custom(@"Child"), custom(@"Child")];
++    NSMutableData *archive = [NSMutableData data];
++    NSKeyedArchiver *archiver = [[[NSKeyedArchiver alloc] initForWritingWithMutableData:archive] autorelease];
++    [archiver encodeObject:data forKey:@"IB.objectdata"];
++    [archiver finishEncoding];
++
++    NSMutableDictionary *plist = [NSPropertyListSerialization propertyListWithData:archive
++        options:NSPropertyListMutableContainersAndLeaves format:NULL error:NULL];
++    NSDictionary *renames = @{@"StandInCustomObject": @"NSCustomObject", @"StandInObjectData": @"NSIBObjectData"};
++    for (id object in plist[@"$objects"]) {
++        NSString *name = [object isKindOfClass:[NSMutableDictionary class]] ? renames[object[@"$classname"]] : nil;
++        if (name != nil) {
++            object[@"$classes"] = @[name, @"NSObject"];
++            object[@"$classname"] = name;
++        }
++    }
++    NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
++    return [[[NSNib alloc] initWithNibData:bytes bundle:nil] autorelease];
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        awakened = [NSMutableArray new];
++        NSArray *top = nil;
++        BOOL loaded = [nib() instantiateWithOwner:[[Owner new] autorelease] topLevelObjects:&top];
++        expect(loaded && top.count == 2, "the nib loads with its two objects");
++        expect([awakened isEqual:(@[@"child", @"child", @"owner"])], "the owner is awakened once, after the nib's objects");
++
++        [awakened removeAllObjects];
++        expect([nib() instantiateWithOwner:nil topLevelObjects:&top] && [awakened isEqual:(@[@"child", @"child"])],
++            "without an owner only the objects are");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-pasteboard-own-then-host-x11.sh b/tests/appkit-pasteboard-own-then-host-x11.sh
 new file mode 100644
 index 0000000000000000000000000000000000000000..b74e31a8ec6dfdf497e6b19391670adb6f033e7a
@@ -20764,6 +21277,104 @@ index 0000000000000000000000000000000000000000..31cb5cce3740b8b351a06fa63572e46e
 +  [w makeKeyAndOrderFront: nil]; [w addChildWindow: panel ordered: NSWindowAbove];
 +  for (int i = 0; i < 20; i++) [NSTimer scheduledTimerWithTimeInterval: 2 + i * .2 target: v selector: @selector(paint) userInfo: nil repeats: NO];
 +  [NSApp run]; } }
+diff --git a/tests/appkit-popup-item-image-width.m b/tests/appkit-popup-item-image-width.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..faf242f5eee6d7b3f976958aac1fc55de9e08307
+--- /dev/null
++++ b/tests/appkit-popup-item-image-width.m
+@@ -0,0 +1,92 @@
++// CFLAGS: -framework AppKit
++// A pop-up button is wide enough for the images of its items, not just for their titles. Evidence: in Transmission's
++// AddWindow.xib (4.1.5), as Interface Builder wrote it, the pop-up button with the items High, Normal and Low, each with
++// a 12 point image, is 90 points wide; the title Normal alone needs 76 (see appkit-popup-stepper-intrinsic-size.m).
++// The distance of 4 points between image and title is the one the cell draws with.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures;
++
++static void expect(BOOL ok, const char *what, CGFloat value, CGFloat wanted)
++{
++    printf("%s: %s (%g, %g)\n", ok ? "PASS" : "FAIL", what, value, wanted);
++    failures += !ok;
++}
++
++// Notes the area the title is drawn in
++@interface Cell : NSPopUpButtonCell
++@property NSRect drawn;
++@end
++@implementation Cell
++- (NSRect)drawTitle:(NSAttributedString *)title withFrame:(NSRect)frame inView:(NSView *)view
++{
++    self.drawn = frame;
++    return [super drawTitle:title withFrame:frame inView:view];
++}
++@end
++
++static NSImage *image(CGFloat width)
++{
++    NSImage *image = [[[NSImage alloc] initWithSize:NSMakeSize(width, 12)] autorelease];
++    [image lockFocus];
++    NSRectFill(NSMakeRect(0, 0, width, 12));
++    [image unlockFocus];
++    return image;
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 100) styleMask:NSWindowStyleMaskTitled
++                                                         backing:NSBackingStoreBuffered defer:NO];
++        NSPopUpButton *button = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(10, 10, 90, 24) pullsDown:NO];
++        button.cell = [[[Cell alloc] initTextCell:@"" pullsDown:NO] autorelease];
++        button.bezelStyle = NSBezelStyleRounded;
++        button.font = [NSFont systemFontOfSize:13];
++        [button addItemsWithTitles:@[@"High", @"Normal", @"Low"]];
++        [button selectItemAtIndex:1];
++        [window.contentView addSubview:button];
++        CGFloat plain = button.intrinsicContentSize.width;
++
++        [button itemAtIndex:1].image = image(12);
++        CGFloat wide = button.intrinsicContentSize.width;
++        expect(wide == plain + 16, "the image of the widest item counts", wide, plain + 16);
++        [button sizeToFit];
++        [window orderFront:nil];
++        [button display];
++        CGFloat needed = ceil([@"Normal" sizeWithAttributes:@{NSFontAttributeName: button.font}].width);
++        CGFloat room = [(Cell *) button.cell drawn].size.width;
++        expect(room >= needed, "the title has the room it needs", room, needed);
++
++        [button itemAtIndex:0].image = image(60);
++        CGFloat high = button.intrinsicContentSize.width;
++        expect(high > wide, "a wide image makes another item the widest", high, wide);
++        [button selectItemAtIndex:2];
++        expect(button.intrinsicContentSize.width == high, "the selection does not matter", button.intrinsicContentSize.width, high);
++
++        for (NSMenuItem *item in button.itemArray)
++            item.image = nil;
++        expect(button.intrinsicContentSize.width == plain, "without images as before", button.intrinsicContentSize.width, plain);
++
++        [button itemAtIndex:1].image = image(12);
++        button.imagePosition = NSImageOverlaps;
++        expect(button.intrinsicContentSize.width == plain, "one that is not beside the title adds nothing", button.intrinsicContentSize.width, plain);
++        button.imagePosition = NSImageLeft;
++
++        // In Auto Layout the button follows an image that is set later
++        for (NSMenuItem *item in button.itemArray)
++            item.image = nil;
++        button.translatesAutoresizingMaskIntoConstraints = NO;
++        [button.leadingAnchor constraintEqualToAnchor:window.contentView.leadingAnchor].active = YES;
++        [button.topAnchor constraintEqualToAnchor:window.contentView.topAnchor].active = YES;
++        [window layoutIfNeeded];
++        CGFloat before = button.frame.size.width;
++        [button itemAtIndex:1].image = image(12);
++        [window layoutIfNeeded];
++        expect(button.frame.size.width == before + 16, "the layout follows an image that is set later", button.frame.size.width, before + 16);
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-portal-file-chooser-mapping.m b/tests/appkit-portal-file-chooser-mapping.m
 index 3ab078568740db6b7b2411c89e3b4dbc542b2c04..b3f085bcc68c3c641e4fbd3b50099ae5fd7aad2c 100644
 --- a/tests/appkit-portal-file-chooser-mapping.m
@@ -21727,6 +22338,50 @@ index 47288588b4c5b51d4bbdbaa7ff6ce13578284ba5..9749445282650f802a00735b2d79e43f
  
  static int failures;
  #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+diff --git a/tests/appkit-selected-label-background.m b/tests/appkit-selected-label-background.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..c06b513a67a8db0521e680013d2962961341e3f0
+--- /dev/null
++++ b/tests/appkit-selected-label-background.m
+@@ -0,0 +1,38 @@
++// CFLAGS: -framework AppKit
++// A text field that draws no background (-[NSTextField drawsBackground], as a label) draws none while its text is being
++// selected either: the window shows through. One that draws its own colour shows that around the field editor too.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++static int failures;
++static void look(NSWindow *w, NSTextField *f, const char *what) {
++	NSView *v = w.contentView; [v display];
++	NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
++	int white = 0, red = 0; NSRect r = f.frame; CGFloat h = NSHeight(v.bounds);
++	for (int y = h - NSMaxY(r) + 2; y < h - NSMinY(r) - 2; y++) for (int x = NSMinX(r) + 2; x < NSMaxX(r) - 2; x++) {
++		NSColor *c = [[rep colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
++		if (c.redComponent > .95 && c.greenComponent > .95) white++; else if (c.redComponent > .9 && c.greenComponent < .1) red++; }
++	NSText *e = f.currentEditor; printf("%s: %s: %d white, %d of the window's colour; editor %s drawsBackground %d\n", white < 20 && red > 1000 ? "PASS" : "FAIL", what, white, red, object_getClassName(e ?: (id) NSNull.null), e.drawsBackground);
++	failures += !(white < 20 && red > 1000);
++}
++@interface Red : NSView @end
++@implementation Red
++- (void)drawRect:(NSRect)r { [[NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1] set]; NSRectFill(self.bounds); }
++@end
++int main(void) { @autoreleasepool {
++	[NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++	NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 300, 120) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
++	w.contentView = [[[Red alloc] initWithFrame:NSMakeRect(0, 0, 300, 120)] autorelease];
++	for (int i = 0; i < 2; i++) {
++		NSTextField *f = [[[NSTextField alloc] initWithFrame:NSMakeRect(20, 20, 260, 60)] autorelease];
++		if (i) f.attributedStringValue = [[[NSAttributedString alloc] initWithString:@"Some text that can be selected" attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11]}] autorelease]; else f.stringValue = @"Some text";
++		f.editable = NO; f.selectable = YES; f.bordered = NO; f.drawsBackground = NO; [w.contentView addSubview:f];
++		[w makeKeyAndOrderFront:nil]; look(w, f, "not selected");
++		[w makeFirstResponder:f]; f.currentEditor.selectedRange = NSMakeRange(0, 0); look(w, f, "being selected");
++		[w makeFirstResponder:nil]; [f removeFromSuperview];
++	}
++	NSTextField *own = [[[NSTextField alloc] initWithFrame:NSMakeRect(20, 20, 260, 60)] autorelease];
++	own.stringValue = @"Some text"; own.editable = NO; own.selectable = YES; own.bordered = NO; own.drawsBackground = YES;
++	own.backgroundColor = [NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1]; [w.contentView addSubview:own];
++	[w makeFirstResponder:own]; own.currentEditor.selectedRange = NSMakeRange(0, 0); look(w, own, "a field with a colour of its own");
++	puts(failures ? "FAIL" : "PASS");
++} return failures != 0; }
 diff --git a/tests/appkit-services-menu-plug.m b/tests/appkit-services-menu-plug.m
 new file mode 100644
 index 0000000000000000000000000000000000000000..821fe8b3988e6c11799a77333204dc4cb5302468
@@ -22442,6 +23097,135 @@ index 0000000000000000000000000000000000000000..85221c9f636f02464b4b1eaf603979a8
 +        printf("PASS\n");
 +    return failures ? 1 : 0;
 +}
+diff --git a/tests/appkit-table-cell-view-laid-out-when-drawn.m b/tests/appkit-table-cell-view-laid-out-when-drawn.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cc910d39f780008e9965ae66e996e30f6eea453
+--- /dev/null
++++ b/tests/appkit-table-cell-view-laid-out-when-drawn.m
+@@ -0,0 +1,123 @@
++// CFLAGS: -framework AppKit
++// The cell views of a table are laid out before they are drawn: the documentation of -[NSView layoutSubtreeIfNeeded] and
++// -[NSWindow layoutIfNeeded] has the layout pass before the display pass. Also a row whose view is made, or taken from
++// the reuse queue and given a longer text, in the last display cycle that one request leads to: nothing lays it out later.
++// Transmission's list showed a transfer as "anyo...txt", at the width of the name that the reused view had before.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures, drawn, early;
++
++static void expect(BOOL ok, NSString *what)
++{
++    printf("%s: %s\n", ok ? "PASS" : "FAIL", what.UTF8String);
++    failures += !ok;
++}
++
++static CGFloat room(NSTextField *field) { return [field alignmentRectForFrame:field.frame].size.width; }
++
++@interface Cell : NSTableCellView
++@property (assign) NSTextField *title;
++@end
++@implementation Cell
++- (void)drawRect:(NSRect)rect
++{
++    drawn++;
++    early += room(self.title) < self.title.intrinsicContentSize.width - 0.5;
++}
++@end
++
++@interface Source : NSObject <NSTableViewDataSource, NSTableViewDelegate>
++@property (retain) NSArray *names;
++@end
++@implementation Source
++- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return self.names.count; }
++- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row
++{
++    Cell *cell = [table makeViewWithIdentifier:@"Cell" owner:self];
++    if (cell == nil) {
++        cell = [[[Cell alloc] initWithFrame:NSMakeRect(0, 0, 300, 30)] autorelease];
++        cell.identifier = @"Cell";
++        NSTextField *title = [NSTextField labelWithString:@"x"];
++        title.translatesAutoresizingMaskIntoConstraints = NO;
++        title.lineBreakMode = NSLineBreakByTruncatingMiddle;
++        [cell addSubview:title];
++        cell.title = title;
++        [title.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:5].active = YES;
++        [title.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor].active = YES;
++        [title.trailingAnchor constraintLessThanOrEqualToAnchor:cell.trailingAnchor].active = YES;
++    }
++    cell.title.stringValue = self.names[row];
++    return cell;
++}
++@end
++
++// Gives the table other rows while the window is being drawn
++@interface Reloader : NSView
++@property (assign) NSTableView *table;
++@property (retain) NSArray *names;
++@end
++@implementation Reloader
++- (void)drawRect:(NSRect)rect
++{
++    if (self.names == nil)
++        return;
++    [(Source *) self.table.dataSource setNames:self.names];
++    self.names = nil;
++    [self.table reloadData];
++}
++@end
++
++static void settle(void) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]]; }
++
++static void check(NSTableView *table, NSString *what)
++{
++    settle();
++    NSMutableString *wrong = [NSMutableString string];
++    for (NSInteger row = 0; row < table.numberOfRows; row++) {
++        Cell *cell = [table viewAtColumn:0 row:row makeIfNecessary:NO];
++        if (cell == nil || room(cell.title) < cell.title.intrinsicContentSize.width - 0.5)
++            [wrong appendFormat:@" %@ has %g of %g", cell.title.stringValue, cell ? room(cell.title) : 0, cell.title.intrinsicContentSize.width];
++    }
++    expect(wrong.length == 0, [NSString stringWithFormat:@"%@: every title has its room%@", what, wrong]);
++    expect(drawn > 0 && early == 0, [NSString stringWithFormat:@"%@: and had it when it was drawn (%d of %d not)", what, early, drawn]);
++    drawn = early = 0;
++}
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300) styleMask:NSWindowStyleMaskTitled
++                                                         backing:NSBackingStoreBuffered defer:NO];
++        NSScrollView *scroll = [[[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 400, 250)] autorelease];
++        NSTableView *table = [[[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, 380, 250)] autorelease];
++        NSTableColumn *column = [[[NSTableColumn alloc] initWithIdentifier:@"A"] autorelease];
++        column.width = 360;
++        [table addTableColumn:column];
++        table.headerView = nil;
++        table.rowHeight = 30;
++        Source *source = [Source new];
++        source.names = @[@"One", @"Two"];
++        table.dataSource = source;
++        table.delegate = source;
++        scroll.documentView = table;
++        Reloader *reloader = [[[Reloader alloc] initWithFrame:NSMakeRect(0, 250, 400, 50)] autorelease];
++        reloader.table = table;
++        [window.contentView addSubview:scroll];
++        [window.contentView addSubview:reloader];
++        [window makeKeyAndOrderFront:nil];
++        check(table, @"new rows");
++
++        source.names = @[@"One", @"A name that is a good deal longer"];
++        [table reloadData];
++        check(table, @"reused for a longer text");
++
++        reloader.names = @[@"Another name that is long", @"One", @"Three of them now"];
++        [reloader setNeedsDisplay:YES];
++        check(table, @"reloaded while the window is drawn");
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-table-header-aqua.m b/tests/appkit-table-header-aqua.m
 index 5aeec810da3bea5f3aa2feb5ac083f8536cc3cf9..aff1793b6060ffa2dfed786e6a07df9e4add9e79 100644
 --- a/tests/appkit-table-header-aqua.m
@@ -22745,6 +23529,95 @@ index 18964492b7ba87771d1535fac7cc37bfa1f05ec5..c89afb92a5afd8667639d43d13965f93
  
  static int failures;
  #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+diff --git a/tests/appkit-touchbar-item-sources.m b/tests/appkit-touchbar-item-sources.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..b43d8b7ee31b967f10e8ba828aedd799465ae199
+--- /dev/null
++++ b/tests/appkit-touchbar-item-sources.m
+@@ -0,0 +1,83 @@
++// CFLAGS: -framework AppKit
++// Where a Touch Bar finds its items, and the identifiers with a special place. Source: Apple's documentation of NSTouchBar
++// (templateItems, principalItemIdentifier, escapeKeyReplacementItemIdentifier, isVisible, itemForIdentifier:): an item is
++// looked for among the bar's own, then in templateItems, then the delegate is asked; templateItems and
++// principalItemIdentifier are archived.
++#import <AppKit/AppKit.h>
++#include <stdio.h>
++
++static int failures, asked;
++#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
++
++@interface Maker : NSObject <NSTouchBarDelegate>
++@end
++@implementation Maker
++- (NSTouchBarItem *)touchBar:(NSTouchBar *)bar makeItemForIdentifier:(NSTouchBarItemIdentifier)identifier
++{
++    asked++;
++    return [identifier hasPrefix:@"made"] ? [[[NSCustomTouchBarItem alloc] initWithIdentifier:identifier] autorelease] : nil;
++}
++@end
++
++int main(void)
++{
++    @autoreleasepool {
++        [NSApplication sharedApplication];
++        NSTouchBar *bar = [[NSTouchBar alloc] init];
++        // A class that only swallows the messages it does not know does not count
++        for (NSString *name in @[@"templateItems", @"setTemplateItems:", @"principalItemIdentifier", @"setPrincipalItemIdentifier:",
++                                 @"escapeKeyReplacementItemIdentifier", @"setEscapeKeyReplacementItemIdentifier:", @"isVisible"]) {
++            if (![bar respondsToSelector:NSSelectorFromString(name)]) {
++                printf("FAIL: no -%s\n", name.UTF8String);
++                failures++;
++            }
++        }
++        if (failures) {
++            puts("FAIL");
++            return 1;
++        }
++        CHECK(bar.templateItems != nil && bar.templateItems.count == 0);
++        CHECK(bar.principalItemIdentifier == nil);
++        CHECK(bar.escapeKeyReplacementItemIdentifier == nil);
++        CHECK(!bar.visible); // no bar is displayed without the hardware
++
++        NSMutableString *name = [NSMutableString stringWithString:@"principal"];
++        bar.principalItemIdentifier = name;
++        bar.escapeKeyReplacementItemIdentifier = name;
++        [name appendString:@" changed"];
++        CHECK([bar.principalItemIdentifier isEqual:@"principal"]);
++        CHECK([bar.escapeKeyReplacementItemIdentifier isEqual:@"principal"]);
++
++        Maker *maker = [Maker new];
++        bar.delegate = maker;
++        NSCustomTouchBarItem *first = [[[NSCustomTouchBarItem alloc] initWithIdentifier:@"template"] autorelease];
++        NSCustomTouchBarItem *both = [[[NSCustomTouchBarItem alloc] initWithIdentifier:@"made too"] autorelease];
++        NSMutableSet *items = [NSMutableSet setWithObjects:first, both, nil];
++        bar.templateItems = items;
++        [items removeAllObjects];
++        CHECK(bar.templateItems.count == 2);
++        CHECK([bar itemForIdentifier:@"template"] == first);
++        CHECK([bar itemForIdentifier:@"made too"] == both);
++        CHECK(asked == 0);
++        NSTouchBarItem *made = [bar itemForIdentifier:@"made"];
++        CHECK([made.identifier isEqual:@"made"] && asked == 1);
++        CHECK([bar itemForIdentifier:@"made"] == made && asked == 1);
++        CHECK([bar itemForIdentifier:@"unknown"] == nil && asked == 2);
++
++        NSData *data = [NSKeyedArchiver archivedDataWithRootObject:bar requiringSecureCoding:NO error:NULL];
++        NSKeyedUnarchiver *reader = [[[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL] autorelease];
++        reader.requiresSecureCoding = NO;
++        NSTouchBar *read = [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
++        CHECK([read.principalItemIdentifier isEqual:@"principal"]);
++        CHECK(read.templateItems.count == 2);
++        CHECK([[read itemForIdentifier:@"template"].identifier isEqual:@"template"]);
++
++        bar.templateItems = [NSSet set];
++        CHECK([bar itemForIdentifier:@"template"] == nil);
++        bar.principalItemIdentifier = nil;
++        CHECK(bar.principalItemIdentifier == nil);
++        [bar release];
++    }
++    puts(failures ? "FAIL" : "PASS");
++    return failures != 0;
++}
 diff --git a/tests/appkit-tracking-rect-tags.m b/tests/appkit-tracking-rect-tags.m
 index dbc3a3b3f3420745c387845e7fe7417dcd859aac..9bb5d7802f50409be29f6ab5f25ce91863fda065 100644
 --- a/tests/appkit-tracking-rect-tags.m

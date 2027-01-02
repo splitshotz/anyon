@@ -88,6 +88,31 @@ swift_drag() {
     grep -a '^FAIL' "$log" || echo "FAIL drag (SwiftUI): see swift-drag.log"
   fi
 }
+shutdowns() { # every service ends when it is told to: a prefix closes at once, not after the 5 seconds that darling shutdown allows
+  local r t b p n=0 log="$O/shutdown.log"; : >"$log"
+  if ! b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh engine/tests/src/secitem_dp_keychain.c -framework Security -framework CoreFoundation 2>>"$log"); then
+    echo "FAIL shutdown: see shutdown.log"; return
+  fi
+  for r in 1 2 3 4 5 6; do
+    [ "$(DPREFIX=$X/rcx tools/run.sh /bin/echo up 2>>"$log" | tail -1)" = up ] || { echo "$r: did not start" >>"$log"; continue; }
+    if [ $r -gt 3 ]; then # with the user's own launchd and secd too, as an app that looks into the keychain leaves them
+      DPREFIX=$X/rcx tools/run.sh "$b" gone >/dev/null 2>&1 # its result does not matter: this program has no entitlement for the keychain
+      p=$(pgrep -f "^darlingserver $X/rcx " | head -1); p=$(pgrep -d, -P "${p:-0}"); p=$(pgrep -d, -P "${p:-0}")
+      pgrep -P "${p:-0}" -f /usr/libexec/secd >/dev/null || { echo "$r: secd did not start" >>"$log"; continue; }
+    fi
+    sleep 1; t=$(date +%s%N)
+    DARLING_ROOTLESS=1 DPREFIX=$X/rcx timeout 30 "$ANYON_ENGINE/bin/darling" shutdown >>"$log" 2>&1 || { echo "$r: failed" >>"$log"; continue; }
+    t=$((($(date +%s%N)-t)/1000000)); echo "$r: $t ms" >>"$log"; [ $t -lt 2500 ] && n=$((n+1))
+  done
+  [ $n = 6 ] && echo "PASS shutdown" || echo "FAIL shutdown: $n of 6 in time, see shutdown.log"
+}
+answers() { # the daemon for devices answers while it looks at them: a prefix of its own, as only a new daemon looks at all
+  local b s=answers-while-probing
+  b=$(ANYON_LINK=$ANYON_ENGINE tools/macbuild.sh engine/src/external/iokitd/tests/$s.c -framework IOKit -framework CoreFoundation 2>&1 | tail -1)
+  DARLING_ROOTLESS=1 DPREFIX=$X/rcio timeout 30 "$ANYON_ENGINE/bin/darling" shutdown >/dev/null 2>&1
+  DPREFIX=$X/rcio T=30 tools/run.sh "$b" >"$O/$s.txt" 2>&1
+  grep -aq "^PASS" "$O/$s.txt" && echo "PASS $s" || echo "FAIL $s: see $s.txt"
+}
 swiftui() {
   local log="$O/8-swiftui.txt"
   # An interrupted driver can leave only passing tests in the summary.
@@ -202,19 +227,20 @@ apps >"$O/1-apps.txt" &
     $C/appkit-{toolbar-controls-aqua,focus-ring,recessed-pulldown-aqua-controls,secure-text-field,segment-momentary-highlight}.m \
     $C/quartzcore-metal-first-present.m $C/quartzcore-metal-idle-plane-switch.m $C/quartzcore-metal-continuous-plane.m \
     $C/appkit-bitmapimagerep-cgimage-lifetime.m $C/appkit-textview-detach-timer.m $C/appkit-x11-hover-panel.m $C/appkit-window-fullscreen-{content,repeat}.m $C/nsopenglcontext-fullscreen-update.m $C/coredata-reset-frees-objects.m \
-    $C/appkit-press-gesture-recognizer.m $C/appkit-pinch-gesture-recognizers.m $C/appkit-key-repeat-times.m \
+    $C/appkit-press-gesture-recognizer.m $C/appkit-pinch-gesture-recognizers.m $C/appkit-key-repeat-times.m $C/appkit-nib-owner-awakened-last.m $C/appkit-popup-item-image-width.m $C/appkit-selected-label-background.m $C/appkit-table-cell-view-laid-out-when-drawn.m $C/appkit-clear-window-layer-view-removed.m $C/appkit-touchbar-item-sources.m \
     $C/coretext-font-descriptor-attributes.m $C/appkit-nsfontmanager-font-names-with-traits.m $C/appkit-keyboard-setup-assistant.m $C/coregraphics-gray-gamma22-color.m $C/appkit-scroller-created-after-style.m $C/appkit-slider-constructor.m $C/appkit-event-characters-by-applying-modifiers.m $C/coregraphics-context-stroke-outline.c $C/quartzcore-animation-{frame-rate,transforms,values,timing-function}.m $C/quartzcore-{layer-mask,layer-shadow,shadow-reuse,keyframe-animation-render}.m $C/appkit-glass-content-layout.m $C/appkit-view-extended-range-gl-surface.m $C/quartzcore-renderer-{glass,glass-merge,backdrop-blur}.m $C/appkit-glass-effect-container.m $C/appkit-stack-view-hidden-detaches-by-default.m engine/tests/src/hiservices_ax_elements.c $C/appkit-desktop-text-keys.m $C/coregraphics-context-stroked-path.c $C/cgbitmapcontext-half-float.m $C/onyx2d-shading-clip-coverage.c $C/coregraphics-text-blend-modes.c $C/appkit-system-symbol-variants.m $C/appkit-image-unset-size.m $C/{appkit-popup-cell-perform-click,appkit-unknown-arguments-not-documents,appkit-command-line-documents,appkit-menu-font,appkit-menu-glass,appkit-menu-look,appkit-menu-dark,appkit-menu-colours,appkit-application-main-empty-nib-names,appkit-services-menu-updater,appkit-services-menu-plug,appkit-application-observes-voiceover,coregraphics-cgs-event-port}.m \
+    engine/src/external/libkqueue/tests/signal-udata-specific.c engine/src/external/xnu/darling/tests/proc-dirty-tracking.c engine/src/external/libxpc/test/transactions.c engine/src/external/libxpc/test/transaction-exit-clean.c \
     engine/src/external/cfnetwork/tests/nsurlsession-protocol-classes.m engine/src/external/foundation/tests/{nstask-nil-current-directory,nsattributedstring-class-of-instance}.m engine/src/external/corefoundation/tests/cfarray-nscfarray-equal.m engine/src/external/libnetwork/tests/nw-websocket.m engine/src/external/cfnetwork/tests/nsurlsessiontask-progress.m engine/tests/src/{accelerate_blas_lapack.c,metrickit_payload_coding.m,videotoolbox_pixel_transfer.c,mach_calendar_clock.c,close_in_signal_handler.c,localauthenticationembeddedui_view.m,audiotoolbox-auaudiounit-hardware.m,fsevents_exclusion_paths.c,avfoundation_player_item_loaded_keys.m} \
     $G/iosurface_{gpu_write,pixel_formats,row_stride}.m $G/msl_{argument_buffers_tier2,array_members,barycentric,conversions,resource_arrays,stencil_output,texture_atomic}.m $G/{framebuffer_fetch,vertex_formats_packed,mtl_many_textures_fd_limit,compute_pipeline_descriptor_error}.m; } >"$O/2-tests.txt" &
 { desktop; timeout 200 bash engine/tests/src/dyld_weak_coalescing.sh >"$O/dyld.txt" 2>&1 && echo "PASS dyld_weak_coalescing" || echo "FAIL dyld_weak_coalescing"
   timeout 300 bash engine/tests/src/dyld_missing_imports.sh >"$O/dyld-missing.txt" 2>&1 && echo "PASS dyld_missing_imports" || echo "FAIL dyld_missing_imports"
   bash engine/src/external/xnu/darling/tests/run-fsgetpath-volumes-host.sh >"$O/fsgetpath-volumes-host.txt" 2>&1 && echo "PASS fsgetpath_volumes_host" || echo "FAIL fsgetpath_volumes_host"; } >"$O/3-desktop.txt" 2>&1 &
-{ quits; proxies; javascript; avfoundation_keys; } >"$O/4-quit.txt" &
+{ quits; shutdowns; proxies; javascript; avfoundation_keys; } >"$O/4-quit.txt" &
 cargo test -q >"$O/5-manager.txt" 2>&1 && echo "PASS manager" >>"$O/5-manager.txt" || echo "FAIL manager" >>"$O/5-manager.txt" &
 wait
 swiftui
 # these type and wait for answers, or measure the time between pictures, so not while the apps start
-{ shortcuts; clipboard; camera; } >"$O/6-keys.txt"
+{ shortcuts; clipboard; camera; answers; } >"$O/6-keys.txt"
 wayland >"$O/7-wayland.txt" # alone: these use the test apps' own data, which the first group had open
 montage -label '%t' "$O"/*.png -tile 5x -geometry 380x240+4+4 -background gray80 "$O/apps.png" 2>/dev/null
 grep -hE '^(FAIL|not ok)' "$O"/[1-8]-*.txt; echo "$(cat "$O"/[1-8]-*.txt | grep -cE '^(PASS|ok)') passed, $(cat "$O"/[1-8]-*.txt | grep -cE '^(FAIL|not ok)') failed; pictures: $O/apps.png"
